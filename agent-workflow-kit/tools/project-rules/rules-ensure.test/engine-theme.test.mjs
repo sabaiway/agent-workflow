@@ -13,7 +13,7 @@ import { RECORD, load, makeProject, need, removeProject, sha, snapshot } from '.
 const KIT_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const ENSURE_CLI = join(KIT_ROOT, 'tools', 'ensure-configs.mjs');
 const RULES_CLI = join(KIT_ROOT, 'tools', 'project-rules', 'rules-cli.mjs');
-const KIT_THEMES = ['project-layout', 'communication', 'story-sessions'];
+const KIT_THEMES = ['project-layout', 'communication', 'story-sessions', 'code-rules', 'code-rules-js-ts'];
 const LENS = 'docs/ai/rules/lens.md';
 const LENS_EFFECTIVE = 'docs/ai/rules/effective/lens.md';
 const NOT_LAID = `${LENS}: not laid — no installed engine supplies the lens rules theme; install or refresh it with ${INSTALL}`;
@@ -129,8 +129,8 @@ describe('spec:project-rules/S35 a new theme\'s unsafe path stops the run', () =
   }
 });
 
-describe('spec:project-rules/S37 the spawned ensure with an engine lacking the lens template, then --check', () => {
-  it('lays the three kit themes, exit 0, and --check answers absent for lens and current for the rest', () => {
+describe('spec:project-rules/S37 the spawned ensure lays five kit themes with an engine lacking the lens template, then --check answers current for the five', () => {
+  it('lays the five kit themes, exit 0, and --check answers absent for lens and current for the other five', () => {
     const root = makeProject();
     roots.push(root);
     const env = { ...process.env, AGENT_WORKFLOW_ENGINE_DIR: makeEngine({ omit: ['lens'] }) };

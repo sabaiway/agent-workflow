@@ -323,8 +323,10 @@ agent-workflow-kit  —  the composition root (installed via npx … init)
   from the installed **`agent-workflow-engine`** (the canonical narrative; a published member, never
   one of the shipped backends). Text of your own goes outside the two `workflow:kit` comment lines;
   a change to a kit rule goes in its theme's file under `docs/ai/rules/local/`.
-  `docs/ai/agent_rules.md` is yours: the kit lays it only where it is absent, and apart from the
-  one-time `5.0.0` step, which removes the kit's old sections from it, never reads or writes it.
+  `docs/ai/agent_rules.md` is yours: the kit lays it only where it is absent, and its code, apart from
+  the one-time `5.0.0` step, which removes the kit's old sections from it, never reads or writes it; the
+  agent moves a code rule out of its old code-quality sections into its theme's local rules file, or
+  removes it from them, only on your answer on the upgrade.
   `/agent-workflow-kit recipes` surfaces + plans a recipe for your environment, read-only.
 - **Detects & (opt-in) sets up** the optional **bridges** — agent skills (not npm;
   never first placed by `init` — `setup` places them, and once placed `init`/`upgrade` refresh

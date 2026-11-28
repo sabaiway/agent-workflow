@@ -14,6 +14,8 @@ export const THEMES = Object.freeze([
   theme('communication', 'kit', BEFORE),
   theme('story-sessions', 'kit', BEFORE),
   theme('lens', 'engine', BEFORE),
+  theme('code-rules', 'kit', BEFORE),
+  theme('code-rules-js-ts', 'kit', BEFORE),
 ]);
 
 // The line that opens every theme template's body and the kit block's body; a suite pins every copy.

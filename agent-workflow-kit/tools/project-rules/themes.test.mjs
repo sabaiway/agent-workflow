@@ -5,11 +5,15 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { parseFrontmatter } from '../../references/scripts/docs-size/index.mjs';
-import { THEME_NAMES, load, need } from './rules-harness.test.mjs';
+import { THEME_NAMES, load, need, readKitUnits } from './rules-harness.test.mjs';
 
 const KIT_ROOT = new URL('../../', import.meta.url);
 const TEMPLATE = new URL('references/rules/project-layout.md', KIT_ROOT);
 const FRONTMATTER_RE = /^---\n[\s\S]*?\n---\n?/;
+const PLACEHOLDER_TOKENS = ['{{', '}}', '${'];
+const PLACEHOLDER_WORD = /<[A-Za-z][\w-]*>/;
+const PLACEHOLDER_MARKERS = /\b(TODO|TBD|XXX)\b/;
+const KIT_PATH = /<kit>|\$\{CLAUDE_SKILL_DIR\}|agent-workflow-kit\/|references\//;
 const REPO_ROOT = new URL('../', KIT_ROOT);
 const ENGINE_ROOT = new URL('agent-workflow-engine/', REPO_ROOT);
 const SPEC_CANON = new URL('agent-workflow-engine/references/specs.md', REPO_ROOT);
@@ -26,11 +30,14 @@ const ARCHITECTURE_TEMPLATES = ['agent-workflow-memory', 'agent-workflow-kit'].m
 const START = '**Start of every session**';
 const BEFORE = '**Before any code change**';
 const ENTRIES = THEME_NAMES.map((name) => ({ name, home: name === 'lens' ? 'engine' : 'kit', template: `references/rules/${name}.md`, readWhen: name === 'project-layout' ? START : BEFORE }));
+const CODE_THEME_NAMES = THEME_NAMES.slice(-2);
+const CODE_TEMPLATES = CODE_THEME_NAMES.map((name) => [name, new URL(`references/rules/${name}.md`, KIT_ROOT)]);
 const THEME_TEMPLATES = [
   ['project-layout', TEMPLATE],
   ['communication', new URL('references/rules/communication.md', KIT_ROOT)],
   ['story-sessions', new URL('references/rules/story-sessions.md', KIT_ROOT)],
   ['lens', new URL('references/rules/lens.md', ENGINE_ROOT)],
+  ...CODE_TEMPLATES,
 ];
 const NEW_KIT_THEMES = [
   ['communication', '# Communication', (body) => assert.ok(body.at(-1).startsWith('- **Two blocks for the user.**'), body.at(-1))],
@@ -68,8 +75,54 @@ const findLead = (text) => text.slice(text.indexOf('\n# Architecture\n')).split(
 const loadEffective = async () => need(await load('./themes.mjs'), 'themePaths')('project-layout').effective;
 const precedenceLine = async () => need(await load('./themes.mjs'), 'PRECEDENCE_LINE');
 
-describe('spec:project-rules/S1 THEMES holds the four themes in order and themePaths derives their four paths', () => {
-  it('THEMES is a frozen array of exactly the four frozen entries with their home, template and read-when', async () => {
+const CORE_HEADINGS = ['Names', 'Functions', 'Effects and state', 'Data and types', 'Errors and async', 'Modules', 'Literals and comments', 'Tests'];
+const JS_TS_HEADINGS = ['JS and TS files', 'TS files only'];
+const INLINE_CONFIG = 'linterOptions.noInlineConfig';
+const IDS_UNIT = [
+  'no-else-return', 'no-lonely-if', 'no-nested-ternary', 'max-depth', 'agent-workflow/env-in-entry-files',
+  '@typescript-eslint/no-explicit-any', '@typescript-eslint/consistent-type-assertions', '@typescript-eslint/no-non-null-assertion',
+  '@typescript-eslint/switch-exhaustiveness-check', '@typescript-eslint/no-floating-promises', 'import-x/no-cycle', 'import-x/no-self-import',
+  '@typescript-eslint/ban-ts-comment', INLINE_CONFIG, 'agent-workflow/import-through-index',
+];
+const SECTION_IDS = [
+  [
+    ['prefer-const', 'no-var', 'agent-workflow/no-let'], ['agent-workflow/no-class'], ['agent-workflow/arrow-functions'],
+    ['max-params'], ['agent-workflow/no-default-export'], ['no-throw-literal', '@typescript-eslint/only-throw-error'],
+    ['no-empty'], ['no-use-before-define'], ['agent-workflow/names-case', '@typescript-eslint/naming-convention'], [],
+  ],
+  [['@typescript-eslint/consistent-type-definitions'], []],
+];
+const CHECKER_IDS = [...IDS_UNIT.filter((id) => id !== INLINE_CONFIG), ...SECTION_IDS.flat(2)];
+const readBacktickedTokens = (text) => [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+const readCodeTemplate = (index) => readFileSync(CODE_TEMPLATES[index][1], 'utf8');
+const assertNoPlaceholders = (text) => {
+  for (const token of PLACEHOLDER_TOKENS) assert.ok(!text.includes(token), `no ${token}`);
+  assert.doesNotMatch(text, PLACEHOLDER_WORD, 'no <word> placeholder');
+  assert.doesNotMatch(text, PLACEHOLDER_MARKERS, 'no TODO, TBD or XXX');
+};
+const inspectCodeTemplate = async (text, { title, headings, headCount }) => {
+  const fields = parseFrontmatter(text);
+  assert.ok(fields !== null && FRONTMATTER_RE.test(text), 'frontmatter');
+  assert.deepEqual(Object.keys(fields).sort(), Object.keys(parseFrontmatter(templateText())).sort());
+  assert.deepEqual([fields.type, fields.owner], ['rules', 'kit']);
+  assert.match(fields.maxLines, /^[1-9][0-9]*$/);
+  assert.equal(titleOf(text), title);
+  const precedence = await precedenceLine();
+  assert.equal(afterTitle(text)[0], precedence);
+  const result = await readKitUnits(text);
+  assert.equal(result.ok, true, result.reason);
+  assert.deepEqual([result.units[0].label, result.units[0].text], ['K1', precedence]);
+  assert.deepEqual(result.headings.filter(({ level }) => level === 1).map(({ text }) => text), [title]);
+  const sections = result.headings.filter(({ level }) => level === 2);
+  assert.deepEqual(sections.map(({ text }) => text), headings.map((heading) => `## ${heading}`));
+  assert.equal(result.units.filter(({ line }) => line < sections[0].line).length, headCount);
+  assertNoPlaceholders(text);
+  assert.doesNotMatch(text, KIT_PATH, 'no kit path');
+  return { units: result.units, sections: sections.map((section, index) => result.units.filter(({ line }) => line > section.line && line < (sections[index + 1]?.line ?? Infinity))) };
+};
+
+describe('spec:project-rules/S1 THEMES holds the six themes in order and themePaths derives their four paths', () => {
+  it('THEMES is a frozen array of exactly the six frozen entries with their home, template and read-when', async () => {
     const THEMES = need(await load('./themes.mjs'), 'THEMES');
     assert.ok(Array.isArray(THEMES));
     assert.ok(Object.isFrozen(THEMES), 'THEMES is frozen');
@@ -77,9 +130,8 @@ describe('spec:project-rules/S1 THEMES holds the four themes in order and themeP
     assert.deepEqual(THEMES.map((entry) => ({ ...entry })), ENTRIES);
   });
 
-  it("each kit-homed template resolves to a regular file under the kit root, the engine-homed one under the engine's", async () => {
-    const THEMES = need(await load('./themes.mjs'), 'THEMES');
-    for (const { template, home } of THEMES) {
+  it("each kit-homed template resolves to a regular file under the kit root, the engine-homed one under the engine's", () => {
+    for (const { template, home } of ENTRIES) {
       const root = home === 'engine' ? ENGINE_ROOT : KIT_ROOT;
       assert.ok(!isAbsolute(template), 'the template path is relative to its home');
       const abs = fileURLToPath(new URL(template, root));
@@ -135,10 +187,7 @@ describe('spec:project-rules/S2 the bundled project-layout template opens with t
   });
 
   it('holds no placeholder', () => {
-    const text = templateText();
-    for (const token of ['{{', '}}', '${']) assert.ok(!text.includes(token), `no ${token}`);
-    assert.doesNotMatch(text, /<[A-Za-z][\w-]*>/, 'no <word> placeholder');
-    assert.doesNotMatch(text, /\b(TODO|TBD|XXX)\b/, 'no TODO, TBD or XXX');
+    assertNoPlaceholders(templateText());
   });
 
   it('states every layout prescription of the themes part, the spec section exactly its sentence', () => {
@@ -146,6 +195,9 @@ describe('spec:project-rules/S2 the bundled project-layout template opens with t
     const missing = PRESCRIPTIONS.filter((phrase) => !body.includes(phrase));
     assert.deepEqual(missing, [], 'every prescription phrase is present');
     assert.equal(sectionProse(templateText(), '## The spec mirrors the module'), "Specs live in docs/ai/specs. A spec's path mirrors its module's path, so the name of one gives the place of the other.");
+  });
+  it('the Old code section points to the code rules in its exact sentence', () => {
+    assert.equal(sectionProse(templateText(), '## Old code'), 'Old code keeps its place as a recorded exception. New and touched code follows these rules and the code rules.');
   });
 });
 
@@ -164,7 +216,7 @@ describe('spec:project-rules/S26 the communication and story-sessions kit templa
       assert.ok(body.length > 0, 'a body after the precedence line');
       assert.deepEqual(body.filter((line) => line.startsWith('#')), [], 'the section heading is dropped');
       assert.deepEqual(body.filter((line) => /§ ?[0-9]|\b[0-9]+\.[0-9]+\.\s/.test(line)), [], 'no number names a section of another file');
-      assert.deepEqual(body.filter((line) => /<kit>|\$\{CLAUDE_SKILL_DIR\}|agent-workflow-kit\/|references\//.test(line)), [], 'no kit path');
+      assert.deepEqual(body.filter((line) => KIT_PATH.test(line)), [], 'no kit path');
       bodyRule(body);
     });
   }
@@ -218,6 +270,104 @@ describe('spec:project-rules/S36 the lens template lives only in the engine', ()
     const source = await import('../engine-source.mjs');
     assert.equal(need(source, 'LENS_THEME_REL'), ENTRIES.find(({ name }) => name === 'lens').template);
     assert.deepEqual(['LENS_FRAGMENT_REL', 'LENS_PRIORS_REL'].filter((name) => name in source), []);
+  });
+});
+
+describe('spec:project-rules/S48 the core code rules template has its head and eight sections without checker ids', () => {
+  it('the core template has the frontmatter, title, precedence, head and exact rule counts, without ids, placeholders or kit paths', async () => {
+    const text = readCodeTemplate(0);
+    const { sections } = await inspectCodeTemplate(text, { title: '# Code rules', headings: CORE_HEADINGS, headCount: 2 });
+    assert.deepEqual(sections.map((units) => units.length), [4, 5, 3, 4, 3, 2, 3, 4]);
+    assert.deepEqual(CHECKER_IDS.filter((id) => text.includes(id)), []);
+  });
+});
+
+describe('spec:project-rules/S49 the JS and TS code rules template names its checker ids in order', () => {
+  it('the JS and TS template has the exact headings, head units and trailing ids per rule, without placeholders or kit paths', async () => {
+    const text = readCodeTemplate(1);
+    const { units, sections } = await inspectCodeTemplate(text, { title: '# Code rules: JS and TS', headings: JS_TS_HEADINGS, headCount: 5 });
+    assert.deepEqual(readBacktickedTokens(units[3].text).filter((token) => CHECKER_IDS.includes(token) || token === INLINE_CONFIG), IDS_UNIT);
+    assert.deepEqual(sections.map((section) => section.length), SECTION_IDS.map((ids) => ids.length));
+    for (const [index, section] of sections.entries()) {
+      for (const [ruleIndex, unit] of section.entries()) {
+        const expected = SECTION_IDS[index][ruleIndex];
+        assert.deepEqual(readBacktickedTokens(unit.text).filter((token) => CHECKER_IDS.includes(token)), expected, unit.label);
+        if (expected.length > 0) {
+          const trailing = unit.text.trim().match(/`[^`]+`(?:,\s*`[^`]+`)*\.?$/)?.[0] ?? '';
+          assert.deepEqual(readBacktickedTokens(trailing), expected, unit.label);
+        }
+      }
+    }
+  });
+});
+
+describe('spec:project-rules/S50 the code rules live once and the templates point to them', () => {
+  const PACKAGES = ['agent-workflow-kit', 'agent-workflow-memory'];
+  const RULES_TEMPLATES = PACKAGES.map((pkg) => `${pkg}/references/templates/agent_rules.md`);
+  const ENTRY_TEMPLATES = PACKAGES.map((pkg) => `${pkg}/references/templates/AGENTS.md`);
+  const ROW_TEMPLATES = [...ENTRY_TEMPLATES, `${PACKAGES[0]}/references/shared/deploy-tail.md`];
+  const ALL_TEMPLATES = [...RULES_TEMPLATES, ...ROW_TEMPLATES];
+  const EFFECTIVE_PATHS = CODE_THEME_NAMES.map((name) => `docs/ai/rules/effective/${name}.md`);
+  const CODE_HEADING = '### 2.2. Code rules';
+  const read = (path) => readFileSync(new URL(path, REPO_ROOT), 'utf8');
+  const namesBoth = (line) => EFFECTIVE_PATHS.every((path) => line.includes(path));
+
+  it('both agent_rules templates point to the two effective code rules in identical item 4 and section 2.2', () => {
+    const pointers = RULES_TEMPLATES.map((path) => {
+      const text = read(path);
+      const lines = text.split('\n');
+      const codeChange = lines.indexOf('**For every code change:**');
+      assert.ok(codeChange >= 0, path);
+      const item = lines.slice(codeChange + 1, lines.indexOf('', codeChange)).find((line) => line.startsWith('4. ')) ?? '';
+      assert.match(item, /§2\.2/);
+      assert.match(item, /code rules/i);
+      assert.ok(!item.includes('functional style, named exports, full variable names'), item);
+      assert.equal(lines.filter((line) => line === CODE_HEADING).length, 1, path);
+      const start = lines.indexOf(CODE_HEADING);
+      const next = lines.findIndex((line, index) => index > start && line.startsWith('### '));
+      assert.equal(lines[next], '### 2.3. Quality Gates');
+      const section = lines.slice(start, next).join('\n');
+      assert.ok(namesBoth(section), section);
+      assert.ok(section.includes('where the kit is installed'), section);
+      assert.doesNotMatch(text, /^#+ .*\b(?:Clean Code|Strict Compliance)\b/m);
+      return [item, text.slice(text.indexOf(CODE_HEADING)).split('\n---')[0]];
+    });
+    assert.deepEqual(pointers[0], pointers[1]);
+  });
+
+  it('each AGENTS template and the deploy tail has exactly one code rules row with the lint check and review enforcement', () => {
+    for (const path of ROW_TEMPLATES) {
+      const rows = read(path).split('\n').filter((line) => line.startsWith('|') && namesBoth(line));
+      assert.equal(rows.length, 1, path);
+      assert.ok(rows[0].endsWith("| Linter (the kit's lint check) / review |"), rows[0]);
+    }
+    for (const path of ENTRY_TEMPLATES) {
+      const row = read(path).split('\n').find((line) => line.startsWith('|') && namesBoth(line)) ?? '';
+      assert.ok(row.includes(', where the kit is installed |'), row);
+    }
+  });
+
+  it('none of the five templates contains an old code-quality bullet or retired row, and neither memory template names a sibling package or command', () => {
+    const retired = [
+      '**No magic literals**', '**DRY**', '**Minimal comments', 'Only `const` (no `let`)', 'Components as arrow functions', 'Functions start with a verb',
+      '| No `export default` (named exports only) |', '| No `any` / no unsafe casts |', '| Functional style (no mutation in app code) |', '| No single-letter variables |',
+    ];
+    for (const path of [RULES_TEMPLATES[1], ENTRY_TEMPLATES[1]]) assert.doesNotMatch(read(path), /agent-workflow-kit|@sabaiway\//, path);
+    for (const path of ALL_TEMPLATES) {
+      const text = read(path);
+      assert.deepEqual(retired.filter((phrase) => text.includes(phrase)), [], path);
+    }
+  });
+
+  it('none of the five templates repeats a rule unit of either code template except the precedence line', async () => {
+    for (const [, url] of CODE_TEMPLATES) {
+      const result = await readKitUnits(readFileSync(url, 'utf8'));
+      assert.equal(result.ok, true, result.reason);
+      for (const path of ALL_TEMPLATES) {
+        const text = read(path);
+        assert.deepEqual(result.units.slice(1).filter((unit) => text.includes(unit.text)), [], path);
+      }
+    }
   });
 });
 

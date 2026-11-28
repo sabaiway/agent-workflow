@@ -410,7 +410,7 @@ describe('recommendations contract — the full-flow-profile capability (spec:ga
     const declarations = [...UPGRADE_DOC.matchAll(/^<!-- opt-in-capability: ([a-z-]+) -->$/gmu)].map((match) => match[1]);
     assert.deepEqual(declarations, ['family-freshness', 'spec-adoption', 'full-flow-profile']);
     const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '');
-    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [41259, '7b34fa54ecfc15b199679304f63ffe87b08a9ba4a24d2c07dd429cc9d8219c00'], 'the bytes after CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED story S1 (the project-rules paragraph names the unproved-merge rerun and the what-changed list)');
+    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [42085, '0de6a6bbe4de1ca5a63e0b5eaaf2f58bb6d0dda569363d283c3aa466960a9755'], 'the bytes after CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED story S2 (the old code rules paragraph follows the project-rules paragraph)');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {
     assert.deepEqual(OPT_IN_CAPABILITIES.filter(({ id }) => id === 'full-flow-profile'), [{ id: 'full-flow-profile', mode: 'upgrade', advisorKey: 'profile-gap' }]);

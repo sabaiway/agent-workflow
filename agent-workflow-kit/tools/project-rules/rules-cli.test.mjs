@@ -8,8 +8,8 @@ import { basename, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  EFFECTIVE, KIT, KIT_TEXT, LOCAL, LOCAL_TEXT, MERGED_FATES, MERGED_TEXT, ONE_THEME, RECORD, THEME_NAMES, UPGRADE,
-  copyProject, entryOf, legacyOf, load, makeProject, mergedProject, need, recordText, removeProject, sha, snapshot,
+  EFFECTIVE, KIT, KIT_ROOT, KIT_TEXT, LOCAL, LOCAL_TEXT, MERGED_FATES, MERGED_TEXT, ONE_THEME, RECORD, THEME_NAMES, UNKNOWN_THEMES, UPGRADE,
+  addUnknownThemes, copyProject, entryOf, legacyOf, load, makeProject, mergedProject, need, readKitUnits, recordText, removeProject, sha, snapshot,
 } from './rules-harness.test.mjs';
 
 const CLI = fileURLToPath(new URL('./rules-cli.mjs', import.meta.url));
@@ -293,4 +293,106 @@ describe('spec:project-rules/S46 record prints the proof refusal or what changed
       schema: 2, themes: { ...others, 'project-layout': entryOf({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: MERGED_TEXT, fates: MERGED_FATES }) },
     });
   });
+});
+
+describe('spec:project-rules/S51 a whole kit theme dropped by one local rule records', () => {
+  const roots = [];
+  after(() => roots.forEach(removeProject));
+
+  it('records every kit rule except the precedence line as replaced by one local rule, with the full heading skeleton unchanged', async () => {
+    const theme = 'code-rules';
+    const kit = readFileSync(join(KIT_ROOT, 'references', 'rules', `${theme}.md`), 'utf8');
+    const { units, headings, ok, reason } = await readKitUnits(kit);
+    assert.equal(ok, true, reason);
+    const registry = await load('./themes.mjs');
+    const paths = need(registry, 'themePaths')(theme);
+    const precedence = need(registry, 'PRECEDENCE_LINE');
+    const frontmatter = kit.match(/^---\n[\s\S]*?\n---/)?.[0];
+    assert.ok(frontmatter);
+    const title = headings.find(({ level }) => level === 1).text;
+    const sentence = 'The kit code rules do not apply to this project.';
+    const local = ['---\ntype: rules\n---', title, sentence].join('\n\n') + '\n';
+    const effective = [frontmatter, title, precedence, sentence, ...headings.filter(({ level }) => level === 2).map(({ text }) => text)].join('\n\n') + '\n';
+    const labels = units.slice(1).map(({ label }) => label);
+    const fates = labels.map((label) => `${label} replaced-by L1`);
+    const root = makeProject({ [paths.kit]: kit, [paths.local]: local, [paths.effective]: effective });
+    roots.push(root);
+    const main = await loadMain();
+    const out = main(['--record', '--theme', theme, '--kit', sha(kit), '--local', sha(local), '--effective', sha(effective), '--cwd', root, ...fates.flatMap((fate) => ['--fate', fate])]);
+    assert.equal(out.code, 0, out.stderr);
+    assert.equal(out.stderr, '');
+    const lines = out.stdout.replace(/\n$/, '').split('\n');
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], `project-rules: recorded ${theme} in ${RECORD}`);
+    for (const label of [...labels, 'L1']) assert.match(lines[1], new RegExp(`\\b${label}\\b`));
+    assert.deepEqual(JSON.parse(readFileSync(join(root, RECORD), 'utf8')).themes[theme], entryOf({ kit, local, effective, fates }));
+    assert.equal(readFileSync(join(root, paths.effective), 'utf8'), effective);
+  });
+});
+
+describe('spec:project-rules/S52 entries of two unknown themes are named apart and carried', () => {
+  const roots = [];
+  after(() => roots.forEach(removeProject));
+  const makeFixture = (build) => {
+    const root = build();
+    roots.push(root);
+    return root;
+  };
+  const UNKNOWN_NOTE = 'unknown to this kit';
+  const check = (main, root) => main(['--check'], { cwd: root, deps: ONE });
+  const readLines = (out) => out.stdout.replace(/\n$/, '').split('\n');
+  const assertCarried = (root, kit) => {
+    const { schema, themes } = JSON.parse(readFileSync(join(root, RECORD), 'utf8'));
+    assert.equal(schema, 2);
+    assert.deepEqual(themes, { ...UNKNOWN_THEMES, [ONE_THEME[0].name]: entryOf({ kit, effective: kit }) });
+  };
+
+  for (const [name, build, code] of [['current', copyProject, 0], ['drift', driftProject, 1]]) {
+    it(`checkRules keeps exactly the same registry verdict with two unknown themes when ${name}`, async () => {
+      const checkRules = need(await load('./rules-check.mjs'), 'checkRules');
+      const root = makeFixture(build);
+      const before = [...checkRules(root, ONE)];
+      assert.equal(before.length, 1);
+      assert.equal(before[0].verdict, name);
+      addUnknownThemes(root);
+      assert.deepEqual([...checkRules(root, ONE)], before);
+    });
+
+    it(`--check keeps the exit and registry lines and names both unknown themes apart when ${name}`, async () => {
+      const main = await loadMain();
+      const root = makeFixture(build);
+      const before = check(main, root);
+      assert.equal(before.code, code);
+      addUnknownThemes(root);
+      const out = check(main, root);
+      assert.equal(out.code, code, out.stdout);
+      assert.equal(out.stderr, '');
+      const lines = readLines(out);
+      assert.deepEqual(lines.filter((line) => !line.includes(UNKNOWN_NOTE)), readLines(before));
+      const unknown = lines.filter((line) => line.includes(UNKNOWN_NOTE));
+      const names = Object.keys(UNKNOWN_THEMES);
+      assert.deepEqual(unknown.map((line) => names.filter((name) => line.match(/[\w-]+/g)?.includes(name))).sort(), names.sort().map((name) => [name]));
+    });
+  }
+
+  for (const schema of [1, 2]) {
+    it(`--record carries both unknown entries unchanged from schema ${schema}`, async () => {
+      const main = await loadMain();
+      const root = makeFixture(() => makeProject({ [KIT]: KIT_TEXT, [EFFECTIVE]: KIT_TEXT, [RECORD]: recordText(UNKNOWN_THEMES, schema) }));
+      const out = main(['--record', ...FOUR, '--cwd', root], { deps: ONE });
+      assert.equal(out.code, 0, out.stderr);
+      assertCarried(root, KIT_TEXT);
+    });
+
+    it(`ensureRules seeds the registry theme and carries both unknown entries unchanged from schema ${schema}`, async () => {
+      const ensureRules = need(await load('./index.mjs'), 'ensureRules');
+      const root = makeFixture(() => makeProject({ [RECORD]: recordText(UNKNOWN_THEMES, schema) }));
+      const result = ensureRules({ cwd: root, kitRoot: KIT_ROOT, deps: ONE });
+      assert.equal(result.token, 'seeded', result.lines.join('\n'));
+      const kit = readFileSync(join(KIT_ROOT, ONE_THEME[0].template), 'utf8');
+      assert.equal(readFileSync(join(root, KIT), 'utf8'), kit);
+      assert.equal(readFileSync(join(root, EFFECTIVE), 'utf8'), kit);
+      assertCarried(root, kit);
+    });
+  }
 });

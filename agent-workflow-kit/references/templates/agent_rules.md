@@ -29,7 +29,7 @@ Read in order, then confirm before starting:
 1. Grep for similar implementations — reuse existing patterns.
 2. Check the design-system layer for an existing component; if missing, add it there FIRST, then use it.
 3. Verify changes align with the governing spec(s) and `docs/ai/pages/<page>.md`; a new feature gets a `draft` spec (the skill's `SPEC_TEMPLATE.md`), a new page a full page spec.
-4. Follow §2 (Self-Review): functional style, named exports, full variable names, no magic literals.
+4. Follow §2 (Self-Review) and the code rules §2.2 points to.
 5. Write/update tests FIRST (TDD): unit for pure functions, E2E for user flows.
 6. Run quality checks: lint, type-check, tests.
 
@@ -50,17 +50,10 @@ Before proposing changes or committing, review against:
 ### 2.1. Real-World Context
 - Respects the user's locale (translations, decimal separators, encodings/BOM for non-ASCII exports).
 
-### 2.2. Clean Code
-- **No magic literals** — extract string/numeric constants to named consts at module level.
-- **DRY** — no duplicated logic.
-- **Minimal comments (a BASELINE this project may tighten)** — if this project sets a stricter rule (e.g. comments forbidden entirely), that stricter rule ALWAYS wins; this is only a floor. Otherwise comment only where vitally necessary (a non-obvious invariant, a fail-closed rationale, a subtle edge). Make the code self-explaining first — clear variable/function names and compact-but-unambiguous test descriptions replace most comments; never restate what the code already says.
+### 2.2. Code rules
+- The code rules live in `docs/ai/rules/effective/code-rules.md` (every language) and `docs/ai/rules/effective/code-rules-js-ts.md` (JS and TS files), where the kit is installed; read both before any code change. A rule of your own goes in its theme's file under `docs/ai/rules/local/`.
 
-### 2.3. Strict Compliance
-- Only `const` (no `let`); no classes — pure functions, closures, modules.
-- Components as arrow functions; no unsafe `any` / casts.
-- Functions start with a verb (`computeTotal`, `getList`).
-
-### 2.4. Quality Gates
+### 2.3. Quality Gates
 - Always run type-checker, linter, and all tests before committing.
 
 ---

@@ -4,6 +4,7 @@
 
 import { resolve } from 'node:path';
 import { isDirectRun } from '../direct-run.mjs';
+import { escapeForDisplay } from '../repo-lex.mjs';
 import { checkRules, FATE_FORMS } from './rules-check.mjs';
 import { writeRecord } from './rules-record.mjs';
 
@@ -13,7 +14,7 @@ Usage:
   node rules-cli.mjs --check [--cwd <project>]
   node rules-cli.mjs --record --theme <name> --kit <sha256> --local <sha256|absent> --effective <sha256> [--fate <text>]... [--cwd <project>]
 
---check   one line per theme: current, absent, drift or record; writes nothing.
+--check   one line per theme: current, absent, drift or record; names unknown themes apart; writes nothing.
 --record  the merging agent's call: records the digests of the inputs it read and of the file it wrote.
 --fate    one fate per value, repeatable: ${FATE_FORMS}.
 
@@ -69,7 +70,8 @@ export const main = (argv, ctx = {}) => {
   if (parsed.mode === '--check') {
     const verdicts = checkRules(root, deps);
     const stops = verdicts.filter(({ verdict }) => verdict !== 'current' && verdict !== 'absent');
-    return { code: stops.length === 0 ? 0 : 1, stdout: lines(verdicts.map(({ line }) => line)), stderr: '' };
+    const unknown = verdicts.unknown.map((theme) => `${escapeForDisplay(theme)}: unknown to this kit — ignored`);
+    return { code: stops.length === 0 ? 0 : 1, stdout: lines([...verdicts.map(({ line }) => line), ...unknown]), stderr: '' };
   }
   const { '--theme': theme, '--kit': kit, '--local': local, '--effective': effective } = parsed.options;
   const result = writeRecord(root, theme, { kit, local, effective, fates: parsed.options[FATE_OPTION] ?? [] }, deps);

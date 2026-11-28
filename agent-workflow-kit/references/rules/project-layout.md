@@ -40,4 +40,4 @@ Specs live in docs/ai/specs. A spec's path mirrors its module's path, so the nam
 
 ## Old code
 
-Old code keeps its place as a recorded exception. New and touched code follows these rules.
+Old code keeps its place as a recorded exception. New and touched code follows these rules and the code rules.

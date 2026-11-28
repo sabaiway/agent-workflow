@@ -11,8 +11,8 @@ import { parseFrontmatter } from '../../references/scripts/docs-size/index.mjs';
 import { tokenizeMarkdown } from '../../references/scripts/shared/index.mjs';
 import { readFileBytesNoFollow } from '../fs-read-nofollow.mjs';
 import {
-  EFFECTIVE, KIT, KIT_TEXT, LOCAL, LOCAL_TEXT, MERGED_FATES, MERGED_TEXT, ONE_THEME, RECORD, UPGRADE,
-  copyProject, entryOf, legacyOf, load, makeProject, mergedProject, need, recordText, removeProject, sha, snapshot,
+  EFFECTIVE, KIT, KIT_TEXT, LOCAL, LOCAL_TEXT, MERGED_FATES, MERGED_TEXT, ONE_THEME, RECORD, UNKNOWN_THEMES, UPGRADE,
+  addUnknownThemes, copyProject, entryOf, legacyOf, load, makeProject, mergedProject, need, recordText, removeProject, sha, snapshot,
 } from './rules-harness.test.mjs';
 
 const THEME = 'project-layout';
@@ -127,7 +127,7 @@ const RECORD_TREES = [
   })],
 ];
 
-describe('spec:project-rules/S5 parseRecord reads only the closed schema 1 and 2 records', () => {
+describe('spec:project-rules/S5 an unknown theme entry is skipped and a malformed known one is unreadable', () => {
   const proved = entryOf({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: MERGED_TEXT, fates: MERGED_FATES });
   const entry = legacyOf(proved);
   const noLocal = { kit: entry.kit, effective: entry.effective };
@@ -150,7 +150,6 @@ describe('spec:project-rules/S5 parseRecord reads only the closed schema 1 and 2
     ['a missing themes key', JSON.stringify({ schema: 1 })],
     ['an entry with an unknown key', JSON.stringify({ schema: 1, themes: { [THEME]: { ...entry, extra: 'x' } } })],
     ['an entry missing local', JSON.stringify({ schema: 1, themes: { [THEME]: noLocal } })],
-    ['a theme outside the registry', JSON.stringify({ schema: 1, themes: { 'other-theme': entry } })],
     ['non-JSON text', 'schema: 1\nthemes: {}\n'],
     ['a kit digest wrapped in an array', JSON.stringify({ schema: 1, themes: { [THEME]: { ...entry, kit: [entry.kit] } } })],
     ['a local digest wrapped in an array', JSON.stringify({ schema: 1, themes: { [THEME]: { ...entry, local: [entry.local] } } })],
@@ -183,6 +182,24 @@ describe('spec:project-rules/S5 parseRecord reads only the closed schema 1 and 2
     await withTree(copyProject, (root) => {
       put(root, RECORD, recordText({ [THEME]: entryOf({ kit: KIT_TEXT, effective: KIT_TEXT }) }, 3));
       assertRecord(only(checkRules(root)), 'unreadable-record');
+    });
+  });
+  for (const [schema, known] of [[2, proved], [1, entry]]) {
+    it(`skips both unknown themes under schema ${schema} but rejects a known entry with an unknown key`, async () => {
+      const parseRecord = await parseFn();
+      const malformed = parseRecord(recordText({ ...UNKNOWN_THEMES, [THEME]: { ...known, extra: true } }, schema));
+      assert.equal(malformed.ok, false);
+      assert.equal(typeof malformed.reason, 'string');
+      const result = parseRecord(recordText({ ...UNKNOWN_THEMES, [THEME]: known }, schema));
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.record.themes[THEME], known);
+    });
+  }
+  it('makes checkRules answer current for a recorded copy beside both unknown themes', async () => {
+    const checkRules = await checkFn();
+    await withTree(copyProject, (root) => {
+      addUnknownThemes(root);
+      assert.equal(only(checkRules(root)).verdict, 'current');
     });
   });
 });

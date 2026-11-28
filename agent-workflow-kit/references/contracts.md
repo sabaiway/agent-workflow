@@ -124,8 +124,9 @@ user's own file. A customization goes into one of nine channels instead:
   no review roster names; a lens of your own in a review slot keeps a stem of its own.
 - **A hook of your own** goes in `.claude/hooks/<name>.local.mjs`, which you wire.
 - **Your own agent rules** go in the whole of `docs/ai/agent_rules.md`, the project's own rules file: the kit lays
-  it only where it is absent, and apart from the one-time `5.0.0` step, which removes the kit's old sections from it,
-  never reads or writes it.
+  it only where it is absent, and its code, apart from the one-time `5.0.0` step, which removes the kit's old sections
+  from it, never reads or writes it; the agent moves a code rule out of its old code-quality sections into its theme's
+  local rules file, or removes it from them, only on the user's answer on the upgrade.
 - **Your own text in the entry file `AGENTS.md`**: text of your own goes outside the two workflow:kit comment
   lines; a change to a kit rule goes in its theme's file under docs/ai/rules/local/.
 
@@ -133,4 +134,4 @@ No path segment of a file the kit bundles and places as its own has a dot-separa
 `local`; a path of that form is the user's, and no kit tool writes one on its own. Outside that rule:
 `.claude/settings.local.json`, the host's local settings file, into which the kit only merges keys on
 a consented item (the `--worktrees` grant), and `docs/ai/rules/local/<theme>.md`, which the agent
-writes only on the user's own request.
+writes only on the user's own request or on the user's answer to a move the upgrade shows.

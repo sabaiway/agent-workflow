@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { THEME_NAMES } from './rules-harness.test.mjs';
 
 const KIT_ROOT = new URL('../../', import.meta.url);
 
@@ -23,6 +24,25 @@ describe('spec:project-rules/S31 the rules mode doc changes the local file on a 
       '\n<!-- opt-in-capability: none — ',
       '\nRequires: ${CLAUDE_SKILL_DIR}/references/shared/command-shapes.md\n',
     ], 'the mode doc head');
+  });
+
+  it('the opening names the three files per theme and the consent for a local change', () => {
+    assertPhrases(findLine(readRules(), '**The one place the user changes the project rules.**'), [
+      "Each theme the kit block's rules table lists has three files under `docs/ai/rules/`",
+      "on the user's request and yes, or on the user's answer on the upgrade",
+    ], 'the opening paragraph');
+  });
+
+  it('names no registry theme except lens in an engine-homed paragraph', () => {
+    const text = readRules();
+    assert.deepEqual([...THEME_NAMES.filter((name) => name !== 'lens'), 'project layout', 'story sessions'].filter((name) => text.toLowerCase().includes(name)), []);
+    for (const paragraph of text.split(/\n\s*\n/).filter((part) => /\blens\b/i.test(part))) assert.ok(paragraph.includes('engine-homed'), paragraph);
+  });
+
+  it('drops a whole kit theme by one local sentence with fates except for the precedence line', () => {
+    const lines = readRules().split('\n').filter((line) => line.includes('whole kit theme'));
+    assert.equal(lines.length, 1);
+    assertPhrases(lines[0], ['one local sentence', 'replaced-by', 'precedence line', 'what-changed list'], 'the whole-theme drop');
   });
 
   it('starts with the ensure run --only rules and says the effective file is built, never written by hand', () => {
@@ -64,7 +84,7 @@ describe('spec:project-rules/S31 the rules mode doc changes the local file on a 
   it('ends with the --only index run and the --check run answering current, and states what it never does', () => {
     assertPhrases(readRules(), [
       'Run `node ${CLAUDE_SKILL_DIR}/tools/ensure-configs.mjs --reconcile --only index --cwd <project>`, then `node ${CLAUDE_SKILL_DIR}/tools/project-rules/rules-cli.mjs --check --cwd <project>`, which answers `current` for every theme',
-      "It never writes the effective file except with the merge a `pending` line states, never changes the kit file's text, and never writes a local file without the user's request.",
+      "It never writes the effective file except with the merge a `pending` line states, never changes the kit file's text, and never writes a local file without the user's request or, on the upgrade, the user's answer.",
     ], 'the closing checks and the never sentence');
   });
 });
@@ -96,6 +116,30 @@ describe('spec:project-rules/S34 the rules mode routes a number to the size chec
 const PROJECT_RULES_PARAGRAPH = "**What the project-rules ensure does.** Each theme's kit file `docs/ai/rules/<theme>.md` is seeded, refreshed from a body a release shipped, and any other body replaced by the template with no question and no copy kept, its line naming the local rules file `docs/ai/rules/local/<theme>.md` for a rule meant to last; with no local file its effective copy and record are rebuilt. With a local file it writes neither: `pending` prints the merge to do and its record command — do the merge and run that command; on an `unproved-merge` refusal, fix the merge or its fates and run it again, until it records or refuses exactly as the run before; show the user the what-changed list it prints.";
 const RULES_TOKEN_ARM = '; rules → `seeded` / `refreshed` / `regenerated` / `pending` / `already-current`; index → ';
 const WRITTEN_OVER = 'written over by the next upgrade with no question and no copy kept';
+
+describe('spec:project-rules/S53 old code rules are settled on the upgrade by the user per rule', () => {
+  const RULES_FILE = 'docs/ai/agent_rules.md';
+  it('the paragraph after the project-rules paragraph shows and settles old code rules', () => {
+    const lines = readUpgrade().split('\n').map((line) => line.trim());
+    const index = lines.indexOf(PROJECT_RULES_PARAGRAPH);
+    assert.ok(index >= 0, 'the project-rules paragraph is found');
+    assertPhrases(lines.slice(index + 1).find(Boolean) ?? '', [
+      RULES_FILE, 'Clean Code', 'Strict Compliance', 'differs by meaning from the effective code rules',
+      'beside the effective rule it differs from', 'whoever wrote it', 'per rule', 'change route', 'take the effective rule',
+      'says what an effective rule says', 'holds word for word', 'answers `current`', 'merge is recorded', 'goes with its heading',
+      'item 4', 'keeps only `Follow §2 (Self-Review).`',
+    ], 'the upgrade move paragraph');
+  });
+
+  it('the change route names the local file and removes the old rule only after the merge is recorded', () => {
+    const lines = readRules().split('\n').filter((line) => line.includes('kept on the upgrade'));
+    assert.equal(lines.length, 1);
+    assertPhrases(lines[0], [
+      'the local file of the theme whose effective file holds the rule it differs from', 'none speaks to',
+      'whose files it governs', RULES_FILE, 'only once the record command has recorded its merge',
+    ], 'the change route move sentence');
+  });
+});
 
 describe('spec:project-rules/S32 upgrade.md states the project-rules words, contracts.md names the kit rules files as written over, the entry-block row and paragraph name one row per theme, and no report names a Memory Map row', () => {
   it('the project-rules paragraph is exactly the words rules-ensure states, and the rules token arm names no customized-preserved', () => {

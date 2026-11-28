@@ -280,8 +280,9 @@ export const parseRecord = (text, themes = THEMES) => {
   if (![LEGACY_SCHEMA, RECORD_SCHEMA].includes(record.schema)) return bad(`schema ${JSON.stringify(record.schema)} is neither 1 nor 2`);
   if (!isObject(record.themes)) return bad('themes is not an object');
   const names = new Set(themes.map((theme) => theme.name));
+  const unknown = Object.keys(record.themes).filter((name) => !names.has(name));
   for (const [name, entry] of Object.entries(record.themes)) {
-    if (!names.has(name)) return bad(`theme ${name} is not in the registry`);
+    if (!names.has(name)) continue;
     if (!isObject(entry)) return bad(`the entry of ${name} is not an object`);
     const proved = record.schema === RECORD_SCHEMA && sameKeys(entry, [...ROLES, 'fates']);
     if (!proved && !sameKeys(entry, ROLES)) return bad(`the entry of ${name} has unknown or missing keys`);
@@ -290,15 +291,15 @@ export const parseRecord = (text, themes = THEMES) => {
     if (proved && (!Array.isArray(entry.fates) || !entry.fates.every(isFate)
       || (entry.local === 'absent' && entry.fates.length !== 0))) return bad(`the fates of ${name} are unreadable`);
   }
-  return { ok: true, record };
+  return { ok: true, record, unknown };
 };
 
 // readRecord(outcome, themes) → { ok: true, themes } | { ok: false, reason }: an absent record holds no entry.
 export const readRecord = (outcome, themes = THEMES) => {
-  if (outcome.outcome === 'absent') return { ok: true, themes: {} };
+  if (outcome.outcome === 'absent') return { ok: true, themes: {}, unknown: [] };
   if (outcome.outcome !== 'ok') return { ok: false, reason: 'it is not a regular file this check can read' };
   const parsed = parseRecord(outcome.bytes.toString('utf8'), themes);
-  return parsed.ok ? { ok: true, schema: parsed.record.schema, themes: parsed.record.themes } : parsed;
+  return parsed.ok ? { ok: true, schema: parsed.record.schema, themes: parsed.record.themes, unknown: parsed.unknown } : parsed;
 };
 
 const recordVerdict = (theme, state, detail) =>
@@ -349,9 +350,10 @@ const judgeTheme = ({ name: theme, home }, paths, files, record) => {
 export const checkRules = (root, deps = {}) => {
   const themes = deps.themes ?? THEMES;
   const record = readRecord(readUnder(root, RECORD_PATH, deps), themes);
-  return themes.map((theme) => {
+  const verdicts = themes.map((theme) => {
     const paths = themePaths(theme.name);
     const files = Object.fromEntries(ROLES.map((role) => [role, readUnder(root, paths[role], deps)]));
     return judgeTheme(theme, paths, files, record);
   });
+  return Object.defineProperty(verdicts, 'unknown', { value: record.unknown ?? [] });
 };

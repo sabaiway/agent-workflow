@@ -3,6 +3,15 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **RULES-GATE-NAMES-THE-INSTALLED-HOME-TWICE** — invariant: a location lives once, in its one definition. Origin:
+  this repository's `project-rules` gate in `docs/ai/gates.json` and the commit hook's rules line in
+  `.git/hooks/pre-commit` both type the installed kit's home `/home/user/.claude/skills/agent-workflow-kit` (story S2
+  of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED moved the gate there, so the gate and the hook judge the deployed
+  rules with the deployed kit while a story adds a theme the installed kit does not yet know). Direction: the gate
+  takes the installed home from the one place the hook installer reads it, or returns to the repository's own tool
+  once S4 ships the code themes and this host upgrades. Residual: none live; a move of the installed home breaks both
+  lines at once, loudly, and the installer rewrites the hook line.
+
 - **APPEND-APPROVAL-ACCEPTS-A-START-GROUND-WITH-NO-STORIES** — invariant: an approval entry is appended only with
   its whole start ground. Origin: `agent-workflow-kit/tools/plan-approval/record.mjs` `appendApproval`'s usage guard
   checks `start.own` and `start.otherPlans` for an approval entry but not `start.stories`, and `checkStoryStart`
@@ -1378,11 +1387,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   agent variants and exits 3 as for a masked settings file. Proof: a check cell over that mask. Residual, not live:
   predates S15 and sits inside the unmeasured single-file binds of init-project's stated limits. Raised by the S15 spec
   review (lens, round 2).
-- **RULES-RECORD-REPLACE-DROPS-A-NEWER-KITS-ENTRIES** — invariant: an older kit never deletes a newer kit's record
-  entries. Origin: the record writer replaces an unreadable record (project-rules revision 2), and `parseRecord` reads
-  a theme outside the registry as unreadable (`agent-workflow-kit/tools/project-rules/rules-check.mjs:57`), so an
-  older kit's upgrade would replace a record holding a theme only a newer kit knows; one theme exists today. Narrow
-  fix: replace as absent only for the other parse failures, keeping such entries. Raised by the S2 spec review (lens).
 - **PROJECT-RULES-DOOR-DRAGS-THE-WRITER-GRAPH** — invariant: a read-only consumer of the project-rules registry or
   check imports no writer. Origin: `agent-workflow-kit/tools/project-rules/index.mjs` re-exports `ensureRules` beside
   `THEMES` and `checkRules` (project-rules revision 2), so a read-only tool importing the door would breach

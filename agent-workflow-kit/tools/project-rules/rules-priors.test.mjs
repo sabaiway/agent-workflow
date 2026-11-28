@@ -26,6 +26,7 @@ const SHIPPED_BODIES = Object.freeze({
     'b79f19a9e0583f1e0619ee6aca06feb2c359b9655f1d260e87d8d5647bd1de19',
     'ec4ef10c05ba365e73df96d175042314ea120f3fe1c946fdd94d3d1237de8be9',
     'c5c814d61842358e97fdc4961fde74a208e37a1c91fa18a86e27661e7e91524a',
+    '03c80dbc201a2825378d1c25834c45c94f78a43febaaea1020e45e7c7d91c780',
   ]),
   communication: Object.freeze([
     'ce0ebcab194b21fedd96c389daefb92be3cf2b5fe15f3c40b0485c32a2575e1f',
@@ -46,6 +47,7 @@ const EXPECTED_PRIORS = [
   { theme: 'communication', release: '20.0.0', sha256: SHIPPED_BODIES.communication[0] },
   { theme: LENS, release: LENS_RELEASE, sha256: SHIPPED_BODIES[LENS][0] },
   { theme: STORY_SESSIONS, release: '20.0.0', sha256: SHIPPED_BODIES[STORY_SESSIONS][0] },
+  { theme: THEME, release: '20.0.0', sha256: SHIPPED_BODIES[THEME][2] },
 ];
 const OUTGOING_HEADINGS = { communication: '### 2.5. Communication (user-facing messages)', 'story-sessions': '### 2.7. Story sessions' };
 const FIVE_SESSIONS = 'runs as five sessions';
@@ -79,8 +81,8 @@ const ensureOver = async (files) => {
 };
 const replacedLine = (theme) => `${kitPath(theme)}: differs from every body this kit knows it shipped — replaced by the bundled template; a rule meant to last goes in docs/ai/rules/local/${theme}.md, where it wins`;
 
-describe('spec:project-rules/S24 RULES_PRIORS is a frozen catalog of exactly five entries including story-sessions 20.0.0 and isKnownPrior answers per theme over the given catalog', () => {
-  it('RULES_PRIORS is a frozen list of exactly five entries in order: project-layout 14.37.0, project-layout 19.4.0, communication 20.0.0, lens 20.0.0 and story-sessions 20.0.0', async () => {
+describe('spec:project-rules/S24 RULES_PRIORS is a frozen catalog of exactly six entries including project-layout 20.0.0 and isKnownPrior answers per theme over the given catalog', () => {
+  it('RULES_PRIORS is a frozen list of exactly six entries in order: project-layout 14.37.0, project-layout 19.4.0, communication 20.0.0, lens 20.0.0, story-sessions 20.0.0 and project-layout 20.0.0', async () => {
     const RULES_PRIORS = need(await priorsOf(), 'RULES_PRIORS');
     assert.ok(Array.isArray(RULES_PRIORS), 'RULES_PRIORS is a list');
     assert.ok(Object.isFrozen(RULES_PRIORS), 'RULES_PRIORS is frozen');

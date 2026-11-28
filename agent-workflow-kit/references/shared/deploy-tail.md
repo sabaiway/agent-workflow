@@ -47,10 +47,7 @@ Deploy these into `AGENTS.md`; remove rows that don't apply to the stack.
 
 | Rule | Enforcement |
 |------|-------------|
-| No `export default` (named exports only) | Linter |
-| No `any` / no unsafe casts | Linter / type-checker |
-| Functional style (no mutation in app code) | Linter |
-| No single-letter variables | Code review |
+| Code follows `docs/ai/rules/effective/code-rules.md` and `docs/ai/rules/effective/code-rules-js-ts.md` | Linter (the kit's lint check) / review |
 | Interactive elements semantic (button/link, not div+onClick) | Linter / a11y |
 | No hardcoded colors — design tokens only | Code review |
 | No business logic in components → hooks/services | Architecture review |

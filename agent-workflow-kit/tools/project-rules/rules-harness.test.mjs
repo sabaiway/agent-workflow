@@ -24,7 +24,8 @@ export const MERGED_TEXT = '---\ntype: rules\nmaxLines: 80\n---\n\n# Project lay
 export const ONE_THEME = Object.freeze([Object.freeze({
   name: 'project-layout', home: 'kit', template: 'references/rules/project-layout.md', readWhen: '**Start of every session**',
 })]);
-export const THEME_NAMES = Object.freeze(['project-layout', 'communication', 'story-sessions', 'lens']);
+export const THEME_NAMES = Object.freeze(['project-layout', 'communication', 'story-sessions', 'lens', 'code-rules', 'code-rules-js-ts']);
+export const UNKNOWN_THEMES = Object.freeze({ 'newer-theme': { kit: 'not-a-digest', extra: [1, { deep: true }] }, 'another-newer-theme': 'a value of its own' });
 export const KIT_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 export const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -98,4 +99,12 @@ export const load = (file) => import(new URL(file, import.meta.url)).catch((err)
 export const need = (mod, name) => {
   if (!(name in mod)) throw new Error(`${name} is absent: the plan adds it`);
   return mod[name];
+};
+
+export const readKitUnits = async (text) => need(await load('./rules-check.mjs'), 'readRuleUnits')(text, 'K');
+
+export const addUnknownThemes = (root) => {
+  const path = join(root, RECORD);
+  const { schema, themes } = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, recordText({ ...UNKNOWN_THEMES, ...themes }, schema));
 };

@@ -59,9 +59,7 @@ Start-of-session, during-work, and task-completion procedures live in [`docs/ai/
 
 | Rule | Enforcement |
 |------|-------------|
-| No `export default` (named exports only) | Linter |
-| No `any` / no unsafe casts | Linter / type-checker |
-| Functional style (no mutation in app code) | Linter |
+| Code follows `docs/ai/rules/effective/code-rules.md` and `docs/ai/rules/effective/code-rules-js-ts.md`, where the kit is installed | Linter (the kit's lint check) / review |
 | Interactive elements semantic (button/link, not div+onClick) | Linter / a11y |
 | No business logic in components → hooks/services | Architecture review |
 | No changes without tests (TDD) | Required |
