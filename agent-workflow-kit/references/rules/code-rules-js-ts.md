@@ -1,6 +1,6 @@
 ---
 type: rules
-lastUpdated: 2026-11-28
+lastUpdated: 2026-11-29
 scope: permanent
 staleAfter: never
 owner: kit
@@ -28,7 +28,7 @@ A local rule that replaces a rule here replaces its ids with it.
 - Named exports only, unless a loader requires a default export: `agent-workflow/no-default-export`.
 - Only `Error`s are thrown: `no-throw-literal`, `@typescript-eslint/only-throw-error`.
 - No empty block, a `catch` block included: `no-empty`.
-- A name is declared before its use: `no-use-before-define`.
+- A name is declared before its use: `no-use-before-define`, `@typescript-eslint/no-use-before-define`.
 - camelCase bindings, PascalCase types and components, and UPPER_CASE only for a module-level literal constant: `agent-workflow/names-case`, `@typescript-eslint/naming-convention`.
 - `undefined` stands for empty; `null` only where a contract or a platform API carries it.
 

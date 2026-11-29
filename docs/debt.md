@@ -3,6 +3,61 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **LINKED-WORK-TREE-GETS-NO-ROOT-DEVDEPENDENCIES** — invariant: a linked work tree of this repository runs every
+  suite its main tree runs. Origin: story S3 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED made the root
+  `package.json` hold devDependencies (the packages `kit-lint/pins.json` pins) that the kit-lint and lint-plugin
+  suites import, and the work-tree provision lays no `node_modules`, so in a fresh linked tree those suites fail on a
+  missing package. Direction: the provision runs `npm ci --offline` at the tree's root once its `package-lock.json`
+  stands, and names the step it ran. Residual: live in a fresh linked work tree of this repository: its kit-lint and
+  lint-plugin suites fail on the missing package until `npm ci --offline` runs at that tree's root, loudly, by the
+  package's name; every other suite needs no package.
+
+- **NO-DEFAULT-EXPORT-FILES-MATCH-UNLIKE-THE-OTHER-SETTINGS-PATTERNS** — invariant: every path or pattern of the kit
+  lint settings means one thing. Origin: `agent-workflow-memory/references/scripts/lint-plugin/no-default-export.mjs:19`
+  matches `options.defaultExportFiles` with raw `matchesGlob`, while `exceptions[].files` and `ignores` go through
+  `matchesFilePattern` of `kit-lint/ignores.mjs` (escapes, dot segments), so `app/\[slug\]/page.tsx`, and
+  `**/main.ts` against `.storybook/main.ts`, exempt nothing (the lens, the diff review of CODE-RULES S3). Direction:
+  `makePluginOptions` resolves the option against the run's files through `matchesFilePattern`, and the rule compares
+  exact paths; spec lint-plugin's `no-default-export` bullet is revised from "paths or patterns" to exact paths in the
+  same change, with S8 cells for a bracketed path and a dot-folder file. Residual: none live; S3 ships no release and
+  no project runs the kit's lint before story S4.
+
+- **KIT-LINT-NAMES-ITS-PACKAGES-AND-LEVELS-TWICE** — invariant: a setting lives once. Origin:
+  `agent-workflow-memory/references/scripts/kit-lint/kit-config.mjs:18-22` and `:195-196` retype the pinned package
+  names that `kit-lint/pins.mjs:8-14` holds, and the levels `'error'` and `'off'` stand in `rules-table.mjs:3`,
+  `kit-config.mjs:18-19` and `settings.mjs:47` (the lens, the diff review of CODE-RULES S3). Direction: `pins.mjs`
+  exports the names once and one module exports the levels; `kit-config.mjs` imports both. Residual: none live; a
+  renamed pin is refused by `readPins` until `pins.mjs` names it, and the kit-run suites fail on the load.
+
+- **ARROW-FUNCTIONS-MISSES-A-DEFAULT-EXPORTED-OVERLOAD-SET** — invariant: an overload set's implementation is never
+  reported by `agent-workflow/arrow-functions`. Origin:
+  `agent-workflow-memory/references/scripts/lint-plugin/arrow-functions.mjs:17-22` unwraps only
+  `ExportNamedDeclaration`, so the implementation of an `export default function f` overload set, in a file the
+  `no-default-export` option exempts, is reported (agy, the diff review of CODE-RULES S3). Direction: unwrap
+  `ExportDefaultDeclaration` too, match a nameless declaration only beside nameless default overloads, with an S3
+  cell. Residual: none live; S3 ships no release.
+
+- **KIT-LINT-S1-PINS-PART-OF-NAMING-CONVENTION** — invariant: S1 of spec kit-lint pins every option the rules-table
+  part states. Origin: `agent-workflow-memory/references/scripts/kit-lint/rules-table.test.mjs:35-45` checks only the
+  `default` and `typeLike` selectors of `@typescript-eslint/naming-convention` and substitutes the rest back, so an
+  extra format or selector S9 does not probe passes (agy, the diff review of CODE-RULES S3). Direction: deep-equal the
+  whole option array the part states. Residual: none live; S9's behaviour cases judge the selectors they probe.
+
+- **HOOK-LINE-SAYS-THE-HOOK-RUNS-EVERY-PLACED-FILE** — invariant: a placement report states only what the hook does.
+  Origin: `agent-workflow-kit/tools/distribution-files/scripts.mjs:104` `hookLine` tells an upgrade that placed only
+  the kit-lint and lint-plugin files that the commit hook runs them, which story S3 of
+  CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED does not wire (codex, its diff review). Direction: S4 corrects the
+  hook-run wording and its contract (`distribution-files`, part scripts) before its release. Residual: not live in a
+  published release, since S3 ships nothing. S4 must correct the hook-run wording and its contract before release,
+  with tests for a project where the lint gate is not declared.
+
+- **KIT-LINT-SETTINGS-REFUSE-A-PATTERN-OPENING-WITH-AN-ESCAPE** — invariant: the settings reader refuses as absolute
+  only an absolute path. Origin: `agent-workflow-memory/references/scripts/kit-lint/settings.mjs:21` refuses every text
+  for which `win32.isAbsolute` holds, so a correct relative pattern opening directly with an escape (`\!x.js`,
+  `\[id\].ts`) is refused as absolute, while its `./` form (`./\!x.js`) passes (found while folding the escaped-`!`
+  fix of the diff review of CODE-RULES S3). Direction: refuse a drive or UNC root and a leading `/`, read a leading
+  backslash as an escape, with S4 cells. Residual: none live; S3 ships no release, and the `./` form names such a file.
+
 - **RULES-GATE-NAMES-THE-INSTALLED-HOME-TWICE** — invariant: a location lives once, in its one definition. Origin:
   this repository's `project-rules` gate in `docs/ai/gates.json` and the commit hook's rules line in
   `.git/hooks/pre-commit` both type the installed kit's home `/home/user/.claude/skills/agent-workflow-kit` (story S2

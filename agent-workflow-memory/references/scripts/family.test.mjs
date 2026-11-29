@@ -22,12 +22,18 @@ const TREE = {
   shared: ['locations.mjs', 'markdown-blocks.mjs', 'project-root.mjs', 'verdict-block.mjs', 'index.mjs', 'locations.test.mjs', 'markdown-blocks.test.mjs', 'project-root.test.mjs', 'verdict-block.test.mjs'],
   'test-support': ['_expect-shim.mjs', 'index.mjs'],
   'test-reporter': ['reporter.mjs', 'reporter.test.mjs'],
+  'kit-lint': ['config.mjs', 'kit-config.mjs', 'rules-table.mjs', 'opposite-pairs.mjs', 'pins.json', 'pins.mjs', 'settings.mjs', 'ignores.mjs', 'index.mjs',
+    'rules-table.test.mjs', 'pins.test.mjs', 'settings.test.mjs', 'ignores.test.mjs', 'kit-run.test.mjs'],
+  'lint-plugin': ['index.mjs', 'no-let.mjs', 'no-class.mjs', 'arrow-functions.mjs', 'env-in-entry-files.mjs', 'no-default-export.mjs', 'names-case.mjs', 'import-through-index.mjs',
+    'no-let.test.mjs', 'no-class.test.mjs', 'arrow-functions.test.mjs', 'env-in-entry-files.test.mjs', 'no-default-export.test.mjs', 'names-case.test.mjs', 'import-through-index.test.mjs'],
 };
 const MODULES = Object.keys(TREE).filter(Boolean);
 const FILES = Object.entries(TREE).flatMap(([module, names]) => names.map((name) => (module ? `${module}/${name}` : name))).sort();
-const INDEXED = ['archives', 'docs-size', 'shared', 'spec-schema', 'test-support'];
+const INDEXED = ['archives', 'docs-size', 'shared', 'spec-schema', 'test-support', 'kit-lint', 'lint-plugin'];
 const SUPPORT = ['archives/index.mjs', 'test-support/_expect-shim.mjs', 'test-support/index.mjs'];
-const SKILL_HOME = ['docs-size/index.mjs', 'family.mjs', 'gates/kit-command-gates.mjs', 'gates/migrate-gates.mjs'];
+const SKILL_HOME = ['docs-size/index.mjs', 'family.mjs', 'gates/kit-command-gates.mjs', 'gates/migrate-gates.mjs', 'kit-lint/index.mjs', 'kit-lint/opposite-pairs.mjs'];
+const LINT_ENTRY = 'kit-lint/config.mjs';
+const LINT_MODULES = ['kit-lint', 'lint-plugin'];
 const roleOf = (path) => (path.endsWith('.test.mjs') ? 'suite' : SUPPORT.includes(path) ? 'support' : SKILL_HOME.includes(path) ? 'skill-home' : 'deployed');
 const moduleOf = (path) => (path.includes('/') ? path.split('/')[0] : null);
 const readFamily = async (dir) => (await import('./family.mjs')).readFamily(dir);
@@ -52,9 +58,9 @@ const bijectionProblems = (files, paths) => [
 ];
 
 describe('spec:script-family/S1 the canon tree and the manifest are one bijection', () => {
-  it('the tree holds exactly the 48 files: five top-level and those of the eight modules, each file but family.json one manifest entry', async () => {
+  it('the tree holds exactly the 77 files: five top-level and those of the ten modules, each file but family.json one manifest entry', async () => {
     assert.deepEqual(walk(HERE), [...FILES, ...MODULES.map((module) => `${module}/`)].sort());
-    assert.equal(FILES.length, 48);
+    assert.equal(FILES.length, 77);
     const files = walk(HERE).filter((node) => !node.endsWith('/'));
     const paths = (await readFamily(HERE)).map((entry) => entry.path);
     assert.deepEqual(bijectionProblems(files, paths), []);
@@ -79,11 +85,12 @@ describe('spec:script-family/S2 the manifest roles and the seed set', () => {
     const family = await readFamily(HERE);
     assert.deepEqual(family.filter((entry) => entry.role !== roleOf(entry.path)).map((entry) => `${entry.path}: ${entry.role}`), []);
     const deployed = FILES.filter((path) => roleOf(path) === 'deployed' && path !== MANIFEST);
-    const named = FILES.filter((path) => path === 'run.mjs' || (['docs-size', 'spec-schema', 'archives', 'git-hooks', 'shared', 'test-reporter'].includes(moduleOf(path))
-      && !path.endsWith('.test.mjs') && (!path.endsWith('/index.mjs') || ['spec-schema', 'shared'].includes(moduleOf(path)))));
+    const named = FILES.filter((path) => path === 'run.mjs' || (['docs-size', 'spec-schema', 'archives', 'git-hooks', 'shared', 'test-reporter', ...LINT_MODULES].includes(moduleOf(path))
+      && !path.endsWith('.test.mjs') && path !== 'kit-lint/opposite-pairs.mjs' && (!path.endsWith('/index.mjs') || ['spec-schema', 'shared', 'lint-plugin'].includes(moduleOf(path)))));
     assert.deepEqual(deployed, named);
     assert.deepEqual(family.filter((entry) => entry.role === 'deployed').map((entry) => entry.path).sort(), deployed);
     for (const path of ['run.mjs', 'test-reporter/reporter.mjs']) assert.equal(family.find((entry) => entry.path === path)?.seed, false, `${path} is deployed and no seed`);
+    for (const entry of family.filter(({ module }) => LINT_MODULES.includes(module))) assert.equal(entry.seed, false, entry.path);
   });
 
   it('a manifest path matches a default node --test pattern, on its whole tree path and its deployed path, exactly when it is a suite', async () => {
@@ -203,8 +210,8 @@ const namesIn = (clause) => {
   return /\*/.test(head) ? ['*', ...named] : /[\w$]/.test(head) ? ['default', ...named] : named;
 };
 const importsOf = (text) => {
-  const destructured = [...text.matchAll(/\{([^{}]*)\}\s*=\s*await\s+import\(([^;]*?)\)\s*;/g)];
-  const taken = new Set(destructured.map((m) => m.index + m[0].indexOf('import(')));
+  const destructured = [...text.matchAll(/\{([^{}]*)\}\s*=\s*await\s+import\s*\(([^;]*?)\)\s*;/g)];
+  const taken = new Set(destructured.map((m) => m.index + m[0].search(/\bimport\s*\(/)));
   return [
     ...[...text.matchAll(/(?:^|\n)\s*(?:import|export)\s+([^'"`;]*?)\s*from\s*(['"])([^'"\n]+)\2/g)].map((m) => ({ spec: m[3], names: namesIn(m[1]) })),
     ...[...text.matchAll(/(?:^|\n)\s*import\s*(['"])([^'"\n]+)\1/g)].map((m) => ({ spec: m[2], names: [] })),
@@ -212,9 +219,16 @@ const importsOf = (text) => {
       const literals = [...m[2].matchAll(/(['"])([^'"\n]+)\1/g)];
       return literals.length ? [{ spec: literals.at(-1)[2], names: namesIn(`{${m[1]}}`) }] : [];
     }),
-    ...[...text.matchAll(/\bimport\(\s*(['"])([^'"\n]+)\1\s*\)/g)].filter((m) => !taken.has(m.index)).map((m) => ({ spec: m[2], names: ['*'] })),
-  ].filter((one) => one.spec.startsWith('.'));
+    ...[...text.matchAll(/\bimport\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g)].filter((m) => !taken.has(m.index)).map((m) => ({ spec: m[2], names: ['*'] })),
+    ...[...text.matchAll(/\brequire\s*\(\s*(['"])([^'"\n]+)\1\s*\)/g)].map((m) => ({ spec: m[2], names: ['*'] })),
+  ];
 };
+
+const isPackage = (specifier) => !specifier.startsWith('.') && !specifier.startsWith('node:') && !specifier.startsWith('/');
+const findNonLiteralCalls = (source) => [...source.matchAll(/\b(?:import|require)\s*\(([^)]*)\)/g)]
+  .filter((match) => !/^\s*(['"])[^'"\n]+\1\s*$/.test(match[1]));
+const loadsLintEntry = (suite, source) => moduleOf(suite) === 'kit-lint'
+  && /new ESLint\s*\(\s*\{[^}]*\boverrideConfigFile\s*:\s*(?:fileURLToPath\()?new URL\(['"]\.\/config\.mjs['"],\s*import\.meta\.url\)/.test(source);
 
 const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^[Gg][Ii][Tt]_/.test(name)));
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
@@ -246,13 +260,14 @@ const placeOf = (target) => {
 };
 
 describe('spec:script-family/S4 the index is the one door, and every non-suite file is loaded by its own suites', () => {
-  it('indexes stand in exactly the five modules, each the exact door code outside its module imports', async () => {
+  it('indexes stand in exactly the seven modules, each the exact door code outside its module imports', async () => {
     assert.deepEqual(MODULES.filter((module) => existsSync(join(HERE, module, 'index.mjs'))), [...INDEXED].sort((a, b) => MODULES.indexOf(a) - MODULES.indexOf(b)));
     const names = new Map(INDEXED.map((module) => [module, new Set()]));
     const reached = new Set();
     for (const file of listMjs()) {
       const from = placeOf(file);
       for (const { spec, names: taken } of importsOf(readFileSync(file, 'utf8'))) {
+        if (!spec.startsWith('.')) continue;
         const to = placeOf(resolve(dirname(file), spec));
         if (!to || !moduleOf(to.path) || (from && from.tree === to.tree && moduleOf(from.path) === moduleOf(to.path))) continue;
         reached.add(moduleOf(to.path));
@@ -266,9 +281,14 @@ describe('spec:script-family/S4 the index is the one door, and every non-suite f
       const exported = Object.keys(door).sort();
       if (taken.has('*')) for (const name of taken) assert.ok(name === '*' || exported.includes(name), `${module}/index.mjs lacks ${name}`);
       else assert.deepEqual(exported, [...taken].sort(), `${module}/index.mjs re-exports exactly the names imported from outside`);
-      const files = TREE[module].filter((name) => name !== 'index.mjs' && !name.endsWith('.test.mjs'));
+      const files = TREE[module].filter((name) => name !== 'index.mjs' && name.endsWith('.mjs') && !name.endsWith('.test.mjs') && `${module}/${name}` !== LINT_ENTRY);
       const sources = await Promise.all(files.map((name) => import(pathToFileURL(join(HERE, module, name)).href)));
-      for (const name of exported) assert.ok(sources.some((source) => name in source && source[name] === door[name]), `${module}/index.mjs: ${name} is no export of a ${module} file`);
+      if (module === 'lint-plugin') {
+        assert.deepEqual(exported, ['kitPlugin']);
+        for (const rule of Object.values(door.kitPlugin.rules)) assert.ok(sources.some((source) => Object.values(source).includes(rule)));
+      } else {
+        for (const name of exported) assert.ok(sources.some((source) => name in source && source[name] === door[name]), `${module}/index.mjs: ${name} is no export of a ${module} file`);
+      }
     }
   });
 
@@ -279,7 +299,13 @@ describe('spec:script-family/S4 the index is the one door, and every non-suite f
     const offenders = [];
     for (const path of FILES.filter((name) => name.endsWith('.mjs'))) {
       const targets = [];
-      for (const { spec } of importsOf(readFileSync(join(HERE, path), 'utf8'))) {
+      const source = readFileSync(join(HERE, path), 'utf8');
+      for (const { spec } of importsOf(source)) {
+        if (isPackage(spec)) {
+          if (path !== LINT_ENTRY && !(path.endsWith('.test.mjs') && LINT_MODULES.includes(moduleOf(path)))) offenders.push(`${path} -> ${spec}: package import outside the lint entry or suites`);
+          continue;
+        }
+        if (!spec.startsWith('.')) continue;
         const to = placeOf(resolve(HERE, dirname(path), spec));
         if (!to || to.tree !== HERE) continue;
         targets.push(to.path);
@@ -289,6 +315,7 @@ describe('spec:script-family/S4 the index is the one door, and every non-suite f
         if (moduleOf(to.path) === 'test-support' && ['deployed', 'skill-home'].includes(roles.get(path))) offenders.push(`${path} -> ${spec}: a runtime file imports test-support/`);
         if (roles.get(path) === 'deployed' && roles.get(to.path) !== 'deployed') offenders.push(`${path} -> ${spec}: a deployed file imports only deployed files`);
       }
+      if (!path.endsWith('.test.mjs') && path !== LINT_ENTRY && findNonLiteralCalls(source).length) offenders.push(`${path}: non-literal import or require`);
       edges.set(path, targets);
     }
     assert.deepEqual(offenders, []);
@@ -297,8 +324,33 @@ describe('spec:script-family/S4 the index is the one door, and every non-suite f
     const unloaded = FILES.filter((path) => path.endsWith('.mjs') && !path.endsWith('.test.mjs')).filter((path) => {
       const loaders = moduleOf(path) === null ? [path.replace(/\.mjs$/, '.test.mjs')]
         : moduleOf(path) === 'test-support' ? suites : suites.filter((suite) => moduleOf(suite) === moduleOf(path));
-      return !loaders.some((suite) => closure(suite).has(path));
+      return !loaders.some((suite) => path === LINT_ENTRY ? loadsLintEntry(suite, readFileSync(join(HERE, suite), 'utf8')) : closure(suite).has(path));
     });
     assert.deepEqual(unloaded, [], 'each non-suite file is loaded by a suite of its own module (the shim by a suite that uses it, a top-level file by its own suite)');
+  });
+
+  it('every deployed module except the lint entry loads without installed packages', async () => {
+    const family = await readFamily(HERE);
+    const deployed = family.filter(({ role }) => role === 'deployed').map(({ path }) => path);
+    assert.ok(deployed.includes(LINT_ENTRY), 'the kit lint entry is deployed');
+    const deployment = seedDeployment(deployed);
+    try {
+      const assertNoPackages = (directory) => {
+        assert.ok(!existsSync(join(directory, 'node_modules')), `unexpected node_modules in ${directory}`);
+        const parent = dirname(directory);
+        if (parent !== directory) assertNoPackages(parent);
+      };
+      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_PATH'));
+      for (const path of deployed.filter((name) => name.endsWith('.mjs') && name !== LINT_ENTRY)) {
+        const file = deployment.at(path);
+        assertNoPackages(dirname(file));
+        const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `await import(${JSON.stringify(pathToFileURL(file).href)});`], { cwd: deployment.root, encoding: 'utf8', env });
+        assert.ifError(result.error);
+        assert.equal(result.signal, null, path);
+        assert.equal(result.status, 0, `${path}: ${result.stderr}`);
+      }
+    } finally {
+      rmSync(deployment.root, { recursive: true, force: true });
+    }
   });
 });

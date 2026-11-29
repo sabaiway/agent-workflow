@@ -35,6 +35,7 @@ export const AIDER_CHAT_HISTORY = '.aider.chat.history.md';
 export const AIDER_INPUT_HISTORY = '.aider.input.history';
 export const CONTINUE_DIR = '.continue';
 export const BINDING_GYP = 'binding.gyp';
+export const TSCONFIG = 'tsconfig.json';
 
 export const DOCS_TREE = `${DOCS}/ai`;
 export const PLANS = `${DOCS}/plans`;
@@ -84,6 +85,7 @@ export const AUTONOMY = `${DOCS_TREE}/autonomy.json`;
 export const VEHICLES = `${DOCS_TREE}/vehicles.json`;
 export const WORKTREES = `${DOCS_TREE}/worktrees.json`;
 export const SOURCE_SIZE = `${DOCS_TREE}/source-size.json`;
+export const KIT_LINT_SETTINGS = `${DOCS_TREE}/kit-lint.json`;
 export const SPEC_COVERAGE = `${DOCS_TREE}/spec-coverage.json`;
 export const COVERAGE_DECLARED = `${DOCS_TREE}/coverage-declared.json`;
 export const PROFILE_DECLINES = `${DOCS_TREE}/profile-declines.json`;

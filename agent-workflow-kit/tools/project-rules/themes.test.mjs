@@ -88,7 +88,7 @@ const SECTION_IDS = [
   [
     ['prefer-const', 'no-var', 'agent-workflow/no-let'], ['agent-workflow/no-class'], ['agent-workflow/arrow-functions'],
     ['max-params'], ['agent-workflow/no-default-export'], ['no-throw-literal', '@typescript-eslint/only-throw-error'],
-    ['no-empty'], ['no-use-before-define'], ['agent-workflow/names-case', '@typescript-eslint/naming-convention'], [],
+    ['no-empty'], ['no-use-before-define', '@typescript-eslint/no-use-before-define'], ['agent-workflow/names-case', '@typescript-eslint/naming-convention'], [],
   ],
   [['@typescript-eslint/consistent-type-definitions'], []],
 ];

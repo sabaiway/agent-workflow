@@ -15,7 +15,7 @@ mistakes.
 
 The substrate is **stack-agnostic memory** — `docs/ai/` structure, entry-point doc, session
 protocols, frontmatter caps, one-file-per-ADR archive, index-freshness gate. Enforcement ships as
-dependency-free **Node `.mjs` scripts** with a pre-commit hook, offered on every project because
+dependency-free **Node `.mjs` scripts** (the kit lint entry alone loads the linter packages it pins, from the project's own `node_modules`) with a pre-commit hook, offered on every project because
 the agent host runs them.
 
 This skill is the **memory layer** of the `agent-workflow` family. It **knows nobody else** in
@@ -122,7 +122,7 @@ bootstrapping over a live system, but the user makes the final call.
    generator runs from the **skill home**, so a **No-Node target** is covered too: the operator's own
    host runs it, and step 8's copy is not a precondition.
 8. **Offer enforcement on every project, preview-first.** Explain in one line that the
-   dependency-free Node scripts are available because the agent host already runs the skill-home
+   dependency-free Node scripts (the kit lint entry alone loads the linter packages it pins, from the project's own `node_modules`) are available because the agent host already runs the skill-home
    navigator; the only skip condition is that the agent host cannot run them. Preview with
    `node ${CLAUDE_SKILL_DIR}/scripts/kit-folder.mjs --project <target> --dry-run --enforcement`,
    naming each file it would write over, and ask; on a yes copy with the same line without `--dry-run`.

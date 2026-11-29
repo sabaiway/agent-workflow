@@ -150,6 +150,12 @@ jobs:
             echo "::warning::$name@$ver is already on npm — dry run proceeds pack-only, tolerating the already-published version."
           fi
 
+      # The root devDependencies are the packages the kit's lint config pins (its pins.json); the
+      # kit-lint and lint-plugin suites below import them. No package of the family declares a dependency.
+      - name: Install the root devDependencies
+        working-directory: ${{ github.workspace }}
+        run: npm ci
+
       # Gate publish on the package's WHOLE test suite — so a release can't go out with any part of
       # the package untested. For the kit that is the backend detector/linker, fs-safe, manifest
       # validator, installer, bridge-mirror drift-guard, … (tools/ + tools/manifest/ + bin/ + test/ +

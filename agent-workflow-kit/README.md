@@ -13,7 +13,7 @@ decisions. Works with Claude Code, Codex, Cursor, and any agent that reads `AGEN
 [![license](https://img.shields.io/npm/l/@sabaiway/agent-workflow-kit)](./LICENSE)
 [![node](https://img.shields.io/node/v/@sabaiway/agent-workflow-kit)](https://nodejs.org)
 
-`Node ≥ 22.21`  ·  `dependency-free scripts`  ·  `no telemetry in family code`
+`Node ≥ 22.21`  ·  `dependency-free scripts but the lint entry`  ·  `no telemetry in family code`
 
 **One command to start:**
 
@@ -122,7 +122,7 @@ your-repo/
 ```
 
 The Markdown memory is **stack-agnostic**; the kit folder `scripts/agent-workflow/` + pre-commit hook are the
-**Node path** (dependency-free). They are offered on every project because the agent host runs them; a committer without Node on PATH gets a loud hook failure.
+**Node path** (dependency-free; the kit lint entry alone loads the linter packages it pins, from the project's own `node_modules`). They are offered on every project because the agent host runs them; a committer without Node on PATH gets a loud hook failure.
 On a project with a `package.json`, an upgrade places the caps and index check and the ADR rotator even after a no;
 the changelog and issue rotators and the hook still wait for a yes.
 
@@ -290,7 +290,7 @@ block aside, which is written current on every run).
 - **Plan lifecycle** — a capped plan (goal and boundary, module ledger, verification), ephemeral plan files, and a mandatory Cleanup phase.
 - **No silent failures** — every guard that rejects an action logs structured context.
 
-The dependency-free **Node** enforcement scripts (no package manager assumed) and their hook are offered on every project because the agent host runs them; a committer without Node on PATH gets a loud hook failure.
+The dependency-free **Node** enforcement scripts (no package manager assumed; the kit lint entry alone loads the linter packages it pins, from the project's own `node_modules`) and their hook are offered on every project because the agent host runs them; a committer without Node on PATH gets a loud hook failure.
 
 ---
 

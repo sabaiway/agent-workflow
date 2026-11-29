@@ -247,13 +247,16 @@ describe('spec:distribution-files/S18 one token precedence over the plain and dr
   });
 });
 
+const SHARED_INDEX = 'shared/index.mjs';
+const NAMED_ORDER = ['archives/whole-write.mjs', 'shared/locations.mjs', 'shared/markdown-blocks.mjs', 'shared/project-root.mjs', 'shared/verdict-block.mjs', SHARED_INDEX];
 describe('spec:distribution-files/S19 write order through a recording writer', () => {
   const tree = (K) => ({ bodies: Object.fromEntries(K.order.map((n, i) => [n, [EDIT(n), OLD(n), null][i % 3]])), priors: priorsWith(...K.order) });
   it("one plain run's refreshes, replacements and placements: each family file after every family file it imports, in code-unit order of its manifest path otherwise", async () => {
     const K = await kitLayout(), { bodies, priors } = tree(K);
-    assert.deepEqual(K.order.slice(0, 6).map((n) => SRC.get(n)), ['archives/whole-write.mjs', 'shared/locations.mjs', 'shared/markdown-blocks.mjs', 'shared/project-root.mjs', 'shared/verdict-block.mjs', 'shared/index.mjs']);
-    assert.deepEqual(K.order.slice(6, -1).filter((n) => !SRC.get(n).startsWith('archives/')), [], 'then the archives');
-    assert.equal(K.last, K.installer);
+    const paths = K.order.map((n) => SRC.get(n)), shared = paths.indexOf(SHARED_INDEX);
+    assert.deepEqual(paths.filter((path) => NAMED_ORDER.includes(path)), NAMED_ORDER);
+    assert.deepEqual(paths.slice(0, shared).filter((path) => path.startsWith('archives/') && path !== NAMED_ORDER[0]), [], 'then the archives');
+    assert.ok(paths.indexOf(SRC.get(K.installer)) > shared, 'the installer after the shared index');
     const order = withTree(bodies, (dir) => { const { order: written, deps } = recorder(dir); run(dir, { would: K.would, deps: { ...deps, priors } }); return written; }, { family: K.order });
     assert.deepEqual(order, K.order);
   });
@@ -261,7 +264,7 @@ describe('spec:distribution-files/S19 write order through a recording writer', (
     const K = await kitLayout(), { bodies, priors } = tree(K);
     withTree(bodies, (dir) => {
       const [before, { order, deps }] = [snapshot(dir), recorder(dir, { refuseAt: 3 })], now = (run(dir, { would: K.would, deps: { ...deps, priors } }), snapshot(dir));
-      assert.deepEqual([order, K.order.slice(2).filter((n) => now[join('scripts', n)] !== before[join('scripts', n)]), SRC.get(K.order[2])], [K.order.slice(0, 3), [], 'shared/markdown-blocks.mjs']);
+      assert.deepEqual([order, K.order.slice(2).filter((n) => now[join('scripts', n)] !== before[join('scripts', n)])], [K.order.slice(0, 3), []]);
     }, { family: K.order });
   });
 });

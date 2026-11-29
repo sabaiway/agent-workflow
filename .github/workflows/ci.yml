@@ -31,10 +31,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Unit suite across the supported Node range. Every shipped script is dependency-free
-  # and declares engines.node ">=22.21"; the floor job pins the EXACT minimal version (22.21.0
+  # Unit suite across the supported Node range. Every shipped script but the kit lint entry
+  # (kit-lint/config.mjs, which loads the pinned linter packages) is dependency-free, and every
+  # one declares engines.node ">=22.21"; the floor job pins the EXACT minimal version (22.21.0
   # carries the runtime's env proxy switch) — never a floating '22' alias,
-  # so a floor-only regression cannot pass on a newer minor. No `npm install` — no deps.
+  # so a floor-only regression cannot pass on a newer minor. The one install is the root
+  # devDependencies: the packages the kit's lint config pins, which only its suites import.
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -49,6 +51,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node-version }}
+
+      # The packages the kit's lint config pins (kit-lint/pins.json), for the kit-lint and lint-plugin suites.
+      - name: Install the root devDependencies
+        working-directory: ${{ github.workspace }}
+        run: npm ci
 
       # Full unit suite over tracked content. Mirrors the local gate in
       # docs/ai/env_commands.md §1 (which additionally lists the gitignored docs

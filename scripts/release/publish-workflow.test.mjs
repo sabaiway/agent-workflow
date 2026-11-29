@@ -125,6 +125,23 @@ const stepBody = (text, name) => {
 };
 
 describe('spec:script-family/S10 the gate, CI and publish run every suite of both trees', () => {
+  for (const [path, job] of [['.github/workflows/ci.yml', 'test'], ['.github/workflows/_publish-one.yml', 'publish']]) {
+    it(`${job} installs the root dependencies unconditionally before sealing`, () => {
+      const workflow = read(path);
+      const jobStart = workflow.indexOf(`\n  ${job}:\n`);
+      assert.notEqual(jobStart, -1, job);
+      const jobText = workflow.slice(jobStart).split(/\n  [\w-]+:\s*\n/u).at(1) ?? '';
+      const seal = jobText.indexOf('- name: Seal package directories');
+      assert.ok(seal >= 0, path);
+      const names = [...jobText.slice(0, seal).matchAll(/^\s*- name: (.+)$/gm)].map((match) => match[1]);
+      const install = names.map((name) => stepBody(jobText, name)).find((body) => /^\s*run:\s*(?:[|>]\s*\n\s*)?['"]?npm ci['"]?\s*$/m.test(body));
+      assert.ok(install, `${path}: npm ci must precede Seal package directories`);
+      assert.doesNotMatch(install, /^\s*if:/m);
+      const directory = /^\s*working-directory:\s*(.+)$/m.exec(install)?.[1].trim();
+      const defaultDirectory = /^\s*working-directory:\s*(.+)$/m.exec(jobText.split('steps:')[0])?.[1].trim();
+      assert.ok([undefined, '.', './', '${{ github.workspace }}'].includes(directory ?? defaultDirectory), `${path}: npm ci must run at the workspace root`);
+    });
+  }
   it('the CI test step on Node 22 and on Node 24 runs the canon and the mirror by one quoted recursive glob each', () => {
     const ci = read('.github/workflows/ci.yml');
     const versions = (/node-version:\s*\[([^\]]*)\]/u.exec(ci)?.[1] ?? '').split(',').map((v) => v.trim().replace(/^['"]|['"]$/gu, ''));
