@@ -30,7 +30,7 @@ const isRegular = (file, deps) => {
   }
 };
 
-const hasFlatConfig = (root, deps) => FLAT_CONFIG_EXTENSIONS
+export const hasFlatConfig = (root, deps) => FLAT_CONFIG_EXTENSIONS
   .map((extension) => `${FLAT_CONFIG_BASE}${extension}`)
   .some((file) => isRegular(join(root, file), deps));
 

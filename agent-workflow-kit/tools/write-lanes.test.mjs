@@ -41,7 +41,7 @@ const KIT = ['agents.not-current', 'gate-hook.not-current', 'jev-skill.not-curre
 const RETIRED_HOOK_ARMS = ['gate-hook.marker-stale', 'read-lane.stale', 'read-lane.missing'];
 const USER = [
   'jev-connect', 'family-freshness', 'sandbox-provision.installable', 'sandbox-provision', 'worktrees-dir.home',
-  'gates-inert.unfillable', 'gates-inert.producer-unrecognized', 'source-size.id-squatter', 'review-recipe', 'kit-lint.versions', 'kit-lint.lost',
+  'gates-inert.unfillable', 'gates-inert.producer-unrecognized', 'source-size.id-squatter', 'review-recipe', 'kit-lint.lost',
 ];
 const ENV_DEPENDENT = ['bridge-tier', 'jev-connect', 'jev-skill', 'jev-skill.not-current', 'sandbox-provision.installable'];
 const WORKTREES_HOME_STEP = 'your own step — point docs/ai/worktrees.json parentDir at a dedicated directory, then run /agent-workflow-kit recommendations';
@@ -94,7 +94,7 @@ const expectedArgv = (FACTS, claudeDir = join(FACTS.home, '.claude')) => {
 
 describe("spec:init-project/S1 every key of SEVERITIES has a lane in chat, harness, kit or user, LANE_KIT is the string kit, the harness set is exactly the seventeen harness variants (the twelve of revision 3 less read-lane.missing and, from revision 24, jev-skill.earlier, from revision 7 state-block, from revision 8 enforcement and commit-guard, from revision 9 worktrees-dir, from revision 10 attribution and footprint-global, " +
   "and from revision 14 hook-checks), gate-hook.marker-stale, read-lane.stale and read-lane.missing being no key (revision 23) and jev-skill.earlier none (revision 24), the kit set exactly agents.not-current (revision 22; executor-vehicle.differing in revision 21), gate-hook.not-current and state-block.not-current (revision 23) and jev-skill.not-current (revision 24), the user set exactly jev-connect, family-freshness, " +
-  "sandbox-provision.installable, sandbox-provision, from revision 9 worktrees-dir.home and, from revision 11, gates-inert.unfillable, gates-inert.producer-unrecognized, source-size.id-squatter and review-recipe — nine — and, from revision 38, kit-lint.versions and kit-lint.lost, eleven, every other key is chat, kit-lint and kit-lint.stale among them, mcp-channel.masked is no key, LANE_CONSOLE and routeLine are no " +
+  "sandbox-provision.installable, sandbox-provision, from revision 9 worktrees-dir.home and, from revision 11, gates-inert.unfillable, gates-inert.producer-unrecognized, source-size.id-squatter and review-recipe — nine — and, from revision 38, kit-lint.lost, ten (kit-lint.versions a user variant in revision 38 only), every other key is chat, kit-lint, kit-lint.stale and, from revision 39, kit-lint.versions and script-gate among them, mcp-channel.masked is no key, LANE_CONSOLE and routeLine are no " +
   "exports, isEnvDependent is true for exactly its five variants, and laneOf throws on an unregistered variant", () => {
   it('every severity key has a frozen lane, laneOf agrees, masked is retired, and retired exports are absent', () => {
     const keys = Object.keys(SEVERITIES).sort();
@@ -128,7 +128,7 @@ describe("spec:init-project/S1 every key of SEVERITIES has a lane in chat, harne
     for (const variant of keys.filter((v) => ![...HARNESS, ...KIT, ...USER].includes(v))) {
       assert.equal(variantLanes[variant], 'chat', variant);
     }
-    for (const variant of ['read-lane', 'sandbox-masks', 'kit-lint', 'kit-lint.stale']) assert.equal(variantLanes[variant], 'chat', variant);
+    for (const variant of ['read-lane', 'sandbox-masks', 'kit-lint', 'kit-lint.stale', 'kit-lint.versions', 'script-gate']) assert.equal(variantLanes[variant], 'chat', variant);
   });
 
   it('isEnvDependent is true for exactly five variants and unregistered laneOf and consoleArgv throw', (t) => {
@@ -446,7 +446,7 @@ describe('spec:init-project/S38 — worktrees-dir is a harness variant and workt
 describe('spec:init-project/S53 the four user variants of revision 11 by proof', () => {
   const variants = ['gates-inert.unfillable', 'gates-inert.producer-unrecognized', 'source-size.id-squatter', 'review-recipe'];
 
-  it('the four variants are user among eleven user, eighteen harness, five kit and nineteen chat keys, with no HAND-APPLY in any slot', (t) => {
+  it('the four variants are user among ten user, eighteen harness, five kit and twenty-one chat keys, with no HAND-APPLY in any slot', (t) => {
     const facts = createFacts(t);
     const variantLanes = need(lanes, 'VARIANT_LANES');
     const applySlot = need(lanes, 'applySlot');
@@ -455,8 +455,8 @@ describe('spec:init-project/S53 the four user variants of revision 11 by proof',
       assert.equal(variantLanes[variant], 'user', variant);
     }
     const count = (lane) => keys.filter((variant) => variantLanes[variant] === lane).length;
-    assert.deepEqual(['user', 'harness', 'kit', 'chat'].map(count), [11, 18, 5, 19]);
-    assert.equal(keys.length, 53);
+    assert.deepEqual(['user', 'harness', 'kit', 'chat'].map(count), [10, 18, 5, 21]);
+    assert.equal(keys.length, 54);
     for (const variant of keys) {
       const slot = applySlot(variant, facts);
       for (const line of [slot?.check, slot?.apply].filter((line) => line != null)) {

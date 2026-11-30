@@ -24,7 +24,7 @@
 //     (packageManager field, else lockfile probe, else npm): `exec` runs a command, not a named
 //     script, so the pre/post lifecycle-hook class dies structurally on npm/pnpm/yarn alike, and
 //     the Corepack env prefix blocks a hostile packageManager pin from fetching the PM binary; a
-//     family with no verified fail-closed exec contract is WITHHELD with a loud note. NEVER
+//     family with no verified fail-closed exec contract is WITHHELD with a loud note. The fill NEVER offers
 //     `<pm> run <name>` — that re-exposes hooks and lets a later package.json edit change a
 //     byte-exact-approved gate;
 //   • the safety claim is scoped to the OFFER DERIVATION, not a runtime sandbox: a gate still
@@ -137,7 +137,9 @@ ${TRUST_CHAIN_DISCLOSURE}`;
 // hook-auto-approvable, so only shell-SAFE script names ever enter the offer: a name carrying
 // whitespace or any shell metacharacter (`test:ci && echo pwn`) is screened out entirely.
 const SAFE_SCRIPT_NAME_PATTERN = /^[A-Za-z0-9:_.-]+$/;
-const TERMINATING_CLASS_PATTERN = /^(test|lint|type-?check|types|tsc|build)([:._-]|$)/i;
+const lintClassNames = Object.freeze(['lint', 'type-check', 'typecheck', 'types']);
+export { lintClassNames as LINT_CLASS_NAMES };
+const TERMINATING_CLASS_PATTERN = new RegExp(`^(test|${lintClassNames.join('|')}|tsc|build)([:._-]|$)`, 'i');
 // Non-terminating NAME screening is TOKEN-set based, position-independent (never an anchored
 // regex — the anchored form missed `build:preview`): a non-terminating token in ANY name segment
 // disqualifies; `watch` disqualifies as a substring anywhere (watchAll). Conservative on purpose —
@@ -155,6 +157,10 @@ const isNonTerminatingName = (name) =>
 // build:write, test:snapshot) — a hook-auto-approvable gate must never be a writer. Write-mode
 // BODIES need no screen: the closed-world allowlist simply has no write-mode member.
 const MUTATING_VARIANT_NAME_PATTERN = /(^|[:._-])(fix|write|update|snapshot)([:._-]|$)/i;
+
+export const passesNameScreens = ({ scriptName, warn }) =>
+  !warn && SAFE_SCRIPT_NAME_PATTERN.test(scriptName) && TERMINATING_CLASS_PATTERN.test(scriptName)
+  && !isNonTerminatingName(scriptName) && !MUTATING_VARIANT_NAME_PATTERN.test(scriptName);
 
 // ── the CLOSED-WORLD body contract (AD-052 — the Issue-011 structural fix) ─────────────
 // The body axis is ALLOWLIST MEMBERSHIP, never blocklist screening. The failure direction flips
@@ -259,12 +265,7 @@ const deriveScripts = (cwd, deps = {}) => {
     }
   })();
   const pm = deps.packageManager ?? detectPackageManager(cwd, deps);
-  const named = discoverGateCandidates(pkg ?? {})
-    .filter((c) => !c.warn) // warn-flagged NEVER enter the offer
-    .filter((c) => SAFE_SCRIPT_NAME_PATTERN.test(c.scriptName)) // shell-safe names only, FIRST
-    .filter((c) => TERMINATING_CLASS_PATTERN.test(c.scriptName))
-    .filter((c) => !isNonTerminatingName(c.scriptName))
-    .filter((c) => !MUTATING_VARIANT_NAME_PATTERN.test(c.scriptName));
+  const named = discoverGateCandidates(pkg ?? {}).filter(passesNameScreens);
   const seen = new Set(); // first occurrence of a derived id wins, whatever its outcome (conservative)
   const entries = [];
   const screenedIds = [];

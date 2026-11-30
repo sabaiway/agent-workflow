@@ -10,6 +10,7 @@ const DEFAULT_FLAGS = [];
 const APPLY = '--apply';
 const REFRESH = '--refresh';
 const PRUNE = '--prune';
+const MIGRATE = '--migrate';
 const CWD = '--cwd';
 const HELP = '--help';
 const logDeps = () => {
@@ -35,6 +36,7 @@ const modes = [
   { name: 'refresh preview', flags: [REFRESH], expected: 0, match: /not adopted/ },
   { name: 'refresh apply', flags: [REFRESH, APPLY], expected: 0, match: /not adopted/ },
   { name: 'prune', flags: [PRUNE], expected: 0, match: /not adopted/ },
+  { name: 'migrate preview', flags: [MIGRATE], expected: 0, match: /move/i },
 ];
 const argvFor = (flags, { root, placement }) => {
   const cwdArgs = [CWD, root];
@@ -58,7 +60,7 @@ const dispatchCases = modes.flatMap((mode) => {
   return orders.flatMap((flags) => placementsFor(flags).map((placement) => ({ mode, flags, placement })));
 });
 
-describe("spec:kit-lint-adopt/S1 the command line: each of the five argument sets with and without --cwd and in either flag order runs its mode, --help alone exits 0 reading nothing, and every other argument set (an unknown argument, a flag given twice, --prune --apply, --migrate, a --cwd with no value or naming no directory, --help beside another argument) exits 2 before the project is read; main returns without exiting; a project that is not a deployment stops at exit 1; the adopt and the refresh stop in a linked work tree naming the main work tree", () => {
+describe("spec:kit-lint-adopt/S1 the command line: each of the six argument sets with and without --cwd and in either flag order runs its mode, --help alone exits 0 reading nothing, and every other argument set (an unknown argument, a flag given twice, --prune --apply, --migrate --apply, --migrate beside --refresh or --prune, a --cwd with no value or naming no directory, --help beside another argument) exits 2 before the project is read; main returns without exiting; a project that is not a deployment stops at exit 1; the adopt, the refresh and the migration stop in a linked work tree naming the main work tree", () => {
   for (const { mode, flags, placement } of dispatchCases) {
     it(`dispatches ${mode.name} (${flags.join(' ') || 'no flags'}, cwd ${placement})`, async (context) => {
       const { main } = await import('./cli.mjs');
@@ -107,7 +109,7 @@ describe("spec:kit-lint-adopt/S1 the command line: each of the five argument set
   });
 
   for (const argv of [
-    ['--unknown'], ['--migrate'], [APPLY, APPLY], [REFRESH, REFRESH], [PRUNE, PRUNE], [HELP, HELP],
+    ['--unknown'], [MIGRATE, APPLY], [MIGRATE, REFRESH], [MIGRATE, PRUNE], [MIGRATE, MIGRATE], [APPLY, APPLY], [REFRESH, REFRESH], [PRUNE, PRUNE], [HELP, HELP],
     [PRUNE, APPLY], [PRUNE, REFRESH], [REFRESH, PRUNE, APPLY], [CWD],
     [HELP, APPLY], [REFRESH, HELP], ['positional'],
   ]) {
@@ -158,7 +160,7 @@ describe("spec:kit-lint-adopt/S1 the command line: each of the five argument set
     });
   }
 
-  for (const flags of [DEFAULT_FLAGS, [APPLY], [REFRESH], [REFRESH, APPLY]]) {
+  for (const flags of [DEFAULT_FLAGS, [APPLY], [REFRESH], [REFRESH, APPLY], [MIGRATE]]) {
     it(`linked work tree fixture: stops ${flags.join(' ') || 'adopt preview'} naming the main work tree`, async (context) => {
       const { main } = await import('./cli.mjs');
       const { linked } = await linkedWorkTree(context, (root) => {

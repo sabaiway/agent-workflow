@@ -21,7 +21,7 @@ const versionOf = (pin, position) => {
   return nextPatchVersion(pin.version);
 };
 
-describe("spec:kit-lint-adopt/S3 readVersions over temp projects: for each pin missing with no installed package.json, fits inside the pin's range and outside below or above it; declared read from dependencies or devDependencies; a scope ts pin needed only when the run's files hold a TS file; an unreadable or non-JSON package.json and an unreadable installed package.json each stop naming the file", () => {
+describe("spec:kit-lint-adopt/S3 readVersions over temp projects: for each pin missing with no installed package.json, fits inside the pin's range and outside below or above it; declared read from dependencies or devDependencies, with its section, dependencies where a name stands under both (revision 2); a scope ts pin needed only when the run's files hold a TS file; an unreadable or non-JSON package.json and an unreadable installed package.json each stop naming the file", () => {
   it('reports all five missing pins in order, with their declarations and scopes', async (context) => {
     const { readVersions, VERSION_STATES } = await import('./versions.mjs');
     const root = newRoot(context);
@@ -30,9 +30,10 @@ describe("spec:kit-lint-adopt/S3 readVersions over temp projects: for each pin m
     write(root, { path: PACKAGE_JSON, body: { dependencies: { [first.name]: first.range }, devDependencies: { [second.name]: second.version } } });
     const { calls, spawnSync } = recordSpawn();
     const declarations = { [first.name]: first.range, [second.name]: second.version };
+    const sections = { [first.name]: 'dependencies', [second.name]: 'devDependencies' };
     const expected = pins.map((pin) => ({
       ...pin, needed: pin.scope === 'all', installed: null,
-      declared: declarations[pin.name] ?? null, state: 'missing',
+      declared: declarations[pin.name] ?? null, section: sections[pin.name] ?? null, state: 'missing',
     }));
     assert.deepEqual(readVersions({ root, runFiles: JS_FILES, deps: { spawnSync } }), { pins: expected });
     assert.deepEqual(VERSION_STATES, ['missing', 'fits', 'outside']);
@@ -47,7 +48,7 @@ describe("spec:kit-lint-adopt/S3 readVersions over temp projects: for each pin m
       const expected = readPins().map((pin) => {
         const installed = { exact: pin.version, 'not exact': pin.range }[position] ?? versionOf(pin, position);
         writeInstalled(root, { name: pin.name, version: installed });
-        return { ...pin, needed: true, declared: null, installed, state: ['exact', 'floor', 'inside'].includes(position) ? 'fits' : 'outside' };
+        return { ...pin, needed: true, declared: null, section: null, installed, state: ['exact', 'floor', 'inside'].includes(position) ? 'fits' : 'outside' };
       });
       assert.deepEqual(readVersions({ root, runFiles: TS_FILES }), { pins: expected });
     });
@@ -68,9 +69,26 @@ describe("spec:kit-lint-adopt/S3 readVersions over temp projects: for each pin m
     const root = newRoot(context);
     write(root, { path: PACKAGE_JSON, body: {} });
     for (const pin of readPins()) mkdirSync(join(root, NODE_MODULES, pin.name), { recursive: true });
-    const expected = readPins().map((pin) => ({ ...pin, needed: true, declared: null, installed: null, state: 'missing' }));
+    const expected = readPins().map((pin) => ({ ...pin, needed: true, declared: null, section: null, installed: null, state: 'missing' }));
     assert.deepEqual(readVersions({ root, runFiles: TS_FILES }), { pins: expected });
   });
+
+  for (const [label, sections, declared, section] of [
+    ['devDependencies', (name) => ({ devDependencies: { [name]: '^1.0.0' } }), '^1.0.0', 'devDependencies'],
+    ['dependencies', (name) => ({ dependencies: { [name]: '^2.0.0' } }), '^2.0.0', 'dependencies'],
+    ['both sections', (name) => ({ devDependencies: { [name]: '^1.0.0' }, dependencies: { [name]: '^2.0.0' } }), '^2.0.0', 'dependencies'],
+    ['neither section', () => ({}), null, null],
+  ]) {
+    it(`reads the section of a name declared under ${label}`, async (context) => {
+      const { readVersions } = await import('./versions.mjs');
+      const root = newRoot(context);
+      const [pin] = readPins();
+      write(root, { path: PACKAGE_JSON, body: sections(pin.name) });
+      const [answer] = readVersions({ root, runFiles: JS_FILES }).pins;
+      assert.equal(answer.declared, declared);
+      assert.equal(answer.section, section);
+    });
+  }
 
   for (const [label, body, cause] of [
     ['non-JSON', 'not json', /JSON/i], ['not object', [], /object/i],

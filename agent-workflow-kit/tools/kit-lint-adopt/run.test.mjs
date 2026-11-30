@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { execCmdFor } from '../gates-init.mjs';
 import { shellQuoteArg } from '../review-state.mjs';
-import { PACKAGE_JSON, TSCONFIG } from '../../references/scripts/shared/index.mjs';
+import { NODE_MODULES, PACKAGE_JSON, TSCONFIG } from '../../references/scripts/shared/index.mjs';
 import * as lint from '../../references/scripts/kit-lint/index.mjs';
 import {
-  CONFIG_PATH, DIRECTIVE, INSTALL_COMMANDS, NETWORK_OFF, PARSE_ERROR, SUPPRESSIONS_PATH, allScopePins, assertNoDeclaration, deploy, eslintMessage,
+  CONFIG_PATH, DIRECTIVE, INSTALL_COMMANDS, NETWORK_OFF, OUTSIDE_VERSION, PARSE_ERROR, SUPPRESSIONS_PATH, allScopePins, assertNoDeclaration, deploy, eslintMessage,
   eslintResult, failedSpawn, linkModules, newRoot, recordSpawn, runFiles, signalled, spawnAnswer, throwingSpawn, write,
 } from './project-harness.test.mjs';
 
@@ -266,5 +266,69 @@ describe("spec:kit-lint-adopt/S7 every run's argument list per mode through exec
     assert.match(answer.lines.join('\n'), /nothing.*lint|no.*(run files|files.*lint)|empty.*(run|files)/i);
     assert.match(answer.lines.join('\n'), /ignores|kit.*folders/i);
     assert.deepEqual(calls, []);
+  });
+});
+
+const pinStates = [
+  { needed: true, installed: OUTSIDE_VERSION, state: 'outside' },
+  { needed: true, installed: null, state: 'missing' },
+  { needed: false, installed: OUTSIDE_VERSION, state: 'outside' },
+  { needed: true, installed: OUTSIDE_VERSION, state: 'outside' },
+  { needed: true, state: 'fits' },
+];
+const mixedPins = () => lint.readPins().map((pin, position) => ({ ...pin, declared: null, installed: pin.version, ...pinStates[position] }));
+const movingPins = (pins) => [pins[0], pins[3]];
+const missingDeclared = (root, pins) => {
+  const declared = pins[1];
+  write(root, { path: PACKAGE_JSON, body: { devDependencies: { [declared.name]: declared.version } } });
+  mkdirSync(join(root, NODE_MODULES));
+  return { pins: pins.map((pin) => (pin === declared ? { ...pin, declared: pin.version } : pin)), patterns: [new RegExp(declared.name), /own install/i] };
+};
+const dependenciesWithoutInstall = (root, pins) => {
+  write(root, { path: PACKAGE_JSON, body: { dependencies: { 'left-pad': '1.3.0' } } });
+  return { pins, patterns: [/own install/i] };
+};
+
+describe("spec:kit-lint-adopt/S22 installLine with the state outside composes the needed outside pins at their exact versions for npm, pnpm and yarn, with the network-off prefix, the scripts-off switch and the workspace-root switch, a missing or unneeded pin left out; under either state it stops naming the project's own install where a needed pin is missing but declared and where dependencies are declared with no node_modules; with no state it answers byte for byte as S7 states", () => {
+  for (const pm of Object.keys(INSTALL_COMMANDS)) {
+    for (const workspaceRoot of [false, true]) {
+      it(`prints the exact ${pm} line moving the needed outside pins (workspace: ${workspaceRoot})`, async (context) => {
+        const { installLine } = await import('./run.mjs');
+        const root = newRoot(context);
+        write(root, { path: PACKAGE_JSON, body: {} });
+        const pins = mixedPins();
+        const packages = movingPins(pins).map(({ name, version }) => `${name}@${version}`).join(' ');
+        const line = `${NETWORK_OFF} ${INSTALL_COMMANDS[pm]}${workspaceRoot ? workspaceSwitch[pm] : ''} ${packages}`;
+        const { calls, spawnSync } = recordSpawn();
+        assert.deepEqual(installLine({ root, layout: layoutFor(pm, workspaceRoot), pins, state: 'outside', deps: { spawnSync } }), { line, stop: null });
+        assert.deepEqual(calls, []);
+      });
+    }
+  }
+
+  for (const [label, setUp] of [['a needed pin missing but declared', missingDeclared], ['dependencies declared with no node_modules', dependenciesWithoutInstall]]) {
+    for (const state of ['outside', undefined]) {
+      it(`stops naming the project's own install for ${label} (state: ${state ?? 'none given'})`, async (context) => {
+        const { installLine } = await import('./run.mjs');
+        const root = newRoot(context);
+        const { pins, patterns } = setUp(root, mixedPins());
+        const result = installLine({ root, layout: layoutFor('npm'), pins, ...(state === undefined ? {} : { state }) });
+        assert.equal(result.line, null);
+        for (const pattern of patterns) assert.match(result.stop, pattern);
+      });
+    }
+  }
+
+  it('answers with no state exactly as with the state missing', async (context) => {
+    const { installLine } = await import('./run.mjs');
+    const root = newRoot(context);
+    write(root, { path: PACKAGE_JSON, body: {} });
+    const layoutCases = Object.keys(INSTALL_COMMANDS).flatMap((pm) => [false, true].map((workspaceRoot) => [pm, workspaceRoot]));
+    for (const [pm, workspaceRoot] of layoutCases) {
+      for (const pins of [missingPins(), mixedPins()]) {
+        const layout = layoutFor(pm, workspaceRoot);
+        assert.deepEqual(installLine({ root, layout, pins }), installLine({ root, layout, pins, state: 'missing' }));
+      }
+    }
   });
 });

@@ -64,6 +64,7 @@ import { CENSUS_VERDICT } from './tracked-tree-census.mjs';
 import { KIT_COMMANDS } from '../references/scripts/run.mjs';
 import * as shared from '../references/scripts/shared/index.mjs';
 import { SOURCE_SIZE_DEFAULTS } from './source-size-config.mjs';
+import { readPins } from '../references/scripts/kit-lint/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PACKAGE_JSON = '{"name":"fixture"}\n';
@@ -574,6 +575,7 @@ const buildInventoryFixtures = () => {
   writeFileSync(join(root4, 'docs', 'ai', 'autonomy.json'), JSON.stringify({ 'plan-execution': { autonomy: 'sandbox' } }));
   writeFileSync(join(root4, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { review: 'council' } }));
   writeFileSync(join(root4, 'docs', 'ai', 'gates.json'), JSON.stringify({ gates: [{ id: 'g', title: 'G', cmd: 'true' }] }));
+  writeFileSync(join(root4, 'package.json'), JSON.stringify({ scripts: { lint: 'eslint --flag unstable_native_nodejs_ts_config' } }));
   results.push(buildRecommendations({ cwd: root4, deps: hermeticDeps(root4) }));
   rmSync(root4, { recursive: true, force: true });
   const root5 = makeProject();
@@ -3833,18 +3835,29 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     return { spec, connect, skill, decorated, foreign };
   };
   const buildLintChatItems = (context) => {
-    return [false, true].flatMap((adopted) => {
+    const neededPins = readPins().filter((pin) => pin.scope === 'all');
+    return ['adopt', 'stale', 'outside'].flatMap((state) => {
       const lintRoot = placeKitLintFiles(makeRoot(context));
       writeFileSync(join(lintRoot, 'package.json'), '{}');
       writeFileSync(join(lintRoot, 'entry.js'), 'export const fixture = 1;');
-      if (adopted) {
+      if (state === 'stale') {
         writeFileSync(join(lintRoot, 'docs/ai/kit-lint-state.json'), JSON.stringify({ schema: 1, checked: {} }));
         writeFileSync(join(lintRoot, 'docs/ai/kit-lint-suppressions.json'), '{}');
+      }
+      if (state === 'outside') {
+        for (const [index, pin] of neededPins.entries()) {
+          const packageDirectory = join(lintRoot, 'node_modules', pin.name);
+          mkdirSync(packageDirectory, { recursive: true });
+          writeFileSync(join(packageDirectory, 'package.json'), JSON.stringify({ version: index === 0 ? '99.0.0' : pin.version }));
+        }
       }
       const runFiles = { files: ['entry.js'], ignores: [], tracked: [], uncommitted: ['entry.js'] };
       return collect(lintRoot, { readProjectRunFiles: () => runFiles }).items;
     });
   };
+  const buildScriptGateChatItems = (context) => buildGates(context, [], {
+    scripts: { lint: 'eslint --flag unstable_native_nodejs_ts_config' }, kit: false,
+  }).items;
   const buildChatItems = async (t) => {
     const items = buildInventoryFixtures().flatMap((built) => built.items);
     builtItems.push(...items);
@@ -3926,7 +3939,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
       'docs/ai/gates.json': '{"gates":[]}\n',
     } });
     addBuilt(collect(profile.root, { probes: [probeProfileGaps] }));
-    items.push(...buildLintChatItems(t));
+    items.push(...buildLintChatItems(t), ...buildScriptGateChatItems(t));
     return items;
   };
 
@@ -4041,10 +4054,27 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     }
   });
 
+  it('renders kit-lint.versions and script-gate as chat previews without --apply', (context) => {
+    const items = [...buildLintChatItems(context), ...buildScriptGateChatItems(context)];
+    const previews = [
+      ['kit-lint.versions', 'kit-lint-adopt', '--migrate --cwd'],
+      ['script-gate', 'script-gate', '--cwd'],
+    ];
+    for (const [variant, moduleDirectory, flags] of previews) {
+      const item = items.find((entry) => entry.variant === variant);
+      assert.ok(item, variant);
+      assert.equal(item.lane, 'chat', variant);
+      const writer = shellQuoteArg(join(HERE, moduleDirectory, 'cli.mjs'));
+      assert.ok(item.apply.startsWith(`node ${writer} ${flags} `), item.apply);
+      assert.doesNotMatch(item.apply, /--apply/u);
+      if (variant === 'script-gate') assert.match(item.apply, /--declare\s+lint\b/u);
+    }
+  });
+
   it('8 — every chat variant renders exactly its table writers and the judge rejects missing, unrelated and wrong writers', async (t) => {
     const text = readFileSync(join(KIT_ROOT, 'references', 'advisor-writers.md'), 'utf8');
     const items = (await buildChatItems(t)).filter((item) => item.lane === 'chat');
-    for (const variant of ['kit-lint', 'kit-lint.stale']) assert.ok(items.some((item) => item.variant === variant), variant);
+    for (const variant of ['kit-lint', 'kit-lint.stale', 'kit-lint.versions', 'script-gate']) assert.ok(items.some((item) => item.variant === variant), variant);
     assert.ok(items.some((item) => item.variant === 'source-size.piles'), 'the piles fixture renders source-size.piles');
     const variants = Object.entries(need(lanes, 'VARIANT_LANES')).filter(([, lane]) => lane === 'chat').map(([variant]) => variant);
     assert.deepEqual([...new Set(items.map((item) => item.variant))].sort(), [...variants].sort(), 'rendered chat variants equal the lane registry');

@@ -7,6 +7,7 @@ import { COREPACK_NO_NETWORK, execCmdFor } from '../gates-init.mjs';
 import { shellQuoteArg } from '../review-state.mjs';
 import { GIT_MAX_BUFFER, resolveGitLocation, stripGitLocationEnv, withGitPath } from '../git-env.mjs';
 import { ESLINT_CONFIG_BODY, KIT_LINT_BODY, SUPPRESSIONS_FLAG } from './gate.mjs';
+import { selectNeeded } from './probe.mjs';
 import { getRuleIds } from './state.mjs';
 import { isObject, readDeclarations, readProjectManifest, VERSION_STATES } from './versions.mjs';
 
@@ -135,16 +136,16 @@ const isDirectoryMissing = (root, deps) => {
   }
 };
 
-export const installLine = ({ layout, pins, root, deps = {} }) => {
+export const installLine = ({ layout, pins, root, deps = {}, state = MISSING }) => {
   if (layout.stop) return stopInstall(layout.stop);
   if (!Object.hasOwn(INSTALL_COMMANDS, layout.pm)) return stopInstall(`Unsupported package manager: ${layout.pm}`);
   try {
     const declared = readDeclarations(readProjectManifest(root, deps));
     if (Object.keys(declared).length && isDirectoryMissing(root, deps)) return stopInstall(`${root}: run the project's own install first`);
-    const missing = pins.filter((pin) => pin.needed && pin.state === MISSING);
+    const missing = selectNeeded(pins, MISSING);
     const declaredMissing = missing.find(({ declared }) => declared !== null);
     if (declaredMissing) return stopInstall(`${declaredMissing.name}: run the project's own install first`);
-    const packages = missing.map(({ name, version }) => `${name}@${version}`);
+    const packages = selectNeeded(pins, state).map(({ name, version }) => `${name}@${version}`);
     if (!packages.length) return stopInstall(null);
     const workspace = layout.workspaceRoot ? WORKSPACE_SWITCHES[layout.pm] : '';
     const line = [COREPACK_NO_NETWORK, INSTALL_COMMANDS[layout.pm], workspace, ...packages].filter(Boolean).join(' ');

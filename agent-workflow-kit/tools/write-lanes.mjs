@@ -38,8 +38,9 @@ export const VARIANT_LANES = Object.freeze({
   'source-size.piles': LANE_CHAT,
   'kit-lint': LANE_CHAT,
   'kit-lint.stale': LANE_CHAT,
-  'kit-lint.versions': LANE_USER,
+  'kit-lint.versions': LANE_CHAT,
   'kit-lint.lost': LANE_USER,
+  'script-gate': LANE_CHAT,
   'gate-hook': LANE_HARNESS,
   'gate-hook.not-current': LANE_KIT,
   'commit-guard': LANE_HARNESS,
@@ -210,10 +211,6 @@ const FORMS = Object.freeze({
       + ` (references/modes/gates.md names the key), or drop the coverage checker${RERUN_ADVISOR}`,
   }),
   'source-size.id-squatter': Object.freeze({ userStep: squatterStep }),
-  'kit-lint.versions': Object.freeze({
-    userStep: () => `${OWN_STEP}move each package the item's recipe line names from its installed version into the range the kit needs`
-      + ` (the line names both); until then the kit's rules are not applied here${RERUN_ADVISOR}`,
-  }),
   'kit-lint.lost': Object.freeze({
     userStep: () => `${OWN_STEP}restore ${KIT_LINT_SUPPRESSIONS} from git in a visible deployment, or else remove ${KIT_LINT_STATE}`
       + ` and adopt anew, which records every current violation as old on that new yes${RERUN_ADVISOR}`,

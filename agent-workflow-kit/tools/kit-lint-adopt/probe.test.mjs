@@ -29,7 +29,7 @@ const drive = ({ probeKitLint }, root, files = FILES) => {
   const { calls, spawnSync } = recordSpawn();
   probeKitLint({
     root,
-    deps: { spawnSync, readProjectRunFiles: () => files },
+    deps: { spawnSync, readProjectRunFiles: typeof files === 'function' ? files : () => files },
     add: (key, what, apply, variant = key, detail = null) => {
       added.push({ key, what, apply, variant, detail });
       return true;
@@ -42,16 +42,27 @@ const drive = ({ probeKitLint }, root, files = FILES) => {
 };
 const outsidePin = (root) => writeInstalled(root, { name: allScopePins()[0].name, version: OUTSIDE_VERSION });
 const changeFirst = (checked) => ({ ...checked, [Object.keys(checked)[0]]: OTHER_FINGERPRINT });
+const RUN_FILES_REFUSED = 'run files refused';
+const refuseRunFiles = () => {
+  throw new Error(RUN_FILES_REFUSED);
+};
 const SKIPS = [
   ['a settings file that stops', brokenSettings],
+  ['a run-files read that stops', named([new RegExp(RUN_FILES_REFUSED)]), refuseRunFiles],
+  ['the kit lint files not placed', named([/no-let\.mjs/, /enforcement scripts/, /your own step/], (root) => rmSync(join(root, KIT_FOLDER, 'lint-plugin/no-let.mjs')))],
   ['a record that stops', brokenRecord],
   ['a version read that stops', brokenInstalledManifest],
   ['a layout readLayout stops on', bunLockfile],
   ['tracked files with an empty run file set', named([/ignores|kit.s (own )?folders/i]), runFiles([], { tracked: [SOURCE] })],
-  ['the kit lint files not placed', named([/no-let\.mjs/, /enforcement scripts/, /your own step/], (root) => rmSync(join(root, KIT_FOLDER, 'lint-plugin/no-let.mjs')))],
+];
+const nothingRenders = [
+  ['no-manifest', (root) => rmSync(join(root, PACKAGE_JSON))],
+  ['no-files', () => {}, runFiles([], { tracked: [] })],
+  ['current', (root) => record(root)],
 ];
 
-describe("spec:kit-lint-adopt/S16 the advisor's probe by its table: no package.json or no file of the eight extensions renders nothing; the kit's lint files not placed, a stopped read, a stopped layout and an empty run file set over tracked files are each a stated skip; a lost suppressions file renders kit-lint.lost; a needed pin outside renders kit-lint.versions; no record renders kit-lint; a record with a changed or removed id or a missing needed pin renders kit-lint.stale; a current record renders nothing; the probe's import closure holds no module that imports gates-init.mjs", () => {
+describe("spec:kit-lint-adopt/S16 the advisor's probe by its table, in judgeProject's order: no package.json renders nothing, a stopped settings or run-files read is a stated skip, both the run file set and the tracked extension-file set empty renders nothing; the kit's lint files not placed, a stopped record or version read, a stopped layout and an empty run file set over tracked files are each a stated skip; a lost suppressions file renders kit-lint.lost; " +
+  "a needed pin outside renders kit-lint.versions, its recipe line naming each package with its installed version and the range the kit needs and its apply the --migrate preview line through the advisor's quoting; no record renders kit-lint; a record with a changed or removed id or a missing needed pin renders kit-lint.stale; a current record renders nothing; the probe and the migration's preview take the one exported judgeProject, which answers no-manifest, no-files and current as three worded causes where nothing renders; the probe's import closure holds no module that imports gates-init.mjs", () => {
   it('renders nothing without a package.json', cell(async (probe, context) => {
     const root = project(context);
     rmSync(join(root, PACKAGE_JSON));
@@ -103,7 +114,7 @@ describe("spec:kit-lint-adopt/S16 the advisor's probe by its table: no package.j
     assert.deepEqual(drive(probe, root).variants, [VARIANTS.lost]);
   }));
 
-  it('renders kit-lint.versions over a needed pin outside, naming the package, its version and the range', cell(async (probe, context) => {
+  it('renders kit-lint.versions over a needed pin outside, naming the package, its version and the range, with the --migrate preview as its apply', cell(async (probe, context) => {
     const root = project(context);
     outsidePin(root);
     const { added, skipped, variants } = drive(probe, root);
@@ -111,6 +122,7 @@ describe("spec:kit-lint-adopt/S16 the advisor's probe by its table: no package.j
     assert.deepEqual(skipped, []);
     const text = [added[0].what, added[0].apply, added[0].detail].join('\n');
     for (const value of [allScopePins()[0].name, OUTSIDE_VERSION, allScopePins()[0].range]) assert.ok(text.includes(value), value);
+    assert.equal(added[0].apply, commandLine(['--migrate'], root));
   }));
 
   it('renders kit-lint.versions ahead of a changed record', cell(async (probe, context) => {
@@ -153,15 +165,33 @@ describe("spec:kit-lint-adopt/S16 the advisor's probe by its table: no package.j
     assert.deepEqual(drive(probe, root), { added: [], skipped: [], variants: [] });
   }));
 
+  for (const [cause, setUp, files = FILES] of nothingRenders) {
+    it(`judgeProject answers the worded cause ${cause} where nothing renders`, cell(async ({ judgeProject }, context) => {
+      const root = project(context);
+      await setUp(root);
+      const { calls, spawnSync } = recordSpawn();
+      assert.deepEqual(judgeProject({ root, deps: { spawnSync, readProjectRunFiles: () => files } }), { cause });
+      assert.deepEqual(calls, []);
+    }));
+  }
+
+  it("the migration's preview imports the probe's one judgeProject", () => {
+    const source = readFileSync(join(import.meta.dirname, 'migrate.mjs'), 'utf8');
+    assert.match(source, /import\s*\{[^}]*\bjudgeProject\b[^}]*\}\s*from\s*'\.\/probe\.mjs'/);
+  });
+
   it('reaches no module that imports gates-init.mjs', cell(async () => {
     assert.deepEqual(gatesInitImportersFrom(join(import.meta.dirname, 'probe.mjs')), []);
   }));
 });
 
+const readForms = () => readFileSync(join(import.meta.dirname, '../write-lanes.mjs'), 'utf8')
+  .match(/const FORMS = Object\.freeze\(\{([\s\S]*?)\n\}\);/)[1];
+
 const readProbeOrder = () => readFileSync(join(import.meta.dirname, '../recommendations.mjs'), 'utf8')
   .match(/const PROBES = Object\.freeze\(\[([^\]]*)\]\)/)[1].split(',').map((name) => name.trim()).filter(Boolean);
 
-describe("spec:kit-lint-adopt/S17 the registries: SEVERITIES carries kit-lint and kit-lint.versions optional and kit-lint.stale and kit-lint.lost attention, WHATS and the benefits take the module's texts within ITEM_LINE_CAP, VARIANT_LANES maps kit-lint and kit-lint.stale to chat and kit-lint.versions and kit-lint.lost to user, RISK_NOTED_KEYS holds kit-lint, OPT_IN_CAPABILITIES carries kit-lint under mode gates, and PROBES runs probeKitLint right after probeSourceSize", () => {
+describe("spec:kit-lint-adopt/S17 the registries: SEVERITIES carries kit-lint and kit-lint.versions optional and kit-lint.stale and kit-lint.lost attention, WHATS and the benefits take the module's texts within ITEM_LINE_CAP, VARIANT_LANES maps kit-lint, kit-lint.stale and kit-lint.versions to chat and kit-lint.lost to user, FORMS carries no step for kit-lint.versions, RISK_NOTED_KEYS holds kit-lint, OPT_IN_CAPABILITIES carries kit-lint under mode gates, and PROBES runs probeKitLint right after probeSourceSize", () => {
   it('carries each variant at its severity', () => {
     const { SEVERITIES, SEVERITY_ATTENTION, SEVERITY_OPTIONAL } = recommendations;
     assert.equal(SEVERITIES[VARIANTS.offer], SEVERITY_OPTIONAL);
@@ -185,10 +215,13 @@ describe("spec:kit-lint-adopt/S17 the registries: SEVERITIES carries kit-lint an
     }
   }));
 
-  it('maps the two chat variants and the two user variants to their lanes', () => {
+  it('maps the three chat variants and the user variant to their lanes, with no form for kit-lint.versions', () => {
     const { VARIANT_LANES, LANE_CHAT, LANE_USER } = lanes;
-    for (const variant of [VARIANTS.offer, VARIANTS.stale]) assert.equal(VARIANT_LANES[variant], LANE_CHAT, variant);
-    for (const variant of [VARIANTS.versions, VARIANTS.lost]) assert.equal(VARIANT_LANES[variant], LANE_USER, variant);
+    for (const variant of [VARIANTS.offer, VARIANTS.stale, VARIANTS.versions]) assert.equal(VARIANT_LANES[variant], LANE_CHAT, variant);
+    assert.equal(VARIANT_LANES[VARIANTS.lost], LANE_USER);
+    const forms = readForms();
+    assert.match(forms, /'kit-lint\.lost'/);
+    assert.doesNotMatch(forms, /'kit-lint\.versions'/);
   });
 
   it('holds kit-lint among the risk-noted keys and the opt-in capabilities under mode gates', () => {

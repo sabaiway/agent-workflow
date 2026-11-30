@@ -7,6 +7,23 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-11-30 — AD-247: a project's own lint or type-check script is declared as a gate on one yes, and an older linter is moved by one shown install line (kit 24.5.0 MINOR; memory, engine and the bridges unchanged)
+
+S5 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED. The new module **`agent-workflow-kit/tools/script-gate/`**
+(read, probe, cli, index) names a qualifying lint-class script whose derived id and composed command are absent from
+the declared gates and whose id no fill preview rendered in the same advisor run offers, and declares it on the yes as
+`COREPACK_ENABLE_NETWORK=0 <pm> run <name>`; **`gates-init.mjs`** exports `passesNameScreens`, the one name predicate
+its offer uses, and `LINT_CLASS_NAMES`; **`recommendations.mjs`** adds the `script-gate` probe after `probeKitLint`,
+and its two gates-fill probes record in `shared` what their rendered previews offer; **`write-lanes.mjs`** makes
+`script-gate` and `kit-lint.versions` chat items, the latter's user step removed. **`kit-lint-adopt/`** gains
+`migrate.mjs` (`previewMigrate`, the `--migrate` set of `cli.mjs`); `probe.mjs` exports `judgeProject`, which answers
+a named cause in place of `null`; `run.mjs`'s `installLine` takes the state `outside`; `versions.mjs` gives each pin
+its declaration's section; `contradictions.mjs` exports `hasFlatConfig`. The mode docs `gates.md` and
+`recommendations.md` and `advisor-writers.md` follow; the daily budget moves 35840 to 36864 bytes (measured 35953).
+CI and the publish run test `tools/script-gate`; `checkers.json` names `script-gate/cli.mjs` a writer. Specs
+`kit/script-gate` revision 1 (new), `kit/kit-lint-adopt` revision 2 (new part migrate), `kit/install/init-project`
+revision 39.
+
 ## 2026-11-30 — AD-245, AD-246: the code rules ship as two themes, the kit's lint config checks them, and every JS/TS project is offered its gate on one yes (kit 24.4.0 MINOR, memory 11.3.0 MINOR, engine 7.1.1 PATCH; the bridges unchanged)
 
 Three stories of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED ship together. **`package-lock.json`** records all 21

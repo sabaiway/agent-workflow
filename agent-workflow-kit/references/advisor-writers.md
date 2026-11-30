@@ -27,8 +27,9 @@
 | source-size.piles | chat | source-size/piles-cli.mjs |
 | kit-lint | chat | kit-lint-adopt/cli.mjs |
 | kit-lint.stale | chat | kit-lint-adopt/cli.mjs |
-| kit-lint.versions | user | user step |
+| kit-lint.versions | chat | kit-lint-adopt/cli.mjs |
 | kit-lint.lost | user | user step |
+| script-gate | chat | script-gate/cli.mjs |
 | gate-hook | harness | gate-hook.mjs |
 | gate-hook.not-current | kit | gate-hook.mjs |
 | commit-guard | harness | git-hooks.mjs |

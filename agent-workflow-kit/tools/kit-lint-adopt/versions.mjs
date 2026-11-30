@@ -22,6 +22,8 @@ const WORKSPACES_KEY = 'workspaces';
 const UTF8 = 'utf8';
 const DEFAULT_MANAGER = 'npm';
 const SUPPORTED_MANAGERS = Object.freeze([DEFAULT_MANAGER, 'pnpm', 'yarn']);
+export const DEPENDENCIES_SECTION = 'dependencies';
+const DEVELOPMENT_DEPENDENCIES_SECTION = 'devDependencies';
 
 export const hasTypeScript = (runFiles) => runFiles.files.some((file) => TS_EXTENSIONS.includes(extname(file)));
 
@@ -55,6 +57,12 @@ export const readProjectManifest = (root, deps = {}) => readManifest(join(root, 
 
 export const readDeclarations = (manifest) => ({ ...manifest?.devDependencies, ...manifest?.dependencies });
 
+const readSection = (manifest, name) => {
+  if (Object.hasOwn(manifest?.dependencies ?? {}, name)) return DEPENDENCIES_SECTION;
+  if (Object.hasOwn(manifest?.devDependencies ?? {}, name)) return DEVELOPMENT_DEPENDENCIES_SECTION;
+  return null;
+};
+
 const readInstalled = ({ root, name, deps }) => {
   const file = join(root, NODE_MODULES, name, PACKAGE_JSON);
   const manifest = readManifest(file, deps);
@@ -77,12 +85,14 @@ const classifyVersion = (installed, range) => {
 
 export const readVersions = ({ root, runFiles, deps = {} }) => {
   try {
-    const declarations = readDeclarations(readProjectManifest(root, deps));
+    const manifest = readProjectManifest(root, deps);
+    const declarations = readDeclarations(manifest);
     const hasTypeScriptFiles = hasTypeScript(runFiles);
     const pins = readPins().map((pin) => {
       const installed = readInstalled({ root, name: pin.name, deps });
       const declared = Object.hasOwn(declarations, pin.name) ? declarations[pin.name] : null;
-      return { ...pin, needed: pin.scope === ALL_SCOPE || hasTypeScriptFiles, declared, installed, state: classifyVersion(installed, pin.range) };
+      const section = readSection(manifest, pin.name);
+      return { ...pin, needed: pin.scope === ALL_SCOPE || hasTypeScriptFiles, declared, section, installed, state: classifyVersion(installed, pin.range) };
     });
     return { pins };
   } catch (error) {

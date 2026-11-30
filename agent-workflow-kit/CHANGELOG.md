@@ -4,6 +4,36 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 24.5.0 — your project's own lint or type-check script becomes a gate on one yes, and an older ESLint or TypeScript is moved by one shown line (AD-247)
+
+**Your own lint now runs in the gate matrix, and an older linter no longer leaves you without the kit's rules.**
+Before, the gates fill offered a lint script only when its body was one the kit knows, so a real lint such as
+`eslint --flag unstable_native_nodejs_ts_config` ran in no gate; and where ESLint, TypeScript or typescript-eslint
+was installed outside the kit's range, the `kit-lint.versions` item told you to move it by hand. Now both are one chat
+yes over a preview. MINOR.
+
+- **The `script-gate` item.** A script named `lint`, `type-check`, `typecheck` or `types`, alone or with a `:`, `.`,
+  `_` or `-` suffix, that passes the fill's name screens (so not `lint:fix` or `lint:watch`), has a non-empty string
+  body, is the first qualifying script for its derived id, and has neither its id nor its composed command in the
+  declared gates, is named by the advisor unless a fill preview rendered in the same advisor run offers that id. Its
+  preview (`node <kit>/tools/script-gate/cli.mjs --cwd <project> --declare <script>`) writes nothing and shows each
+  entry, the script's body and its `pre` and `post` bodies; on your yes its printed `--apply` line declares the gate
+  `COREPACK_ENABLE_NETWORK=0 <pm> run <script>` (npm with `--if-present=false`), add-only, placed before a trailing
+  coverage checker. The gate runs the script by its name, so a later edit of the script changes what the gate runs,
+  and the change shows in `package.json`'s diff. A script you decline is left off the line. No script is named by both
+  this item and the fill's preview.
+- **The `kit-lint.versions` item is a chat item now.** Its apply is the new preview `kit-lint-adopt/cli.mjs --migrate
+  --cwd <project>`, which writes nothing and prints one install line moving each needed pinned package installed
+  outside its range to its exact version, with what the line writes and its risk: your own linter and TypeScript
+  versions change, so your own lint, type-check and tests may go red. On your yes the agent runs that line (the kit
+  installs nothing), then the preview once more, which names the adopt or the refresh that follows on its own yes.
+- **Stops, each named, no line printed:** a needed package declared under `dependencies` (the line would move it into
+  the development dependencies); an eslintrc config with no flat config (ESLint 10 cannot read it; the move to a
+  flat config is made only on your word, and `@eslint/migrate-config` is named as one way, with its limit); a
+  project whose own install has not run; a linked work tree.
+- The fill's own offer is unchanged byte for byte; `gates-init.mjs` now exports its one name predicate and the lint
+  class it shares with the new module.
+
 ## 24.4.0 — your JS or TS project gets the kit's code rules as a lint gate on one yes, and every review reads them (AD-245, AD-246)
 
 **The kit's code rules now run in your project instead of only being read.** Before, the rules for JS and TS code

@@ -335,7 +335,7 @@ const BUDGET = {
   // Then 54272 → 55296 (54 KB): AD-044 Plan 3 — the same three-pointer contract also lands in
   // composition-handoff.md (a shared file in upgrade's read set), overflowing the pair by ~949 B;
   // the same documented KB-multiple bump.
-  daily: 35840, // the no-shared daily modes; 32768 → 35840: story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED, on the maintainer's word (2026-11-29) — gates.md gains the kit-lint candidate paragraph, measured 34581 B, the following multiple keeping 1259 B (the daily precedent). 31744 → 32768: the jev guide adds a header, a router line and a description sentence to SKILL.md, measured 31798 B. 30720 → 31744: S4's checker paragraph, 31626 B. 27648 →
+  daily: 36864, // the no-shared daily modes; 35840 → 36864: story S5 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED — gates.md gains the script-gate candidate paragraph, measured 35953 B, 113 B over, the following multiple keeping 911 B (the daily precedent). 32768 → 35840: story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED, on the maintainer's word (2026-11-29) — gates.md gains the kit-lint candidate paragraph, measured 34581 B, the following multiple keeping 1259 B (the daily precedent). 31744 → 32768: the jev guide adds a header, a router line and a description sentence to SKILL.md, measured 31798 B. 30720 → 31744: S4's checker paragraph, 31626 B. 27648 →
   // 30720 (30 KB): feedback-hardening Plan 2 Phase 2 — gates.md gains the marker's copyable
   // declaration FRAGMENT (a fenced entry carrying `"lcovProducer": true`, validated through
   // validateDeclaration by a named test, so the shown shape can never drift from the schema), the

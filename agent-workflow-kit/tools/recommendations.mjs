@@ -76,6 +76,7 @@ import { takeCensus, censusFact, CENSUS_VERDICT } from './tracked-tree-census.mj
 // does not run it.
 import { buildOffer } from './gates-init.mjs';
 import { KIT_LINT_BENEFITS, KIT_LINT_GATE_ID, KIT_LINT_WHATS, probeKitLint } from './kit-lint-adopt/index.mjs';
+import { SCRIPT_GATE_ID, SCRIPT_GATE_WHATS, SCRIPT_GATE_BENEFITS, probeScriptGate } from './script-gate/index.mjs';
 import { CHECKER_CLAIM, SOURCE_SIZE_GATE_ID, classifySourceSizeGate, loadSourceSizeConfig, mintReasonOf, presentHalves, readLayoutSetup, readPileOffer } from './source-size-core.mjs';
 // The declared-path resolution + segment containment this item's convergence lane shares with the
 // autonomy render's allowWrite degrade — ONE leaf, so the two answers cannot drift.
@@ -205,6 +206,7 @@ export const SEVERITIES = Object.freeze({
   'kit-lint.versions': SEVERITY_OPTIONAL,
   'kit-lint.stale': SEVERITY_ATTENTION,
   'kit-lint.lost': SEVERITY_ATTENTION,
+  [SCRIPT_GATE_ID]: SEVERITY_OPTIONAL,
   'gate-hook': SEVERITY_OPTIONAL,
   // A wired hook's kit file absent or differing: its lane is kit, as `agents.not-current`'s.
   'gate-hook.not-current': SEVERITY_OPTIONAL,
@@ -305,6 +307,7 @@ export const WHATS = Object.freeze({
   'source-size.adopted-elsewhere': "the source-size gate runs a DIFFERENT copy of this checker ({n} declared) — adopted here, just not through this kit's own tool",
   'source-size.id-squatter': 'a gate carries the source-size id but is not this checker — the gate matrix reads as running the size check while it runs none',
   ...KIT_LINT_WHATS,
+  ...SCRIPT_GATE_WHATS,
   'gate-hook': '{n} declared gate(s) prompt per run — the gate-approval hook is not wired',
   'gate-hook.not-current': `${HOOK_FILE_REL} is absent or differs from the body the kit writes for it — written with that body, with no question`,
   'commit-guard': 'the gate matrix is final-run-capable but no commit-guard arms the pre-commit hook — a commit needs no green receipt yet',
@@ -380,6 +383,7 @@ export const BENEFITS = Object.freeze({
   'gates-inert': 'honest gates — the declared matrix verifies your project instead of reporting green over a check that ran nothing',
   'source-size': 'maintainability — a module you can hold whole stays reviewable, and a justified size becomes a recorded exception with its reason',
   [KIT_LINT_GATE_ID]: KIT_LINT_ITEM_BENEFIT,
+  ...SCRIPT_GATE_BENEFITS,
   'gate-hook': 'velocity — your own declared gate commands auto-approve byte-exactly (opt-in PreToolUse hook)',
   'commit-guard': 'integrity — commits require the ONE green --final receipt at the exact staged fingerprint (consented pre-commit arm)',
   'hook-checks': 'enforcement — every commit runs the checks armed here, so their findings stop the commit',
@@ -445,6 +449,7 @@ export const OPT_IN_CAPABILITIES = Object.freeze([
   // every deployment, new and existing alike: nothing else tells a project the practice exists.
   { id: 'source-size', mode: 'gates', advisorKey: 'source-size' },
   { id: 'kit-lint', mode: 'gates', advisorKey: 'kit-lint' },
+  { id: SCRIPT_GATE_ID, mode: 'gates', advisorKey: SCRIPT_GATE_ID },
   { id: 'gate-hook', mode: 'hook', advisorKey: 'gate-hook' },
   { id: 'read-lane', mode: 'hook', advisorKey: 'read-lane' },
   { id: 'commit-guard', mode: 'commit-guard', advisorKey: 'commit-guard' },
@@ -651,7 +656,7 @@ const probeKitHook = ({ key, write, rel, root, deps, add }) => {
   add(key, WHATS[variant], formsApply(variant, root), variant, `writes: ${rel}`);
 };
 
-const probeGates = ({ root, deps, add, skip }) => {
+const probeGates = ({ root, deps, add, skip, shared }) => {
   try {
     const sg = surveyGateHook(root, deps);
     if (sg.error) throw new Error(sg.error);
@@ -661,7 +666,7 @@ const probeGates = ({ root, deps, add, skip }) => {
     // --apply — the apply field stays a PURE executable command; the two-step preview semantics
     // live in WHAT, never as prose appended to the command.
     const undeclared = !sg.declarationPresent || sg.declaredGates === 0;
-    if (undeclared) add('gates-declaration', fillTemplate(WHATS['gates-declaration'], {}), `node ${q(toolPath('gates-init.mjs'))} --cwd ${q(root)}`);
+    if (undeclared) shared.gatesDeclarationRendered = add('gates-declaration', fillTemplate(WHATS['gates-declaration'], {}), `node ${q(toolPath('gates-init.mjs'))} --cwd ${q(root)}`);
     // A wired hook is accepted: its kit file is written current whatever the declaration says (an
     // unreadable one is the gates-inert probe's skip). An unwired one keeps the order of its offer.
     if (sg.wired) return probeKitHook({ key: 'gate-hook', write: writeGateHook, rel: HOOK_FILE_REL, root, deps, add });
@@ -697,6 +702,10 @@ const probeGates = ({ root, deps, add, skip }) => {
 const fillPreviewFor = (root, ids) =>
   `node ${q(toolPath('gates-init.mjs'))} --cwd ${q(root)}${ids.map((id) => ` --only ${id}`).join('')}`;
 
+const recordFillPreview = (shared, { rendered, ids }) => {
+  if (rendered) shared.fillPreviewIds = [...(shared.fillPreviewIds ?? []), ...ids];
+};
+
 // The census, injectable WHOLE and only whole. Forwarding this probe's `deps` into the leaf would
 // hand it whatever `spawn` another probe's fixture happens to inject, so a masks-probe stub would
 // silently become this probe's git — the census takes its own default and a test replaces the
@@ -705,7 +714,7 @@ const fillPreviewFor = (root, ids) =>
 // would be wrong for one of them.
 const readCensus = (root, deps) => (deps.takeCensus ?? takeCensus)(root);
 
-export const probeGatesInert = ({ root, deps, add, skip }) => {
+export const probeGatesInert = ({ root, deps, add, skip, shared = {} }) => {
   try {
     const declaration = loadDeclaration(root, deps);
     if (declaration.outcome === 'missing') return;
@@ -831,7 +840,8 @@ export const probeGatesInert = ({ root, deps, add, skip }) => {
           ? `a producer IS offerable here, but its id "${colliding.id}" is already declared, so the fill refuses it as a collision — rename that gate, or repoint it at the producer form`
           : `no offerable producer exists here, and the fill never reorders entries it did not write`;
       if (checkerIsLast && producer) {
-        add('gates-inert', fillTemplate(WHATS['gates-inert'], { id }), fillPreviewFor(root, [producer.id]));
+        const rendered = add('gates-inert', fillTemplate(WHATS['gates-inert'], { id }), fillPreviewFor(root, [producer.id]));
+        recordFillPreview(shared, { rendered, ids: [producer.id] });
         return;
       }
       add('gates-inert', fillTemplate(WHATS['gates-inert.unfillable'], { id }), userStepOf('gates-inert.unfillable', root),
@@ -850,12 +860,13 @@ export const probeGatesInert = ({ root, deps, add, skip }) => {
       const selectable = buildOffer(root, deps).entries
         .filter((entry) => !declaredIds.has(entry.id) && !isKitOwnedCheckerGate(entry, root))
         .map((entry) => entry.id);
-      add(
+      const rendered = add(
         'gates-inert',
         fillTemplate(WHATS['gates-inert.no-verification'], { n: gates.length }),
         fillPreviewFor(root, selectable),
         'gates-inert.no-verification',
       );
+      recordFillPreview(shared, { rendered, ids: selectable });
     }
   } catch (err) {
     skip('gates-inert', err);
@@ -1669,6 +1680,7 @@ const PROBES = Object.freeze([
   probeGatesInert,
   probeSourceSize,
   probeKitLint,
+  probeScriptGate,
   probeCommitGuard,
   probeHookChecks,
   probeEnforcement,
@@ -1727,9 +1739,7 @@ export const buildRecommendations = ({ cwd, deps = {} } = {}) => {
       check: slot?.check ?? null, apply: slot?.apply ?? apply, detail });
     return true;
   };
-  // The per-run scratch a probe uses to tell a LATER probe what it actually did. Written by exactly
-  // one pair today (executor-vehicle yields to agents.not-current) and read in the frozen PROBES
-  // order, so the reader can never run first.
+  // Per-run facts read by later probes in frozen PROBES order, so the reader can never run first.
   const shared = {};
   // A device node reads as absent (a sandbox mask), except under .claude/agents/ and at or under
   // .claude/hooks/: there it is the kit writer's refusal, as the danger check reads it.

@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { assertDocsAiDeployment } from '../atomic-write.mjs';
 import { isDirectRun } from '../direct-run.mjs';
 import { applyAdopt, previewAdopt } from './adopt.mjs';
-import { APPLY_FLAG, PRUNE_FLAG, REFRESH_FLAG } from './probe.mjs';
+import { MIGRATE_STOP, previewMigrate } from './migrate.mjs';
+import { APPLY_FLAG, MIGRATE_FLAG, PRUNE_FLAG, REFRESH_FLAG } from './probe.mjs';
 import { applyPrune, applyRefresh, checkLinkedWorkTree, previewRefresh } from './refresh.mjs';
 
 const HELP_FLAG = '--help';
@@ -16,25 +17,27 @@ const FLAG_PREFIX = '-';
 const SET_SEPARATOR = ' ';
 const ADOPT_STOP = 'kit-lint adopt: stopped —';
 
-const USAGE = `usage: kit-lint-adopt/cli.mjs [--apply | --refresh [--apply] | --prune] [--cwd <dir>] | --help
+const USAGE = `usage: kit-lint-adopt/cli.mjs [--apply | --refresh [--apply] | --prune | --migrate] [--cwd <dir>] | --help
 
 The kit's lint gate for a JS or TS project. No flag previews the adopt and writes nothing; --apply runs it:
 the count of old violations, --suppress-all once, the gate run, the record, then the kit-lint gate declared.
 --refresh previews the upgrade's refresh and --refresh --apply records old violations only for the checks
 the kit added or changed; --prune lowers the suppressions after a fix of old code and runs the gate.
+--migrate previews the migration of needed pinned packages outside their range; it takes no --apply.
 The kit installs no package: a preview prints the install line the agent runs on the yes.
 Exit 0: a preview that can go on, an applied step or nothing to do; 1: a stop, each cause named; 2: usage.`;
 
-const linkedModes = Object.freeze(['', APPLY_FLAG]);
+const linkedModes = Object.freeze(['', APPLY_FLAG, MIGRATE_FLAG]);
 const modeRunners = Object.freeze({
   '': previewAdopt,
   [APPLY_FLAG]: applyAdopt,
   [REFRESH_FLAG]: previewRefresh,
   [[APPLY_FLAG, REFRESH_FLAG].join(SET_SEPARATOR)]: applyRefresh,
   [PRUNE_FLAG]: applyPrune,
+  [MIGRATE_FLAG]: previewMigrate,
   [HELP_FLAG]: null,
 });
-const knownFlags = Object.freeze([APPLY_FLAG, REFRESH_FLAG, PRUNE_FLAG, HELP_FLAG]);
+const knownFlags = Object.freeze([APPLY_FLAG, REFRESH_FLAG, PRUNE_FLAG, MIGRATE_FLAG, HELP_FLAG]);
 
 const parseTokens = (tokens, parsed) => {
   if (!tokens.length) return parsed;
@@ -86,7 +89,7 @@ export const main = (argv = process.argv.slice(2), deps = {}) => {
     assertDocsAiDeployment(root, deps);
     const linked = linkedModes.includes(args.set) ? checkLinkedWorkTree(root, flowDeps) : null;
     if (linked) {
-      error(`${ADOPT_STOP} ${linked}`);
+      error(`${args.set === MIGRATE_FLAG ? MIGRATE_STOP : ADOPT_STOP} ${linked}`);
       return STOP;
     }
     const answer = modeRunners[args.set]({ root, deps: flowDeps });

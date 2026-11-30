@@ -3,6 +3,17 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **MIGRATION-ESLINTRC-CUT-READS-ONLY-A-REGULAR-FILE** — invariant: the eslintrc cut of the kit's migration fails
+  closed: any entry by an eslintrc name that lstat finds, a symlink included, counts as an eslintrc config. Origin:
+  `agent-workflow-kit/tools/kit-lint-adopt/migrate.mjs:32` (`readLegacyConfigs` through `isRegularFile`,
+  `probe.mjs:46`, lstat with no follow), as contract `docs/ai/specs/kit/kit-lint-adopt/migrate.md` states ("a regular
+  file"); a symlinked `.eslintrc.json` (a shared monorepo config) with no flat config passes the cut, the preview
+  prints the install line, and after the move ESLint 10 cannot read the config an older ESLint followed. Narrow fix:
+  `lstatNoFollow(...) !== null` for the legacy names, the contract's sentence with it. Proof: a `migrate.test.mjs`
+  cell over a symlinked `.eslintrc.json` and no flat config, red before the fix (the install line printed), green
+  after (the eslintrc stop). Residual not live: no user is known to symlink an eslintrc; the preview prints, before the
+  yes, that the move may turn the project's own lint red (`migrate.mjs:23`), so the breakage is disclosed, and the
+  project's own lint run shows it after the install.
 - **LOCKFILE-WRITTEN-FROM-AN-INSTALLED-TREE** — invariant: the tracked `package-lock.json` installs with `npm ci`
   under the runners' npm. Origin: story S3 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED wrote the lock from this
   host's installed tree, so it held only the `linux-x64-gnu` entry of the 21 `@unrs/resolver-binding-*` optional

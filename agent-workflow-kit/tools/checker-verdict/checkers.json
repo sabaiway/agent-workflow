@@ -797,6 +797,10 @@
       "word": "writer"
     },
     {
+      "path": "agent-workflow-kit/tools/script-gate/cli.mjs",
+      "word": "writer"
+    },
+    {
       "path": "agent-workflow-kit/tools/session-close-check.mjs",
       "commandLines": [
         {
