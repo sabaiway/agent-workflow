@@ -3,6 +3,17 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **LOCKFILE-WRITTEN-FROM-AN-INSTALLED-TREE** — invariant: the tracked `package-lock.json` installs with `npm ci`
+  under the runners' npm. Origin: story S3 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED wrote the lock from this
+  host's installed tree, so it held only the `linux-x64-gnu` entry of the 21 `@unrs/resolver-binding-*` optional
+  dependencies of `unrs-resolver` (which `eslint-import-resolver-typescript` and `eslint-plugin-import-x` depend on);
+  the local `npm ci` passed, and the first runner to see it, the kit 24.4.0 publish run (npm 11.19.1), refused it at
+  "Install the root devDependencies" ("Missing: … from lock file") before any publish. Narrow fix: the lock
+  regenerated with `npm install --package-lock-only --ignore-scripts` in a copy with no `node_modules` (the 20 missing
+  entries added), proved by `npx npm@11.19.1 ci --ignore-scripts` red on the old lock and green on the new. Direction:
+  a gate that runs `npm ci --dry-run` under the runners' npm (the publish workflow installs `npm@^11.5.1`) over a copy
+  with no `node_modules`, before a release. Residual: not live after the fix; a later lock edit from an installed
+  tree can drop entries again, caught by CI after the push.
 - **ROUTER-BUDGET-NUMBERS-ARE-COPIED-INTO-CELLS-AND-SCENARIOS** — invariant: a setting lives once, in its one
   definition. Origin: the router-plus-mode budgets live in `agent-workflow-kit/test/router-contract.test.mjs:199`, and
   their numbers are copied into six cells of `agent-workflow-kit/test/recommendations-language-contract.test.mjs`
