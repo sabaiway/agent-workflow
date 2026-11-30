@@ -4,6 +4,13 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 7.1.1 — republished with no change to the engine
+
+7.1.1 ships the same methodology text and installer logic as 7.1.0; only the version number and this entry move. The
+release check refuses a version whose package differs from the published one and whose git paths changed since its
+tag, and since 7.1.0 the installer's git mode (100644 to 100755) and the repository's root `package.json` changed,
+so the engine takes a new number. PATCH.
+
 ## 7.1.0 — the canon says when a story's claim binds, who runs first and each way out (AD-244)
 
 The planning canon now matches kit 24.3.0, where a story binds other plans only while a plan carrying it holds a yes.

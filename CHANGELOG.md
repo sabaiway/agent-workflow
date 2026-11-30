@@ -7,9 +7,13 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
-## 2026-11-30 — AD-245, AD-246: the code rules ship as two themes, the kit's lint config checks them, and every JS/TS project is offered its gate on one yes (kit 24.4.0 MINOR, memory 11.3.0 MINOR; engine and the bridges unchanged)
+## 2026-11-30 — AD-245, AD-246: the code rules ship as two themes, the kit's lint config checks them, and every JS/TS project is offered its gate on one yes (kit 24.4.0 MINOR, memory 11.3.0 MINOR, engine 7.1.1 PATCH; the bridges unchanged)
 
-Three stories of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED ship together. **S2:**
+Three stories of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED ship together. **`package-lock.json`** records all 21
+platform builds of `unrs-resolver`'s optional bindings, so `npm ci` installs on every runner; the engine takes
+PATCH 7.1.1 with unchanged methodology text and installer logic, because the release check refuses a version whose
+package differs from the published one and whose git paths changed since its tag (the installer's git mode,
+`agent-workflow-engine/bin/install.mjs` 100644 to 100755 in S3, and the root `package.json`). **S2:**
 `agent-workflow-kit/tools/project-rules/themes.mjs` registers the kit-homed themes `code-rules` and
 `code-rules-js-ts` (`agent-workflow-kit/references/rules/code-rules*.md`); the agent_rules, AGENTS and deploy-tail
 templates point at the two effective files; a record entry of an unknown theme is skipped, named and carried; the
