@@ -258,6 +258,7 @@ const reviewLoopAdvice = (slots, activity, flowArmed = false) => {
   if (!slots.some((s) => s.roster != null || REVIEW_RECIPES.has(s.recipe) || REVIEW_RECIPES.has(s.degradedFrom))) return [];
   return [
     'Review-loop economics (procedures.md Fold + loop · orchestration.md §4) — the review this recipe runs:',
+    ...(['plan-authoring', 'plan-execution'].includes(activity) ? [`  • Every member's brief names the effective code rules files; name their paths in the codex focus text and the lens brief, and include their content for reviewers without file access. Run node "${GROUNDING_TOOL}" --rules to print the paths and content.`] : []),
     CONSULT_LINE,
     ...(activity === 'plan-execution' && flowArmed ? [ARMED_CONSULT_LINE] : []),
     CAP_LINE,
@@ -372,8 +373,9 @@ const slotSkewWarning = (section, activity) => {
   return [`the installed engine's canon lists slots (${listed.join(', ')}) for ${activity} while this kit's registry names (${registry.join(', ')}) — the resolved lines follow the registry; the engine and this kit are out of step — /agent-workflow-kit status names which member is behind: upgrade that one. Tell the user.`];
 };
 const groundingPreStepAdvice = (activity, slots, plans) => {
-  if (activity === FEEDBACK_TRIAGE) return [];
-  if (!slots.some((s) => (s.backends ?? []).includes('agy-review'))) return [];
+  if (activity === FEEDBACK_TRIAGE || activity === EPIC) return [];
+  if (!slots.some((slot) => (slot.backends ?? []).includes('agy-review')
+    || slot.roster?.some((row) => row.member === 'agy-review' && isReadyMember(row)))) return [];
   const operand = populatedPlan(plans);
   // The spec review reads the contracts and the plan's ledger in one review file the orchestrator writes.
   const reviewForm = activity === 'plan-authoring' ? 'agy-review plan <spec-review-file>' : 'agy-review code';
@@ -383,7 +385,7 @@ const groundingPreStepAdvice = (activity, slots, plans) => {
   // rides shellQuoteArg — bare when safe, single-quoted otherwise.
   return [
     'Grounding pre-step (agy is dispatched — assemble the verified facts BEFORE the review; grounding.mjs slices verbatim, judgment additions stay yours):',
-    `  run:  node "${GROUNDING_TOOL}" --constraints --autonomy --plan ${operand ?? '<path>'} --out ${GROUNDING_FACTS_OUT}`,
+    `  run:  node "${GROUNDING_TOOL}" --constraints --autonomy --rules --plan ${operand ?? '<path>'} --out ${GROUNDING_FACTS_OUT}`,
     `  then: ${reviewForm} --facts @${GROUNDING_FACTS_OUT}`,
     ...planDiscoveryCaveat(
       plans,

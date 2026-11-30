@@ -33,11 +33,12 @@ const kitModules = () => {
   return files;
 };
 
-describe('spec:project-rules/S15 the index exports exactly THEMES, themePaths, PRECEDENCE_LINE, checkRules and ensureRules', () => {
+describe('spec:project-rules/S15 the index exports exactly THEMES, themePaths, PRECEDENCE_LINE, checkRules, ensureRules and CODE_THEMES, each the very export of its file, no kit module imports past the index, and no file named memory-map-row.mjs remains in the directory', () => {
   it('re-exports the very export of each file, no kit module imports past the index, and the row leaf is gone', async () => {
     const themes = await load('./themes.mjs');
     const own = {
       THEMES: need(themes, 'THEMES'),
+      CODE_THEMES: need(themes, 'CODE_THEMES'),
       themePaths: need(themes, 'themePaths'),
       PRECEDENCE_LINE: need(themes, 'PRECEDENCE_LINE'),
       checkRules: need(await load('./rules-check.mjs'), 'checkRules'),

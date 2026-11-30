@@ -121,7 +121,15 @@ const inspectCodeTemplate = async (text, { title, headings, headCount }) => {
   return { units: result.units, sections: sections.map((section, index) => result.units.filter(({ line }) => line > section.line && line < (sections[index + 1]?.line ?? Infinity))) };
 };
 
-describe('spec:project-rules/S1 THEMES holds the six themes in order and themePaths derives their four paths', () => {
+describe("spec:project-rules/S1 THEMES holds exactly project-layout, communication, story-sessions, lens, code-rules and code-rules-js-ts in that order, each with its name, its home (engine for lens, kit for the other five), its template path references/rules/<name>.md and its read-when, Start of every session in bold for project-layout and Before any code change in bold for the other five, themePaths derives each theme's kit, local, effective and record paths, and CODE_THEMES holds exactly code-rules and code-rules-js-ts, frozen, each a THEMES name", () => {
+  it('CODE_THEMES is the frozen list of the two code theme names', async () => {
+    const themes = await load('./themes.mjs');
+    const names = need(themes, 'CODE_THEMES');
+    assert.deepEqual(names, ['code-rules', 'code-rules-js-ts']);
+    assert.ok(Object.isFrozen(names));
+    assert.ok(names.every((name) => themes.THEMES.some((theme) => theme.name === name)));
+  });
+
   it('THEMES is a frozen array of exactly the six frozen entries with their home, template and read-when', async () => {
     const THEMES = need(await load('./themes.mjs'), 'THEMES');
     assert.ok(Array.isArray(THEMES));
@@ -282,16 +290,34 @@ describe('spec:project-rules/S48 the core code rules template has its head and e
   });
 });
 
-describe('spec:project-rules/S49 the JS and TS code rules template names its checker ids in order', () => {
+describe("spec:project-rules/S49 the JS and TS template references/rules/code-rules-js-ts.md carries frontmatter with the keys of project-layout.md, type rules and owner kit, the title Code rules: JS and TS, PRECEDENCE_LINE as the first non-blank line after the title, the eight head units of part code-themes in its order, the ids unit naming exactly the ids the part lists for it, each against its rule, and the option linterOptions.noInlineConfig, the units (d) to (h) holding no checker id and no command, then exactly the sections JS and TS files and TS files only, each rule in the part's order ending with exactly the ids the part names for it and the two rules the part gives no id ending with no checker id, no placeholder and no kit path", () => {
   it('the JS and TS template has the exact headings, head units and trailing ids per rule, without placeholders or kit paths', async () => {
     const text = readCodeTemplate(1);
-    const { units, sections } = await inspectCodeTemplate(text, { title: '# Code rules: JS and TS', headings: JS_TS_HEADINGS, headCount: 5 });
-    assert.deepEqual(readBacktickedTokens(units[3].text).filter((token) => CHECKER_IDS.includes(token) || token === INLINE_CONFIG), IDS_UNIT);
+    const { units, sections } = await inspectCodeTemplate(text, { title: '# Code rules: JS and TS', headings: JS_TS_HEADINGS, headCount: 9 });
+    assert.deepEqual(readBacktickedTokens(units[3].text).filter((token) => /[-/]/.test(token) || token === INLINE_CONFIG), IDS_UNIT);
+    assert.deepEqual(readBacktickedTokens(units[1].text), ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx']);
+    const headPatterns = [
+      [/\.js.*\.mjs.*\.cjs.*\.jsx.*\.ts.*\.mts.*\.cts.*\.tsx/, /core code rules/, /not restated/],
+      [/checker ids/, /layer/, /tsconfig/, /review/],
+      [/core and layout rules/, /named against its rule/],
+      [/replaces its ids/, /exception/, /reason/, /local rule/, /kit lint settings/, /core/, /per theme/],
+      [/commit guard/, /count/, /one check/, /suppress/, /diff review/, /offset/, /same file/, /not armed/, /refuses no commit/, /hidden deployment/, /not tracked/, /host without the kit/],
+      [/inline directive comments/, /violation/, /count/],
+      [/fix of old code/, /prune/, /same change/, /linked work tree/, /tracked/, /suppression/, /no longer/],
+      [/project's own lint/, /conflict/, /user/, /never picks/],
+    ];
+    for (const [index, patterns] of headPatterns.entries()) {
+      for (const pattern of patterns) assert.match(units[index + 1].text, pattern);
+    }
+    for (const unit of units.slice(4, 9)) {
+      assert.deepEqual(readBacktickedTokens(unit.text).filter((token) => /[-/]/.test(token)), []);
+      assert.doesNotMatch(unit.text, /\bnode\s|--prune|\.mjs\b/);
+    }
     assert.deepEqual(sections.map((section) => section.length), SECTION_IDS.map((ids) => ids.length));
     for (const [index, section] of sections.entries()) {
       for (const [ruleIndex, unit] of section.entries()) {
         const expected = SECTION_IDS[index][ruleIndex];
-        assert.deepEqual(readBacktickedTokens(unit.text).filter((token) => CHECKER_IDS.includes(token)), expected, unit.label);
+        assert.deepEqual(readBacktickedTokens(unit.text).filter((token) => /[-/]/.test(token)), expected, unit.label);
         if (expected.length > 0) {
           const trailing = unit.text.trim().match(/`[^`]+`(?:,\s*`[^`]+`)*\.?$/)?.[0] ?? '';
           assert.deepEqual(readBacktickedTokens(trailing), expected, unit.label);

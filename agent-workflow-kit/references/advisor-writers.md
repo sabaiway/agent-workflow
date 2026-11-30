@@ -25,6 +25,10 @@
 | source-size.schema-1 | chat | source-size-check.mjs |
 | source-size.layout | chat | source-size-check.mjs |
 | source-size.piles | chat | source-size/piles-cli.mjs |
+| kit-lint | chat | kit-lint-adopt/cli.mjs |
+| kit-lint.stale | chat | kit-lint-adopt/cli.mjs |
+| kit-lint.versions | user | user step |
+| kit-lint.lost | user | user step |
 | gate-hook | harness | gate-hook.mjs |
 | gate-hook.not-current | kit | gate-hook.mjs |
 | commit-guard | harness | git-hooks.mjs |

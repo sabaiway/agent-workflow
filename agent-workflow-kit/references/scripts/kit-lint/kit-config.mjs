@@ -1,15 +1,12 @@
-import { spawnSync } from 'node:child_process';
 import { lstatSync, statSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
-import { GIT_DIR, TSCONFIG } from '../shared/index.mjs';
+import { TSCONFIG } from '../shared/index.mjs';
 import { kitPlugin } from '../lint-plugin/index.mjs';
-import { readRunFiles, escapeFilePattern, matchesFilePattern } from './ignores.mjs';
+import { readProjectRunFiles, escapeFilePattern, matchesFilePattern } from './ignores.mjs';
 import { readPins } from './pins.mjs';
 import { EXTENSIONS, RULE_LAYERS, REPLACED_IDS, LINTER_OPTIONS } from './rules-table.mjs';
 import { readKitLintSettings } from './settings.mjs';
 
-const GIT_MAX_BUFFER = 256 * 1024 * 1024;
-const GIT_ENV_PREFIX = /^GIT_/i;
 const JS_LAYER = RULE_LAYERS.find((layer) => layer.name === 'js');
 const TS_LAYER = RULE_LAYERS.find((layer) => layer.name === 'ts');
 const TYPED_LAYER = RULE_LAYERS.find((layer) => layer.name === 'typed');
@@ -22,20 +19,6 @@ const TS_PLUGIN_NAME = 'typescript-eslint';
 const TS_RESOLVER_NAME = 'eslint-import-resolver-typescript';
 const ESLINT_CONFIG_PROBE = 'eslint.config.mjs';
 const NO_INPUTS = 18003;
-
-const runGit = (args, cwd) => spawnSync('git', args, {
-  cwd,
-  env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_ENV_PREFIX.test(name))),
-  encoding: 'utf8',
-  maxBuffer: GIT_MAX_BUFFER,
-});
-
-const findGitEntry = (root) => {
-  const entry = join(root, GIT_DIR);
-  if (lstatSync(entry, { throwIfNoEntry: false })) return entry;
-  const parent = dirname(root);
-  return parent === root ? undefined : findGitEntry(parent);
-};
 
 const findTsconfig = (root, settings) => {
   const named = settings.options.tsconfig;
@@ -188,7 +171,7 @@ export const loadKitConfig = async ({ root, importPackage }) => {
   const absoluteRoot = resolve(root);
   const settings = readKitLintSettings(absoluteRoot);
   const pins = readPins();
-  const { files, ignores } = readRunFiles({ root: absoluteRoot, settings, runGit, findGitEntry });
+  const { files, ignores } = readProjectRunFiles({ root: absoluteRoot, settings });
   const hasTs = files.some((file) => TS_LAYER.extensions.includes(extname(file)));
   const tsconfig = settings.options.tsconfig !== undefined || hasTs ? findTsconfig(absoluteRoot, settings) : undefined;
   const packages = await loadPackages(pins, { hasTs, importPackage });

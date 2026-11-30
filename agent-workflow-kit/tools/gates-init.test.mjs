@@ -2,7 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, symlinkSync,
-  realpathSync, chmodSync,
+  realpathSync, chmodSync, lstatSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -23,7 +23,8 @@ import {
   main,
 } from './gates-init.mjs';
 import { loadDeclaration, validateDeclaration, isFinalCapableDeclaration } from './run-gates.mjs';
-import { coverageProducerPrecedes } from './gates-declaration.mjs';
+import * as gatesInit from './gates-init.mjs';
+import { isKitOwnedCheckerGate, coverageProducerPrecedes } from './gates-declaration.mjs';
 import { EXPECTED_WORKFLOW_VERSION, KIT_WRITER_PREVIEW_TOOLS, UNIVERSAL_READONLY_ALLOWLIST } from './velocity-profile.mjs';
 import { matchesCoverageProducer } from './coverage-producer.mjs';
 import { buildForeignFixture, FOREIGN_TEST_SCRIPT, placeKitCommand } from '../../scripts/testing/foreign-fixture.mjs';
@@ -1476,5 +1477,96 @@ describe('spec:coverage-producer/S7 the no-producer defect: one fact, and the up
       const message = noProducer(gate);
       assert.ok(message.includes(CHECKER_REMEDY) && !message.includes('gates-migration') && !message.includes(UPGRADE), `the remedy, no upgrade: ${message}`);
     }
+  });
+});
+
+describe("spec:kit-lint-adopt/S8 gates-init's kitLintCandidate: no record offers nothing; a refused record is a note naming it; a record whose suppressions file does not stand is a note naming kit-lint.lost and no candidate; a record with its suppressions file offers kit-lint with the exec form of KIT_LINT_BODY, withheld with its note for an unverified family; buildOffer places it after source-size and before coverage-check, applyFill places it before a trailing checker, and an offer holding it carries no no-verification note", () => {
+  const statePath = 'docs/ai/kit-lint-state.json';
+  const suppressionsPath = 'docs/ai/kit-lint-suppressions.json';
+  const record = JSON.stringify({ schema: 1, checked: { 'no-var': 'a'.repeat(64) } });
+  const writeRecord = (text = record) => writeFileSync(join(cwd, statePath), text);
+  const adoptFixture = () => {
+    writeRecord();
+    writeFileSync(join(cwd, suppressionsPath), '{}');
+  };
+
+  it('offers neither candidate nor note over no record', () => {
+    mkProject();
+    assert.deepEqual(gatesInit.kitLintCandidate(cwd), { candidate: null, note: null });
+  });
+
+  it('withholds a malformed record and names it', () => {
+    mkProject();
+    writeRecord('{');
+    const { candidate, note } = gatesInit.kitLintCandidate(cwd);
+    assert.equal(candidate, null);
+    assert.ok(note.includes(statePath), note);
+    assert.match(note, /JSON/i);
+  });
+
+  for (const kind of ['absent', 'directory']) {
+    it(`withholds a ${kind} suppressions file with the lost step`, () => {
+      mkProject();
+      writeRecord();
+      if (kind === 'directory') mkdirSync(join(cwd, suppressionsPath));
+      const { candidate, note } = gatesInit.kitLintCandidate(cwd);
+      assert.equal(candidate, null);
+      assert.match(note, /kit-lint\.lost/);
+    });
+  }
+
+  it('withholds the candidate naming the cause when the suppressions file cannot be read', () => {
+    mkProject();
+    adoptFixture();
+    const lstat = (path, ...rest) => {
+      if (path === join(cwd, suppressionsPath)) throw Object.assign(new Error('EACCES: refused'), { code: 'EACCES' });
+      return lstatSync(path, ...rest);
+    };
+    const { candidate, note } = gatesInit.kitLintCandidate(cwd, { lstat });
+    assert.equal(candidate, null);
+    assert.ok(note.includes(suppressionsPath) && note.includes('EACCES'), note);
+  });
+
+  for (const pm of ['npm', 'pnpm', 'yarn', 'bun']) {
+    it(`uses the verified exec form or its note for ${pm}`, async () => {
+      mkProject({ packageManager: pm });
+      adoptFixture();
+      const { KIT_LINT_BODY, KIT_LINT_TITLE } = await import('./kit-lint-adopt/index.mjs');
+      assert.equal(KIT_LINT_BODY, 'eslint --config scripts/agent-workflow/kit-lint/config.mjs --suppressions-location docs/ai/kit-lint-suppressions.json .');
+      const { cmd, note } = gatesInit.execCmdFor(pm, KIT_LINT_BODY);
+      const expected = cmd === null ? { candidate: null, note } : { candidate: { id: 'kit-lint', title: KIT_LINT_TITLE, cmd }, note: null };
+      assert.deepEqual(gatesInit.kitLintCandidate(cwd, pm === 'bun' ? { packageManager: pm } : {}), expected);
+    });
+  }
+
+  it('places the lint candidate after source-size and before coverage-check', () => {
+    mkProject({ scripts: { test: 'node --test' }, config: COUNCIL });
+    adoptFixture();
+    writeFileSync(join(cwd, 'docs/ai/source-size.json'), JSON.stringify({ schema: 2, roots: ['src'], extensions: ['.mjs'], baseline: {}, aggregate: { src: { lines: 0, reason: 'initial adoption' } } }));
+    const ids = buildOffer(cwd).entries.map(({ id }) => id);
+    assert.deepEqual(ids.slice(-3), ['source-size', 'kit-lint', 'coverage-check']);
+  });
+
+  it('fills before a trailing checker and keeps the matrix final-capable', () => {
+    mkProject({ gates: { gates: [
+      { id: 'suite', title: 'Suite', cmd: PRODUCER_BODY },
+      { id: 'review-state', title: 'Review state', cmd: `node "${join(HERE, 'review-state.mjs')}" --check` },
+      { id: 'coverage-check', title: 'Coverage', cmd: CANONICAL_CHECKER_CMD },
+    ] } });
+    adoptFixture();
+    assert.equal(applyFill({ cwd, onlyIds: ['kit-lint'] }).outcome, 'written');
+    const entries = JSON.parse(gatesRaw()).gates;
+    assert.deepEqual(entries.map(({ id }) => id), ['suite', 'review-state', 'kit-lint', 'coverage-check']);
+    assert.equal(isFinalCapableDeclaration(entries, cwd), true);
+  });
+
+  it('counts the kit lint gate as project verification, not a kit checker', () => {
+    mkProject();
+    adoptFixture();
+    const offer = buildOffer(cwd);
+    const entry = offer.entries.find(({ id }) => id === 'kit-lint');
+    assert.ok(entry, 'kit-lint is offered');
+    assert.equal(isKitOwnedCheckerGate(entry, cwd), false);
+    assert.doesNotMatch(offer.notes.join('\n'), /no project-verification gate/);
   });
 });

@@ -7,6 +7,31 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-11-30 — AD-245, AD-246: the code rules ship as two themes, the kit's lint config checks them, and every JS/TS project is offered its gate on one yes (kit 24.4.0 MINOR, memory 11.3.0 MINOR; engine and the bridges unchanged)
+
+Three stories of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED ship together. **S2:**
+`agent-workflow-kit/tools/project-rules/themes.mjs` registers the kit-homed themes `code-rules` and
+`code-rules-js-ts` (`agent-workflow-kit/references/rules/code-rules*.md`); the agent_rules, AGENTS and deploy-tail
+templates point at the two effective files; a record entry of an unknown theme is skipped, named and carried; the
+upgrade settles each differing old code rule by the user's answer. **S3:**
+`agent-workflow-memory/references/scripts/kit-lint/` (config, table, pins, settings, run files) and `lint-plugin/`
+(seven rules), mirrored into the kit and listed in the script family; the five pins are root devDependencies with a
+tracked `package-lock.json`. **S4:** the new module `agent-workflow-kit/tools/kit-lint-adopt/` (versions, state, run,
+gate, contradictions, adopt, refresh, probe, index, cli and the shipped `empty-suppressions.json`);
+**`gates-init.mjs`** offers the kit-keyed `kit-lint` candidate after `source-size`, and `detectPackageManager` moves
+unchanged to **`tools/package-manager.mjs`**; **`recommendations.mjs`** and **`write-lanes.mjs`** add the `kit-lint`,
+`kit-lint.stale`, `kit-lint.versions` and `kit-lint.lost` items; **`upgrade-runlist.mjs`** adds the `kit-lint`
+operation after `gates-migration`; **`grounding.mjs`** takes `--rules` and **`procedures.mjs`** names the code rules in
+the review loop; `CODE_THEMES` is exported by the project-rules index; the memory kit-lint index exports what the kit
+reads, `readProjectRunFiles` is the one git-bound run reader, a pin's range may be a caret floor, and
+`shared/locations.mjs` gains `KIT_LINT_SUPPRESSIONS` and `KIT_LINT_STATE`. The mode docs `gates.md`,
+`recommendations.md` and `upgrade.md`, `advisor-writers.md` and the JS/TS theme follow; the router-plus-mode budgets
+move one KB step (54272, 56320, the daily set 35840). CI and the publish run test `tools/kit-lint-adopt`. Specs
+`kit/kit-lint-adopt` revision 1, `memory/kit-lint` revision 2, `kit/project-rules` revisions 17 and 19,
+`kit/review-roster` revision 11, `kit/install/init-project` revision 38, `kit/install/distribution-files` revision 35,
+`kit/coverage-producer` revision 3, `kit/carriers` revision 15, `kit/advisor-skip` revision 2, and the new
+`memory/lint-plugin` (`memory/kit-lint` is new in S3 and at revision 2 above).
+
 ## 2026-11-27 — AD-244: a story binds other plans only while a plan carrying it holds a yes, the first recorded yes runs, and every refusal names its step (kit 24.3.0 MINOR, engine 7.1.0 MINOR; memory and the bridges unchanged)
 
 **`agent-workflow-kit/tools/plan-shape-ownership.mjs`** judges direction A over the stories of held plans only,

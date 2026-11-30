@@ -6,11 +6,12 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { main, sliceSection, trimToBudget, DEFAULT_MAX_PROMPT_BYTES } from './grounding.mjs';
+import { assembleGrounding, main, sliceSection, trimToBudget, DEFAULT_MAX_PROMPT_BYTES } from './grounding.mjs';
+import { hermeticGitEnv } from './git-env.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 
 const CONSTRAINTS_SECTION = [
@@ -661,5 +662,116 @@ describe('grounding --extra — round-1 council folds (F1 git-dir carve-out, F2 
     assert.equal(bare.stdout, `${CONSTRAINTS_SECTION}\nbare tail no newline`, 'exact bytes, no appended newline');
     assert.equal(runs.code, 0, runs.stderr);
     assert.equal(runs.stdout, `${CONSTRAINTS_SECTION}\nkept tail\n\n\n`, 'exact bytes, the newline run survives');
+  });
+});
+
+describe("spec:review-roster/S19 grounding --rules appends, for each CODE_THEMES name in its order, one line naming its effective file's project path and then that file's bytes verbatim, after the autonomy block and before the plan sections; an absent effective file is the not-laid line naming /agent-workflow-kit upgrade and the run goes on; a non-regular or unreadable one is exit 1 naming it; a payload the rules do not fit is exit 1 naming the rules file, never a trimmed brief, checked on the assembled payload agy is dispatched with; --rules alone is accepted; the help names the flag", () => {
+  const paths = ['docs/ai/rules/effective/code-rules.md', 'docs/ai/rules/effective/code-rules-js-ts.md'];
+  const ruleBytes = ['# Core rules\n\n  exact core text\n', '# JS and TS rules\n\nexact JS text\n\n'];
+  const makeRulesRoot = (context, contents = ruleBytes) => {
+    const root = mkdtempSync(join(tmpdir(), 'grounding-rules-'));
+    context.after(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(join(root, 'docs/ai/rules/effective'), { recursive: true });
+    for (const [index, content] of contents.entries()) {
+      if (content !== undefined) writeFileSync(join(root, paths[index]), content);
+    }
+    return root;
+  };
+  const assertRules = (payload) => {
+    const positions = paths.map((path) => payload.indexOf(path));
+    assert.ok(positions[0] >= 0 && positions[1] > positions[0], 'rule files named in theme order');
+    for (const [index, position] of positions.entries()) {
+      const contents = payload.slice(payload.indexOf('\n', position) + 1);
+      assert.ok(contents.startsWith(ruleBytes[index]), paths[index]);
+    }
+  };
+
+  it('--rules alone names the effective files in order with their verbatim bytes', (context) => {
+    const result = run(makeRulesRoot(context), ['--rules']);
+    assert.equal(result.code, 0, result.stderr);
+    assertRules(result.stdout);
+    const combined = run(makeRulesRoot(context), ['--autonomy', '--rules']);
+    assert.equal(combined.code, 0, combined.stderr);
+    assertRules(combined.stdout);
+    assert.ok(combined.stdout.indexOf('## Autonomy policy') >= 0 && combined.stdout.indexOf('## Autonomy policy') < combined.stdout.indexOf(paths[0]));
+  });
+
+  it('the assembled agy facts put rules after autonomy and before plan sections', () => {
+    const autonomyText = 'Autonomy fixture';
+    const rulesText = paths.map((path, index) => `${path}\n${ruleBytes[index]}`).join('\n');
+    const payload = assembleGrounding({ autonomyText, rulesText, planText: PLAN_MD });
+    assertRules(payload);
+    assert.ok(payload.includes(autonomyText));
+    assert.ok(payload.indexOf(autonomyText) < payload.indexOf(paths[0]));
+    assert.ok(payload.indexOf(paths[1]) < payload.indexOf('## Goal and boundary'));
+  });
+
+  it('from a subdirectory reads the git-top files', (context) => {
+    const root = makeRulesRoot(context);
+    const env = hermeticGitEnv(process.env, root);
+    makeFixtureRepo((args) => {
+      const result = spawnSync('git', args, { cwd: root, env, encoding: 'utf8' });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+    }, root);
+    const subdirectory = join(root, 'sub');
+    mkdirSync(subdirectory);
+    const result = run(subdirectory, ['--rules']);
+    assert.equal(result.code, 0, result.stderr);
+    assertRules(result.stdout);
+  });
+
+  it('an absent rule is named with the upgrade and the remaining rule is emitted', (context) => {
+    const root = makeRulesRoot(context, [undefined, ruleBytes[1]]);
+    const result = run(root, ['--rules']);
+    assert.equal(result.code, 0, result.stderr);
+    const line = result.stdout.split('\n').find((line) => line.includes('code-rules'));
+    assert.ok(line.includes(paths[0]));
+    assert.match(line, /not laid/);
+    assert.match(line, /\/agent-workflow-kit upgrade/);
+    assert.ok(result.stdout.includes(ruleBytes[1]));
+  });
+
+  it('a non-regular rule stops without a partial brief', (context) => {
+    const root = makeRulesRoot(context, [undefined, ruleBytes[1]]);
+    mkdirSync(join(root, paths[0]));
+    const result = run(root, ['--rules']);
+    assert.equal(result.code, 1, result.stderr);
+    assert.ok(result.stderr.includes(paths[0]), result.stderr);
+    assert.equal(result.stdout, '');
+  });
+
+  it('a rules folder that is not a directory stops naming the rule', (context) => {
+    const root = makeRulesRoot(context, []);
+    rmSync(join(root, 'docs/ai/rules'), { recursive: true, force: true });
+    writeFileSync(join(root, 'docs/ai/rules'), 'not a folder\n');
+    const result = run(root, ['--rules']);
+    assert.equal(result.code, 1, result.stderr);
+    assert.ok(result.stderr.includes(paths[0]) && /unreadable/.test(result.stderr), result.stderr);
+    assert.equal(result.stdout, '');
+  });
+
+  it('an unreadable regular rule stops naming the file', (context) => {
+    const root = makeRulesRoot(context);
+    const path = join(root, paths[0]);
+    chmodSync(path, 0);
+    const result = run(root, ['--rules']);
+    assert.equal(result.code, 1, result.stderr);
+    assert.ok(result.stderr.includes(paths[0]), result.stderr);
+    assert.equal(result.stdout, '');
+  });
+
+  it('a rule that cannot fit the byte budget stops by file name instead of trimming', (context) => {
+    const root = makeRulesRoot(context, [ruleBytes[0], 'long rule\n'.repeat(1000)]);
+    const result = run(root, ['--rules'], { AGY_MAX_PROMPT_BYTES: '1000' });
+    assert.equal(result.code, 1, result.stderr);
+    assert.ok(result.stderr.includes(paths[1]), result.stderr);
+    assert.equal(result.stdout, '');
+  });
+
+  it('help lists --rules', () => {
+    assert.match(main(['--help']).stdout, /--rules/);
+    const source = readFileSync(new URL('./grounding.mjs', import.meta.url), 'utf8');
+    assert.match(source.slice(0, source.indexOf('import ')), /--rules/);
   });
 });

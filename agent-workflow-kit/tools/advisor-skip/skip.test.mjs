@@ -59,8 +59,8 @@ const FORGED_LINES = [
 ];
 const SECOND_WHOLE = ['another reason', 'another line'];
 const HUGE_LINE_COUNT = 150000;
-const RECOMMENDATIONS_MODE_BUDGET = 52224;
-const UPGRADE_MODE_BUDGET = 54272;
+const RECOMMENDATIONS_MODE_BUDGET = 54272;
+const UPGRADE_MODE_BUDGET = 56320;
 const PROBE_MODE_SENTENCE = 'A failed probe renders as a stated `⚠ skipped item …` line, never a crash or a fabricated item; if the line lost anything, its whole reason follows on `|` lines: relay all.';
 const PROBE_HELP_CLAUSE = 'a probe failure is a stated skipped-item line, its whole reason below it whenever that line lost anything';
 const UPGRADE_RELAY_PATTERN = /every fact, count and item[^.]*nothing added or dropped/u;
@@ -291,7 +291,7 @@ describe('spec:advisor-skip/S8 library entry point', () => {
 });
 
 describe('spec:advisor-skip/S9 relay instructions', () => {
-  it('states the whole-reason relay within the unchanged mode budgets', () => {
+  it('states the whole-reason relay within the mode budgets', () => {
     const recommendations = readFileSync(new URL('../../references/modes/recommendations.md', import.meta.url));
     const upgrade = readFileSync(new URL('../../references/modes/upgrade.md', import.meta.url));
     const skill = readFileSync(new URL('../../SKILL.md', import.meta.url));

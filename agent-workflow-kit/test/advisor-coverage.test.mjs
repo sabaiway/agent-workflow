@@ -31,6 +31,20 @@ import { OPT_IN_CAPABILITIES, SEVERITIES, WHATS, BENEFITS } from '../tools/recom
 const kitRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MODES_DIR = join(kitRoot, 'references', 'modes');
 const TOOL_SOURCE = readFileSync(join(kitRoot, 'tools', 'recommendations.mjs'), 'utf8');
+const INDEX_IMPORT = /^import \{([^}]*)\} from '(\.\/[\w-]+\/index\.mjs)';$/gmu;
+
+const readImportedProbeKeys = async () => {
+  const sites = [...TOOL_SOURCE.matchAll(INDEX_IMPORT)].flatMap(([, names, specifier]) => names.split(',').map((name) => name.trim())
+    .filter((name) => /^probe\w+$/u.test(name)).map((probeName) => ({ probeName, index: join(kitRoot, 'tools', specifier) })));
+  const keys = await Promise.all(sites.map(async ({ probeName, index }) => {
+    const leaf = new RegExp(`^export \\{[^}]*\\b${probeName}\\b[^}]*\\} from '(\\./[\\w-]+\\.mjs)';$`, 'mu').exec(readFileSync(index, 'utf8'))[1];
+    const source = readFileSync(join(dirname(index), leaf), 'utf8');
+    const body = source.slice(source.indexOf(`export const ${probeName} = `));
+    const name = /\badd\(\s*(\w+)/u.exec(body)[1];
+    return [(await import(index))[name], probeName];
+  }));
+  return new Map(keys);
+};
 
 // A mode doc declares each opt-in capability it owns, or explicitly declares it has none:
 //   <!-- opt-in-capability: read-lane -->
@@ -134,7 +148,7 @@ describe('advisor coverage — every capability is offered or exempt with a reas
 
   // Declared coverage is worthless if no live probe can emit the key. Prove REACHABILITY: the key
   // has an add() call site, and the probe function enclosing that site is listed in PROBES.
-  it('every named advisor key is reachable from the active PROBES chain', () => {
+  it('every named advisor key is reachable from the active PROBES chain', async () => {
     // EXACT membership, never a substring test: `probesList.includes('probeFoo')` would be satisfied
     // by an unrelated `probeFooBar` in the chain, so an unreachable probe would pass the one
     // assertion that exists to prove reachability. Parse the entries into a Set instead.
@@ -149,9 +163,14 @@ describe('advisor coverage — every capability is offered or exempt with a reas
     );
     assert.ok(probeNames.size > 0, 'the PROBES array was located and parsed');
 
+    const importedProbeKeys = await readImportedProbeKeys();
     for (const row of OPT_IN_CAPABILITIES.filter((c) => c.advisorKey)) {
       // The call sites are hand-formatted: several wrap the key onto its own line.
       const at = TOOL_SOURCE.search(new RegExp(`\\badd\\(\\s*'${row.advisorKey}'`));
+      if (at === -1 && importedProbeKeys.has(row.advisorKey)) {
+        assert.ok(probeNames.has(importedProbeKeys.get(row.advisorKey)), `${row.advisorKey}'s imported probe is NOT in the PROBES chain`);
+        continue;
+      }
       assert.notEqual(at, -1, `${row.advisorKey} has no add() call site — nothing can ever emit it`);
       const before = TOOL_SOURCE.slice(0, at);
       // An `export` in front of the declaration must not hide it: matching only `\nconst probe`

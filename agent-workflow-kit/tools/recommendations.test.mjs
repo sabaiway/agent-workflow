@@ -169,6 +169,14 @@ const layoutRoot = ({ piles = 0, installer = true, root = makeProject() } = {}) 
   runFixtureGit(root, ['add', '-A']);
   return root;
 };
+const KIT_LINT_MODULES = Object.freeze(['kit-lint', 'lint-plugin']);
+const placeKitLintFiles = (root) => {
+  for (const { path, deployed } of gitHooks.readDeployedScripts().filter(({ module }) => KIT_LINT_MODULES.includes(module))) {
+    mkdirSync(dirname(join(root, deployed)), { recursive: true });
+    cpSync(join(BUNDLED_SCRIPTS, path), join(root, deployed));
+  }
+  return root;
+};
 // The hermetic git env with a PATH, so the source-size probe's own git reads reach the fixture.
 const gitPathEnv = (root) => hermeticGitEnv({ PATH: process.env.PATH }, root);
 
@@ -633,7 +641,7 @@ const buildInventoryFixtures = () => {
     planGlobalRemoval: () => ({ source: join(footprintRoot, '.gitignore_global'), before: '/scripts/check-docs-size.mjs\n', after: '', removedLines: ['/scripts/check-docs-size.mjs'] }),
   }) }));
   rmSync(footprintRoot, { recursive: true, force: true });
-  const layoutPiles = layoutRoot({ piles: 25 });
+  const layoutPiles = placeKitLintFiles(layoutRoot({ piles: 25 }));
   results.push(buildRecommendations({ cwd: layoutPiles, deps: guardDeps(layoutPiles, { env: gitPathEnv(layoutPiles) }) }));
   rmSync(layoutPiles, { recursive: true, force: true });
   return results;
@@ -3750,7 +3758,11 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
   it('the harness variant count is eighteen', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, 18));
 });
 
-describe('spec:init-project/S54 the advisor arms by their tables', () => {
+describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES carries gates-inert.unfillable as attention and WHATS its row; over a declaration whose checker is not last, whose offered producer collides on its id, or with no offerable producer the item is gates-inert.unfillable, lane user, its apply the slot's step and its recipe line the blocked sentence of the part alone, while the " +
+  "checker-last-with-a-placeable-producer cell keeps variant gates-inert and the fill preview; producer-unrecognized and id-squatter render lane user with the slot's step, the first with the terminating-class recipe line and the second with none; the inventory's legacy archive file renders no ADR migration item; the recipe line of spec-adoption not-adopted, jev-connect and jev-skill (no kit item's, revision 24) opens " +
+  "with DECLINE_ALTERNATIVE after any place prefix, left-untouched fragments and CLAUDE_CONFIG_DIR note, as D3 states, and ends on the unchanged ack-write line; over a schema-invalid orchestration.json with a differing executor exactly one stated skip for executor-vehicle renders and no item; every rendered user item's apply equals applySlot(variant, facts).apply and it carries no check line, proven over the four " +
+  "revision-11 user variants and review-recipe; one cell renders over its own fixtures at least one item of every chat variant, the rendered chat-variant set equal to the chat keys of VARIANT_LANES exactly, each rendered chat apply naming only writers in its references/advisor-writers.md row and the union over every covered apply of the variant equal to the row's writer set (for profile-gap every PROFILE_GAPS entry is " +
+  "covered), a missing writer, an unrelated writer and a fixture table naming an existing but wrong tool each failing; no rendered line and no --help line carries HAND-APPLY", () => {
   const builtItems = [];
   const CHECKER = `node "${join(HERE, 'coverage-check.mjs')}" --check`;
   const SOURCE_SIZE = `node "${join(HERE, 'source-size-check.mjs')}" --check`;
@@ -3819,6 +3831,19 @@ describe('spec:init-project/S54 the advisor arms by their tables', () => {
       jevHost: { home },
     });
     return { spec, connect, skill, decorated, foreign };
+  };
+  const buildLintChatItems = (context) => {
+    return [false, true].flatMap((adopted) => {
+      const lintRoot = placeKitLintFiles(makeRoot(context));
+      writeFileSync(join(lintRoot, 'package.json'), '{}');
+      writeFileSync(join(lintRoot, 'entry.js'), 'export const fixture = 1;');
+      if (adopted) {
+        writeFileSync(join(lintRoot, 'docs/ai/kit-lint-state.json'), JSON.stringify({ schema: 1, checked: {} }));
+        writeFileSync(join(lintRoot, 'docs/ai/kit-lint-suppressions.json'), '{}');
+      }
+      const runFiles = { files: ['entry.js'], ignores: [], tracked: [], uncommitted: ['entry.js'] };
+      return collect(lintRoot, { readProjectRunFiles: () => runFiles }).items;
+    });
   };
   const buildChatItems = async (t) => {
     const items = buildInventoryFixtures().flatMap((built) => built.items);
@@ -3901,6 +3926,7 @@ describe('spec:init-project/S54 the advisor arms by their tables', () => {
       'docs/ai/gates.json': '{"gates":[]}\n',
     } });
     addBuilt(collect(profile.root, { probes: [probeProfileGaps] }));
+    items.push(...buildLintChatItems(t));
     return items;
   };
 
@@ -4002,9 +4028,23 @@ describe('spec:init-project/S54 the advisor arms by their tables', () => {
     }
   });
 
+  it('renders both kit-lint chat previews over their respective fixture states', (context) => {
+    const variants = ['kit-lint', 'kit-lint.stale'];
+    const items = buildLintChatItems(context).filter((item) => variants.includes(item.variant));
+    assert.deepEqual(items.map((item) => item.variant), variants);
+    const writer = shellQuoteArg(join(HERE, 'kit-lint-adopt', 'cli.mjs'));
+    for (const [index, item] of items.entries()) {
+      assert.equal(item.lane, 'chat');
+      const flags = index === 0 ? '--cwd' : '--refresh --cwd';
+      assert.ok(item.apply.startsWith(`node ${writer} ${flags} `), item.apply);
+      assert.doesNotMatch(item.apply, /--apply/);
+    }
+  });
+
   it('8 — every chat variant renders exactly its table writers and the judge rejects missing, unrelated and wrong writers', async (t) => {
     const text = readFileSync(join(KIT_ROOT, 'references', 'advisor-writers.md'), 'utf8');
     const items = (await buildChatItems(t)).filter((item) => item.lane === 'chat');
+    for (const variant of ['kit-lint', 'kit-lint.stale']) assert.ok(items.some((item) => item.variant === variant), variant);
     assert.ok(items.some((item) => item.variant === 'source-size.piles'), 'the piles fixture renders source-size.piles');
     const variants = Object.entries(need(lanes, 'VARIANT_LANES')).filter(([, lane]) => lane === 'chat').map(([variant]) => variant);
     assert.deepEqual([...new Set(items.map((item) => item.variant))].sort(), [...variants].sort(), 'rendered chat variants equal the lane registry');

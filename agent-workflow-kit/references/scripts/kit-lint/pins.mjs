@@ -5,6 +5,7 @@ export const PINS_FILE = 'pins.json';
 
 const SCHEMA = 1;
 const EXACT_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+const CARET_PREFIX = '^';
 const PACKAGE_SCOPES = Object.freeze({
   eslint: 'all',
   'eslint-plugin-import-x': 'all',
@@ -55,13 +56,23 @@ export const freezeDocument = (document) => {
   return Object.freeze(document);
 };
 
+const checkRange = (pin, { field, refuse }) => {
+  const floor = pin.range.slice(CARET_PREFIX.length);
+  const rangeField = `${field}.range`;
+  if (!pin.range.startsWith(CARET_PREFIX) || !EXACT_VERSION.test(floor)) refuse(rangeField, 'must be a caret range on an exact floor');
+  const [major, minor, patch] = pin.version.split('.').map(BigInt);
+  const [floorMajor, floorMinor, floorPatch] = floor.split('.').map(BigInt);
+  if (floorMajor !== major) refuse(rangeField, 'floor must be in the version major');
+  if (floorMinor > minor || (floorMinor === minor && floorPatch > patch)) refuse(rangeField, 'floor is above version');
+};
+
 const checkPin = (pin, { field, refuse }) => {
   checkObjectKeys(pin, { field, required: PIN_KEYS, refuse });
   for (const key of PIN_KEYS) {
     if (typeof pin[key] !== 'string') refuse(`${field}.${key}`, 'must be a string');
   }
   if (!EXACT_VERSION.test(pin.version)) refuse(`${field}.version`, 'must be an exact version');
-  if (pin.range !== `^${pin.version}`) refuse(`${field}.range`, 'must be the caret range of version');
+  checkRange(pin, { field, refuse });
   if (!['all', 'ts'].includes(pin.scope)) refuse(`${field}.scope`, 'must be all or ts');
   if (!Object.hasOwn(PACKAGE_SCOPES, pin.name)) refuse(`${field}.name`, `unexpected package ${pin.name}`);
   if (pin.scope !== PACKAGE_SCOPES[pin.name]) refuse(`${field}.scope`, `${pin.name} must have scope ${PACKAGE_SCOPES[pin.name]}`);

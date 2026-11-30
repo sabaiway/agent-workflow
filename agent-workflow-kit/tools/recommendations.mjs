@@ -75,6 +75,7 @@ import { takeCensus, censusFact, CENSUS_VERDICT } from './tracked-tree-census.mj
 // fill's own WRITER is never called from here — the advisor renders its consent-gated command, it
 // does not run it.
 import { buildOffer } from './gates-init.mjs';
+import { KIT_LINT_BENEFITS, KIT_LINT_GATE_ID, KIT_LINT_WHATS, probeKitLint } from './kit-lint-adopt/index.mjs';
 import { CHECKER_CLAIM, SOURCE_SIZE_GATE_ID, classifySourceSizeGate, loadSourceSizeConfig, mintReasonOf, presentHalves, readLayoutSetup, readPileOffer } from './source-size-core.mjs';
 // The declared-path resolution + segment containment this item's convergence lane shares with the
 // autonomy render's allowWrite degrade — ONE leaf, so the two answers cannot drift.
@@ -200,6 +201,10 @@ export const SEVERITIES = Object.freeze({
   'source-size.schema-1': SEVERITY_ATTENTION,
   'source-size.layout': SEVERITY_OPTIONAL,
   'source-size.piles': SEVERITY_OPTIONAL,
+  'kit-lint': SEVERITY_OPTIONAL,
+  'kit-lint.versions': SEVERITY_OPTIONAL,
+  'kit-lint.stale': SEVERITY_ATTENTION,
+  'kit-lint.lost': SEVERITY_ATTENTION,
   'gate-hook': SEVERITY_OPTIONAL,
   // A wired hook's kit file absent or differing: its lane is kit, as `agents.not-current`'s.
   'gate-hook.not-current': SEVERITY_OPTIONAL,
@@ -299,6 +304,7 @@ export const WHATS = Object.freeze({
   'source-size.piles': '{n} recorded pile(s) have no queue row planning their cleanup — one row each goes to the end of the queue\'s Later bucket',
   'source-size.adopted-elsewhere': "the source-size gate runs a DIFFERENT copy of this checker ({n} declared) — adopted here, just not through this kit's own tool",
   'source-size.id-squatter': 'a gate carries the source-size id but is not this checker — the gate matrix reads as running the size check while it runs none',
+  ...KIT_LINT_WHATS,
   'gate-hook': '{n} declared gate(s) prompt per run — the gate-approval hook is not wired',
   'gate-hook.not-current': `${HOOK_FILE_REL} is absent or differs from the body the kit writes for it — written with that body, with no question`,
   'commit-guard': 'the gate matrix is final-run-capable but no commit-guard arms the pre-commit hook — a commit needs no green receipt yet',
@@ -360,6 +366,7 @@ const capList = (entries, budget, sep = '; ') => {
 const templateBudget = (template) => ITEM_LINE_CAP - template.replace(/\{[A-Za-z]+\}/g, '').length;
 
 // ── the frozen benefit registry (fact-true; pinned by tests) ────────────────────────────────────
+const { [KIT_LINT_GATE_ID]: KIT_LINT_ITEM_BENEFIT, ...KIT_LINT_ARM_BENEFITS } = KIT_LINT_BENEFITS;
 export const BENEFITS = Object.freeze({
   'velocity-core': 'velocity — routine read-only commands stop prompting while the maintainer is away; all work stays in auto mode',
   'kit-tools-tier': "velocity — the kit's own read-only tools run promptless (audited, resolved-absolute tier)",
@@ -372,6 +379,7 @@ export const BENEFITS = Object.freeze({
   'gates-declaration': 'velocity — your project’s gates run as ONE declared batch with a PASS/FAIL table',
   'gates-inert': 'honest gates — the declared matrix verifies your project instead of reporting green over a check that ran nothing',
   'source-size': 'maintainability — a module you can hold whole stays reviewable, and a justified size becomes a recorded exception with its reason',
+  [KIT_LINT_GATE_ID]: KIT_LINT_ITEM_BENEFIT,
   'gate-hook': 'velocity — your own declared gate commands auto-approve byte-exactly (opt-in PreToolUse hook)',
   'commit-guard': 'integrity — commits require the ONE green --final receipt at the exact staged fingerprint (consented pre-commit arm)',
   'hook-checks': 'enforcement — every commit runs the checks armed here, so their findings stop the commit',
@@ -402,6 +410,7 @@ export const VARIANT_BENEFITS = Object.freeze({
   'jev-skill.not-current': "currency — every agent skill root the kit fills holds the vendor skill at the kit's pin once a copy is placed",
   'source-size.layout': 'layout — justified piles past the layout limits become recorded exceptions with their reasons, so the commit hook can judge new ones once its layout line is armed',
   'source-size.piles': 'layout — each recorded pile gets a queue row that plans its cleanup, so the debt is ordered work in the queue, not only a record',
+  ...KIT_LINT_ARM_BENEFITS,
 });
 
 // ── the CLOSED opt-in capability registry (OPT-IN-SHIPS-INVISIBLE) ──────────────────────────────
@@ -435,6 +444,7 @@ export const OPT_IN_CAPABILITIES = Object.freeze([
   // is therefore declared where its declaration lives. It is the DISCOVERY lane for the practice on
   // every deployment, new and existing alike: nothing else tells a project the practice exists.
   { id: 'source-size', mode: 'gates', advisorKey: 'source-size' },
+  { id: 'kit-lint', mode: 'gates', advisorKey: 'kit-lint' },
   { id: 'gate-hook', mode: 'hook', advisorKey: 'gate-hook' },
   { id: 'read-lane', mode: 'hook', advisorKey: 'read-lane' },
   { id: 'commit-guard', mode: 'commit-guard', advisorKey: 'commit-guard' },
@@ -1383,7 +1393,7 @@ const readReadLaneToggle = (root, deps) => {
 // D3: the risk-marked keys — every key here has a per-item posture note in the mode doc, surfaced
 // at the consent moment; the static contract test asserts EXACT bidirectional coverage
 // (risk-marked keys == mode-doc note keys — a dropped note goes red, not silent).
-export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'gate-hook', 'stage-guard', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
+export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'kit-lint', 'gate-hook', 'stage-guard', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
 
 // The feature-spec layer's adoption state (contract: kit/spec-adoption). The canon lets a plan cite
 // zero governing specs while a project adopts the layer, and nothing ever said whether adoption had
@@ -1658,6 +1668,7 @@ const PROBES = Object.freeze([
   probeGates,
   probeGatesInert,
   probeSourceSize,
+  probeKitLint,
   probeCommitGuard,
   probeHookChecks,
   probeEnforcement,

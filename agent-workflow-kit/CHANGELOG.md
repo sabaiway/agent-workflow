@@ -4,6 +4,67 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 24.4.0 — your JS or TS project gets the kit's code rules as a lint gate on one yes, and every review reads them (AD-245, AD-246)
+
+**The kit's code rules now run in your project instead of only being read.** Before, the rules for JS and TS code
+were prose an agent could skip, and nothing checked them. Now they ship as two rules themes, a lint config and plugin
+check every rule a linter can, and every project with a `package.json` and JS or TS files where the kit's scripts
+stand is offered that check as a gate on one chat yes, whatever linter it already runs. Where the project declined
+the kit's scripts, the item is a stated skip naming that step as yours. Old code is recorded once and never blocks you; new code meets
+the rules. MINOR. **Every host upgrades:** kit 24.3.0 or earlier reads a rules record that holds a code theme as
+unreadable.
+
+- **Two code rules themes.** `code-rules` (the rules true in every language) and `code-rules-js-ts` (the rules of
+  JS and TS files, each checkable rule naming the lint checks that bind it) are laid, merged, recorded and checked like
+  every other theme, under `docs/ai/rules/effective/`, and read before any code change. One local sentence drops a
+  whole theme. Each rule lives once: `docs/ai/agent_rules.md`, the AGENTS table and the deploy tail point at the two
+  files instead of copying bullets.
+- **Your old code rules are settled on the upgrade, rule by rule.** Each rule of an older `agent_rules.md` Clean Code
+  or Strict Compliance section that differs in meaning from the new themes is shown beside the rule it differs from;
+  you keep it (it moves into the theme's local file) or take the kit's rule. A rule that says what a kit rule says is
+  removed on your yes, so no copy stays. A differing rule that is missed or left unsettled loses to the effective
+  rules and meets the lint gate, whose refusal the agent brings to you.
+- **The kit's lint config and plugin** (`scripts/agent-workflow/kit-lint/`, `scripts/agent-workflow/lint-plugin/`)
+  check every JS and TS rule a linter can, kept in step with the theme in both directions. They never load your own
+  lint config, so your config, ignores or a same-named plugin cannot change what the kit checks. A local rule that
+  replaces a checked kit rule records its exception, with its reason, in `docs/ai/kit-lint.json`.
+- **The `kit-lint` item: one yes over its preview.** Picking the item runs the adopt's preview, which writes nothing
+  and shows the violation count per check (where the pinned packages stand installed), the guarantee and its limits,
+  the one install line of the missing pinned packages, the tracked JS or TS files the run leaves out, your
+  uncommitted files and what declaring a gate means. On your yes over that preview the agent runs that install line
+  (the kit itself installs nothing; if the sandbox refuses it, it is your one hand step), and the kit records old
+  code's violations once in `docs/ai/kit-lint-suppressions.json`, runs the gate, writes `docs/ai/kit-lint-state.json`
+  and declares the `kit-lint` gate only after that run passes. A failure midway puts back what it changed. Where an
+  installed version is outside a pin's range, or a file does not parse, the item says the rules are not yet applied
+  there and why, and declares nothing.
+- **The guarantee you say yes to.** Where the kit's commit guard is armed, no commit raises a file's count of
+  violations of one kit check; only a suppress step does, and the diff review reads the suppressions file's change.
+  Within one change a fix can offset a new violation of the same check in the same file, which the review reads for.
+  Where the guard is not armed, the gate runs whenever the gate matrix runs. Two limits, stated in the offer: in a
+  hidden deployment the suppressions file is not tracked, so no review sees a grown count; a commit from a host
+  without the kit can raise a count that turns the next kit-host commit red on code it did not write.
+- **Your own config's differences are listed, never resolved for you.** Where the project has a flat ESLint config,
+  a read-only probe asks your ESLint for its printed config and lists each kit check it sets differently, and each
+  pair of opposite settings, on the yes and after every upgrade; you decide. The probe compares printed configs on the
+  first run file of each extension in path order; directory-specific settings may be missed. An eslintrc, Biome or
+  oxlint config gets no comparison, and a TypeScript config file (`eslint.config.ts`) is read only where ESLint can
+  load it (with `jiti` installed); otherwise the probe says it failed and why.
+- **The upgrade keeps it current.** Its new run-list operation `kit-lint` compares each check's recorded fingerprint
+  with the kit's table and the installed versions; on your yes it prunes, records old violations only for the checks
+  the kit added or changed (a pinned package's version bump counts as a change of every check it carries), and runs
+  the gate. A pin the upgrade newly needs comes in through the shown install line on the same yes. A stopped answer is
+  relayed as your step and never halts the upgrade.
+- **Every review brief names the effective code rules files,** and `tools/grounding.mjs --rules` hands their content
+  to a reviewer with no file access.
+- **What it costs.** The kit's pass is a second lint pass and, for TS, a second type program. Measured on a 75-file
+  TypeScript service: its own lint 7.2 to 8.1 s, the kit's pass 6.2 to 7.0 s (about 600 MB each), so a gate matrix
+  running both spends about twice the lint time.
+- **Stated limits.** Yarn 2 or later, Plug'n'Play, bun, and a lint that must live in a workspace package other than
+  the root are stated stops. ESLint counts by path, so a file of old code moved to a new path is fixed in the move or
+  listed in the settings' ignores. Where the gate is declared, the agent runs `tools/kit-lint-adopt/cli.mjs --prune`
+  in the same change as a fix of old code, which only lowers counts. The kit's gate does not run in a
+  hidden deployment's CI; a visible deployment is shown the gate line as an optional CI step.
+
 ## 24.3.0 — a story nobody has started never blocks your yes, and every refusal names its next step (AD-244)
 
 **A story written ahead in an epic no longer locks you out of your own plan.** Before, a planned story's owns claim

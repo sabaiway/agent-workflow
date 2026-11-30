@@ -390,6 +390,10 @@
       "word": "writer"
     },
     {
+      "path": "agent-workflow-kit/tools/kit-lint-adopt/cli.mjs",
+      "word": "writer"
+    },
+    {
       "path": "agent-workflow-kit/tools/known-footprint.mjs",
       "word": "library"
     },

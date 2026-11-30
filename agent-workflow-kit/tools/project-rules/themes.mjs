@@ -5,6 +5,9 @@ import { RULES, RULES_EFFECTIVE, RULES_LOCAL, RULES_RECORD } from '../../referen
 
 const START = '**Start of every session**';
 const BEFORE = '**Before any code change**';
+const CORE_CODE = 'code-rules';
+const JS_TS_CODE = 'code-rules-js-ts';
+export const CODE_THEMES = Object.freeze([CORE_CODE, JS_TS_CODE]);
 
 const theme = (name, home, readWhen) => Object.freeze({ name, home, template: `references/rules/${name}.md`, readWhen });
 
@@ -14,8 +17,7 @@ export const THEMES = Object.freeze([
   theme('communication', 'kit', BEFORE),
   theme('story-sessions', 'kit', BEFORE),
   theme('lens', 'engine', BEFORE),
-  theme('code-rules', 'kit', BEFORE),
-  theme('code-rules-js-ts', 'kit', BEFORE),
+  ...CODE_THEMES.map((name) => theme(name, 'kit', BEFORE)),
 ]);
 
 // The line that opens every theme template's body and the kit block's body; a suite pins every copy.

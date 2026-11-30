@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { READY, NEEDS_CLI, NEEDS_SKILL } from './detect-backends.mjs';
 
@@ -209,4 +209,48 @@ describe('spec:story-flow/S17 procedures epic renders the lens review whatever e
       assert.match(human.stdout, /^ {2}review: [^\n]*\blens\b/mu, `S17: ${label}: the review slot line renders no lens review`);
     }));
   }
+});
+
+describe("spec:review-roster/S18 procedures renders, for plan-authoring and plan-execution with a shorthand and a roster slot alike, the rules bullet right after the review-loop heading, naming the codex focus text, the lens brief and grounding --rules, no such bullet for epic or feedback-triage, and the grounding pre-step's run line carrying --rules; the import closure of procedures.mjs holds no file of the project-rules directory", () => {
+  const rulesBullet = /grounding.*--rules/;
+  const checkReview = (activity, review) => {
+    const root = mkdtempSync(join(tmpdir(), 'review-rule-brief-'));
+    const result = (() => {
+      try {
+        mkdirSync(join(root, 'docs/ai'), { recursive: true });
+        writeFileSync(join(root, CONFIG_REL), JSON.stringify({ [activity]: { review } }));
+        return main([activity, '--json'], { cwd: root, env: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR }, detect: detect(READY, READY), surveyLens: () => LENS_PLACED });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    })();
+    assert.equal(result.code, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+
+  for (const activity of ['plan-authoring', 'plan-execution']) {
+    for (const review of ['council', ['codex-review', 'agy-review', 'review-lens']]) {
+      it(`${activity} ${review} names the rules in the first review bullet and grounding command`, () => {
+        const { reviewLoop, groundingPreStep } = checkReview(activity, review);
+        assert.match(reviewLoop[0], /Review-loop/);
+        const bullet = reviewLoop[1];
+        for (const pattern of [/every member/i, /effective code.rules/i, /codex.*focus/i, /lens.*brief/i, rulesBullet]) assert.match(bullet, pattern);
+        assert.ok(groundingPreStep.some((line) => /--constraints --autonomy --rules/.test(line)));
+      });
+    }
+  }
+
+  it('the rules bullet does not enter epic or feedback-triage, and procedures reaches no project-rules leaf', () => {
+    for (const activity of ['epic', 'feedback-triage']) {
+      const parsed = checkReview(activity, ['codex-review', 'review-lens']);
+      assert.doesNotMatch(JSON.stringify(parsed), rulesBullet);
+    }
+    const closure = new Set([resolve(import.meta.dirname, 'procedures.mjs')]);
+    for (const path of closure) {
+      assert.doesNotMatch(path, /\/project-rules\//);
+      const source = readFileSync(path, 'utf8');
+      for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}\/[^'"\n]+)['"]/g)) closure.add(resolve(dirname(path), match[1]));
+    }
+    assert.ok(closure.size > 1);
+  });
 });

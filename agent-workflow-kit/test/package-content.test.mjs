@@ -957,7 +957,11 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 411 = 405 + tools/checker-block/{index,place,tail}.mjs and tools/coverage-check/{index,block,help}.mjs - story S6 of KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE; 413 = 411 + tools/release-scan/index.mjs and tools/doc-parity/index.mjs - story S16 of it; 414 = 413 + tools/advisor-skip/index.mjs (the skip record and its render) - story S1 of A-SKIPPED-CHECK-LOSES-ITS-REMEDY-ON-THE-WAY-TO-THE-REPORT; 415 = 414 + references/scripts/shared/locations.mjs (the definition of the project locations) - story S1 of EVERY-LOCATION-IS-NAMED-ONCE; 417 = 415 + tools/plan-structure/{index,cli}.mjs (the one-plan structure command and its door) - story S2 of A-SPEC-SESSION-CAN-WRITE-CODE-BEFORE-ITS-PLAN
     // 429 = 423 + references/hooks/stage-write-guard.mjs, tools/stage-write-guard/{cli,index}.mjs, tools/hook-writer/index.mjs and tools/plan-approval/{entries,record}.mjs - story S5 of A-SPEC-SESSION-CAN-WRITE-CODE-BEFORE-ITS-PLAN
     // 448 = 431 + references/scripts/kit-lint/{config,kit-config,rules-table,opposite-pairs,pins,settings,ignores,index}.mjs, references/scripts/kit-lint/pins.json and references/scripts/lint-plugin/{index,no-let,no-class,arrow-functions,env-in-entry-files,no-default-export,names-case,import-through-index}.mjs - story S3 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED.
-    const EXPECTED_PACKED_COUNT = 448;
+    // 460 = 448 + tools/kit-lint-adopt/{adopt,cli,contradictions,gate,index,probe,refresh,run,state,versions}.mjs, tools/kit-lint-adopt/empty-suppressions.json and tools/package-manager.mjs - story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED.
+    const EXPECTED_PACKED_COUNT = 460;
+    const lintAdoptFiles = ['adopt.mjs', 'cli.mjs', 'contradictions.mjs', 'empty-suppressions.json', 'gate.mjs', 'index.mjs', 'probe.mjs', 'refresh.mjs', 'run.mjs', 'state.mjs', 'versions.mjs'];
+    const lintAdoptPrefix = 'tools/kit-lint-adopt/';
+    assert.deepEqual(packed.filter((path) => path.startsWith(lintAdoptPrefix)).sort(), lintAdoptFiles.map((name) => `${lintAdoptPrefix}${name}`));
     assert.deepEqual([packed.length, packed.filter((path) => retired.test(path)), packed.includes('references/scripts/shared/locations.mjs'), packed.includes('references/scripts/shared/locations.test.mjs')], [EXPECTED_PACKED_COUNT, [], true, false], `tarball file count drifted (${packed.length}\u2260 ${EXPECTED_PACKED_COUNT}), or a retired leaf ships, or the locations payload differs`);
   });
 

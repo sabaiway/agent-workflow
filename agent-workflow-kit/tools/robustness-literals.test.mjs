@@ -145,7 +145,7 @@ const scanBufferHomes = (root) => {
         fileFindings.push(`${rel}: git spawn buffer is not GIT_MAX_BUFFER`);
       }
     }
-    if (text.includes('maxBuffer: GIT_MAX_BUFFER') && rel !== 'git-env.mjs' && !/import\s+\{[^}]*GIT_MAX_BUFFER[^}]*\}\s+from '\.\/git-env\.mjs';/su.test(text)) {
+    if (text.includes('maxBuffer: GIT_MAX_BUFFER') && rel !== 'git-env.mjs' && !/import\s+\{[^}]*GIT_MAX_BUFFER[^}]*\}\s+from '(?:\.|\.\.(?:\/\.\.)*)\/git-env\.mjs';/su.test(text)) {
       fileFindings.push(`${rel}: GIT_MAX_BUFFER is not imported from git-env.mjs`);
     }
     return fileFindings;

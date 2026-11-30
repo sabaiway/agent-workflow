@@ -57,6 +57,12 @@ export const UPGRADE_RUNLIST = Object.freeze([
     ['SWITCH', 'EXTEND', 'REMOVE', 'KEPT', 'CUSTOMIZED', 'OFFER'],
   ),
   entry(
+    'kit-lint',
+    'node ${CLAUDE_SKILL_DIR}/tools/kit-lint-adopt/cli.mjs --refresh --cwd <project>',
+    'preview first — only when it answers changed: on an explicit yes run its printed install line, where one stands, once outside the sandbox, then re-run with --refresh --apply',
+    ['not adopted', 'current', 'changed', 'refreshed', 'declined', 'stopped'],
+  ),
+  entry(
     'bridges',
     'node ${CLAUDE_SKILL_DIR}/tools/setup-backends.mjs --refresh-placed',
     null,

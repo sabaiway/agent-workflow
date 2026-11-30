@@ -196,7 +196,7 @@ const BUDGET = {
   // documented KB-multiple bump, never a silent re-pin. History: 10240 → 11264 (11 KB): AD-044
   // Plan 4 adds the sandbox-masks and recommendations modes to the router (~110 B each) against
   // 27 B of headroom — the same documented bump.
-  routerPlusMode: 54272, // 53248 → 54272 (53 KB): router + any single mode file. Story S1 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED — upgrade.md's project-rules paragraph names the unproved-merge rerun and the what-changed list (+149 B).
+  routerPlusMode: 56320, // 54272 → 56320 (55 KB): router + any single mode file. Story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED, on the maintainer's word (2026-11-29) — upgrade.md gains the kit-lint operation, measured 55508 B (router 12086 + upgrade 43422), 1236 B over the 54272 ceiling; 812 B of headroom. History: 53248 → 54272 (53 KB): story S1 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED — upgrade.md's project-rules paragraph names the unproved-merge rerun and the what-changed list (+149 B).
   // Measured 53391 B (router 12086 + upgrade 41305), 143 B over the 53248 ceiling; 881 B of headroom — one documented KB-multiple bump. History: 52224 → 53248 (52 KB): project-rules story S3 — the rules mode header lands in the router and references/modes/upgrade.md gains the Memory Map row and rules-mode words.
   // Measured 52573 B (router 12213 + upgrade 40360), 349 B over the 52224 ceiling; 675 B of headroom — one documented KB-multiple bump. History: 51200 → 52224 (51 KB): Consumers epic story S6 — upgrade.md gains the `full-flow-profile` declaration (46 B), measured 51232 B.
   // History: 50176 → 51200 (50 KB): story S3 — references/modes/upgrade.md gains the `tier` run-list row and rationale block, hands the lens ask to it and names `tier` in the step-4/8 reports (+1138 B).
@@ -335,7 +335,7 @@ const BUDGET = {
   // Then 54272 → 55296 (54 KB): AD-044 Plan 3 — the same three-pointer contract also lands in
   // composition-handoff.md (a shared file in upgrade's read set), overflowing the pair by ~949 B;
   // the same documented KB-multiple bump.
-  daily: 32768, // the no-shared daily modes; 31744 → 32768: the jev guide adds a header, a router line and a description sentence to SKILL.md, measured 31798 B. 30720 → 31744: S4's checker paragraph, 31626 B. 27648 →
+  daily: 35840, // the no-shared daily modes; 32768 → 35840: story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED, on the maintainer's word (2026-11-29) — gates.md gains the kit-lint candidate paragraph, measured 34581 B, the following multiple keeping 1259 B (the daily precedent). 31744 → 32768: the jev guide adds a header, a router line and a description sentence to SKILL.md, measured 31798 B. 30720 → 31744: S4's checker paragraph, 31626 B. 27648 →
   // 30720 (30 KB): feedback-hardening Plan 2 Phase 2 — gates.md gains the marker's copyable
   // declaration FRAGMENT (a fenced entry carrying `"lcovProducer": true`, validated through
   // validateDeclaration by a named test, so the shown shape can never drift from the schema), the

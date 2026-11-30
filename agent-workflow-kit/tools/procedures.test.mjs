@@ -346,7 +346,7 @@ describe('procedures CLI — grounding pre-step population (AD-038, all three di
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /Grounding pre-step \(agy is dispatched/);
     // Path arguments render shell-QUOTED (a skill dir / plan name with a space stays copy-pasteable).
-    assert.match(r.stdout, /node "[^"]*grounding\.mjs" --constraints --autonomy --plan docs\/plans\/my-feature\.md --out/);
+    assert.match(r.stdout, /node "[^"]*grounding\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/);
     assert.match(r.stdout, /agy-review code --facts @/);
     assert.doesNotMatch(r.stdout, /plan discovery:/, 'a unique plan needs no discovery caveat');
   });
@@ -355,7 +355,7 @@ describe('procedures CLI — grounding pre-step population (AD-038, all three di
     councilConfig();
     const r = run(['plan-execution'], { codex: READY, agy: READY });
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /grounding\.mjs" --constraints --autonomy --plan <path> --out/);
+    assert.match(r.stdout, /grounding\.mjs" --constraints --autonomy --rules --plan <path> --out/);
     assert.match(r.stdout, /plan discovery: no plan in flight/);
     assert.match(r.stdout, /drop --plan for constraints\+autonomy facts/, 'the no-plan caveat names the constraints+autonomy fallback');
   });
@@ -366,7 +366,7 @@ describe('procedures CLI — grounding pre-step population (AD-038, all three di
     addPlan('feature-b.md');
     const r = run(['plan-execution'], { codex: READY, agy: READY });
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /grounding\.mjs" --constraints --autonomy --plan <path> --out/);
+    assert.match(r.stdout, /grounding\.mjs" --constraints --autonomy --rules --plan <path> --out/);
     assert.match(r.stdout, /plan discovery: 2 plans in flight .*feature-a\.md, feature-b\.md/);
   });
 
@@ -381,9 +381,9 @@ describe('procedures CLI — grounding pre-step population (AD-038, all three di
     writeConfig(JSON.stringify({ 'plan-authoring': { review: 'council' } }));
     addPlan('my-feature.md');
     const r = run(['plan-authoring'], { codex: READY, agy: READY });
-    assert.match(r.stdout, /grounding\.mjs" --constraints --autonomy --plan docs\/plans\/my-feature\.md --out/, 'a known plan path never renders a placeholder');
+    assert.match(r.stdout, /grounding\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/, 'a known plan path never renders a placeholder');
     const zeroPlans = main(['plan-authoring', '--override', 'review=council'], { cwd: mkdtempSync(join(tmpdir(), 'proc-noplan-')), env: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR }, detect: detect(READY, READY) });
-    assert.match(zeroPlans.stdout, /grounding\.mjs" --constraints --autonomy --plan <path> --out/, 'zero plans → the placeholder stays');
+    assert.match(zeroPlans.stdout, /grounding\.mjs" --constraints --autonomy --rules --plan <path> --out/, 'zero plans → the placeholder stays');
     const j = JSON.parse(run(['plan-authoring', '--json'], { codex: READY, agy: READY }).stdout);
     assert.ok(Array.isArray(j.groundingPreStep) && j.groundingPreStep.length > 0);
     assert.ok(j.groundingPreStep.some((l) => /--plan docs\/plans\/my-feature\.md/.test(l)), 'the populated path rides in --json too');

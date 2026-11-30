@@ -4,6 +4,28 @@ All notable changes to the memory substrate. Versions are this **package's** npm
 they are distinct from the **deployment-lineage** stamp written into a project's
 `docs/ai/.memory-version` (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 11.3.0 — the kit's lint config and plugin ship as two script families, placed with the other scripts (AD-246)
+
+**The memory scripts now carry the lint config and plugin that check the kit's JS and TS code rules.** Before, the
+code rules were prose with no checker. Now `init` and the upgrade place two script families beside the others
+wherever the kit's scripts are accepted, and kit 24.4.0 runs them as the project's `kit-lint` gate on the user's yes.
+MINOR: no existing script changes how it works.
+
+- **`scripts/agent-workflow/kit-lint/`** holds the kit's flat ESLint config: one table of every check bound to the
+  JS and TS rules theme, by file extension and layer (a typed layer for TS files inside the tsconfig), the pinned
+  packages in `pins.json`, the project's strict settings file `docs/ai/kit-lint.json` (a local rule's recorded
+  exception with its reason, the project-bound options and the recorded ignores), and the run files: every tracked
+  file and every untracked one git does not ignore, minus the kit's own files and the recorded ignores. The config never
+  loads the project's own lint config. Its index also exports what the kit reads: the extensions, the pins, the
+  settings reader, the run files reader and the list of opposite settings.
+- **`scripts/agent-workflow/lint-plugin/`** holds the kit's own rules where no published check fits: arrow
+  functions, no classes, no `let`, no default export, names' case, import through a module's index, and environment
+  reads only in entry files.
+- **A pin's range may be a caret floor at or below its version within the same major**, so a pin can name the lowest
+  version that works.
+- `shared/locations.mjs` gains `KIT_LINT_SUPPRESSIONS` (`docs/ai/kit-lint-suppressions.json`) and `KIT_LINT_STATE`
+  (`docs/ai/kit-lint-state.json`), beside `KIT_LINT_SETTINGS`.
+
 ## 11.2.0 — one deployed file names the project's locations, and a closed changelog month holds 4000 lines (AD-241)
 
 **The memory scripts take every project location from one deployed file,

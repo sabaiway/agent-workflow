@@ -1,5 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { DOCS_TREE, GATE_HOOK, GIT_DIR, GITIGNORE, KIT_FOLDER, NODE_MODULES, PLANS, STAGE_GUARD_HOOK, STOP_HOOK } from '../shared/index.mjs';
 import { EXTENSIONS } from './rules-table.mjs';
 
@@ -7,6 +8,13 @@ const KIT_DIRECTORIES = [KIT_FOLDER, DOCS_TREE, PLANS];
 const KIT_FILES = [GATE_HOOK, STOP_HOOK, STAGE_GUARD_HOOK];
 const DEFAULT_DIRECTORIES = new Set([GIT_DIR, NODE_MODULES]);
 const GITLINK_MODE = '160000';
+const GIT_MAX_BUFFER = 256 * 1024 * 1024;
+const GIT_ENV_PREFIX = /^[Gg][Ii][Tt]_/;
+const GIT_COMMAND = 'git';
+const NUL_FLAG = '-z';
+const FILES_COMMAND = 'ls-files';
+const MODIFIED_FLAG = '--modified';
+const STAGED_PATHS = ['diff', '--cached', '--name-only', '--relative', '--no-renames', '--no-textconv', '--ignore-submodules=none', NUL_FLAG];
 // Node's matcher reads [!] as a negated class and !( as a negated group; an empty group keeps the ! literal.
 const LITERAL_BANG = '!@()';
 
@@ -152,9 +160,9 @@ const readGitFiles = (options) => {
   if (top === undefined) return undefined;
   const workTree = top.replace(/\r?\n$/, '');
   checkWorkTree(workTree, options.root);
-  const tracked = readPaths(['ls-files', '--cached', '--stage', '-z'], options);
+  const tracked = readPaths([FILES_COMMAND, '--cached', '--stage', NUL_FLAG], options);
   if (tracked === undefined) return undefined;
-  const common = ['ls-files', '--others', `--exclude-per-directory=${GITIGNORE}`, '-z'];
+  const common = [FILES_COMMAND, '--others', `--exclude-per-directory=${GITIGNORE}`, NUL_FLAG];
   const untracked = readPaths(common, options);
   if (untracked === undefined) return undefined;
   const ignored = readPaths([...common, '--ignored', '--directory'], options);
@@ -167,6 +175,8 @@ const readGitFiles = (options) => {
   return {
     candidates: [...trackedFiles, ...untracked.filter((file) => !file.endsWith('/'))],
     ignored: [...otherRepositories, ...ignoredPaths],
+    tracked: [...trackedFiles],
+    untracked,
   };
 };
 
@@ -209,7 +219,7 @@ const readWithoutGit = (content, { root, settings }) => {
   };
 };
 
-export const readRunFiles = ({ root, settings, runGit, findGitEntry }) => {
+const readRunInventory = ({ root, settings, runGit, findGitEntry }) => {
   const absoluteRoot = resolve(root);
   const options = { root: absoluteRoot, settings, runGit };
   const rootIgnore = readRootIgnore(absoluteRoot);
@@ -224,5 +234,40 @@ export const readRunFiles = ({ root, settings, runGit, findGitEntry }) => {
     ...settingsPaths.map(escapeFilePattern),
     ...settings.ignores.map(({ pattern }) => pattern),
   ];
-  return { files, ignores: [...new Set(ignores)] };
+  return { files, ignores: [...new Set(ignores)], gitFiles, options };
+};
+
+export const readRunFiles = (options) => {
+  const { files, ignores } = readRunInventory(options);
+  return { files, ignores };
+};
+
+const runGit = (args, cwd) => spawnSync(GIT_COMMAND, args, {
+  cwd,
+  env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_ENV_PREFIX.test(name))), LC_ALL: 'C' },
+  encoding: 'utf8',
+  maxBuffer: GIT_MAX_BUFFER,
+});
+
+const findGitEntry = (root) => {
+  const entry = join(root, GIT_DIR);
+  if (lstatSync(entry, { throwIfNoEntry: false })) return entry;
+  const parent = dirname(root);
+  return parent === root ? undefined : findGitEntry(parent);
+};
+
+const requirePaths = (args, options) => {
+  const paths = readPaths(args, options);
+  if (paths === undefined) throw new Error(`git ${args.join(' ')}: executable unavailable`);
+  return paths;
+};
+
+export const readProjectRunFiles = ({ root, settings }) => {
+  const { files, ignores, gitFiles, options } = readRunInventory({ root, settings, runGit, findGitEntry });
+  if (!gitFiles) return { files, ignores, tracked: [], uncommitted: [] };
+  const tracked = [...new Set(gitFiles.tracked.map(toPosix))].filter((file) => EXTENSIONS.includes(extname(file))).sort();
+  const modified = requirePaths([FILES_COMMAND, MODIFIED_FLAG, NUL_FLAG], options);
+  const staged = requirePaths(STAGED_PATHS, options);
+  const changed = new Set([...modified, ...staged, ...gitFiles.untracked].map(toPosix));
+  return { files, ignores, tracked, uncommitted: files.filter((file) => changed.has(file)) };
 };

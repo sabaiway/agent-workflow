@@ -1,5 +1,5 @@
 import { join, posix, resolve } from 'node:path';
-import { AGENTS_DIR, GATE_HOOK, GIT_CONFIG, GIT_HOOKS, HOOKS_DIR, MCP_FILE, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, SKILLS_DIR, STAGE_GUARD_HOOK, STOP_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENTS_DIR, GATE_HOOK, GIT_CONFIG, GIT_HOOKS, HOOKS_DIR, KIT_LINT_STATE, KIT_LINT_SUPPRESSIONS, MCP_FILE, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, SKILLS_DIR, STAGE_GUARD_HOOK, STOP_HOOK } from '../references/scripts/shared/index.mjs';
 import { dirCovers } from './declared-paths.mjs';
 import { claudeDirOf, quoteArg, skillTargets } from './jev-facts.mjs';
 import { targetsFor } from './jev-connect.mjs';
@@ -36,6 +36,10 @@ export const VARIANT_LANES = Object.freeze({
   'source-size.schema-1': LANE_CHAT,
   'source-size.layout': LANE_CHAT,
   'source-size.piles': LANE_CHAT,
+  'kit-lint': LANE_CHAT,
+  'kit-lint.stale': LANE_CHAT,
+  'kit-lint.versions': LANE_USER,
+  'kit-lint.lost': LANE_USER,
   'gate-hook': LANE_HARNESS,
   'gate-hook.not-current': LANE_KIT,
   'commit-guard': LANE_HARNESS,
@@ -206,6 +210,14 @@ const FORMS = Object.freeze({
       + ` (references/modes/gates.md names the key), or drop the coverage checker${RERUN_ADVISOR}`,
   }),
   'source-size.id-squatter': Object.freeze({ userStep: squatterStep }),
+  'kit-lint.versions': Object.freeze({
+    userStep: () => `${OWN_STEP}move each package the item's recipe line names from its installed version into the range the kit needs`
+      + ` (the line names both); until then the kit's rules are not applied here${RERUN_ADVISOR}`,
+  }),
+  'kit-lint.lost': Object.freeze({
+    userStep: () => `${OWN_STEP}restore ${KIT_LINT_SUPPRESSIONS} from git in a visible deployment, or else remove ${KIT_LINT_STATE}`
+      + ` and adopt anew, which records every current violation as old on that new yes${RERUN_ADVISOR}`,
+  }),
   'review-recipe': Object.freeze({
     userStep: () => `${OWN_STEP}set up the backend the recipe names with /agent-workflow-kit setup (it places the bridge skill`
       + ' and links its wrappers, and names the CLI install and sign-in that stay yours; /agent-workflow-kit backends shows what is'

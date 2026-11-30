@@ -3,6 +3,58 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **ROUTER-BUDGET-NUMBERS-ARE-COPIED-INTO-CELLS-AND-SCENARIOS** — invariant: a setting lives once, in its one
+  definition. Origin: the router-plus-mode budgets live in `agent-workflow-kit/test/router-contract.test.mjs:199`, and
+  their numbers are copied into six cells of `agent-workflow-kit/test/recommendations-language-contract.test.mjs`
+  (`:779`, `:896`, `:954`, `:1014`, `:1189`, `:1329`), `agent-workflow-kit/tools/advisor-skip/skip.test.mjs:62`, and
+  the scenario texts of init-project S33, S37, S44, S50 and S57, carriers S28 and advisor-skip S9; story S4 of
+  CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED found them only in the full matrix and moved each by hand. The
+  revision-1 sentence of `docs/ai/specs/kit/advisor-skip.md:83` now reads "the 52224-byte budget of that time ...
+  (54272 from revision 2)", a history line patched rather than named. Direction: one exported budget table each cell
+  imports, scenarios naming the budget by its name, never its number. Residual: not live; a budget move turns every
+  copy red loudly, none passes wrong; the cost is readers missed at plan time.
+- **KIT-LINT-GATE-HAS-NO-CHANGED-LINES-CHECK** — invariant: a change cannot add a violation of a kit check that a fix
+  in the same file offsets unseen. Origin: decision L5 of `docs/plans/CODE-RULES-design-decisions.md`; the kit's lint
+  gate (`agent-workflow-kit/tools/kit-lint-adopt/gate.mjs`, `KIT_LINT_BODY`) counts violations per file and per check
+  through ESLint's suppressions, so within one change a fix can offset a new violation of the same check in the same
+  file, and the suppressions file then does not change at all. Narrow fix in S4: the guarantee states the case, and
+  the diff review reads the code change for it (spec kit-lint-adopt, the guarantee). Direction: a changed-lines check (a second run without suppressions over a
+  diff base, a kit checker over ESLint's JSON). Residual: live only as the stated case; a review reads for it.
+- **KIT-LINT-EMPTIED-RUN-SET-LEAVES-SUPPRESSIONS-ENTRIES** — invariant: the suppressions file holds entries only for
+  files the gate runs on. Origin: spec kit-lint-adopt Out of scope ("an emptied run file set over a suppressions file
+  that still holds entries"); an empty run file set stops the adopt and the refresh at the survey (`surveyRun` in
+  `agent-workflow-kit/tools/kit-lint-adopt/adopt.mjs`), so no refresh prunes the entries left, while `applyPrune`
+  (`agent-workflow-kit/tools/kit-lint-adopt/refresh.mjs`) has no such check and starts ESLint over no file.
+  Direction: the prune and the refresh state the empty run set and remove its entries. Residual: inferred, not run:
+  the declared gate's own run over no file most likely exits 2, so the gate turns red, loudly, until a run file
+  stands again or the user removes the gate.
+- **KIT-LINT-PREVIEW-OFFERS-AN-APPLY-OVER-AN-UNPARSED-FILE** — invariant: a preview ends with its apply line only
+  where the apply can go on. Origin: `agent-workflow-kit/tools/kit-lint-adopt/adopt.mjs` `describePreview` lists the
+  files that do not parse and still ends with the `--apply` line at exit 0, as part adopt states, while `runSteps`
+  stops on them at the count step; `cli.mjs`'s help reads exit 0 as a preview that can go on. Direction: a file that
+  does not parse becomes a precondition of the preview, each listed with the sentence that the kit's rules stay
+  unapplied for it until it is listed in the settings' ignores, no apply line, exit 1 (part adopt and S10 revised).
+  Residual: not live; the preview lists each such file, and the apply stops before any write, naming it.
+- **KIT-LINT-ADOPT-SUITE-CELLS-THAT-CANNOT-TELL-TWO-PATHS** — invariant: each clause of a scenario has a cell that
+  fails on the code that skips it. Origin: in `agent-workflow-kit/tools/kit-lint-adopt/`, `cli.test.mjs`'s dispatch
+  case `prune` drives `--prune` only over a project with no record, which `--refresh` answers the same;
+  `probe.test.mjs`'s cell "states the settings stop ahead of a lost suppressions file" asserts one skip without its
+  cause; `adopt.test.mjs`'s cell "names the guarantee, the guard, both limits, …" matches `/armed/i`, which "not
+  armed" also matches, and no S10 cell arms the guard; `state.test.mjs` S6 mutates a layer's extensions, never its
+  tsconfig scope; `agent-workflow-kit/tools/grounding.test.mjs`'s cell "a rule that cannot fit the byte budget stops
+  by file name instead of trimming" runs `--rules` alone, not joined with the plan; no cell reaches the refresh's
+  failed restore of the record. Direction: one cell per clause, each red on a mutant that drops it. Residual: not live; the code meets each clause today (read in the S4 diff review).
+- **KIT-LINT-PRUNE-STOPS-BEYOND-ITS-SCENARIO** — invariant: every outcome a mode answers is named by its contract.
+  Origin: `applyPrune` in `agent-workflow-kit/tools/kit-lint-adopt/refresh.mjs` also answers `stopped` on the
+  prune's place, the layout and the lint files' deployment, while S15 of spec kit-lint-adopt names only the gate's red,
+  no record and the `kit-lint.lost` stop; and after an adopt whose project then removes its `package.json`, the
+  advisor renders nothing while the gate stays declared, the refresh answers `stopped` at the survey's package.json
+  stop (`surveyRun` in `agent-workflow-kit/tools/kit-lint-adopt/adopt.mjs`), and the prune's `readLayout`
+  (`agent-workflow-kit/tools/kit-lint-adopt/versions.mjs`) reads the absent manifest as no layout stop and runs
+  ESLint. Direction: part refresh
+  names each prune stop and the removed-manifest case with a scenario. Residual: not live; each stop prints its cause
+  line and writes nothing.
+
 - **LINKED-WORK-TREE-GETS-NO-ROOT-DEVDEPENDENCIES** — invariant: a linked work tree of this repository runs every
   suite its main tree runs. Origin: story S3 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED made the root
   `package.json` hold devDependencies (the packages `kit-lint/pins.json` pins) that the kit-lint and lint-plugin

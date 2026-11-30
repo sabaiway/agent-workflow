@@ -6,6 +6,7 @@
 //
 //   --constraints        slice the root AGENTS.md `## 🚫 Hard Constraints` section, verbatim
 //                        (exactly-one-match — 0 or >1 headings is a loud STOP, never a guess);
+//   --rules              append the effective code themes verbatim; never trim them.
 //   --plan <path>        extract the plan's three canon sections, verbatim + whole — `## Goal and
 //                        boundary`, `## Module ledger`, `## Verification` (the engine planning.md
 //                        literal headings; each REQUIRED — a missing or DUPLICATE heading is a STOP).
@@ -34,12 +35,16 @@ import { AGENTS_FILE, GIT_DIR } from '../references/scripts/shared/index.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { fail } from './orchestration-config.mjs';
 import { readRegularFileNoFollow } from './fs-read-nofollow.mjs';
-import { stripGitLocationEnv } from './git-env.mjs';
+import { resolveGitLocation, stripGitLocationEnv } from './git-env.mjs';
 // (f) --autonomy (AD-044 Plan 3): the effective per-project autonomy policy for the facts payload.
 // READ core only — never autonomy-write.mjs (the import-split invariant).
 import { AUTONOMY_REL, loadAutonomy, resolveAutonomy, isSparseSeedConfig } from './autonomy-config.mjs';
 import { PLAN_HEADINGS } from './plan-shape.mjs';
+import { CODE_THEMES, themePaths } from './project-rules/index.mjs';
 const PLAN_EXECUTION = 'plan-execution';
+const RULES_FLAG = '--rules';
+const WORK_TREE_LOCATION = 'work-tree';
+const NO_REPOSITORY_LOCATION = 'not-a-repository';
 
 // The agy single-argv byte contract (mirrors agy-review.sh — the wrapper is the enforcement home).
 export const DEFAULT_MAX_PROMPT_BYTES = 120000;
@@ -80,7 +85,7 @@ export const sliceSection = (text, heading, { label = 'document' } = {}) => {
 
 // ── assembly ───────────────────────────────────────────────────────────────────────
 
-export const assembleGrounding = ({ constraintsText = null, autonomyText = null, planText = null, planLabel = 'plan', extraTexts = [] } = {}) => {
+export const assembleGrounding = ({ constraintsText = null, autonomyText = null, rulesText = null, planText = null, planLabel = 'plan', extraTexts = [] } = {}) => {
   const parts = [];
   if (constraintsText != null) {
     parts.push(sliceSection(constraintsText, CONSTRAINTS_HEADING, { label: 'AGENTS.md' }));
@@ -89,6 +94,7 @@ export const assembleGrounding = ({ constraintsText = null, autonomyText = null,
   // between the constraints and the plan sections: the natural read order (what always binds →
   // how autonomous this session is → what this plan decides).
   if (autonomyText != null) parts.push(autonomyText);
+  if (rulesText != null) parts.push(rulesText);
   if (planText != null) {
     for (const heading of PLAN_SECTIONS) parts.push(sliceSection(planText, heading, { label: planLabel }));
   }
@@ -149,6 +155,41 @@ export const renderAutonomyFacts = (config, source) => {
 const resolveAutonomyFacts = ({ cwd }) => {
   const { config, source } = loadAutonomy(gitTop(cwd));
   return renderAutonomyFacts(config, source);
+};
+
+const readRuleFacts = (root, theme) => {
+  const path = themePaths(theme).effective;
+  const full = join(root, path);
+  const parent = dirname(full);
+  const rootReal = realpathSync(root);
+  try {
+    const parentReal = realpathSync(parent);
+    if (parentReal !== resolve(rootReal, relative(root, parent))) throw new Error('non-local or redirected parent directory');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw fail(1, `${RULES_FLAG} '${path}' is unreadable (${error.message}) — STOP`);
+  }
+  const reading = readRegularFileNoFollow(full);
+  if (reading.outcome === 'absent') return { path, text: `${path}: ${theme} rules are not laid in this project — run /agent-workflow-kit upgrade` };
+  if (reading.outcome === 'foreign') throw fail(1, `${RULES_FLAG} '${path}' is not a regular file (${reading.className}) — STOP`);
+  if (reading.outcome !== 'ok') throw fail(1, `${RULES_FLAG} '${path}' is unreadable (${reading.code}) — STOP`);
+  return { path, text: `${path}\n${reading.content}` };
+};
+
+const assembleWithRules = (sections, { rules, budget }) => {
+  const included = [];
+  for (const rule of rules) {
+    included.push(rule.text);
+    const assembled = assembleGrounding({ ...sections, rulesText: included.join('\n') });
+    if (Buffer.byteLength(assembled, 'utf8') > budget) throw fail(1, `${RULES_FLAG} '${rule.path}' does not fit the assembled facts byte budget — STOP`);
+  }
+  return assembleGrounding({ ...sections, ...(included.length ? { rulesText: included.join('\n') } : {}) });
+};
+
+const resolveRulesFacts = (cwd) => {
+  const location = resolveGitLocation(cwd);
+  if (![WORK_TREE_LOCATION, NO_REPOSITORY_LOCATION].includes(location.state)) throw fail(1, `${RULES_FLAG} cannot resolve the project from ${cwd}: ${location.cause} — STOP`);
+  const root = location.top ?? cwd;
+  return CODE_THEMES.map((theme) => readRuleFacts(root, theme));
 };
 
 // The realpath'd system temp surface ($TMPDIR / os.tmpdir() / /tmp) — the shared scratch boundary
@@ -250,7 +291,7 @@ export const assertScratchDestination = (outPath, cwd) => {
 const HELP = `grounding — grounded-review facts assembler for the agent-workflow family (AD-038).
 
 Usage:
-  node grounding.mjs [--constraints] [--autonomy] [--plan <path>] [--extra <text|@file>]...
+  node grounding.mjs [--constraints] [--autonomy] [--rules] [--plan <path>] [--extra <text|@file>]...
                      [--reserve-bytes <n>] [--out <path>]
 
   --constraints        slice the root AGENTS.md "Hard Constraints" section verbatim
@@ -260,6 +301,8 @@ Usage:
                        stated source line; absent file → the computed defaults ARE the policy
                        (exit 0); malformed/unreadable → fail-closed STOP (exit 1); informational —
                        enforcement stays the sandbox + the orchestrator
+  --rules             append the effective code themes from the git top, verbatim; missing
+                       themes name the upgrade, unreadable or over-budget rules STOP
   --plan <path>        extract the plan's three canon sections verbatim + whole: "## Goal and
                        boundary", "## Module ledger", "## Verification" (each REQUIRED — a
                        missing or duplicate heading is a STOP)
@@ -285,6 +328,7 @@ ever written; never commits, never runs a subscription CLI.
 Exit codes: 0 success; 2 usage; 1 STOP (missing/duplicate section, unreadable file, refused --out).`;
 
 const parseArgs = (argv) => {
+  const rules = argv.includes(RULES_FLAG);
   let constraints = false;
   let autonomy = false;
   let plan = null;
@@ -293,6 +337,7 @@ const parseArgs = (argv) => {
   const extra = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
+    if (a === RULES_FLAG) continue;
     if (a === '--constraints') constraints = true;
     else if (a === '--autonomy') autonomy = true;
     else if (a === '--extra') {
@@ -317,10 +362,10 @@ const parseArgs = (argv) => {
       i += 1;
     } else throw fail(2, `unknown argument: ${a}`);
   }
-  if (!constraints && !autonomy && plan == null && extra.length === 0) {
-    throw fail(2, 'nothing to assemble — pass --constraints, --autonomy, --plan <path>, and/or --extra <text|@file>');
+  if (!constraints && !autonomy && !rules && plan == null && extra.length === 0) {
+    throw fail(2, 'nothing to assemble — pass --constraints, --autonomy, --rules, --plan <path>, and/or --extra <text|@file>');
   }
-  return { constraints, autonomy, plan, out, reserve, extra };
+  return { constraints, autonomy, rules, plan, out, reserve, extra };
 };
 
 const resolveBudget = (env, reserve) => {
@@ -340,7 +385,7 @@ export const main = (argv, ctx = {}) => {
   const env = ctx.env ?? process.env;
   try {
     if (argv.includes('--help') || argv.includes('-h')) return { code: 0, stdout: HELP, stderr: '' };
-    const { constraints, autonomy, plan, out, reserve, extra } = parseArgs(argv);
+    const { constraints, autonomy, rules, plan, out, reserve, extra } = parseArgs(argv);
     const budget = resolveBudget(env, reserve);
 
     const readOrStop = (path, label) => {
@@ -429,10 +474,8 @@ export const main = (argv, ctx = {}) => {
     };
     const extraTexts = extra.map(resolveExtra);
 
-    const parts = [];
-    const assembled = assembleGrounding({ constraintsText, autonomyText, planText, planLabel: plan ?? 'plan', extraTexts });
-    if (assembled) parts.push(assembled);
-    const payload = parts.join('\n');
+    const ruleFacts = rules ? resolveRulesFacts(cwd) : [];
+    const payload = assembleWithRules({ constraintsText, autonomyText, planText, planLabel: plan ?? 'plan', extraTexts }, { rules: ruleFacts, budget });
     const { text, trimmedBytes } = trimToBudget(payload, budget);
     const stderr = trimmedBytes > 0
       ? `[grounding] TRIM: assembled ${Buffer.byteLength(payload, 'utf8')} bytes > budget ${budget} (AGY_MAX_PROMPT_BYTES minus --reserve-bytes ${reserve}) — dropped ${trimmedBytes} tail bytes; the cut is marked in-band.`

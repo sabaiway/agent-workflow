@@ -58,10 +58,11 @@
 // Exit codes: 0 done / dry-run; 1 precondition STOP (no deployment, stamp, symlink, malformed
 // declaration, id collision); 2 usage. Dependency-free, Node >= 22. No side effects on import.
 
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PACKAGE_JSON, PNPM_LOCK, WORKFLOW_STAMP, YARN_LOCK } from '../references/scripts/shared/index.mjs';
+import { KIT_LINT_SUPPRESSIONS, PACKAGE_JSON, WORKFLOW_STAMP } from '../references/scripts/shared/index.mjs';
+import { detectPackageManager } from './package-manager.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { discoverGateCandidates, EXPECTED_WORKFLOW_VERSION } from './velocity-profile.mjs';
 import { GATES_REL, validateDeclaration } from './run-gates.mjs';
@@ -69,6 +70,7 @@ import { canonicalCheckerGates, coverageDeclarationDefects, coverageProducerPrec
 import { COVERAGE_PRODUCER_BODY, guardRemedy, matchesCoverageProducer, unitTestsGuardFailure } from './coverage-producer.mjs';
 import { loadConfig } from './orchestration-config.mjs';
 import { assertDocsAiDeployment, writeDocsAiFileAtomic, lstatNoFollow } from './atomic-write.mjs';
+import { KIT_LINT_BODY, KIT_LINT_GATE_ID, KIT_LINT_TITLE, readKitLintState } from './kit-lint-adopt/index.mjs';
 // The source-size practice, through its PURE READ core only (D-18): this module asks whether the
 // practice is minted, never how to mint it — the checker's writer half stays outside the read graph.
 import {
@@ -79,6 +81,8 @@ import {
   loadSourceSizeConfig,
   mintReasonOf,
 } from './source-size-core.mjs';
+
+export { detectPackageManager };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KIT_ROOT = resolve(HERE, '..');
@@ -213,7 +217,7 @@ const allowlistedBodyOf = (body) => {
 // can shim npm/pnpm/yarn alike). An UNKNOWN family has no verified fail-closed exec contract → cmd
 // null (withheld, loud note) — the mild worst case, never a hole. detectPackageManager can only
 // yield npm/pnpm/yarn today (bun collapses to npm — characterized), so this is the builder floor.
-const COREPACK_NO_NETWORK = 'COREPACK_ENABLE_NETWORK=0';
+export const COREPACK_NO_NETWORK = 'COREPACK_ENABLE_NETWORK=0';
 export const execCmdFor = (pm, body) => {
   if (pm === 'npm') return { cmd: `${COREPACK_NO_NETWORK} npm exec --offline --script-shell /bin/sh -- ${body}`, note: null };
   if (pm === 'pnpm') return { cmd: `${COREPACK_NO_NETWORK} pnpm exec -- ${body}`, note: null };
@@ -240,25 +244,6 @@ export const kebabIdOf = (name) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-
-// package manager: the package.json `packageManager` field wins, else the lockfile probe, else npm.
-export const detectPackageManager = (cwd, deps = {}) => {
-  const read = deps.readFile ?? readFileSync;
-  const exists = deps.exists ?? existsSync;
-  const fromField = (() => {
-    try {
-      const pkg = JSON.parse(String(read(join(cwd, PACKAGE_JSON), 'utf8')));
-      const pm = typeof pkg.packageManager === 'string' ? pkg.packageManager.split('@')[0] : null;
-      return pm === 'pnpm' || pm === 'yarn' || pm === 'npm' ? pm : null;
-    } catch {
-      return null;
-    }
-  })();
-  if (fromField) return fromField;
-  if (exists(join(cwd, PNPM_LOCK))) return 'pnpm';
-  if (exists(join(cwd, YARN_LOCK))) return 'yarn';
-  return 'npm';
-};
 
 // The script-derived offer: entries + loud honesty notes (a gate-class script screened out on its
 // body, or a whole family withheld, is COUNTED and NAMED — never silently absent). Order =
@@ -521,6 +506,27 @@ export const sourceSizeCandidate = (cwd, deps = {}) => {
   }
 };
 
+const KIT_LINT_ABSENT = 'absent';
+const KIT_LINT_LOST = `${KIT_LINT_GATE_ID}.lost`;
+const withholdKitLint = (cause) => ({ candidate: null, note: `the ${KIT_LINT_GATE_ID} candidate was withheld: ${cause}` });
+
+export const kitLintCandidate = (cwd, deps = {}) => {
+  const root = resolve(cwd);
+  try {
+    const record = readKitLintState(root, deps);
+    if (record.state === KIT_LINT_ABSENT) return { candidate: null, note: null };
+    if (record.stop) return withholdKitLint(record.stop);
+    if (!lstatNoFollow(join(root, KIT_LINT_SUPPRESSIONS), deps.lstat ?? lstatSync)?.isFile()) {
+      return withholdKitLint(`${KIT_LINT_SUPPRESSIONS} does not stand as a regular file — apply the advisor's ${KIT_LINT_LOST} step first`);
+    }
+    const { cmd, note } = execCmdFor(deps.packageManager ?? detectPackageManager(root, deps), KIT_LINT_BODY);
+    if (cmd === null) return { candidate: null, note };
+    return { candidate: { id: KIT_LINT_GATE_ID, title: KIT_LINT_TITLE, cmd }, note: null };
+  } catch (error) {
+    return withholdKitLint(`${KIT_LINT_SUPPRESSIONS} cannot be read (${error.code ?? error.message})`);
+  }
+};
+
 // Every --only id must name an OFFERED entry — enforced in BOTH paths (dry-run and apply), before
 // any empty-offer shortcut, so a typo is a loud usage error, never a silent filter or a silent
 // "nothing to offer" success.
@@ -545,6 +551,7 @@ export const buildOffer = (cwd, deps = {}) => {
   const rs = reviewStateCandidate(cwd, deps);
   const fc = flowCheckCandidate(cwd, deps);
   const ss = sourceSizeCandidate(cwd, deps);
+  const kl = kitLintCandidate(cwd, deps);
   const cc = coverageCheckCandidate(cwd, deps);
   // Decision 3 — the checker is never offered DEAD. The producer may come from this offer or from
   // a declaration the user already wrote by hand, so the rule reads the merged picture; a
@@ -577,17 +584,17 @@ export const buildOffer = (cwd, deps = {}) => {
   const declarationState =
     existing.unreadable !== null ? 'unreadable' : existing.gates.some((gate) => !isKitOwnedCheckerGate(gate, cwd)) ? 'has-gate' : 'no-gate';
   const noVerificationNote =
-    scripts.entries.length > 0
+    scripts.entries.length > 0 || kl.candidate !== null
       ? null
       : `this offer adds no project-verification gate — nothing here runs your suite, linter or build${
           declarationState === 'no-gate'
             ? `, and none is declared either, so a green matrix would prove only that the kit's own checkers ran; declare your own in ${GATES_REL}`
             : ''
         }`;
-  const candidates = [rs.candidate, fc.candidate, ss.candidate, withholdCoverage ? null : cc.candidate].filter(Boolean);
+  const candidates = [rs.candidate, fc.candidate, ss.candidate, kl.candidate, withholdCoverage ? null : cc.candidate].filter(Boolean);
   return {
     entries: [...scripts.entries, ...candidates],
-    notes: [...scripts.notes, noVerificationNote, unreadableNote, rs.note, fc.note, ss.note, coverageNote].filter(Boolean),
+    notes: [...scripts.notes, noVerificationNote, unreadableNote, rs.note, fc.note, ss.note, kl.note, coverageNote].filter(Boolean),
     // The script gates the unit-tests guard withheld, { id, path }: the signal the advisor reads, never the note's text.
     guardWithheld: scripts.guardWithheld,
   };
@@ -626,7 +633,7 @@ export const formatPreview = (offer, applyInvocation = null, { explicitOnly = fa
 };
 
 // ── the existing declaration (the base every placement is computed against) ────────────
-const loadExistingDeclaration = (cwd, deps = {}) => {
+export const loadExistingDeclaration = (cwd, deps = {}) => {
   const read = deps.readFile ?? readFileSync;
   const lstat = deps.lstat ?? lstatSync;
   const full = join(cwd, GATES_REL);
@@ -677,7 +684,7 @@ const templateReadme = (deps = {}) => {
   }
 };
 
-const readStampValue = (cwd, deps = {}) => {
+export const readStampValue = (cwd, deps = {}) => {
   const read = deps.readFile ?? readFileSync;
   try {
     const v = String(read(join(cwd, STAMP_REL), 'utf8')).trim();

@@ -35,7 +35,7 @@ const CONTRACTS = readFileSync(resolve(kitRoot, 'references', 'contracts.md'), '
 
 // The L1 lock, restated here on purpose: the registry cannot re-order or rename an operation
 // without this test noticing — the ids are the future reconcile driver's item tokens.
-const L1_IDS = ['entry-block', 'footprint', 'configs', 'gates-migration', 'bridges', 'tier', 'bridge-settings'];
+const L1_IDS = ['entry-block', 'footprint', 'configs', 'gates-migration', 'kit-lint', 'bridges', 'tier', 'bridge-settings'];
 const SKILL_VAR = '${CLAUDE_SKILL_DIR}';
 
 // ── extraction helpers (anchored, non-vacuous: a missing anchor is red) ─────────────────────────
@@ -94,8 +94,8 @@ const listRegularFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flat
 });
 
 // ── the registry's own shape ────────────────────────────────────────────────────────────────────
-describe('upgrade-runlist registry — the L1 seven, in order', () => {
-  it('carries exactly the seven L1 ids, in the L1 order: entry-block first with the kit block writer, no pointers or lens entry', () => {
+describe('upgrade-runlist registry — the L1 eight, in order', () => {
+  it('carries exactly the eight L1 ids, in the L1 order: entry-block first with the kit block writer, no pointers or lens entry', () => {
     assert.deepEqual(UPGRADE_RUNLIST.map((e) => e.id), L1_IDS);
     assert.equal(UPGRADE_RUNLIST[0].command, `node ${SKILL_VAR}/tools/inject-methodology.mjs reconcile <project>/AGENTS.md`);
   });
@@ -118,7 +118,8 @@ describe('upgrade-runlist registry — the L1 seven, in order', () => {
     }
   });
 
-  it('six commands live under tools/; the ONE exception is gates-migration (references/scripts)', () => {
+  it('seven commands live under tools/; the ONE exception is gates-migration (references/scripts)', () => {
+    assert.equal(UPGRADE_RUNLIST.filter(({ command }) => command.startsWith(`node ${SKILL_VAR}/tools/`)).length, 7);
     // The migration runs from the skill home: gates/migrate-gates.mjs, a skill-home entry of the kit mirror's manifest.
     const migrate = readFamily().filter(({ path, role }) => path === 'gates/migrate-gates.mjs' && role === 'skill-home').map(({ path }) => path);
     assert.deepEqual(migrate, ['gates/migrate-gates.mjs'], 'gates-migration runs the skill-home gates/migrate-gates.mjs');
@@ -134,7 +135,8 @@ describe('upgrade-runlist registry — the L1 seven, in order', () => {
     }
   });
 
-  it('consent marks exactly the three L1 operations: footprint, gates-migration and tier', () => {
+  it('consent marks exactly the four L1 operations: footprint, gates-migration, kit-lint and tier', () => {
+    assert.deepEqual(UPGRADE_RUNLIST.filter(({ consent }) => consent !== null).map(({ id }) => id), ['footprint', 'gates-migration', 'kit-lint', 'tier']);
     for (const e of UPGRADE_RUNLIST) {
       if (e.id === 'footprint') {
         assert.ok(typeof e.consent === 'string' && e.consent.includes('--dry-run'),
@@ -142,6 +144,8 @@ describe('upgrade-runlist registry — the L1 seven, in order', () => {
       } else if (e.id === 'gates-migration') {
         assert.ok(typeof e.consent === 'string' && e.consent.includes('--apply'),
           'gates-migration consent gates the --apply re-run');
+      } else if (e.id === 'kit-lint') {
+        assert.match(e.consent, /--refresh --apply/);
       } else if (e.id === 'tier') {
         assert.ok(typeof e.consent === 'string' && e.consent.includes('--apply') && e.consent.includes('--decline'),
           'tier consent gates the --apply and the --decline re-run');
@@ -426,5 +430,36 @@ describe('the extractors are non-vacuous', () => {
     assert.deepEqual(rowsOf(noRow), []);
     const noAnchor = between(SYNTH.replace('**`pointers`', '**pointers'), '\n3. ', '\n4. ', 'doctored');
     assert.deepEqual(anchorsOf(noAnchor), []);
+  });
+});
+
+describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after gates-migration with its command, its consent clause and its six outcome words, and upgrade.md's step 3 counts eight operations, carries its row and its rationale block saying a stopped answer is relayed and never halts the upgrade, and steps 4 and 8 name it with its words", () => {
+  const entry = {
+    id: 'kit-lint',
+    command: `node ${SKILL_VAR}/tools/kit-lint-adopt/cli.mjs --refresh --cwd <project>`,
+    consent: 'preview first — only when it answers changed: on an explicit yes run its printed install line, where one stands, once outside the sandbox, then re-run with --refresh --apply',
+    outcomes: ['not adopted', 'current', 'changed', 'refreshed', 'declined', 'stopped'],
+  };
+  it('places the exact refresh entry after gates-migration', () => {
+    const index = UPGRADE_RUNLIST.findIndex(({ id }) => id === 'gates-migration');
+    assert.deepEqual(UPGRADE_RUNLIST[index + 1], entry);
+  });
+  it('names eight operations, the refresh row, its rationale and both report steps', () => {
+    const section = step3();
+    assert.match(section, /eight operations/);
+    const row = rowsOf(section).find(({ id }) => id === entry.id);
+    assert.ok(row, entry.id);
+    assert.ok(row.line.includes(entry.command));
+    assert.match(row.line, /consent/);
+    for (const outcome of entry.outcomes) assert.ok(hasToken(row.line, outcome), outcome);
+    const rationale = blockOf(entry.id).replace(/\s+/g, ' ');
+    for (const pattern of [/relay.*preview/i, /diagnostics/i, /once.*changed|changed.*once/i, /yes.*apply/i, /uncommitted/i, /declined/i, /stale/i, /stopped/i, /cause/i, /user.s own step/i, /go on|continue|never halt/i]) assert.match(rationale, pattern);
+    for (const number of [4, 8]) {
+      const step = number === 8 ? UPGRADE.slice(UPGRADE.indexOf('\n8. ')) : between(UPGRADE, '\n4. ', '\n5. ', 'upgrade.md');
+      const line = step.split('\n').find((text) => text.includes('`kit-lint`'));
+      assert.ok(line, `step ${number} names kit-lint`);
+      const report = line.slice(line.indexOf('`kit-lint`')).split('`bridges`')[0];
+      for (const outcome of entry.outcomes) assert.ok(hasToken(report, outcome), `step ${number}: ${outcome}`);
+    }
   });
 });

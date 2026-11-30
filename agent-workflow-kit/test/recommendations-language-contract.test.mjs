@@ -410,7 +410,7 @@ describe('recommendations contract — the full-flow-profile capability (spec:ga
     const declarations = [...UPGRADE_DOC.matchAll(/^<!-- opt-in-capability: ([a-z-]+) -->$/gmu)].map((match) => match[1]);
     assert.deepEqual(declarations, ['family-freshness', 'spec-adoption', 'full-flow-profile']);
     const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '');
-    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [42085, '0de6a6bbe4de1ca5a63e0b5eaaf2f58bb6d0dda569363d283c3aa466960a9755'], 'the bytes after CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED story S2 (the old code rules paragraph follows the project-rules paragraph)');
+    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [43376, 'f7c9aee6cb68de4e9e85df346e7d6558be6f52c70e4330ffe37dec46be03e633'], 'the bytes after CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED story S4 (the kit-lint operation joins step 3 and steps 4 and 8)');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {
     assert.deepEqual(OPT_IN_CAPABILITIES.filter(({ id }) => id === 'full-flow-profile'), [{ id: 'full-flow-profile', mode: 'upgrade', advisorKey: 'profile-gap' }]);
@@ -427,7 +427,7 @@ const JEV_NOTE_LITERALS = Object.freeze([
   'the agent records', "user's own step", 'not consent', 'no echo', 'api.typesafe.ai', "only on the user's own run",
   'plain text', 'typesafe-api-key.fish', 'user environment variable', 'enterprise', 'BEFORE the confirmation', 'jevConnectAck', 'docs/ai/acks.json',
 ]);
-const PROBE_ORDER = Object.freeze(['probeVelocityItems', 'probeAttribution', 'probeAutonomyItems', 'probeSandboxProvision', 'probeReviewRecipe', 'probeGates', 'probeGatesInert', 'probeSourceSize',
+const PROBE_ORDER = Object.freeze(['probeVelocityItems', 'probeAttribution', 'probeAutonomyItems', 'probeSandboxProvision', 'probeReviewRecipe', 'probeGates', 'probeGatesInert', 'probeSourceSize', 'probeKitLint',
   'probeCommitGuard', 'probeHookChecks', 'probeEnforcement', 'probeReadLane', 'probeStateBlockHook', 'probeCheapAgents', 'probeExecutorVehicle', 'probeFamilyFreshness',
   'probeMasksItem', 'probeFootprintGlobal', 'probeWorktreesDir', 'probeMcpChannel', 'probeSpecAdoption', 'probeProfileGaps']);
 
@@ -776,7 +776,7 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
   const stateBlockDoc = read('references/modes/state-block-guard.md');
   const gatesDoc = read('references/modes/gates.md');
   const skillDoc = read('SKILL.md');
-  const routerModeBudget = 52224;
+  const routerModeBudget = 54272;
   const OWN_HOOK = '.claude/hooks/<name>.local.mjs';
   const readmeRowOf = (command) => README.split('\n').find((line) => line.includes(`\`/agent-workflow-kit ${command}\``)) ?? '';
   // A retired word anywhere, or a clause (split at ; and at a sentence end) that says preserved or by hand of a hook file.
@@ -893,7 +893,7 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
     }
   });
 
-  it('recommendations.md and SKILL.md together stay within the 52224-byte router budget', () => {
+  it('recommendations.md and SKILL.md together stay within the 54272-byte router budget', () => {
     const bytes = Buffer.byteLength(MODE_DOC) + Buffer.byteLength(skillDoc);
     assert.ok(bytes <= routerModeBudget, `router plus recommendations.md: ${bytes} > ${routerModeBudget} bytes`);
   });
@@ -950,8 +950,8 @@ describe('spec:init-project/S37 shipped text of the two git-hook items', () => {
     assert.doesNotMatch(upgrade, /node scripts\/install-git-hooks\.mjs/u);
   });
 
-  it('recommendations.md with the router stays within 52224 bytes', () => {
-    const routerModeBudget = 52224;
+  it('recommendations.md with the router stays within 54272 bytes', () => {
+    const routerModeBudget = 54272;
     const bytes = Buffer.byteLength(MODE_DOC) + Buffer.byteLength(read('SKILL.md'));
     assert.ok(bytes <= routerModeBudget, `router plus recommendations.md: ${bytes} > ${routerModeBudget} bytes`);
   });
@@ -1011,7 +1011,7 @@ describe("spec:init-project/S44 — the worktrees grant's shipped text", () => {
   const invariants = between(MODE_DOC, '**Invariants:**', '\n').replace(/\s+/gu, ' ');
   const consent = between(WORKTREES_DOC, '**Host-specific consent', '\n\n').replace(/\s+/gu, ' ');
   const worktreesRow = README.split('\n').find((line) => line.includes('`/agent-workflow-kit worktrees`'));
-  const routerModeBudget = 52224;
+  const routerModeBudget = 54272;
 
   it('the recipe list names the ack fallback and the lane applies the checked grant within the router budget', () => {
     const recipes = between(MODE_DOC, 'The **read-only deployment advisor**', '**Live host/session facts').replace(/\s+/gu, ' ');
@@ -1186,7 +1186,7 @@ describe('spec:carriers/S28 shipped text of the kit agent files rule', () => {
     const step2 = between(read('references/modes/agents.md'), '\n2. ', '\n3. ').replace(/\s+/gu, ' ');
     assert.ok(['agents.not-current', '--apply'].every((word) => step2.includes(word)) && /\bwith no question\b/u.test(step2) && /\bfirst placement\b[^.]*\byes\b/iu.test(step2), step2);
     assert.match(between(MODE_DOC, '**The `executor-vehicle` item', '\n\n').replace(/\s+/gu, ' '), /\byield[^.;]*agents\.not-current/u);
-    assert.ok(Buffer.byteLength(MODE_DOC) + Buffer.byteLength(read('SKILL.md')) <= 52224);
+    assert.ok(Buffer.byteLength(MODE_DOC) + Buffer.byteLength(read('SKILL.md')) <= 54272);
     namesAgentsItem('upgrade.md', between(UPGRADE_DOC, '**What the executor ensure does.**', '\n\n'));
     namesAgentsItem('ensure-configs help', between(between(read('tools/ensure-configs.mjs'), 'Usage:', '`;'), 'The executor ensure writes nothing', 'A fifth writes too'));
   });
@@ -1221,7 +1221,11 @@ describe('spec:carriers/S28 shipped text of the kit agent files rule', () => {
   });
 });
 
-describe('spec:init-project/S57 shipped text of revision 11', () => {
+describe("spec:init-project/S57 shipped text of revision 11: no apply slot, recipe line, HELP line or rendered line of recommendations.mjs, no sentence of recommendations.md, gates.md's producer paragraph, mcp.md's masked arm or the README's four install, upgrade, upgrade-note and composition restatements carries HAND-APPLY; the lane paragraph names the user's own step with source-size.id-squatter as its example and no " +
+  "maintainer-territory sentence, and its printed-follow-up sentence carries, in the same sentence and alone, the profile-gap second-yes exception and, from revision 38, the kit-lint items' yes over the relayed preview, its install line run once outside the sandbox and a refusal left as the user's own step; recommendations.md line 7 and the README advisor row name the recipe line by class with their pinned examples " +
+  "kept; the gates-inert, additional-arms and source-size notes name the user's own step, no adr-store-migration note remains, the spec-adoption, jev-connect and jev-skill notes the decline the agent records on the user's decline, asked apart before the confirmation; the masked-state clause of the README mcp row (README.md:254, its exact-entry-before-consent clause kept) and of the catalog oneLine (commands.mjs:197, " +
+  "using none of the words commands.test.mjs:184 bans) names the mcp-channel item and carries no merge, paste or printed-entry promise for the masked state; mcp.md's MASKED arm (line 30) names the mcp-channel item by the consent route and carries no mcpServers, no paste and no hands over (its masked settings.json refusal keeps merge), and mcp.md lines 32 and 44 name the item; upgrade.md line 50 reads the decline the " +
+  "agent records and carries no hand-apply; the README's advisor row points to references/advisor-writers.md; RISK_NOTED_KEYS still equals the note keys; recommendations.md with the router stays under 54272 bytes", () => {
   const readmeSurfaces = [
     between(README, '### 1.', '### 2.'),
     between(README, 'After `init`,', '> **Optional standalone'),
@@ -1253,8 +1257,12 @@ describe('spec:init-project/S57 shipped text of revision 11', () => {
     assert.ok(lane.includes("A user item is the user's own step, handed over as worded"), 'the lane names the user item as the user\'s own step');
     assert.ok(lane.includes('(e.g. `source-size.id-squatter`)'), 'the lane keeps the user-item example');
     assert.doesNotMatch(lane, /maintainer territory/iu);
-    const followUp = 'you run that printed follow-up command — no second ask, no improvisation (each writer keeps its own consent semantics: previews, `--apply` flags, refusals) — except profile-gap, whose apply line runs with --apply appended only on a second yes over the relayed preview.';
-    assert.ok(lane.includes(followUp), 'the printed-follow-up sentence itself carries the profile-gap second-yes exception alone');
+    const sentences = lane.split(/(?<=\.)\s+(?=[A-Z])/u);
+    const followUps = sentences.filter((part) => part.includes('printed follow-up command'));
+    assert.equal(followUps.length, 1);
+    const [sentence] = followUps;
+    for (const pattern of [/no second ask/, /no improvisation/, /profile-gap.*--apply.*second yes.*relayed preview/i, /kit-lint.*yes.*relayed preview/i, /install line.*once.*outside the sandbox/i, /refus.*user.s own step/i]) assert.match(sentence, pattern);
+    assert.doesNotMatch(lane.replace(sentence, ''), /kit-lint|profile-gap/);
   });
 
   it('the recipe descriptions name user facts and alternatives and the README points to the writers table', () => {
@@ -1318,7 +1326,7 @@ describe('spec:init-project/S57 shipped text of revision 11', () => {
   it('upgrade names the recorded decline and the advisor stays within the router byte budget', () => {
     assert.ok(UPGRADE_DOC.includes('the decline the agent records'), 'upgrade.md names the decline the agent records');
     assert.doesNotMatch(UPGRADE_DOC, /hand-apply/iu, 'upgrade.md retires hand-apply');
-    const routerModeBudget = 52224;
+    const routerModeBudget = 54272;
     const bytes = Buffer.byteLength(MODE_DOC) + Buffer.byteLength(read('SKILL.md'));
     assert.ok(bytes <= routerModeBudget, `router plus recommendations.md: ${bytes} > ${routerModeBudget} bytes`);
   });
