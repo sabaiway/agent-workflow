@@ -25,7 +25,7 @@ import { escapeRegExp } from './repo-lex.mjs';
 
 // A typed STOP — a deliberate refusal we surface (never a silent skip, never a fail-open). Shared by
 // the writer tool (hide-footprint.mjs imports it) so both speak one error vocabulary. The codebase's
-// typed-error idiom: Object.assign(new Error(), { code }) — no classes (agent_rules §2.3).
+// typed-error idiom: Object.assign(new Error(), { code }).
 export const FOOTPRINT_STOP = 'FOOTPRINT_STOP';
 export const stop = (message, fields = {}) =>
   Object.assign(new Error(`[agent-workflow-kit] ${message}`), { name: 'FootprintStop', code: FOOTPRINT_STOP, ...fields });

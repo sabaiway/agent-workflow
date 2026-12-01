@@ -1,6 +1,6 @@
 ---
 type: rules
-lastUpdated: 2026-11-29
+lastUpdated: 2026-12-01
 scope: permanent
 staleAfter: never
 owner: kit
@@ -30,7 +30,7 @@ Where the kit's lint check and the project's own lint ask for things that confli
 ## JS and TS files
 
 - Only `const`: `prefer-const`, `no-var`, `agent-workflow/no-let`.
-- No class, unless a platform or library API requires one: `agent-workflow/no-class`.
+- No class, unless a platform or library API requires one; behaviour lives in pure functions, closures and modules: `agent-workflow/no-class`.
 - Arrow functions; `function` only for a generator, an overload set or a bound `this`: `agent-workflow/arrow-functions`.
 - At most two parameters; more go as one object: `max-params`.
 - Named exports only, unless a loader requires a default export: `agent-workflow/no-default-export`.

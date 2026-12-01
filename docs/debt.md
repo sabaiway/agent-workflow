@@ -35,6 +35,16 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   (54272 from revision 2)", a history line patched rather than named. Direction: one exported budget table each cell
   imports, scenarios naming the budget by its name, never its number. Residual: not live; a budget move turns every
   copy red loudly, none passes wrong; the cost is readers missed at plan time.
+- **JS-TS-THEME-HEAD-POINTS-AT-AN-UNSHIPPED-SPEC-FOR-THE-SETTINGS-FILE** — invariant: a location an agent writes into
+  is found from what the kit ships. Origin: `agent-workflow-kit/references/rules/code-rules-js-ts.md:20` tells a local
+  rule replacing a rule with ids to record each id's exception "in the project's kit lint settings file (spec
+  kit-lint, part settings)", a spec that lives in this repository's excluded `docs/ai` and is never shipped; the path
+  and entry shape live only in `references/scripts/shared/locations.mjs:88` and `references/scripts/kit-lint/settings.mjs`.
+  Narrow fix (AD-248, its diff review fold F2): upgrade.md's Old code rules paragraph names
+  `docs/ai/kit-lint.json` and the entry form, its path drift-checked against `KIT_LINT_SETTINGS` by the S53 cell.
+  Direction: the theme head names the file through the same checked path, with its template's digest and catalog moved.
+  Residual: not live on the upgrade route; a local rule written later through the rules mode's change route reads only
+  the theme head.
 - **KIT-LINT-GATE-HAS-NO-CHANGED-LINES-CHECK** — invariant: a change cannot add a violation of a kit check that a fix
   in the same file offsets unseen. Origin: decision L5 of `docs/plans/CODE-RULES-design-decisions.md`; the kit's lint
   gate (`agent-workflow-kit/tools/kit-lint-adopt/gate.mjs`, `KIT_LINT_BODY`) counts violations per file and per check

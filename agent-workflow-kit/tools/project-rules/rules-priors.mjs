@@ -10,6 +10,8 @@ export const RULES_PRIORS = Object.freeze([
   Object.freeze({ theme: 'lens', release: '20.0.0', sha256: 'd0cd7c6f602710f3d292644f78d2e9ccf569b1ce9a9d00bcb2e9cfd831e18703' }),
   Object.freeze({ theme: 'story-sessions', release: '20.0.0', sha256: '696fc850b04c91ed4fe6b5d370835c420163a729cef3803d57ed86b06bde6b49' }),
   Object.freeze({ theme: 'project-layout', release: '20.0.0', sha256: 'c5c814d61842358e97fdc4961fde74a208e37a1c91fa18a86e27661e7e91524a' }),
+  Object.freeze({ theme: 'code-rules', release: '24.4.0', sha256: 'adf3d697cb3d79c23edd88a835d6aed2bc9939ca7ccde34b09f7361b02ec6058' }),
+  Object.freeze({ theme: 'code-rules-js-ts', release: '24.4.0', sha256: 'b7cdf9ed354e9181eaf4be3d1acf0ca9faf6d2b0786e7555792c73d3f309f3a3' }),
 ]);
 
 // isKnownPrior(theme, bytes, catalog?) → true exactly when the bytes hash to an entry of that theme.

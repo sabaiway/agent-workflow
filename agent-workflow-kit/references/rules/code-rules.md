@@ -1,6 +1,6 @@
 ---
 type: rules
-lastUpdated: 2026-11-28
+lastUpdated: 2026-12-01
 scope: permanent
 staleAfter: never
 owner: kit
@@ -51,12 +51,13 @@ A rule of this theme holds in every language. A language's own rules live in its
 
 - No import cycle, and no file imports itself.
 - No checker is silenced inline: no directive turns a check off for a line or a file, the type checker's suppression comments included.
+- A file holds one concern: a file grown past one is split along its own seams, its tests moving with it; a size check's alarm asks whether these rules were kept, never for a split by the number, and a file kept past a limit is a recorded exception with its reason.
 
 ## Literals and comments
 
 - No magic literal: a string or number constant gets a named constant at module level.
-- No duplicated logic.
-- A comment stands only where the code cannot carry the fact (a non-obvious invariant, a fail-closed reason, a subtle edge); the code is made self-explaining first, and no comment restates it.
+- No duplicated logic: the moment a second place needs the same helper, constant, fixture or block, it has one definition every user takes, through an import where the language has one.
+- A comment stands only where the code cannot carry the fact (a non-obvious invariant, a fail-closed reason, a subtle edge); the code is made self-explaining first, and no comment restates it; an explanation lives in the spec, the decision record or the changelog, and the code carries at most a one-line pointer to it.
 
 ## Tests
 

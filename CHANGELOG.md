@@ -7,6 +7,18 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-01 — AD-248: an old code rule is merged on the upgrade's one yes with no question per rule, and the code themes take three rules strengthened (kit 24.6.0 MINOR; memory, engine and the bridges unchanged)
+
+A storyless plan. **`agent-workflow-kit/references/modes/upgrade.md`**'s Old code
+rules paragraph judges each old rule requirement by requirement against every rules theme, with one list, one ask and
+one removal condition; **`references/modes/rules.md`**'s change route names a rule moved on the upgrade, written on
+its yes. **`references/rules/code-rules.md`** strengthens the duplicated-logic and comment rules and adds the Modules
+section's one-concern rule; **`references/rules/code-rules-js-ts.md`**'s class rule names pure functions, closures and
+modules. **`tools/project-rules/rules-priors.mjs`** catalogs both code templates' 24.4.0 bodies (fixtures under
+`tools/project-rules/fixtures/code-rules*/24.4.0.md`, left out of the package). The upgrade budgets move with
+upgrade.md's size: router plus mode 58368, the full read set 86016 bytes. Spec `kit/project-rules` revision 20 (root
+and parts code-themes, rules-mode, rules-priors).
+
 ## 2026-11-30 — AD-247: a project's own lint or type-check script is declared as a gate on one yes, and an older linter is moved by one shown install line (kit 24.5.0 MINOR; memory, engine and the bridges unchanged)
 
 S5 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED. The new module **`agent-workflow-kit/tools/script-gate/`**

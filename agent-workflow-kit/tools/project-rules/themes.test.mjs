@@ -281,16 +281,27 @@ describe('spec:project-rules/S36 the lens template lives only in the engine', ()
   });
 });
 
-describe('spec:project-rules/S48 the core code rules template has its head and eight sections without checker ids', () => {
-  it('the core template has the frontmatter, title, precedence, head and exact rule counts, without ids, placeholders or kit paths', async () => {
+describe("spec:project-rules/S48 the core code rules template has its head and eight sections, the strengthened rules and the Modules section's third rule, without checker ids", () => {
+  it("the core template has the frontmatter, title, precedence, head and eight sections with exact rule counts, the strengthened rules and the Modules section's third rule, without checker ids, placeholders or kit paths", async () => {
     const text = readCodeTemplate(0);
     const { sections } = await inspectCodeTemplate(text, { title: '# Code rules', headings: CORE_HEADINGS, headCount: 2 });
-    assert.deepEqual(sections.map((units) => units.length), [4, 5, 3, 4, 3, 2, 3, 4]);
+    assert.deepEqual(sections.map((units) => units.length), [4, 5, 3, 4, 3, 3, 3, 4]);
+    const moduleRule = sections[5][2].text;
+    const literalRules = sections[6];
+    const rulePatterns = [
+      [moduleRule, [/one concern/, /own seams/, /its tests moving with it/, /size check/, /alarm/, /whether (?:these|the) rules were kept/, /never[^.;]*split by the number/, /recorded exception/, /reason/]],
+      [literalRules[1].text, [/duplicated logic/, /one definition/, /every user/, /import/, /where the language has one/]],
+      [literalRules[2].text, [/cannot carry the fact/, /self-explaining/, /restates/, /spec/, /decision record/, /changelog/, /one-line pointer/]],
+    ];
+    for (const [rule, patterns] of rulePatterns) {
+      for (const pattern of patterns) assert.match(rule, pattern);
+    }
+    assert.doesNotMatch(moduleRule, /\d/);
     assert.deepEqual(CHECKER_IDS.filter((id) => text.includes(id)), []);
   });
 });
 
-describe("spec:project-rules/S49 the JS and TS template references/rules/code-rules-js-ts.md carries frontmatter with the keys of project-layout.md, type rules and owner kit, the title Code rules: JS and TS, PRECEDENCE_LINE as the first non-blank line after the title, the eight head units of part code-themes in its order, the ids unit naming exactly the ids the part lists for it, each against its rule, and the option linterOptions.noInlineConfig, the units (d) to (h) holding no checker id and no command, then exactly the sections JS and TS files and TS files only, each rule in the part's order ending with exactly the ids the part names for it and the two rules the part gives no id ending with no checker id, no placeholder and no kit path", () => {
+describe("spec:project-rules/S49 the JS and TS template references/rules/code-rules-js-ts.md carries frontmatter with the keys of project-layout.md, type rules and owner kit, the title Code rules: JS and TS, PRECEDENCE_LINE as the first non-blank line after the title, the eight head units of part code-themes in its order, the ids unit naming exactly the ids the part lists for it, each against its rule, and the option linterOptions.noInlineConfig, the units (d) to (h) holding no checker id and no command, then exactly the sections JS and TS files and TS files only, each rule in the part's order ending with exactly the ids the part names for it and the two rules the part gives no id ending with no checker id, the class rule naming pure functions, closures and modules, no placeholder and no kit path", () => {
   it('the JS and TS template has the exact headings, head units and trailing ids per rule, without placeholders or kit paths', async () => {
     const text = readCodeTemplate(1);
     const { units, sections } = await inspectCodeTemplate(text, { title: '# Code rules: JS and TS', headings: JS_TS_HEADINGS, headCount: 9 });
@@ -314,6 +325,7 @@ describe("spec:project-rules/S49 the JS and TS template references/rules/code-ru
       assert.doesNotMatch(unit.text, /\bnode\s|--prune|\.mjs\b/);
     }
     assert.deepEqual(sections.map((section) => section.length), SECTION_IDS.map((ids) => ids.length));
+    for (const pattern of [/No class/, /pure functions/, /closures/, /modules/]) assert.match(sections[0][1].text, pattern);
     for (const [index, section] of sections.entries()) {
       for (const [ruleIndex, unit] of section.entries()) {
         const expected = SECTION_IDS[index][ruleIndex];

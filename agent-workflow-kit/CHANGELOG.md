@@ -4,6 +4,38 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 24.6.0 — the upgrade merges your old code rules on its one yes, with no question per rule, and the code rules are stronger (AD-248)
+
+**Your old code rules no longer cost you a keep-or-take answer each.** Before, where `docs/ai/agent_rules.md` still
+held a Clean Code or Strict Compliance section (or code rules in item 4 of its 1.2), the upgrade showed every rule
+that differed from the kit's code rules and asked you, rule by rule, whether to keep it or take the kit's. Now the
+agent merges them for you and shows the result once. MINOR.
+
+- **How each old rule is merged.** Each is judged requirement by requirement against the effective rules of every
+  theme, your local rules included. What an effective rule already says is removed, even where the old rule is silent
+  on an exception, narrower or looser, and what a local file already holds is not written again. Only what it
+  explicitly asks beyond them is written, alone, into the local rules file of the theme it adds to. What it
+  explicitly allows against a kit rule moves as it stands into that theme's local file and wins the merge, and each
+  checker id it replaces gets its lint exception with a reason; one against a rule of your existing local file is not
+  written, your rule stays. A rule no theme speaks to moves as it stands.
+- **One list, one yes.** You see every old rule, what happens to each requirement, the whole text of every local file
+  the agent will write (its existing rules kept) and every lint exception; on the upgrade's one yes the agent writes
+  them, prunes the lint suppressions where the kit's lint gate is declared, never in a visible deployment's linked work
+  tree (and stops unless that answers `pruned`),
+  runs the rules ensure, merge, record and check, and only then removes each rule from `docs/ai/agent_rules.md`. A
+  rule leaves only once every requirement is covered, written, or set aside because it contradicts a rule of your
+  existing local file, every exception stands, and every theme it touches
+  answers `current`; an emptied section goes with its heading.
+- **Stronger code rules.** No duplicated logic now means one definition every user takes, through an import where the
+  language has one; a comment's explanation lives in the spec, the decision record or the changelog, with at most a
+  one-line pointer in the code; the core Modules section adds one concern per file (a file grown past one is split
+  along its own seams with its tests; a size alarm asks whether the rules were kept, never for a split by the number;
+  a file kept past a limit is a recorded exception with its reason); the JS and TS class rule says behaviour lives in
+  pure functions, closures and modules, its checker id unchanged.
+- **Your unchanged code templates refresh with no question.** The 24.4.0 bodies of `code-rules` and
+  `code-rules-js-ts` (shipped unchanged through 24.5.0) join the catalog of earlier bodies, so the upgrade replaces
+  them with the new text; a local rules file of yours is kept as before.
+
 ## 24.5.0 — your project's own lint or type-check script becomes a gate on one yes, and an older ESLint or TypeScript is moved by one shown line (AD-247)
 
 **Your own lint now runs in the gate matrix, and an older linter no longer leaves you without the kit's rules.**

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { KIT_LINT_SETTINGS } from '../../references/scripts/shared/index.mjs';
 import { THEME_NAMES } from './rules-harness.test.mjs';
 
 const KIT_ROOT = new URL('../../', import.meta.url);
@@ -117,27 +118,44 @@ const PROJECT_RULES_PARAGRAPH = "**What the project-rules ensure does.** Each th
 const RULES_TOKEN_ARM = '; rules → `seeded` / `refreshed` / `regenerated` / `pending` / `already-current`; index → ';
 const WRITTEN_OVER = 'written over by the next upgrade with no question and no copy kept';
 
-describe('spec:project-rules/S53 old code rules are settled on the upgrade by the user per rule', () => {
+describe("spec:project-rules/S53 old code rules are merged on the upgrade's one yes, with no question per rule", () => {
   const RULES_FILE = 'docs/ai/agent_rules.md';
-  it('the paragraph after the project-rules paragraph shows and settles old code rules', () => {
+  it('the paragraph after the project-rules paragraph merges old code rules on one yes, in order, with no question per rule', () => {
     const lines = readUpgrade().split('\n').map((line) => line.trim());
     const index = lines.indexOf(PROJECT_RULES_PARAGRAPH);
     assert.ok(index >= 0, 'the project-rules paragraph is found');
-    assertPhrases(lines.slice(index + 1).find(Boolean) ?? '', [
-      RULES_FILE, 'Clean Code', 'Strict Compliance', 'differs by meaning from the effective code rules',
-      'beside the effective rule it differs from', 'whoever wrote it', 'per rule', 'change route', 'take the effective rule',
-      'says what an effective rule says', 'holds word for word', 'answers `current`', 'merge is recorded', 'goes with its heading',
-      'item 4', 'keeps only `Follow §2 (Self-Review).`',
+    const paragraph = lines.slice(index + 1).find(Boolean) ?? '';
+    assertPhrases(paragraph, [
+      RULES_FILE, 'Clean Code', 'Strict Compliance', 'item 4', 'requirement by requirement',
+      'the effective files of every rules theme', 'whoever wrote it', 'no question per rule', 'silent on an exception or condition',
+      'covers only part', 'more loosely', 'a clause about precedence', 'explicitly asks more', 'only what it adds',
+      'the local file of the theme whose effective file holds the rule it adds to',
+      'explicitly allows what an effective rule forbids', 'weaker bound', 'moves as it stands', 'wins the merge',
+      'is not written', 'none speaks to', 'whose files it governs', 'word for word or as its addition, is not written again', 'one list', 'one yes',
+      'removals included', 'named as relaxing the kit rule it overrides', 'named beside the local rule it contradicts',
+      "the prune where the kit's lint gate is declared", 'existing rules kept', 'change route',
+      `kit lint settings file \`${KIT_LINT_SETTINGS}\``, '"schema": 1', '`exceptions`', '`"setting": "off"`',
+      'written in this run or an earlier one', 'answers `pruned`', '`--only rules`', 'record command',
+      'rules check', 'answers `current`', 'one removal condition', 'goes with its heading', 'keeps only `Follow §2 (Self-Review).`',
     ], 'the upgrade move paragraph');
+    const positions = ['one list', 'answers `pruned`', '`--only rules`', 'answers `current`', 'goes with its heading']
+      .map((phrase) => paragraph.indexOf(phrase));
+    assert.ok(positions.every((position, positionIndex) => positionIndex === 0 || position > positions[positionIndex - 1]), 'the list, prune, ensure, check and removal occur in order');
+    assert.doesNotMatch(paragraph.replaceAll('answers `current`', '').replaceAll('answers `pruned`', ''), /\banswer\w*\b/i);
+    assert.doesNotMatch(paragraph.replaceAll('no question per rule', ''), /\bper rule\b/);
+    assert.doesNotMatch(paragraph, /take the effective rule|\bkeep it\b/);
   });
 
-  it('the change route names the local file and removes the old rule only after the merge is recorded', () => {
-    const lines = readRules().split('\n').filter((line) => line.includes('kept on the upgrade'));
-    assert.equal(lines.length, 1);
-    assertPhrases(lines[0], [
-      'the local file of the theme whose effective file holds the rule it differs from', 'none speaks to',
-      'whose files it governs', RULES_FILE, 'only once the record command has recorded its merge',
+  it("the change route names the moved rule's local file, the upgrade's yes and the one removal condition, with no registry theme", () => {
+    const lines = readRules().split('\n');
+    const moved = lines.filter((line) => line.includes('moved on the upgrade'));
+    assert.equal(moved.length, 1, 'exactly one line says moved on the upgrade');
+    assertPhrases(moved[0], [
+      'the local file of the theme whose effective file holds the rule it speaks to', 'none speaks to',
+      'whose files it governs', 'existing rules kept', RULES_FILE, "written on the upgrade's yes", 'one removal condition',
     ], 'the change route move sentence');
+    assert.deepEqual(THEME_NAMES.filter((name) => moved[0].toLowerCase().includes(name)), []);
+    assert.deepEqual(lines.filter((line) => line.includes('kept on the upgrade')), []);
   });
 });
 

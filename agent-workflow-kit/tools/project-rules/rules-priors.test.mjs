@@ -13,7 +13,10 @@ import { THEMES, themePaths } from './themes.mjs';
 const THEME = 'project-layout';
 const LENS = 'lens';
 const STORY_SESSIONS = 'story-sessions';
+const CODE_RULES = 'code-rules';
+const CODE_RULES_JS_TS = 'code-rules-js-ts';
 const LENS_RELEASE = '20.0.0';
+const CODE_RULES_RELEASE = '24.4.0';
 const ENGINE_HOME = 'engine';
 const ENGINE_ROOT = join(KIT_ROOT, '..', EXPECTED_ENGINE_NAME);
 const fixtureOf = (theme, release) => new URL(`fixtures/${theme}/${release}.md`, import.meta.url);
@@ -40,6 +43,14 @@ const SHIPPED_BODIES = Object.freeze({
     '696fc850b04c91ed4fe6b5d370835c420163a729cef3803d57ed86b06bde6b49',
     '032823894725d9bea6e0e01c501deec0e52ec3c7460092b76d14edaefae4d446',
   ]),
+  [CODE_RULES]: Object.freeze([
+    'adf3d697cb3d79c23edd88a835d6aed2bc9939ca7ccde34b09f7361b02ec6058',
+    '96af9148376586f15a98397aa3952debeb65e4e00926588a7434b3a22eefe991',
+  ]),
+  [CODE_RULES_JS_TS]: Object.freeze([
+    'b7cdf9ed354e9181eaf4be3d1acf0ca9faf6d2b0786e7555792c73d3f309f3a3',
+    'c4476695dd4c59c199e841b1cd9daf71d83c2f4c00bed4cb5851d5aa46d5824f',
+  ]),
 });
 const EXPECTED_PRIORS = [
   { theme: THEME, release: '14.37.0', sha256: SHIPPED_BODIES[THEME][0] },
@@ -48,6 +59,8 @@ const EXPECTED_PRIORS = [
   { theme: LENS, release: LENS_RELEASE, sha256: SHIPPED_BODIES[LENS][0] },
   { theme: STORY_SESSIONS, release: '20.0.0', sha256: SHIPPED_BODIES[STORY_SESSIONS][0] },
   { theme: THEME, release: '20.0.0', sha256: SHIPPED_BODIES[THEME][2] },
+  { theme: CODE_RULES, release: CODE_RULES_RELEASE, sha256: SHIPPED_BODIES[CODE_RULES][0] },
+  { theme: CODE_RULES_JS_TS, release: CODE_RULES_RELEASE, sha256: SHIPPED_BODIES[CODE_RULES_JS_TS][0] },
 ];
 const OUTGOING_HEADINGS = { communication: '### 2.5. Communication (user-facing messages)', 'story-sessions': '### 2.7. Story sessions' };
 const FIVE_SESSIONS = 'runs as five sessions';
@@ -81,20 +94,24 @@ const ensureOver = async (files) => {
 };
 const replacedLine = (theme) => `${kitPath(theme)}: differs from every body this kit knows it shipped — replaced by the bundled template; a rule meant to last goes in docs/ai/rules/local/${theme}.md, where it wins`;
 
-describe('spec:project-rules/S24 RULES_PRIORS is a frozen catalog of exactly six entries including project-layout 20.0.0 and isKnownPrior answers per theme over the given catalog', () => {
-  it('RULES_PRIORS is a frozen list of exactly six entries in order: project-layout 14.37.0, project-layout 19.4.0, communication 20.0.0, lens 20.0.0, story-sessions 20.0.0 and project-layout 20.0.0', async () => {
+describe('spec:project-rules/S24 RULES_PRIORS is a frozen catalog of exactly eight entries including code-rules 24.4.0 and code-rules-js-ts 24.4.0 and isKnownPrior answers per theme over the given catalog', () => {
+  it('RULES_PRIORS is a frozen list of exactly eight entries in order: project-layout 14.37.0, project-layout 19.4.0, communication 20.0.0, lens 20.0.0, story-sessions 20.0.0, project-layout 20.0.0, code-rules 24.4.0 and code-rules-js-ts 24.4.0', async () => {
     const RULES_PRIORS = need(await priorsOf(), 'RULES_PRIORS');
     assert.ok(Array.isArray(RULES_PRIORS), 'RULES_PRIORS is a list');
     assert.ok(Object.isFrozen(RULES_PRIORS), 'RULES_PRIORS is frozen');
     assert.deepEqual(RULES_PRIORS.map((entry) => ({ ...entry })), EXPECTED_PRIORS);
   });
 
-  it('the default catalog knows every expected fixture body under its theme and no catalogued current template', async () => {
+  it('the default catalog knows every expected fixture body under its theme', async () => {
     const isKnownPrior = need(await priorsOf(), 'isKnownPrior');
     for (const { theme, release } of EXPECTED_PRIORS) {
       const fixture = fixtureOf(theme, release);
       assert.equal(isKnownPrior(theme, readFileSync(fixture)), true, `${fixture.pathname} is a known prior`);
     }
+  });
+
+  it("no catalogued theme's current template is a known prior", async () => {
+    const isKnownPrior = need(await priorsOf(), 'isKnownPrior');
     for (const theme of Object.keys(SHIPPED_BODIES)) assert.equal(isKnownPrior(theme, templateOf(theme)), false, `${theme}: the current template is no prior`);
   });
 
