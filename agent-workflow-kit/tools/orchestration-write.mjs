@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // orchestration-write.mjs — the ONLY filesystem WRITER for docs/ai/orchestration.json. It is imported
-// by the config WRITERS alone (set-recipe, set-flow); procedures.mjs never imports it DIRECTLY —
+// by the config WRITERS alone (set-recipe, set-flow); the procedures module never imports it DIRECTLY —
 // the import-split test pins that direct-import rule. Splitting the writer out of the schema/read
 // module keeps the read surface fs-write-free.
 //

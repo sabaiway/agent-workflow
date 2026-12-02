@@ -593,7 +593,7 @@
       ]
     },
     {
-      "path": "agent-workflow-kit/tools/procedures.mjs",
+      "path": "agent-workflow-kit/tools/procedures/cli.mjs",
       "word": "advisor"
     },
     {

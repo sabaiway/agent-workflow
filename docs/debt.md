@@ -633,7 +633,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `agent-workflow-kit/tools/plan-files.mjs:36-42` answers an empty list for every listing failure; S2 of
   KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE fixes the review-state build leaf at its call site only, and the
   epic's Non-goals keep the meaning for tools that are no checkers: `flow-writer.mjs:402` and `:1028` and
-  `worktrees.mjs:1025` and `:2373` (writers), `procedures.mjs:763` and `now-plan-facts.mjs:110` (advisors). Narrow fix: each of those call sites lists through
+  `worktrees.mjs:1025` and `:2373` (writers), `now-plan-facts.mjs:110` (an advisor; the procedures render lists through `readPlanEntries` since story S1 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE). Narrow fix: each of those call sites lists through
   `readPlanEntries`, as `plan-shape-cli.mjs:67-68` and `tier-guide-facts.mjs:142-143` do, and names the failure in
   its own refusal or note. Proof: one cell per caller with a listing that fails with EACCES. Residual exposure, not
   live: found by reading at the same spec session (2026-11-10), no run observed.
@@ -649,6 +649,48 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   the listing. Proof: two cells of the build leaf's suite, a `docs/plans` link and a `docs` link, each to a missing
   target. Residual exposure, not live: raised by the lens at round 2 of the S2 spec review (2026-11-10) by reading;
   it needs the plans directory or its parent to be a link whose target is gone.
+
+- **KIT-TOOLS-TIER-KEEPS-A-MOVED-TOOL-RULE** — invariant: when a kit tool's path moves, a project's seeded kit-tools
+  tier holds the new path's allow rule and no rule the kit derived for the old path. Origin: story S1 of
+  NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE moves the procedures command to `tools/procedures/cli.mjs`
+  (`agent-workflow-kit/tools/velocity-profile.mjs:153`) with no retire step: the old rule fails safe and prompts
+  (`:138-142`), a velocity run lists it among the pre-existing entries to remove by hand (`:724-730`), and the
+  upgrade's `kit-tools-tier` item offers the new rule where both locations are seedable (`:826-828`,
+  `agent-workflow-kit/tools/recommendations.mjs:525-532`). Narrow fix: the epic's story before S4 retires the entries
+  the kit derived for its moved tool paths, proving ownership and reporting an ambiguous entry without removing it.
+  Proof: a velocity cell over a tier seeded under the old path. Residual exposure, not live: one extra prompt per
+  moved tool until the user removes the old entry; decided at the plan's yes (2026-12-01).
+
+- **KIT-TIER-TOOL-PATHS-HAVE-TWO-DEFINITIONS** — invariant: each kit tool path the read-only tier seeds is defined
+  once. Origin: `agent-workflow-kit/tools/procedures/tool-paths.mjs:6-16` holds the procedures render's tool paths and
+  `agent-workflow-kit/tools/velocity-profile.mjs:153,166,173,176` spells the same four as tier literals; the
+  read-only module may not import that write module (`agent-workflow-kit/test/read-graph-purity.test.mjs:30`), and
+  S1's edit of the tier was `:153` alone (the dependent-file ruling). A cell keeps each pair equal
+  (`agent-workflow-kit/tools/procedures/tool-paths.test.mjs:56`). Narrow fix: the epic's story before S4, which cleans
+  `velocity-profile.mjs` whole, takes the tier's paths from one read-only definition both import. Proof: that cell
+  rewritten to one import. Residual exposure, not live: a drift fails the cell; decided at the plan's yes (2026-12-01).
+
+- **IMPORT-GRAPH-WALKERS-HAVE-TWO-DEFINITIONS** — invariant: one import-graph walker serves every closure check.
+  Origin: procedures S9 walks static and dynamic edges in `agent-workflow-kit/tools/procedures/index.test.mjs:44`,
+  beside the static walker of `agent-workflow-kit/test/read-graph-purity.test.mjs:55`, a dependent file whose S1
+  edit was its roots and messages only. Narrow fix: one walker with a static-only option, imported by both suites.
+  Proof: both suites green on the one walker, and its own cell on a temporary tree. Residual exposure, not live: two
+  walkers can disagree on an edge form; decided at the plan's yes (2026-12-01).
+
+- **SLOT-TABLE-THROWS-ON-AN-INHERITED-SLOT-NAME** — invariant: the shared slot and recipe validity table refuses a
+  slot name an activity holds only by inheritance, with its usage message, for every caller. Origin:
+  `agent-workflow-kit/tools/orchestration-config.mjs:62-64` and `:79-82` read `activityDef.slots[slot]` without an
+  own-key check, so `constructor` passes the slot check and the recipe check throws a TypeError for set-recipe's
+  `--set` and `--unset` (`:121`) and for `validateConfig`'s config read (`:249`); the procedures render refuses the
+  name before the table since story S1 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE. Narrow fix: an own-key
+  check in `assertSlot`. Proof: one set-recipe cell and one config-read cell with `constructor`. Residual exposure,
+  not live: a crash with exit 1 instead of a usage error, on a name no user writes by intent.
+
+- **FLOW-STORE-LAYOUT-PASSES-A-MISSING-ROOT-SILENTLY** — invariant: the layout suite fails when a root it walks names
+  no file. Origin: `agent-workflow-kit/test/flow-store-layout.test.mjs:137` (`edges.get(file) ?? []`) gives a root
+  with no file an empty closure. Narrow fix: the walk asserts each root is a key of the edge map. Proof: a cell with a
+  root that names no file goes red. Residual exposure, not live: both procedures roots exist and the module's own
+  closure cell asserts its entries.
 
 - **CHANGED-SURFACE-AND-FINGERPRINT-FOLD-A-FAILED-READ-INTO-A-VALUE** — invariant: a read of the changed surface or
   of the tree's fingerprint that fails on anything but a proven absence fails the check that asked for it. Origin:
@@ -848,7 +890,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   (`~/.config/agent-workflow/services.json`, spec kit/services, part user-list), whose hosts join every placed bridge's
   `service-facts.txt` and the bridge tier; the note still says "the hosts of the services its manifest names" in the
   antigravity bridge's `capability.json:37` and `bin/agy-review.sh:167` (and their kit mirrors),
-  `agent-workflow-kit/tools/detect-backends.mjs:146`, `agent-workflow-kit/tools/procedures.mjs:479` and the engine's
+  `agent-workflow-kit/tools/detect-backends.mjs:146`, `agent-workflow-kit/tools/procedures/session/cost-lanes.mjs:8` and the engine's
   `orchestration.md:201` — the root's Out of scope. Narrow fix: each site says "the hosts of the services its manifest
   names and of your own services list", a bridge and engine release. Proof: a grep of the five sites finds the new
   wording and the procedures render prints it. Residual exposure, not live: an orchestrator that diffs only the
@@ -1074,10 +1116,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   offer previews `epic.review = reviewed` (`tier-preview.test.mjs:92`; since KIT-DEFAULT-POSTURE S1 its
   `task.author` previews `subagent`, no bridge); a delegated
   `task.author` renders `→ codex-exec` in the active line (`recipes-shorthand.test.mjs:47`) and the codex-exec
-  driving contract under `procedures task` (`procedures.mjs:168`, pinned by `procedures-roster.test.mjs:191`).
+  driving contract under `procedures task` (`procedures/dispatch/slots.mjs:32`, pinned by `procedures/dispatch/slots.test.mjs:90`).
   Narrow fix: those surfaces render `epic.review` as the lens review and `task.author` as the orchestrator's prompt,
   and the README default sentence says so; the slot keys and accepted values stay. Proof: a recipes-shorthand cell,
-  a procedures-roster cell and a tier-preview cell. Residual exposure, not live: display only, no step dispatches
+  a procedures dispatch/slots cell and a tier-preview cell. Residual exposure, not live: display only, no step dispatches
   either slot. Recorded by the S3 spec review and the release copy pass (2026-10-04).
 - **STORY-FLOW-S5-SPEC-REVIEW-MINORS** — nine minors of the S5 spec review round 2 (2026-10-05), none folded; each
   checked against the staged code. Live: (1) `agent-workflow-kit/tools/tier-guide-facts.mjs:194-196` carries only
@@ -1114,7 +1156,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **STORY-FLOW-ADVISOR-ROUND-2-LABEL** — invariant: the advisor and the bridges state one round two (the canon's,
   `agent-workflow-engine/references/procedures.md:63-66`: every member gets the folded artifact whole, which a
   `--continue` delta cannot carry) and label
-  `--continue` as the resume lane the fold ask rides. Origin: `agent-workflow-kit/tools/procedures.mjs:588` prints
+  `--continue` as the resume lane the fold ask rides. Origin: `agent-workflow-kit/tools/procedures/dispatch/contract-lines.mjs:5` prints
   `round-2 delta (resume — never re-send the reviewed artifact):` over each bridge's `continue` descriptors;
   `agent-workflow-kit/README.md:240` and `agent-workflow-kit/tools/commands.mjs:211` repeat it; the label is the
   bridges' own too (`antigravity-cli-bridge/capability.json`, `bin/agy-review.sh`). Narrow fix, with a bridge release:

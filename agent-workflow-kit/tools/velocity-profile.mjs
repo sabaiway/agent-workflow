@@ -150,7 +150,7 @@ export const SHELL_READONLY = Object.freeze([
 export const KIT_RUN_GATES_TOOL = 'tools/run-gates.mjs';
 export const KIT_READONLY_TOOLS = Object.freeze([
   'tools/recipes.mjs',
-  'tools/procedures.mjs',
+  'tools/procedures/cli.mjs',
   'tools/family-registry.mjs',
   'tools/detect-backends.mjs',
   'tools/commands.mjs',

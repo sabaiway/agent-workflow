@@ -41,7 +41,7 @@ const PROJECT_ROOT_VAR = '${PROJECT_ROOT}';
 // 10 mode-backed tier tools; the 5 non-mode-backed tools have no catalog entry (checked in (b)).
 const MODE_BACKED_TOOL_TO_MODE = Object.freeze({
   'tools/recipes.mjs': 'recipes',
-  'tools/procedures.mjs': 'procedures',
+  'tools/procedures/cli.mjs': 'procedures',
   'tools/family-registry.mjs': 'status',
   'tools/detect-backends.mjs': 'backends',
   'tools/commands.mjs': 'help',

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { tokenizeMarkdown } from '../../references/scripts/shared/index.mjs';
 import { isHex64 } from '../flow-vocabulary.mjs';
 import { PLANS_REL } from '../plan-files.mjs';
-import { extractSection } from '../procedures.mjs';
+import { extractSection } from '../procedures-canon/index.mjs';
 import { isRenderableLine, isSeedablePathToken, lexicalRepoRelative, parseStrictJson, shellQuoteArg } from '../repo-lex.mjs';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));

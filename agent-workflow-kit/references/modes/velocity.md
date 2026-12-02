@@ -24,7 +24,7 @@ Run `node ${CLAUDE_SKILL_DIR}/tools/velocity-profile.mjs [--dry-run | --apply] [
 **The `--kit-tools` tier (opt-in).** On top of the read-only core, `--kit-tools` seeds an audited kit-tool tier — every path **resolved absolute from the running skill at seed time**, so the posture is **fail-safe**: a moved or reinstalled skill leaves a stale rule that simply **prompts again** (re-run velocity to reseed; nothing widens silently). A seeded entry equals its covered dispatch line below with `${CLAUDE_SKILL_DIR}` replaced by the resolved skill dir and `${PROJECT_ROOT}` by this project's resolved root, **UNQUOTED** — a quoted path is a different byte string and will still prompt (a dead rule, not a hole). The covered dispatch lines (this list IS the documented-invocation source):
 
 - `node ${CLAUDE_SKILL_DIR}/tools/recipes.mjs --active-line` — and any other args (wildcard)
-- `node ${CLAUDE_SKILL_DIR}/tools/procedures.mjs <activity>` (wildcard)
+- `node ${CLAUDE_SKILL_DIR}/tools/procedures/cli.mjs <activity>` (wildcard)
 - `node ${CLAUDE_SKILL_DIR}/tools/family-registry.mjs --json` (wildcard)
 - `node ${CLAUDE_SKILL_DIR}/tools/detect-backends.mjs` (wildcard)
 - `node ${CLAUDE_SKILL_DIR}/tools/commands.mjs` (wildcard)

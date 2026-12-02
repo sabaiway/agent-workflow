@@ -33,7 +33,7 @@ import {
   validateProfile,
   writeVelocityProfile,
 } from './velocity-profile.mjs';
-import { GROUNDING_TOOL, REPO_SEARCH_TOOL, REVIEW_ROUNDS_TOOL } from './procedures.mjs';
+import { kitToolPaths } from './procedures/index.mjs';
 import { SCANNED_TOOL_LANES } from '../references/hooks/gate-approve.mjs';
 import { buildRecommendations } from './recommendations.mjs';
 import { bundledSandboxRecipe, usedBridges } from './bridge-sandbox-recipe.mjs';
@@ -273,7 +273,7 @@ describe('KIT_READONLY_TOOLS tier — frozen membership + derivation', () => {
   it('matches the frozen 15-member tool list + count sentinel', () => {
     const expected = [
       'tools/recipes.mjs',
-      'tools/procedures.mjs',
+      'tools/procedures/cli.mjs',
       'tools/family-registry.mjs',
       'tools/detect-backends.mjs',
       'tools/commands.mjs',
@@ -979,7 +979,7 @@ describe('velocity profile CLI — the opt-in --kit-tools tier', () => {
 describe('bridge-wrappers tier — frozen membership, derivation, screen, audit self-consistency', () => {
   const allPlaced = () => true;
   const nonePlaced = () => false;
-  const GROUNDING_RULE = `Bash(node "${GROUNDING_TOOL}":*)`;
+  const GROUNDING_RULE = `Bash(node "${kitToolPaths.grounding}":*)`;
   const runBridgeMain = (argv, cwd, findWrapper = nonePlaced, extra = {}) => {
     const stdout = [];
     const stderr = [];
@@ -1093,7 +1093,7 @@ describe('bridge-wrappers tier — frozen membership, derivation, screen, audit 
     assert.equal(typeof bundledSandboxRecipe, 'function', 'bundledSandboxRecipe is not exported yet (S2-15)');
     const bridge = bundledSandboxRecipe(['agy-review'], bundleDeps());
     assert.ok(Array.isArray(bridge.allow), 'bundledSandboxRecipe has no allow form yet (S2-15)');
-    assert.equal(bridge.allow.includes(`Bash(node "${GROUNDING_TOOL}":*)`), true, 'the seeded rule wraps exactly the rendered `node "${GROUNDING_TOOL}"` prefix');
+    assert.equal(bridge.allow.includes(`Bash(node "${kitToolPaths.grounding}":*)`), true, 'the seeded rule wraps exactly the rendered `node "${kitToolPaths.grounding}"` prefix');
   });
 
   it('the screen accepts EXACTLY the seeded code-mode forms and rejects every near-miss spelling', () => {
@@ -1113,19 +1113,19 @@ describe('bridge-wrappers tier — frozen membership, derivation, screen, audit 
   });
 
   it('the kit-tools tier seeds repo-search in EXACTLY the BARE byte-form the readers-sweep advisor renders', () => {
-    assert.equal(tierEntries().includes(`Bash(node ${REPO_SEARCH_TOOL}:*)`), true, 'the seeded rule wraps exactly the rendered `node ${REPO_SEARCH_TOOL}` prefix — a quoted render is a dead rule');
-    assert.equal(screenAllowlistEntry(`Bash(node "${REPO_SEARCH_TOOL}":*)`), false, 'the quoted spelling is NOT seedable — the screen accepts a quoted node token only for grounding');
+    assert.equal(tierEntries().includes(`Bash(node ${kitToolPaths.repoSearch}:*)`), true, 'the seeded rule wraps exactly the rendered `node ${kitToolPaths.repoSearch}` prefix — a quoted render is a dead rule');
+    assert.equal(screenAllowlistEntry(`Bash(node "${kitToolPaths.repoSearch}":*)`), false, 'the quoted spelling is NOT seedable — the screen accepts a quoted node token only for grounding');
   });
 
   it('the kit-tools tier seeds review-rounds-cli in EXACTLY the BARE byte-form the review-loop advisor renders', () => {
-    assert.equal(tierEntries().includes(`Bash(node ${REVIEW_ROUNDS_TOOL}:*)`), true, 'the seeded rule wraps exactly the rendered `node ${REVIEW_ROUNDS_TOOL}` prefix — a quoted render is a dead rule');
-    assert.equal(screenAllowlistEntry(`Bash(node "${REVIEW_ROUNDS_TOOL}":*)`), false, 'the quoted spelling is NOT seedable');
+    assert.equal(tierEntries().includes(`Bash(node ${kitToolPaths.reviewRounds}:*)`), true, 'the seeded rule wraps exactly the rendered `node ${kitToolPaths.reviewRounds}` prefix — a quoted render is a dead rule');
+    assert.equal(screenAllowlistEntry(`Bash(node "${kitToolPaths.reviewRounds}":*)`), false, 'the quoted spelling is NOT seedable');
   });
 
   it('NEGATIVE: no other node tool rides the quoted-grounding class', () => {
     assert.equal(screenAllowlistEntry(`Bash(node "${join(KIT_ROOT, 'tools/velocity-profile.mjs')}":*)`), false, 'a quoted WRITER path never passes');
     assert.equal(screenAllowlistEntry(`Bash(node "${join(KIT_ROOT, 'tools/recipes.mjs')}":*)`), false, 'the kit-tools tier stays UNQUOTED — quoted spellings are dead rules there');
-    assert.equal(screenAllowlistEntry(`Bash(node ${GROUNDING_TOOL}:*)`), false, 'the UNQUOTED grounding spelling is not the seeded byte-form (grounding is a writer, not a kit-readonly tool)');
+    assert.equal(screenAllowlistEntry(`Bash(node ${kitToolPaths.grounding}:*)`), false, 'the UNQUOTED grounding spelling is not the seeded byte-form (grounding is a writer, not a kit-readonly tool)');
   });
 
   it('tier entries stay OFFCORE without the flag (flagless semantics unchanged)', () => {

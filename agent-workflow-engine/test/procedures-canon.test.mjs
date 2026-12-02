@@ -262,7 +262,7 @@ describe('procedures.md — canonical activity-procedures reference', () => {
 
   // Cost lanes (cost-tiered execution): the kit advisor renders an unconditional cost-lane block
   // that PARAPHRASES orchestration.md §5 — pin the same distinctive tokens in the CANON here
-  // (the kit side pins them in the advisor output, procedures.test.mjs), so the paraphrase and
+  // (the kit side pins them in the advisor output, procedures/session/cost-lanes.test.mjs), so the paraphrase and
   // the canon cannot silently drift apart.
   it('the orchestration.md §5 canon carries the cost-lane tokens the kit advisor paraphrases', () => {
     const orchestration = readFileSync(join(ROOT, 'references', 'orchestration.md'), 'utf8');

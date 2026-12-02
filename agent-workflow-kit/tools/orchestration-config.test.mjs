@@ -27,7 +27,7 @@ import { ACTIVITIES, resolveActivityRecipe } from './recipes.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KIT_ROOT = join(HERE, '..');
 
-// ── loadConfig / validateConfig — the moved-verbatim reader (parity with the prior procedures.mjs) ──
+// ── loadConfig / validateConfig — the moved-verbatim reader (parity with the prior procedures render) ──
 describe('orchestration-config — loadConfig + validateConfig', () => {
   let cwd;
   beforeEach(() => {

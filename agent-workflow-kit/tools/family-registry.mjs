@@ -491,7 +491,7 @@ export const surveyProject = (projectDir, deps = {}) => {
 // ── the settings survey (Phase 3) — read-only, honest, localized-on-error ──────────
 // Each sub-survey returns a small user-safe object OR a single `{ error }` field (a localized message,
 // never a crash): a malformed/unreadable file in ONE area must not break the rest of `status`. The
-// readers are REUSED (one implementation each): loadConfig (procedures.mjs), readSettingsFile /
+// readers are REUSED (one implementation each): loadConfig (the procedures module), readSettingsFile /
 // resolveEffectiveMode (velocity-profile.mjs), resolveActivityRecipe (recipes.mjs), inferVisibility
 // (hide-footprint.mjs). Engine-free throughout (the effective-recipe view never reads the engine).
 

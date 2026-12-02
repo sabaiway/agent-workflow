@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildHeldSessionState, decideCheck, main as reviewMain } from './review-state.mjs';
 import './commit-guard.mjs';
-import { main as proceduresMain } from './procedures.mjs';
+import { runProcedures } from './procedures/index.mjs';
 import { decideHeldSession } from './held-session.mjs';
 import { READY, NEEDS_SKILL } from './detect-backends.mjs';
 import { buildRegistration, buildThread, createFixtureRepo, digestOf, removeFixtureRepo } from './delegation-harness.test.mjs';
@@ -84,14 +84,15 @@ const renderReview = (facts) => reviewMain([], { buildState: () => ({
 const renderLane = (records) => {
   const root = createFixtureRepo({});
   try {
-    return proceduresMain(['plan-execution'], {
-      cwd: root,
-      env: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR },
-      detect: () => [
+    return runProcedures(['plan-execution'], {
+      workingDirectory: root,
+      home: root,
+      environment: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR },
+      detectBackends: () => [
         { name: 'codex-cli-bridge', readiness: READY },
         { name: 'antigravity-cli-bridge', readiness: NEEDS_SKILL },
       ],
-      surveyVehicle: () => ({ state: 'missing', reason: null, rel: '.claude/agents/executor.md' }),
+      surveyExecutorVehicle: () => ({ state: 'missing', reason: null, rel: '.claude/agents/executor.md' }),
       readHeadInstant: () => ({ state: 'unborn' }),
       readDelegationStore: () => readSnapshot(records),
       resolveDelegationStorePath: () => '/fixture/ledger.jsonl',

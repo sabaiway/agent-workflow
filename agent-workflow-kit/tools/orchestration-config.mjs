@@ -2,8 +2,8 @@
 // orchestration config (docs/ai/orchestration.json). It is the SINGLE source of the config contract:
 //
 //   loadConfig / validateConfig / CONFIG_REL   — the strict-JSON reader the READ-ONLY surfaces share
-//                                                (procedures.mjs re-exports CONFIG_REL; family-registry
-//                                                + procedures import loadConfig from here).
+//                                                (family-registry and the procedures module import
+//                                                loadConfig from here).
 //   parseOp / assertSlotRecipe                  — the TYPED op parser + the ONE slot/recipe validity
 //                                                table the set-recipe writer AND procedures --override
 //                                                both reuse (drift-guarded: one accept/reject table).
@@ -14,7 +14,7 @@
 //                                                by the _README refresh and the injected-slot refresh.
 //
 // This module performs NO filesystem WRITES — only reads (loadConfig). The single fs-writer lives in
-// orchestration-write.mjs, which procedures.mjs never imports DIRECTLY (the pinned import-split
+// orchestration-write.mjs, which the procedures module never imports DIRECTLY (the pinned import-split
 // rule). It has NO CLI while upgrade.md names it — hence the registered refusal at the foot of the
 // file (direct-run.mjs), and no shebang. Fs-injectable, dependency-free, Node >= 22; nothing on import.
 
@@ -40,7 +40,7 @@ export const CONFIG_REL = ORCHESTRATION;
 
 // A tagged failure: a plain Error carrying the intended process exit code (2 usage / 1 config). Avoids
 // a class (project rule) while letting a CLI main() map a throw to the right code in one place. Shared
-// so procedures.mjs + set-recipe.mjs raise identically-typed errors.
+// so the procedures module + set-recipe.mjs raise identically-typed errors.
 export const fail = (exitCode, message) => Object.assign(new Error(message), { exitCode });
 
 const KNOWN_ACTIVITIES = () => Object.keys(ACTIVITIES).join(', ');

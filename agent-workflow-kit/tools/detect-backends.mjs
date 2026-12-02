@@ -190,7 +190,7 @@ export const wrapperCmdFor = (backendName, role) =>
 // Resolve a dispatched (backend, role) to its structured DRIVING CONTRACT — the registry mirror of
 // the bridge manifest roles[role].contract: exact invocation descriptor(s), the grounding note, the
 // closed flag set (when the wrapper's grammar is closed), the round-2/continue descriptor(s), and
-// the guarded passthrough tiers (codex-exec). The point-of-use advisor (procedures.mjs) renders this
+// the guarded passthrough tiers (codex-exec). The point-of-use advisor (the procedures module) renders this
 // VERBATIM so a driving agent never re-derives the contract from wrapper source. `null` when the
 // pair is unknown or the role carries no contract (probe — never dispatched by an activity slot).
 export const wrapperContractFor = (backendName, role) =>

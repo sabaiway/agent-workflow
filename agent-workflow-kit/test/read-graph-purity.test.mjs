@@ -2,7 +2,7 @@
 // advisor surface is STRUCTURALLY read-only, not narrated so. Two pins over the static import
 // graph of agent-workflow-kit/tools:
 //   1. the transitive import closure of the read roots (flow-store-read.mjs — the store's read
-//      half — and procedures.mjs — the advisor) reaches NO write-API module: atomic-write.mjs,
+//      half — and the procedures module — the advisor) reaches NO write-API module: atomic-write.mjs,
 //      flow-store.mjs (the append/lock half), orchestration-write.mjs;
 //   2. the whole non-test tools module graph is ACYCLIC (the flow/core graph rides inside it) —
 //      the R10 rider depends on this: the subset-attempt factory imports the checker predicate
@@ -27,7 +27,7 @@ const IMPORT_RE = /(?:^|\n)\s*(?:import\s[^'"]*?|export\s[^'"]*?from\s*)['"](\.{
 // `uninstall`'s report both ask it "is this project registered?", and neither may reach a writer.
 // The two `.claude/` writers join the write side with it.
 // source-size/index.mjs joins them because it is the door of the size check's module, which the core reaches, so it must stay write-free.
-const READ_ROOTS = ['flow-store-read.mjs', 'procedures.mjs', 'source-size-core.mjs', 'mcp-registration.mjs', 'source-size/index.mjs'];
+const READ_ROOTS = ['flow-store-read.mjs', 'procedures/cli.mjs', 'procedures/index.mjs', 'source-size-core.mjs', 'mcp-registration.mjs', 'source-size/index.mjs'];
 const WRITE_MODULES = ['atomic-write.mjs', 'flow-store.mjs', 'orchestration-write.mjs', 'mcp.mjs', 'velocity-profile.mjs', 'cheap-agents.mjs'];
 
 const moduleFiles = (() => {
@@ -95,7 +95,7 @@ describe('read-graph purity — the advisor surface is structurally read-only (F
     const core = resolve(TOOLS_DIR, 'cheap-agents-read.mjs');
     const writer = resolve(TOOLS_DIR, 'cheap-agents.mjs');
     assert.ok(edges.has(core) && edges.has(writer), 'both halves are tools modules');
-    for (const root of ['procedures.mjs', 'recipes.mjs']) {
+    for (const root of ['procedures/cli.mjs', 'procedures/index.mjs', 'recipes.mjs']) {
       const closure = [...closureOf([resolve(TOOLS_DIR, root)])].map(rel);
       assert.ok(closure.includes('cheap-agents-read.mjs'), `${root} must reach the read core — otherwise this claim is about nothing`);
       assert.equal(closure.includes('cheap-agents.mjs'), false, `${root} reached the writer: ${closure.sort().join(', ')}`);
@@ -113,10 +113,10 @@ describe('read-graph purity — the advisor surface is structurally read-only (F
     const append = resolve(TOOLS_DIR, 'store-append.mjs');
     assert.ok(edges.has(leaf), 'dispatch-store-read.mjs must be a tools module');
     assert.ok(closureOf([resolve(TOOLS_DIR, 'review-state.mjs')]).has(leaf), 'review-state.mjs must reach dispatch-store-read.mjs — otherwise this claim is about nothing');
-    const closure = closureOf([resolve(TOOLS_DIR, 'procedures.mjs')]);
-    assert.equal(closure.has(leaf), false, 'S4: procedures.mjs still reaches the delegation read leaf');
-    assert.equal(closure.has(facade), false, 'procedures.mjs must not reach dispatch-store.mjs');
-    assert.equal(closure.has(append), false, 'procedures.mjs must not reach store-append.mjs');
+    const closure = closureOf(['procedures/cli.mjs', 'procedures/index.mjs'].map((root) => resolve(TOOLS_DIR, root)));
+    assert.equal(closure.has(leaf), false, 'S4: the procedures module still reaches the delegation read leaf');
+    assert.equal(closure.has(facade), false, 'the procedures module must not reach dispatch-store.mjs');
+    assert.equal(closure.has(append), false, 'the procedures module must not reach store-append.mjs');
     assert.equal([...closureOf([leaf])].includes(facade), false, 'the read leaf must not import its facade');
   });
 

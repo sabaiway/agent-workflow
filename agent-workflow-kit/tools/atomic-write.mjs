@@ -29,7 +29,7 @@
 // surfaces its own error — there is no silent fallback to a clobbering write.
 //
 // Dependency-free, Node >= 22. Every fs primitive is injectable (deps.*) so the guards are
-// unit-testable. NEVER imported by a read-only module (procedures.mjs — pinned by an import guard).
+// unit-testable. NEVER imported by a read-only module (the procedures module — pinned by an import guard).
 
 import { lstatSync, writeFileSync, renameSync, linkSync, rmSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';

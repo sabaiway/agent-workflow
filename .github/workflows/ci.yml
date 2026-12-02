@@ -36,7 +36,7 @@ jobs:
   # one declares engines.node ">=22.21"; the floor job pins the EXACT minimal version (22.21.0
   # carries the runtime's env proxy switch) — never a floating '22' alias,
   # so a floor-only regression cannot pass on a newer minor. The one install is the root
-  # devDependencies: the packages the kit's lint config pins, which only its suites import.
+  # devDependencies: the packages the kit's lint config pins, which only test suites import.
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -52,7 +52,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      # The packages the kit's lint config pins (kit-lint/pins.json), for the kit-lint and lint-plugin suites.
+      # The packages the kit's lint config pins (kit-lint/pins.json), for the suites that import them.
       - name: Install the root devDependencies
         working-directory: ${{ github.workspace }}
         run: npm ci
@@ -85,7 +85,7 @@ jobs:
           node --test \
             agent-workflow-memory/{scripts,bin}/*.test.mjs \
             'agent-workflow-memory/references/scripts/**/*.test.mjs' \
-            agent-workflow-kit/{tools,tools/manifest,tools/services,tools/project-rules,tools/source-size,tools/checker-verdict,tools/coverage-declared,tools/checker-block,tools/coverage-check,tools/release-scan,tools/doc-parity,tools/advisor-skip,tools/plan-structure,tools/plan-approval,tools/stage-render,tools/stage-write-guard,tools/hook-writer,tools/kit-lint-adopt,tools/script-gate,bin}/*.test.mjs \
+            agent-workflow-kit/{tools,tools/manifest,tools/services,tools/project-rules,tools/source-size,tools/checker-verdict,tools/coverage-declared,tools/checker-block,tools/coverage-check,tools/release-scan,tools/doc-parity,tools/advisor-skip,tools/plan-structure,tools/plan-approval,tools/stage-render,tools/stage-write-guard,tools/hook-writer,tools/kit-lint-adopt,tools/script-gate,tools/procedures,tools/procedures/dispatch,tools/procedures/review,tools/procedures/execution,tools/procedures/session,tools/procedures-canon,bin}/*.test.mjs \
             'agent-workflow-kit/references/scripts/**/*.test.mjs' \
             agent-workflow-kit/tools/*.test/*.test.mjs \
             agent-workflow-kit/test/*.test.mjs \

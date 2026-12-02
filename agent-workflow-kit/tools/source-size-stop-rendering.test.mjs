@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import { main as checkMain } from './source-size-check.mjs';
-import { main as proceduresMain } from './procedures.mjs';
+import { runProcedures } from './procedures/index.mjs';
 import { SOURCE_SIZE_CONFIG_REL } from './source-size-core.mjs';
 
 // The boundary's own exports are pulled in DYNAMICALLY: a static import of a name the fix introduces
@@ -120,9 +120,9 @@ const project = ({ files = {}, config = AUTHORED } = {}, suffix = '') => {
 };
 
 const minted = (over = {}) => ({ ...AUTHORED, baseline: {}, aggregate: { src: { lines: 0, reason: 'initial adoption' } }, ...over });
-const render = (cwd) => proceduresMain(['plan-execution'], { cwd, env: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR }, detect: () => [] });
+const render = (cwd) => runProcedures(['plan-execution'], { workingDirectory: cwd, home: TMP, environment: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR }, detectBackends: () => [] });
 const declaredPractice = (cwd) =>
-  JSON.parse(proceduresMain(['plan-execution', '--json'], { cwd, env: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR }, detect: () => [] }).stdout).declaredPractice;
+  JSON.parse(runProcedures(['plan-execution', '--json'], { workingDirectory: cwd, home: TMP, environment: { AGENT_WORKFLOW_ENGINE_DIR: ENGINE_DIR }, detectBackends: () => [] }).stdout).declaredPractice;
 
 describe('source-size — a stop renders as ONE line whatever the project put in it', () => {
   it('config-stop-escapes-unicode-line-separators: U+2028 cannot forge a line the advisor never wrote', () => {

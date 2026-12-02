@@ -126,7 +126,7 @@ export const vehicleDegradeReason = (survey, applyHint = EXECUTOR_APPLY, role = 
 };
 
 // ── the dispatch form: the ONE wording source every render prints ───────────────────
-// Pure constants. `procedures.mjs` prints them for a slot resolved to `subagent`; the wording is a
+// Pure constants. The procedures module prints them for a slot resolved to `subagent`; the wording is a
 // red line, so a render composes these strings and never re-words one.
 
 // The slice noun is per SLOT — authoring and folding share an activity but carry different work.

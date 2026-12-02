@@ -98,23 +98,30 @@ describe('orchestration-write — symlink + TOCTOU hardening', () => {
 });
 
 // Structural read-only invariant: the read-only procedures advisor must NEVER reach the fs-writer. This
-// is enforced by MODULE STRUCTURE (procedures.mjs does not import orchestration-write.mjs), so it cannot
+// is enforced by MODULE STRUCTURE (the procedures module does not import orchestration-write.mjs), so it cannot
 // be defeated at runtime — only by an edit this guard catches.
-describe('import-split guard — procedures.mjs never imports the writer', () => {
-  it('procedures.mjs source contains no DIRECT import of the mixed (append-capable) flow-store module', () => {
+const readProceduresSources = () => {
+  const files = readdirSync(join(HERE, 'procedures'), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs') && !entry.name.endsWith('.test.mjs'));
+  assert.ok(files.length > 0, 'the procedures module must contain non-test sources');
+  return files.map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'));
+};
+
+describe('import-split guard — the procedures module never imports the writer', () => {
+  it('the procedures module source contains no DIRECT import of the mixed (append-capable) flow-store module', () => {
     // Honest scope: this pins the DIRECT import rule only (like the orchestration-write rule
     // above) — the transitive graph still reaches mixed modules via flow-record/review-state;
     // full graph purity is queued (FLOW-READ-GRAPH-PURITY), never claimed by this test.
-    const src = readFileSync(new URL('./procedures.mjs', import.meta.url), 'utf8');
-    const importsMixedStore = /from\s+['"][^'"]*flow-store\.mjs/.test(src) || /import\(\s*['"][^'"]*flow-store\.mjs/.test(src);
+    const sources = readProceduresSources();
+    const importsMixedStore = sources.some((src) => /from\s+['"][^'"]*flow-store\.mjs/.test(src) || /import\(\s*['"][^'"]*flow-store\.mjs/.test(src));
     assert.equal(importsMixedStore, false, 'the read-only advisor imports flow-store-read.mjs (no write API of its own) — never the append-capable store module directly');
   });
 
-  it('procedures.mjs source contains no import of orchestration-write', () => {
-    const src = readFileSync(join(HERE, 'procedures.mjs'), 'utf8');
+  it('the procedures module source contains no import of orchestration-write', () => {
+    const sources = readProceduresSources();
     // Match an actual import (static `from '…orchestration-write…'` or dynamic `import('…')`) — NOT a
-    // mere mention in a comment (procedures.mjs documents that it deliberately never imports the writer).
-    const importsWriter = /from\s+['"][^'"]*orchestration-write/.test(src) || /import\(\s*['"][^'"]*orchestration-write/.test(src);
-    assert.ok(!importsWriter, 'procedures.mjs must not import the fs-writer (read-only invariant)');
+    // mere mention in a comment (the procedures module documents that it deliberately never imports the writer).
+    const importsWriter = sources.some((src) => /from\s+['"][^'"]*orchestration-write/.test(src) || /import\(\s*['"][^'"]*orchestration-write/.test(src));
+    assert.ok(!importsWriter, 'the procedures module must not import the fs-writer (read-only invariant)');
   });
 });

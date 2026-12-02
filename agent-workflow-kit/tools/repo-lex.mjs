@@ -29,7 +29,7 @@ export const shellQuoteArg = (s) => (/^[A-Za-z0-9_/.\-]+$/.test(s) ? s : `'${s.r
 
 // The bytes a settings-level allow rule cannot see past: command separators, redirections,
 // expansions and globs. ONE home for the seeder (velocity-profile.mjs, the allow-rule writer) and
-// the renders that must spell a path in the seeded byte-form (procedures.mjs) — two predicates for
+// the renders that must spell a path in the seeded byte-form (the procedures module) — two predicates for
 // one rule drift apart, and a drifted render is a dead allow rule that simply prompts.
 export const SHELL_METACHARACTERS = Object.freeze([
   '&', '|', ';', '<', '>', '$', '`', '(', ')',

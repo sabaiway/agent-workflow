@@ -378,7 +378,8 @@ agent-workflow-kit/
 │   ├── engine-source.mjs     ← live engine fragment read (fail-loud)
 │   ├── detect-backends.mjs    ← read-only backend detector
 │   ├── recipes.mjs           ← read-only recipe planner (recipes)
-│   ├── procedures.mjs        ← activity-procedures advisor (procedures)
+│   ├── procedures/           ← activity-procedures advisor (procedures)
+│   ├── procedures-canon/     ← the engine canon's section reader
 │   ├── setup-backends.mjs     ← link-only backend setup
 │   ├── fs-safe.mjs            ← symlink-safe copy/link/remove/unlink
 │   ├── family-registry.mjs    ← unified family registry (status)

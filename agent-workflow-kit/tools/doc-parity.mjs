@@ -52,7 +52,7 @@ import { AFTER_FOLD_ORDER } from './worktree-handoff-return.mjs';
 // arming writer) — each pinned byte-exact into its mode doc(s).
 import { FLOW_SCHEMA_VERSION, FLOW_LAGGING_KIT_CONTRACT } from './orchestration-config.mjs';
 import { FLOW_BOOKKEEPING_FLOOR_RESIDUAL } from './set-flow.mjs';
-import { FLOW_ARMED_HALVES_HEADER } from './procedures.mjs';
+import { FLOW_ARMED_HALVES_HEADER } from './procedures/index.mjs';
 import { RECEIPT_DEADLINE_CONTRACT } from './receipt-deadline.mjs';
 import { DISPATCH_CONTRACT } from './dispatch.mjs';
 // The routing advisor's two bound sentences, plus the matrix STRUCTURE check that holds the mode

@@ -854,12 +854,15 @@ describe('gates-init — import direction + tier absence (structural)', () => {
     assert.ok(!/from\s+['"][^'"]*gates-init/.test(src), 'run-gates.mjs must not import gates-init (the runner WRITES NOTHING)');
   });
 
-  it('procedures.mjs (read-only advisor) never imports the fill preview nor the atomic-write core', () => {
-    const src = readFileSync(join(HERE, 'procedures.mjs'), 'utf8');
+  it('the procedures module (read-only advisor) never imports the fill preview nor the atomic-write core', () => {
+    const files = readdirSync(join(HERE, 'procedures'), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs') && !entry.name.endsWith('.test.mjs'));
+    assert.ok(files.length > 0, 'the procedures module must contain non-test sources');
+    const sources = files.map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'));
     for (const mod of ['gates-init', 'atomic-write']) {
       assert.ok(
-        !new RegExp(`from\\s+['"][^'"]*${mod}`).test(src) && !new RegExp(`import\\(\\s*['"][^'"]*${mod}`).test(src),
-        `procedures.mjs must not import ${mod} (read-only invariant)`,
+        sources.every((src) => !new RegExp(`from\\s+['"][^'"]*${mod}`).test(src) && !new RegExp(`import\\(\\s*['"][^'"]*${mod}`).test(src)),
+        `the procedures module must not import ${mod} (read-only invariant)`,
       );
     }
   });

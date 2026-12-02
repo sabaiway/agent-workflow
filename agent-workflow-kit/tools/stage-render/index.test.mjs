@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ENGINE_ENV, PROCEDURES_FRAGMENT_REL, readEngineFragment, resolveEngineDir } from '../engine-source.mjs';
 import { PLANS_REL } from '../plan-files.mjs';
-import { extractSection } from '../procedures.mjs';
+import { extractSection } from '../procedures-canon/index.mjs';
 import { isSeedablePathToken, shellQuoteArg } from '../repo-lex.mjs';
 import { makeTree, write } from '../plan-shape-harness.test.mjs';
 
@@ -68,7 +68,7 @@ it('spec:stage-render/S1 exports the read-only door and reuses the owning module
   const imports = [...source.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)];
   for (const [name, owner] of [
     ['PLANS_REL', '../plan-files.mjs'], ['shellQuoteArg', '../repo-lex.mjs'],
-    ['isSeedablePathToken', '../repo-lex.mjs'], ['extractSection', '../procedures.mjs'],
+    ['isSeedablePathToken', '../repo-lex.mjs'], ['extractSection', '../procedures-canon/index.mjs'],
   ]) assert.ok(imports.some(([, names, path]) => path === owner && new RegExp(`\\b${name}\\b`).test(names)), name);
   assert.doesNotMatch(source, /(?:from\s*|import\s*\(?\s*)['"][^'"\n]*plan-approval\/[^'"\n]*['"]/u);
   const cli = fs.readFileSync(new URL('./cli.mjs', import.meta.url), 'utf8');

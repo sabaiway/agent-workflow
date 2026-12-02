@@ -31,7 +31,7 @@ const APPEND_LEAF = 'flow-append.mjs';
 const MINT_LEAVES = ['flow-adoption-mint.mjs', 'flow-delta-proof.mjs'];
 const LEAVES = [...PURE_LEAVES, APPEND_LEAF, ...MINT_LEAVES];
 const WRITE_LEAVES = [APPEND_LEAF, ...MINT_LEAVES];
-const READ_ROOTS = ['flow-store-read.mjs', 'procedures.mjs', 'source-size-core.mjs'];
+const READ_ROOTS = ['flow-store-read.mjs', 'procedures/cli.mjs', 'procedures/index.mjs', 'source-size-core.mjs'];
 
 // The frozen 29-name surface (plan D11), a LITERAL fixture: every consumer of the store imports one
 // of these through this path, so the list is what a split may never quietly widen or narrow.

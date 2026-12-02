@@ -20,7 +20,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { resolve, dirname, join } from 'node:path';
+import { resolve, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const kitRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,16 +34,20 @@ const FIELDS = ['retired'];
 // existing ones, which is how every miss in this class happened.
 const ROW_RE = /\{[^{}]*\bkey:[^{}]*\b(?:source|allowed):[^{}]*\}/g;
 
-const sources = readdirSync(TOOLS)
-  .filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs'))
+const proceduresFiles = readdirSync(join(TOOLS, 'procedures'), { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.endsWith('.mjs') && !entry.name.endsWith('.test.mjs'))
+  .map((entry) => relative(TOOLS, join(entry.parentPath, entry.name)).split(sep).join('/'));
+const sources = [...readdirSync(TOOLS)
+  .filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs')), ...proceduresFiles]
   .map((f) => ({ file: f, text: readFileSync(join(TOOLS, f), 'utf8') }));
 
 describe('settings rows — every consumer carries the cross-cutting fields', () => {
   it('the guard finds the row-building sites at all (non-vacuous)', () => {
+    assert.ok(proceduresFiles.length > 0, 'the procedures module must contain non-test sources');
     const hits = sources.flatMap(({ file, text }) => (text.match(ROW_RE) ?? []).map((m) => ({ file, m })));
     assert.ok(hits.length >= 4, `expected several row-building sites, found ${hits.length}`);
     const files = new Set(hits.map((h) => h.file));
-    for (const expected of ['bridge-settings-read.mjs', 'bridge-settings.mjs', 'view-model.mjs', 'procedures.mjs']) {
+    for (const expected of ['bridge-settings-read.mjs', 'bridge-settings.mjs', 'view-model.mjs', 'procedures/dispatch/slots.mjs']) {
       assert.ok(files.has(expected), `${expected} builds a settings row and must be scanned`);
     }
   });

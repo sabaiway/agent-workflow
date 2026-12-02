@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { ENGINE_ENV, PROCEDURES_FRAGMENT_REL, readEngineFragment, resolveEngineDir } from '../engine-source.mjs';
 import { stripGitLocationEnv } from '../git-env.mjs';
 import { PLANS_REL } from '../plan-files.mjs';
-import { extractSection } from '../procedures.mjs';
+import { extractSection } from '../procedures-canon/index.mjs';
 import { makeTree, write, writeJson } from '../plan-shape-harness.test.mjs';
 
 const KIT = resolve(import.meta.dirname, '../..');

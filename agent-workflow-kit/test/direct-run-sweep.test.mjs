@@ -36,7 +36,7 @@ const SWEPT_MODULES = Object.freeze([
   'agent-workflow-kit/tools/mcp-server.mjs',
   'agent-workflow-kit/tools/mcp.mjs',
   'agent-workflow-kit/tools/path-inventory.mjs',
-  'agent-workflow-kit/tools/procedures.mjs',
+  'agent-workflow-kit/tools/procedures/cli.mjs',
   'agent-workflow-kit/tools/receipt-deadline.mjs',
   'agent-workflow-kit/tools/recipes.mjs',
   'agent-workflow-kit/tools/recommendations.mjs',

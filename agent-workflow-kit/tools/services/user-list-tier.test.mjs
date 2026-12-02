@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { bundledSandboxRecipe } from '../bridge-sandbox-recipe.mjs';
 import { main, EXPECTED_WORKFLOW_VERSION, WORKFLOW_STAMP } from '../velocity-profile.mjs';
 import { ACTIVITIES } from '../recipes.mjs';
-import { GROUNDING_TOOL } from '../procedures.mjs';
+import { kitToolPaths } from '../procedures/index.mjs';
 
 const USER_SERVICES = {
   acme: { hosts: ['api.acme.example'], writableDirs: [{ env: 'ACME_HOME', default: '~/.acme' }],
@@ -115,7 +115,7 @@ it('spec:services/S14 the tier merges user services, stops on refusal, and keeps
   await context.test('flagless advisory with every wrapper placed ignores an unparsable list', () => {
     const fixture = createProject(context, true);
     writeJson(fixture.settings, { permissions: { allow: [
-      'Bash(codex-review code:*)', 'Bash(agy-review code:*)', `Bash(node "${GROUNDING_TOOL}":*)`,
+      'Bash(codex-review code:*)', 'Bash(agy-review code:*)', `Bash(node "${kitToolPaths.grounding}":*)`,
     ] } });
     assert.equal(existsSync(fixture.file), false);
     const absent = runMain(fixture, []);

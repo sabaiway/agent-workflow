@@ -959,13 +959,20 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 448 = 431 + references/scripts/kit-lint/{config,kit-config,rules-table,opposite-pairs,pins,settings,ignores,index}.mjs, references/scripts/kit-lint/pins.json and references/scripts/lint-plugin/{index,no-let,no-class,arrow-functions,env-in-entry-files,no-default-export,names-case,import-through-index}.mjs - story S3 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED.
     // 460 = 448 + tools/kit-lint-adopt/{adopt,cli,contradictions,gate,index,probe,refresh,run,state,versions}.mjs, tools/kit-lint-adopt/empty-suppressions.json and tools/package-manager.mjs - story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED.
     // 465 = 460 + tools/script-gate/{cli,index,probe,read}.mjs and tools/kit-lint-adopt/migrate.mjs - story S5 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED.
-    const EXPECTED_PACKED_COUNT = 465;
+    // 493 = 465 + the 29 files of tools/procedures/ and tools/procedures-canon/ - the former advisor file - story S1 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE.
+    const EXPECTED_PACKED_COUNT = 493;
     const lintAdoptFiles = ['adopt.mjs', 'cli.mjs', 'contradictions.mjs', 'empty-suppressions.json', 'gate.mjs', 'index.mjs', 'migrate.mjs', 'probe.mjs', 'refresh.mjs', 'run.mjs', 'state.mjs', 'versions.mjs'];
     const lintAdoptPrefix = 'tools/kit-lint-adopt/';
     assert.deepEqual(packed.filter((path) => path.startsWith(lintAdoptPrefix)).sort(), lintAdoptFiles.map((name) => `${lintAdoptPrefix}${name}`));
     const scriptGateFiles = ['cli.mjs', 'index.mjs', 'probe.mjs', 'read.mjs'];
     const scriptGatePrefix = 'tools/script-gate/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptGatePrefix)).sort(), scriptGateFiles.map((name) => `${scriptGatePrefix}${name}`));
+    const proceduresCanonFiles = ['index.mjs'];
+    const proceduresCanonPrefix = 'tools/procedures-canon/';
+    assert.deepEqual(packed.filter((path) => path.startsWith(proceduresCanonPrefix)).sort(), proceduresCanonFiles.map((name) => `${proceduresCanonPrefix}${name}`));
+    const proceduresFiles = ['activities.mjs', 'arguments.mjs', 'cli.mjs', 'dispatch/contract-lines.mjs', 'dispatch/index.mjs', 'dispatch/slots.mjs', 'execution/finding-scope.mjs', 'execution/fold-lane.mjs', 'execution/index.mjs', 'execution/robustness-brief.mjs', 'execution/spec-check.mjs', 'failures.mjs', 'help.mjs', 'index.mjs', 'main.mjs', 'plans.mjs', 'render.mjs', 'review/feedback-triage.mjs', 'review/grounding-step.mjs', 'review/index.mjs', 'review/readers-sweep.mjs', 'review/review-loop.mjs', 'session/autonomy.mjs', 'session/cost-lanes.mjs', 'session/declared-practice.mjs', 'session/flow-halves.mjs', 'session/index.mjs', 'tool-paths.mjs'];
+    const proceduresPrefix = 'tools/procedures/';
+    assert.deepEqual(packed.filter((path) => path.startsWith(proceduresPrefix)).sort(), proceduresFiles.map((name) => `${proceduresPrefix}${name}`));
     assert.deepEqual([packed.length, packed.filter((path) => retired.test(path)), packed.includes('references/scripts/shared/locations.mjs'), packed.includes('references/scripts/shared/locations.test.mjs')], [EXPECTED_PACKED_COUNT, [], true, false], `tarball file count drifted (${packed.length}\u2260 ${EXPECTED_PACKED_COUNT}), or a retired leaf ships, or the locations payload differs`);
   });
 
