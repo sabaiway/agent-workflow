@@ -452,10 +452,10 @@ describe('agy-review.sh — code mode fails CLOSED without grounded facts (D4)',
     rmSync(sb.home, { recursive: true, force: true });
     assert.equal(r.status, 2, r.stderr);
     assert.equal(r.invoked, false, 'the refusal must fire before any agy invocation — zero runs spent');
-    assert.match(r.stderr, /grounding\.mjs/, 'the refusal names the facts assembler');
+    assert.match(r.stderr, /grounding\/cli\.mjs/, 'the refusal names the facts assembler');
     assert.match(r.stderr, /agy-review code --facts @/, 'the refusal prints the exact re-run line');
-    const hint = r.stderr.match(/node "([^"]+grounding\.mjs)"/);
-    assert.ok(hint, 'the recovery hint resolves and QUOTES a real grounding.mjs path (an install path may carry spaces)');
+    const hint = r.stderr.match(/node "([^"]+grounding\/cli\.mjs)"/);
+    assert.ok(hint, 'the recovery hint resolves and QUOTES a real grounding/cli.mjs path (an install path may carry spaces)');
     assert.ok(existsSync(hint[1]), 'the resolved hint path exists on this layout');
   });
 

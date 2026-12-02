@@ -6,11 +6,12 @@ import {
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DEFAULT_MAX_PROMPT_BYTES, trimToBudget } from './grounding.mjs';
 import { GIT_MAX_BUFFER, hermeticGitEnv } from './git-env.mjs';
 import {
   MIB, load, commit, makeRepo, row, record, putRecord, invoke, clean,
 } from './feedback-record-cli-harness.test.mjs';
+
+const EXECUTABLE_MODE = 0o755;
 
 describe('feedback record check [spec:feedback-triage/S7]', () => {
   it('accepts a checked record and lists every defective row', async () => clean(async (repo) => {
@@ -169,6 +170,20 @@ describe('feedback CLI usage and process surface [spec:feedback-triage/S11]', ()
 });
 
 describe('feedback excerpts mode [spec:feedback-triage/S15]', () => {
+  it('judges the excerpts destination under the run environment', async (testContext) => clean(async (repo) => {
+    const stubDirectory = mkdtempSync(join(tmpdir(), 'feedback-git-stub-'));
+    testContext.after(() => rmSync(stubDirectory, { recursive: true, force: true }));
+    const stub = `#!/bin/sh\ncase " $* " in *" check-ignore "*) exit 1 ;; esac\nPATH='${repo.env.PATH}'\nexport PATH\nexec git "$@"\n`;
+    writeFileSync(join(stubDirectory, 'git'), stub, { mode: EXECUTABLE_MODE });
+    const path = putRecord(repo);
+    const out = join(repo.root, 'scratch', 'facts.md');
+    mkdirSync(dirname(out), { recursive: true });
+    const refused = await invoke(repo, ['--check', path, '--excerpts', out], { env: { ...repo.env, PATH: stubDirectory } });
+    assert.equal(refused.code, 2);
+    assert.match(refused.errors.join('\n'), /excerpts-destination:.*--excerpts.*not gitignored/u);
+    assert.equal(readdirSync(dirname(out)).includes('facts.md'), false);
+  }));
+
   it('writes verbatim ranges and refuses every overwrite destination', async () => clean(async (repo) => {
     const outDir = mkdtempSync(join(tmpdir(), 'feedback-excerpts-'));
     try {
@@ -213,8 +228,9 @@ describe('feedback excerpts mode [spec:feedback-triage/S15]', () => {
   it('refuses an exhausted budget and loudly trims a larger payload', async () => clean(async (repo) => {
     const outDir = mkdtempSync(join(tmpdir(), 'feedback-budget-'));
     try {
+      const { DEFAULT_MAX_PROMPT_BYTES: defaultMaxPromptBytes, trimToBudget } = await import('./grounding/index.mjs');
       const { EXCERPTS_FRAMING_RESERVE_BYTES } = await load();
-      const exhaustedText = record(repo.head, { notes: 'x'.repeat(DEFAULT_MAX_PROMPT_BYTES - EXCERPTS_FRAMING_RESERVE_BYTES) });
+      const exhaustedText = record(repo.head, { notes: 'x'.repeat(defaultMaxPromptBytes - EXCERPTS_FRAMING_RESERVE_BYTES) });
       const exhaustedOut = join(outDir, 'exhausted.md');
       const exhausted = await invoke(repo, ['--check', putRecord(repo, exhaustedText, 'exhausted-record.md'), '--excerpts', exhaustedOut]);
       assert.equal(exhausted.code, 1);
@@ -229,7 +245,7 @@ describe('feedback excerpts mode [spec:feedback-triage/S15]', () => {
       const markerBytes = Buffer.byteLength(marker);
       const recordForBudget = (remaining) => {
         const base = record(head, { rows: [row({ evidence: '`anchor.txt:1-30`' })], notes: 'x' });
-        const target = DEFAULT_MAX_PROMPT_BYTES - EXCERPTS_FRAMING_RESERVE_BYTES - remaining;
+        const target = defaultMaxPromptBytes - EXCERPTS_FRAMING_RESERVE_BYTES - remaining;
         const padded = record(head, { rows: [row({ evidence: '`anchor.txt:1-30`' })], notes: 'x'.repeat(1 + target - Buffer.byteLength(base)) });
         assert.equal(Buffer.byteLength(padded), target);
         return padded;
@@ -246,7 +262,7 @@ describe('feedback excerpts mode [spec:feedback-triage/S15]', () => {
       assert.equal(markerResult.code, 0, markerResult.errors.join('\n'));
       assert.ok(readFileSync(markerOut, 'utf8').endsWith(marker));
       const accentedBase = record(head, { rows: [row({ evidence: `\`${accented}:1\`` })], notes: 'x' });
-      const accentedTarget = DEFAULT_MAX_PROMPT_BYTES - EXCERPTS_FRAMING_RESERVE_BYTES - markerBytes - 1;
+      const accentedTarget = defaultMaxPromptBytes - EXCERPTS_FRAMING_RESERVE_BYTES - markerBytes - 1;
       const accentedRecord = record(head, { rows: [row({ evidence: `\`${accented}:1\`` })], notes: 'x'.repeat(1 + accentedTarget - Buffer.byteLength(accentedBase)) });
       const accentedOut = join(outDir, 'accented.md');
       const accentedResult = await invoke(repo, ['--check', putRecord(repo, accentedRecord, 'accented-record.md'), '--excerpts', accentedOut]);
@@ -254,14 +270,14 @@ describe('feedback excerpts mode [spec:feedback-triage/S15]', () => {
       assert.match(accentedResult.errors.join('\n'), /excerpts-budget/u);
       assert.equal(readdirSync(outDir).includes('accented.md'), false);
       const base = record(head, { rows: [row({ evidence: '`anchor.txt:1-30`' })], notes: 'x' });
-      const target = DEFAULT_MAX_PROMPT_BYTES - EXCERPTS_FRAMING_RESERVE_BYTES - 300;
+      const target = defaultMaxPromptBytes - EXCERPTS_FRAMING_RESERVE_BYTES - 300;
       const padded = record(head, { rows: [row({ evidence: '`anchor.txt:1-30`' })], notes: 'x'.repeat(Math.max(1, target - Buffer.byteLength(base) + 1)) });
       const trimmedOut = join(outDir, 'trimmed.md');
       const trimmed = await invoke(repo, ['--check', putRecord(repo, padded, 'trimmed-record.md'), '--excerpts', trimmedOut]);
       assert.equal(trimmed.code, 0, trimmed.errors.join('\n'));
       const payload = readFileSync(trimmedOut, 'utf8');
       assert.match(payload, /\[grounding\] TRIMMED/);
-      assert.ok(Buffer.byteLength(payload) <= DEFAULT_MAX_PROMPT_BYTES - EXCERPTS_FRAMING_RESERVE_BYTES - Buffer.byteLength(padded));
+      assert.ok(Buffer.byteLength(payload) <= defaultMaxPromptBytes - EXCERPTS_FRAMING_RESERVE_BYTES - Buffer.byteLength(padded));
     } finally { rmSync(outDir, { recursive: true, force: true }); }
   }));
 });

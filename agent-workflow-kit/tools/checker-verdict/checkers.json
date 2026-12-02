@@ -362,7 +362,7 @@
       "word": "writer"
     },
     {
-      "path": "agent-workflow-kit/tools/grounding.mjs",
+      "path": "agent-workflow-kit/tools/grounding/cli.mjs",
       "word": "advisor"
     },
     {

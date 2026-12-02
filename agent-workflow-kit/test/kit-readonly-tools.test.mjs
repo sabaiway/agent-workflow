@@ -251,7 +251,7 @@ describe('dead-rule prevention — velocity.md bridge-tier byte-forms match the 
       assert.ok(!derived.allow.includes(`Bash(${wrapper}:*)`), `the BARE prefix (covers plan/diff file args) is never seeded for ${wrapper}`);
       assert.ok(!documented.includes(`Bash(${wrapper}:*)`), `no documented bare prefix for ${wrapper}`);
     }
-    assert.ok(derived.allow.includes(`Bash(node "${kitRoot}/tools/grounding.mjs":*)`), 'the seeded grounding rule is present');
+    assert.ok(derived.allow.includes(`Bash(node "${kitRoot}/tools/grounding/cli.mjs":*)`), 'the seeded grounding rule is present');
     for (const entry of [...derived.allow, ...derived.excludedCommands]) {
       assert.ok(documented.includes(entry.replaceAll(kitRoot, SKILL_DIR_VAR)), `documented seeded byte-form: ${entry}`);
     }

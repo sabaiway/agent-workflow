@@ -14,18 +14,18 @@ describe('procedures CLI — grounding pre-step population (AD-038, all three di
     {
       name: 'exactly ONE plan in flight → the grounding invocation renders POPULATED with that path',
       plans: ['queue.md', 'my-feature.md', 'EXECUTE-my-feature.md'],
-      patterns: [/Grounding pre-step \(agy is dispatched/, /node "[^"]*grounding\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/, /agy-review code --facts @/],
+      patterns: [/Grounding pre-step \(agy is dispatched/, /node "[^"]*grounding\/cli\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/, /agy-review code --facts @/],
       excluded: /plan discovery:/,
     },
     {
       name: 'ZERO plans in flight → the explicit --plan <path> placeholder + a one-line discovery caveat',
       plans: [],
-      patterns: [/grounding\.mjs" --constraints --autonomy --rules --plan <path> --out/, /plan discovery: no plan in flight/, /drop --plan for constraints\+autonomy facts/],
+      patterns: [/grounding\/cli\.mjs" --constraints --autonomy --rules --plan <path> --out/, /plan discovery: no plan in flight/, /drop --plan for constraints\+autonomy facts/],
     },
     {
       name: 'SEVERAL plans in flight → the placeholder + the pick-one caveat naming them',
       plans: ['feature-a.md', 'feature-b.md'],
-      patterns: [/grounding\.mjs" --constraints --autonomy --rules --plan <path> --out/, /plan discovery: 2 plans in flight .*feature-a\.md, feature-b\.md/],
+      patterns: [/grounding\/cli\.mjs" --constraints --autonomy --rules --plan <path> --out/, /plan discovery: 2 plans in flight .*feature-a\.md, feature-b\.md/],
     },
   ];
   for (const { name, plans, patterns, excluded } of discoveryCases) {
@@ -55,10 +55,10 @@ describe('procedures CLI — grounding pre-step population (AD-038, all three di
     project.writeConfig(JSON.stringify({ [AUTHORING]: { review: 'council' } }));
     project.addPlan('my-feature.md');
     const render = await run([AUTHORING], { ...inputs, codex: READY, agy: READY });
-    assert.match(render.stdout, /grounding\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/, 'a known plan path never renders a placeholder');
+    assert.match(render.stdout, /grounding\/cli\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/, 'a known plan path never renders a placeholder');
     const emptyProject = buildProject(testContext);
     const zeroPlans = await run([AUTHORING, ...councilOverride], { workingDirectory: emptyProject.workingDirectory, codex: READY, agy: READY });
-    assert.match(zeroPlans.stdout, /grounding\.mjs" --constraints --autonomy --rules --plan <path> --out/, 'zero plans → the placeholder stays');
+    assert.match(zeroPlans.stdout, /grounding\/cli\.mjs" --constraints --autonomy --rules --plan <path> --out/, 'zero plans → the placeholder stays');
     const jsonRender = JSON.parse((await run([AUTHORING, JSON_FLAG], { ...inputs, codex: READY, agy: READY })).stdout);
     assert.ok(Array.isArray(jsonRender.groundingPreStep) && jsonRender.groundingPreStep.length > 0);
     assert.ok(jsonRender.groundingPreStep.some((line) => /--plan docs\/plans\/my-feature\.md/.test(line)), 'the populated path rides in --json too');

@@ -29,7 +29,7 @@ const SWEPT_MODULES = Object.freeze([
   'agent-workflow-kit/tools/flow-writer.mjs',
   'agent-workflow-kit/tools/gate-hook.mjs',
   'agent-workflow-kit/tools/gates-init.mjs',
-  'agent-workflow-kit/tools/grounding.mjs',
+  'agent-workflow-kit/tools/grounding/cli.mjs',
   'agent-workflow-kit/tools/hide-footprint.mjs',
   'agent-workflow-kit/tools/inject-methodology.mjs',
   'agent-workflow-kit/tools/manifest/validate.mjs',

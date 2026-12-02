@@ -73,9 +73,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `probe.test.mjs`'s cell "states the settings stop ahead of a lost suppressions file" asserts one skip without its
   cause; `adopt.test.mjs`'s cell "names the guarantee, the guard, both limits, …" matches `/armed/i`, which "not
   armed" also matches, and no S10 cell arms the guard; `state.test.mjs` S6 mutates a layer's extensions, never its
-  tsconfig scope; `agent-workflow-kit/tools/grounding.test.mjs`'s cell "a rule that cannot fit the byte budget stops
-  by file name instead of trimming" runs `--rules` alone, not joined with the plan; no cell reaches the refresh's
-  failed restore of the record. Direction: one cell per clause, each red on a mutant that drops it. Residual: not live; the code meets each clause today (read in the S4 diff review).
+  tsconfig scope; no cell reaches the refresh's failed restore of the record. Direction: one cell per clause, each
+  red on a mutant that drops it. Residual: not live; the code meets each clause today (read in the S4 diff review).
 - **KIT-LINT-PRUNE-STOPS-BEYOND-ITS-SCENARIO** — invariant: every outcome a mode answers is named by its contract.
   Origin: `applyPrune` in `agent-workflow-kit/tools/kit-lint-adopt/refresh.mjs` also answers `stopped` on the
   prune's place, the layout and the lint files' deployment, while S15 of spec kit-lint-adopt names only the gate's red,
@@ -650,13 +649,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   target. Residual exposure, not live: raised by the lens at round 2 of the S2 spec review (2026-11-10) by reading;
   it needs the plans directory or its parent to be a link whose target is gone.
 
-- **KIT-TOOLS-TIER-KEEPS-A-MOVED-TOOL-RULE** — invariant: when a kit tool's path moves, a project's seeded kit-tools
-  tier holds the new path's allow rule and no rule the kit derived for the old path. Origin: story S1 of
+- **KIT-TOOLS-TIER-KEEPS-A-MOVED-TOOL-RULE** — invariant: when a kit tool's path moves, a project's seeded tier
+  holds the new path's allow rule and no rule the kit derived for the old path. Origin: story S1 of
   NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE moves the procedures command to `tools/procedures/cli.mjs`
-  (`agent-workflow-kit/tools/velocity-profile.mjs:153`) with no retire step: the old rule fails safe and prompts
+  (`agent-workflow-kit/tools/velocity-profile.mjs:153`), and its S2 the bridge tier's facts assembler from
+  `tools/grounding.mjs` to `tools/grounding/cli.mjs`, with no retire step: the old rule fails safe and prompts
   (`:138-142`), a velocity run lists it among the pre-existing entries to remove by hand (`:724-730`), and the
-  upgrade's `kit-tools-tier` item offers the new rule where both locations are seedable (`:826-828`,
-  `agent-workflow-kit/tools/recommendations.mjs:525-532`). Narrow fix: the epic's story before S4 retires the entries
+  upgrade's `kit-tools-tier` item, or its `bridge-tier` item for the assembler, offers the new rule where its
+  locations are seedable (`:826-828`, `agent-workflow-kit/tools/recommendations.mjs:525-567`). Narrow fix: the epic's story before S4 retires the entries
   the kit derived for its moved tool paths, proving ownership and reporting an ambiguous entry without removing it.
   Proof: a velocity cell over a tier seeded under the old path. Residual exposure, not live: one extra prompt per
   moved tool until the user removes the old entry; decided at the plan's yes (2026-12-01).
@@ -2018,6 +2018,39 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `agent-workflow-kit/tools/source-size-check.mjs --check` and the gates, so the plan check's exit 2 stands beside a
   refusal that holds anyway. Raised by the lens in the diff review of S1 of A-PLAN-CARRIES-NO-LINE-COUNTS, round 1
   (2026-11-23).
+
+- **CONTAINMENT-TEST-HAS-MANY-DEFINITIONS** — invariant: whether a path lies within a directory is judged by one
+  helper. Origin: helpers of one test, segment by segment or by prefix, among them in `agent-workflow-kit/tools/`: `flow-writer.mjs:91`,
+  `plan-shape-facts.mjs:30`, `jev-facts.mjs:94`, `task-brief.mjs:155`, `robustness-brief.mjs:19`,
+  `worktrees.mjs:399`, `core-evidence-red-proof.mjs:55` and `lcov.mjs:81`, `feedback-record-cli.mjs:82`,
+  `spec-check.mjs:38`, `review-rounds-cli.mjs:29`, `declared-paths.mjs:29`, `path-inventory.mjs:180` and
+  `repo-search.mjs:260`, beside `archive-decisions.mjs:789` and
+  `lint-plugin/import-through-index.mjs:7` of the memory package; S2 of
+  NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE adds `grounding/location/containment.mjs`, whose judgement is by
+  path segments. Narrow fix: the kit's readers take one shared helper, each in the story that cleans its file, the three that
+  exclude the root itself (`core-evidence-red-proof.mjs:55`, `jev-facts.mjs:94`, `worktrees.mjs:399`) keeping that; the
+  memory package's scripts keep theirs while they ship alone. Proof: one table of the shared helper, red on a prefix
+  comparison. Residual exposure, not live: each helper answers its callers' cases today; decided at the plan's yes
+  (2026-12-02).
+
+- **GROUNDING-PLAN-AND-CONSTRAINTS-READ-ANY-NODE-KIND** — invariant: every file the facts assembler reads is read
+  through a descriptor proven to be a regular file. Origin:
+  `agent-workflow-kit/tools/grounding/facts/sources.mjs` reads `--plan` and `AGENTS.md` with `readFileSync`, as the
+  replaced file did, so a FIFO at either path blocks the run; the `--extra` and `--rules` reads use the no-follow
+  reader. Narrow fix: both reads take the no-follow reader, the contract naming that a link and bytes that are no
+  UTF-8 then stop the run. Proof: a FIFO cell and an invalid-bytes cell of `sources.test.mjs`. Residual exposure, not
+  live: both paths are the project's own files, named by the orchestrator; decided at the plan's yes (2026-12-02).
+
+- **GROUNDING-TEMP-WRITE-TRUSTS-THE-PATH-AFTER-THE-GUARD** — invariant: the file a `temp` destination's write truncates
+  is the one the guard judged. Origin: `agent-workflow-kit/tools/grounding/destination/output.mjs` opens the judged path
+  by name, following no link at its leaf. Four states stay: between the guard and the write another process may put a
+  FIFO or a device in the leaf's place (a write to a FIFO blocks), or swap a parent directory for a link (the write lands
+  elsewhere); a regular leaf under a temporary root with a second hard link is rewritten through it; and a git dir kept
+  under another name is judged in its own letter case, so another spelling of it on a case-insensitive file system passes.
+  Narrow fix, the leaf states only: a descriptor-checked write (open, judge the kind and the link count, then truncate),
+  moving the write seam's contract; a parent swap has no descriptor-relative open in Node. Proof: a FIFO cell and a
+  hard-link cell of `output.test.mjs`. Residual exposure, not live: each needs another process of the same user acting
+  on the scratch directory mid-run, or a hard link or a second spelling the user made.
 
 ## Closed
 

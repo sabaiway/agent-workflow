@@ -1394,7 +1394,7 @@ describe('spec:init-project/S26 — the velocity variants admit exactly the appl
 describe('spec:velocity-profile/S8 used bridge scope, additions only and state-dir refusals', () => {
   const codexHosts = () => getBridgeHosts('codex-cli-bridge');
   const agyHost = () => getBridgeHosts('antigravity-cli-bridge').find((host) => !codexHosts().includes(host));
-  const grounding = `Bash(node "${join(TOOLS, 'grounding.mjs')}":*)`;
+  const grounding = `Bash(node "${join(TOOLS, 'grounding/cli.mjs')}":*)`;
   const setReviews = (f, review = 'reviewed') => put(join(f.root, 'docs/ai/orchestration.json'),
     JSON.stringify(Object.fromEntries(Object.entries(ACTIVITIES)
       .filter(([, activity]) => Object.values(activity.slots).includes('review'))
@@ -1432,7 +1432,7 @@ describe('spec:velocity-profile/S8 used bridge scope, additions only and state-d
     ['unused agy allow', 'permissions.allow', 'Bash(agy-review code:*)'],
     ['bare codex-review exclusion', 'sandbox.excludedCommands', 'codex-review'],
     ['outside derived dirs', 'sandbox.filesystem.allowWrite', '/scratch'],
-    ['foreign grounding with agy used', 'permissions.allow', 'Bash(node "/other-kit/tools/grounding.mjs":*)', 'added', 'council'],
+    ['foreign grounding with agy used', 'permissions.allow', 'Bash(node "/other-kit/tools/grounding/cli.mjs":*)', 'added', 'council'],
     ['installed grounding with agy unused', 'permissions.allow', grounding],
     ['removed codex allow', 'permissions.allow', 'Bash(codex-review code:*)', 'removed'],
     ['removed codex exclusion', 'sandbox.excludedCommands', 'codex-review *', 'removed'],

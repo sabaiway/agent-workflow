@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeEngine, tempDir } from '../inject-methodology.test/engine-harness.test.mjs';
+import { AUTHOR_VEHICLE_REL, EXECUTOR_VEHICLE_REL, REVIEW_LENS_VEHICLE_REL } from '../cheap-agents-read.mjs';
 import { READY, NEEDS_SKILL } from '../detect-backends.mjs';
 import { PROCEDURES_FRAGMENT_REL, ENGINE_ENV } from '../engine-source.mjs';
 import { CONFIG_REL } from '../orchestration-config.mjs';
@@ -13,6 +14,10 @@ import { readRegistration, mergeMcpJson, mergeSettings, formatJson, MCP_JSON_REL
 import { REVIEW_CMD_ALIASES } from '../carriers.mjs';
 import { loadRegistry } from '../bridge-settings-read.mjs';
 import { flowStates } from './session/index.mjs';
+import { listModuleSources } from '../../../scripts/testing/module-sources.mjs';
+import { replacePathsWithTokens } from '../../../scripts/testing/path-tokens.mjs';
+
+export { listModuleSources };
 
 export const kitRoot = join(import.meta.dirname, '../..');
 export const repositoryEngine = join(kitRoot, '../agent-workflow-engine');
@@ -25,12 +30,12 @@ export const REVIEW_SLOT = 'review';
 export const EXECUTE_SLOT = 'execute';
 export const CONTRACT_HEADER = '— driving contract';
 export const LINE_SEPARATOR = '\u2028';
-const EXECUTOR_PATH = '.claude/agents/executor.md';
-const AUTHOR_PATH = '.claude/agents/author.md';
-const LENS_PATH = '.claude/agents/review-lens.md';
 export const MISSING = 'missing';
 export const PLACED = 'placed';
 const UNUSABLE = 'unusable';
+const UNUSABLE_REASON = 'a symlink';
+const STRING_KIND = 'string';
+const NAME_SEPARATOR = ', ';
 const PROJECT_PREFIX = 'procedures-project-';
 const DOCUMENTS_DIRECTORY = 'docs/ai';
 const PLAN_TEXT = '# plan\n';
@@ -74,20 +79,20 @@ const PRESENT = 'present';
 const ABSENT = 'absent';
 const INITIAL_ADOPTION = 'initial adoption';
 
-export const lensPlaced = Object.freeze({ state: PLACED, model: 'opus', effort: 'xhigh', rel: LENS_PATH });
-export const lensMissing = Object.freeze({ state: MISSING, reason: null, rel: LENS_PATH });
-export const executorPlaced = Object.freeze({ state: PLACED, model: 'haiku', effort: 'low', rel: EXECUTOR_PATH });
-export const executorMissing = Object.freeze({ state: MISSING, reason: null, rel: EXECUTOR_PATH });
+export const lensPlaced = Object.freeze({ state: PLACED, model: 'opus', effort: 'xhigh', rel: REVIEW_LENS_VEHICLE_REL });
+export const lensMissing = Object.freeze({ state: MISSING, reason: null, rel: REVIEW_LENS_VEHICLE_REL });
+export const executorPlaced = Object.freeze({ state: PLACED, model: 'haiku', effort: 'low', rel: EXECUTOR_VEHICLE_REL });
+export const executorMissing = Object.freeze({ state: MISSING, reason: null, rel: EXECUTOR_VEHICLE_REL });
 
 export const detect = (codex = READY, antigravity = READY) => () => [
   { name: codexBridge, readiness: codex },
   { name: antigravityBridge, readiness: antigravity },
 ];
 export const surveyExecutor = (state = MISSING) => () => ({
-  state, reason: state === UNUSABLE ? 'a symlink' : null, rel: EXECUTOR_PATH,
+  state, reason: state === UNUSABLE ? UNUSABLE_REASON : null, rel: EXECUTOR_VEHICLE_REL,
 });
 export const surveyAuthor = (state = MISSING) => () => ({
-  state, reason: [PLACED, MISSING].includes(state) ? null : `author template is ${state}`, rel: AUTHOR_PATH,
+  state, reason: [PLACED, MISSING].includes(state) ? null : `author template is ${state}`, rel: AUTHOR_VEHICLE_REL,
 });
 export const surveyLens = ({ lens = lensMissing, other = executorMissing } = {}) =>
   (specification) => specification.stem === REVIEW_LENS ? lens : other;
@@ -98,7 +103,7 @@ export const makeFixedEngine = (canon, testContext) => {
   return engine;
 };
 
-const writeDocument = (path, content) => writeFileSync(path, typeof content === 'string' ? content : JSON.stringify(content));
+const writeDocument = (path, content) => writeFileSync(path, typeof content === STRING_KIND ? content : JSON.stringify(content));
 
 export const buildProject = (testContext) => {
   const workingDirectory = tempDir(PROJECT_PREFIX);
@@ -147,7 +152,7 @@ export const readBlock = async (commandArguments, { block, ...inputs }) =>
 export const composeExpectedCaveats = (plans, action) => {
   if (!action || plans.length === 1) return [];
   if (plans.length === 0) return [`${DISCOVERY_PREFIX} no plan in flight under ${PLANS_REL} — ${action}`];
-  return [`${DISCOVERY_PREFIX} ${plans.length} plans in flight under ${PLANS_REL} (${[...plans].sort().map(escapeForDisplay).join(', ')}) — populate ${PLAN_FLAG} with the one under review.`];
+  return [`${DISCOVERY_PREFIX} ${plans.length} plans in flight under ${PLANS_REL} (${[...plans].sort().map(escapeForDisplay).join(NAME_SEPARATOR)}) — populate ${PLAN_FLAG} with the one under review.`];
 };
 
 export const authoredPractice = Object.freeze({
@@ -193,19 +198,11 @@ export const buildParityProject = (descriptor, testContext) => {
   return { inputs };
 };
 
-export const tokenize = (text, { workingDirectory, engine }) => [
+export const tokenize = (text, { workingDirectory, engine }) => replacePathsWithTokens(text, [
   [engine, ENGINE_TOKEN],
   [workingDirectory, PROJECT_TOKEN],
   [kitRoot, KIT_TOKEN],
-].reduce((render, [path, token]) => [realpathSync(path), path].reduce(
-  (current, spelling) => current.replaceAll(spelling, token), render,
-), text);
-
-const MODULE_EXTENSION = '.mjs';
-const TEST_EXTENSION = '.test.mjs';
-export const listModuleSources = (directory) => readdirSync(directory, { recursive: true, withFileTypes: true })
-  .filter((entry) => entry.isFile() && entry.name.endsWith(MODULE_EXTENSION) && !entry.name.endsWith(TEST_EXTENSION))
-  .map((entry) => join(entry.parentPath, entry.name));
+]);
 
 const readSeamNames = ['detectBackends', 'surveyExecutorVehicle', 'surveyAuthorVehicle', 'surveyLens', 'readFile', 'lstat', 'probeFlowStore', 'readRegistration', 'readPlanEntries', 'loadBridgeSettingsRegistry'];
 export const buildThrowingReadSeams = () => {

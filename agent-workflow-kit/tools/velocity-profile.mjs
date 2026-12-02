@@ -206,7 +206,7 @@ const RUN_GATES_CWD_FLAG = '--cwd';
 
 const WRAPPER_PLACED = 'present';
 
-// The quoted-grounding token: "<seedable-abs-path>/tools/grounding.mjs" — quotes stripped, the
+// The quoted-grounding token: "<seedable-abs-path>/tools/grounding/cli.mjs" — quotes stripped, the
 // inner path must itself be seedable and end on the grounding tail. No other node tool may ride
 // this class (a NEGATIVE screen pin).
 const isQuotedGroundingToken = (token) => {
@@ -669,7 +669,7 @@ const formatKitTier = (result) =>
 // resolution states the exfiltration surface, never pretends it away.
 export const KIT_BRIDGE_TIER_NOTICE =
   'bridge-wrappers tier: each entry derives for a used bridge from the effective project recipes and host readiness. Review allows cover only CODE mode (`codex-review code`, `agy-review code`) plus the grounding pre-step rule in its rendered quoted byte-form; the plan/diff modes keep their prompt because their file arguments can point outside the repo. An execute slot delegating to codex adds codex-exec * to sandbox.excludedCommands and keeps its prompt, with no execution allow rule; agy-run is not seeded. ' +
-  'POSTURE (what this consent covers): an auto-allowed review wrapper runs UNATTENDED — it reads any repo file it is pointed at and sends the assembled payload to its subscription backend. Prefix rules cannot inspect arguments, so readable file arguments (agy\'s --facts/--decided) ride the same consent; tier entries get NO PreToolUse-hook coverage. The grounding entry\'s writer surface is bounded by grounding.mjs\'s OWN scratch-destination guard (a tracked or in-repo-not-ignored --out is refused by the tool). ' +
+  'POSTURE (what this consent covers): an auto-allowed review wrapper runs UNATTENDED — it reads any repo file it is pointed at and sends the assembled payload to its subscription backend. Prefix rules cannot inspect arguments, so readable file arguments (agy\'s --facts/--decided) ride the same consent; tier entries get NO PreToolUse-hook coverage. The grounding entry\'s writer surface is bounded by grounding/cli.mjs\'s OWN scratch-destination guard (a tracked or in-repo-not-ignored --out is refused by the tool). ' +
   `The tier writes the PROJECT settings.json: ${HOST_HONORS_QUALIFIER}, an excluded wrapper runs outside the sandbox (<wrapper> * in sandbox.excludedCommands), every sandboxed command of the project can reach the declared hosts (sandbox.network.allowedDomains), and every sandboxed command can write the declared state dirs (sandbox.filesystem.allowWrite). These surfaces are part of the bridge-wrappers consent. Whether a host honors them is not knowable from here; an exclusion only in settings.local.json was live-observed not to route. ` +
   'INVOCATION SHAPE: a prefix rule matches only a PLAIN invocation starting with the wrapper name — an env-var prefix or a compound chain never matches (redirects are fine).';
 
@@ -767,7 +767,7 @@ export const screenAllowlistEntry = (pattern) => {
     // Kit-tool wildcard class: `node <abs kit tool>` + args wildcard. run-gates is deliberately NOT
     // here (Decision 3: only its exact root-pinned form below — a wildcard would cover `--cwd <any>`).
     // The quoted-grounding form is the bridge tier's ONE quoted acceptance (never a general quote
-    // allowance): `node "<abs>/tools/grounding.mjs"` exactly.
+    // allowance): `node "<abs>/tools/grounding/cli.mjs"` exactly.
     if (tokens[0] === KIT_TOOL_INVOKER) {
       return tokens.length === 2 && (isKitToolPathToken(tokens[1], KIT_WILDCARD_TOOLS) || isQuotedGroundingToken(tokens[1]));
     }

@@ -24,7 +24,7 @@ export const BRIDGE_REVIEW_WRAPPERS = Object.freeze(['codex-review', 'agy-review
 export const BRIDGE_REVIEW_MODE = 'code';
 // The grounding pre-step (agy's facts assembler), seeded in the EXACT quoted byte-form the
 // procedures advisor renders, so seeded and rendered stay byte-equal.
-export const KIT_GROUNDING_TOOL = 'tools/grounding.mjs';
+export const KIT_GROUNDING_TOOL = 'tools/grounding/cli.mjs';
 const KIT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GROUNDING_WRAPPER = 'agy-review';
 // An exclusion is Bash rule syntax: a bare name matches only the argument-free command, so the

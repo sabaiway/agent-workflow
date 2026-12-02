@@ -12,6 +12,7 @@ const differences = Object.freeze({
   listing: { name: 'plan listing failure', suite: 'main.test.mjs' },
   inherited: { name: 'inherited activity or slot name', suite: 'arguments.test.mjs' },
   command: { name: 'command path', suite: 'help.test.mjs' },
+  assembler: { name: 'facts assembler path and name', suite: 'review/grounding-step.test.mjs', before: 'grounding.mjs', after: 'grounding/cli.mjs' },
 });
 const overridePrefix = `${OVERRIDE}=`;
 const COMMAND_TOKEN = 'node <command> ';
@@ -44,9 +45,9 @@ const assertOwnNames = (argumentsList) => {
 
 const assertParity = async (entry, inputs) => {
   const actual = await run(entry.arguments, inputs);
-  const expected = entry.arguments.includes(HELP_FLAG)
-    ? entry.answer.stdout.replace(COMMAND_TOKEN, newCommand)
-    : entry.answer.stdout;
+  const { before: oldAssembler, after: newAssembler } = differences.assembler;
+  const captured = entry.answer.stdout.replaceAll(oldAssembler, newAssembler);
+  const expected = entry.arguments.includes(HELP_FLAG) ? captured.replace(COMMAND_TOKEN, newCommand) : captured;
   assert.equal(actual.code, entry.answer.code, entry.id);
   assert.equal(tokenize(actual.stdout, inputs), expected, entry.id);
   assert.equal(tokenize(actual.stderr, inputs), entry.answer.stderr, entry.id);

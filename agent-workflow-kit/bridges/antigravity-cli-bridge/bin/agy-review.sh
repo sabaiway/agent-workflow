@@ -1895,8 +1895,8 @@ if [[ -z "$FACTS_CONTENT" && -z "$resume_mode" ]]; then
     # The recovery hint resolves the kit's grounding tool from THIS wrapper's location (monorepo
     # canon / deployed skills sibling / kit-bundled mirror) — a repo-relative path would not exist
     # for a globally installed kit. Quoted: an install path may carry spaces.
-    grounding_tool="node <agent-workflow-kit>/tools/grounding.mjs"
-    for _g in "$HERE/../../agent-workflow-kit/tools/grounding.mjs" "$HERE/../../../tools/grounding.mjs"; do
+    grounding_tool="node <agent-workflow-kit>/tools/grounding/cli.mjs"
+    for _g in "$HERE/../../agent-workflow-kit/tools/grounding/cli.mjs" "$HERE/../../../tools/grounding/cli.mjs"; do
       if [[ -f "$_g" ]]; then grounding_tool="node \"$_g\""; break; fi
     done
     echo "error: 'agy-review code' requires grounded facts and refuses BEFORE spending a run — an" >&2

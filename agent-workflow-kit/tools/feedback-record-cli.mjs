@@ -3,12 +3,13 @@
 // docs/ai/specs/kit/feedback-triage.md.
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fail, GATES } from '../references/scripts/shared/index.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { readFileBytesNoFollowCapped } from './fs-read-nofollow.mjs';
 import { GIT_MAX_BUFFER, resolveGitLocation, stripGitLocationEnv, withGitPath } from './git-env.mjs';
-import { assertScratchDestination, DEFAULT_MAX_PROMPT_BYTES, trimToBudget } from './grounding.mjs';
+import { assertScratchDestination, DEFAULT_MAX_PROMPT_BYTES, trimToBudget } from './grounding/index.mjs';
 import { judgeAnchors, parseRecord, ratchetLine, REFUSALS, renderExcerpts, renderRows } from './feedback-record.mjs';
 
 const RECORD_MAX_BYTES = 1024 * 1024;
@@ -229,9 +230,9 @@ const readRatchet = (cwd, rows) => {
   return gate ? ratchetLine(gate.cmd, rows) : `ratchet: gate carrying ${QUEUE_GATE_TOKEN} is absent`;
 };
 
-const writeExcerpts = ({ options, cwd, recordBytes, anchors, error }) => {
+const writeExcerpts = ({ options, cwd, env, recordBytes, anchors, error }) => {
   const destination = (() => {
-    try { return { value: assertScratchDestination(options.excerpts, cwd), error: null }; }
+    try { return { value: assertScratchDestination(options.excerpts, { workingDirectory: cwd, environment: env, temporaryDirectory: tmpdir() }), error: null }; }
     catch (err) { return { value: null, error: err }; }
   })();
   if (destination.error) {
@@ -291,7 +292,7 @@ export const main = (argv, deps = {}) => {
     log(readRatchet(git.top, rows));
   }
   if (options.value.excerpts !== null) {
-    return writeExcerpts({ options: options.value, cwd, recordBytes: loaded.value.bytes.length, anchors, error });
+    return writeExcerpts({ options: options.value, cwd, env, recordBytes: loaded.value.bytes.length, anchors, error });
   }
   return 0;
 };
