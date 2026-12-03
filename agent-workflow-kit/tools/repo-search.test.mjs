@@ -556,8 +556,8 @@ describe('repo-search — only regular files are read', () => {
 });
 
 // --paths-file is the TARGET half of the same idea --pattern-file already carries for the pattern:
-// a path that cannot survive in a command string (a backtick, `$(`, `>`) reaches the tool by file, so
-// the residual guard has nothing to scan. Without it a search may name a pattern it cannot spell but
+// a path that cannot survive in a command string (a backtick, `$(`, `>`) reaches the tool by file.
+// Without it a search may name a pattern it cannot spell but
 // not a PATH it cannot spell, and the promptless lane covers only half the arguments.
 describe('repo-search — --paths-file carries targets the command string cannot', () => {
   // spec:repo-search/S7

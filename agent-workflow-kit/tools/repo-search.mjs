@@ -2,10 +2,8 @@
 // repo-search.mjs — the promptless repository search lane (LITERAL search, read-only).
 //
 // WHY THIS EXISTS. A search whose pattern carries a shell-significant byte (`>`, `` ` ``, `$(`)
-// has no spelling in a command line that is sure not to prompt: a shell form carrying it may, and on this tool's
-// own invocation the gate hook ASKS, scanning the raw command string AND a quote-stripped copy, so no
-// quoting protects the byte. That is not a bug to fix in the hook — AD-079 closed that direction. This tool
-// routes around it instead, in two lanes:
+// has no spelling in a command line that is sure not to prompt: a shell form carrying it may. This
+// tool routes around that, in three lanes:
 //
 //   lane 1  --pattern <literal>        for a pattern with no shell-significant byte
 //   lane 2  --pattern-file <path>      the pattern's bytes NEVER enter the command string
@@ -14,11 +12,6 @@
 // Lane 3 exists because lanes 1-2 answered only half the arguments: a search could name a pattern it
 // could not spell in a shell, but not a PATH it could not spell, and this kit ships shell-byte
 // fixtures as a genre. Both lane files are excluded from the search itself, by REAL path.
-//
-// The hook covers this tool's invocation: choosing lane 1 for a byte-carrying pattern raises an ASK
-// whose reason names lane 2. Stated exactly: that ask goes to the HUMAN, and the reason is context for
-// their decision — it is not delivered to the caller that composed the command. So the ask costs one
-// human decision and never costs silence, but it is not by itself a correction mechanism.
 //
 // CONTRACT
 //   LITERAL only — no regex dialect, and none is planned for this slice: a bounded walk cannot
@@ -512,8 +505,7 @@ directory and fails for anything else. Awkward-but-unambiguous names — edge wh
 control bytes — are supported, and --paths-file is the lane for the ones a command string cannot
 carry.
 
-Two out-of-band lanes, one per argument half — their bytes never enter the command string, so the
-residual guard has nothing to scan:
+Two out-of-band lanes, one per argument half — their bytes never enter the command string:
   --pattern-file <path>   a PATTERN carrying shell-significant bytes (\`>\`, \`$(\`, a backtick)
   --paths-file <path>     TARGET paths carrying the same, one per line
 

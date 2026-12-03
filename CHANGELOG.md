@@ -7,6 +7,17 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-03 — AD-250: the kit's gate hook asks on no command (kit 26.0.0 MAJOR; memory, engine and the bridges unchanged)
+
+S3 of PROMPTING-COMMAND-REACHES-THE-USER. **`agent-workflow-kit/references/hooks/gate-approve.mjs`** loses the residual
+guard on the two scanned kit tools whole (`SCANNED_TOOL_LANES`, the residual scanner and its classes, the hint,
+`DECISION_ASK`); its read lane keeps the one word `--output`, in `LANE_REFUSED_FRAGMENTS`. **`tools/velocity-profile.mjs`**
+drops `RUNTIME_RESIDUAL_FORMS` and the tier notice's exception, and **`scripts/sync-mirrors.mjs`** renders the hook's
+generated region without the forms. The hook, velocity, recommendations and upgrade modes, the shared command-shapes
+text, the search tool's header and help and the README follow; the reductions stand once, in the `core-seeds` note. Both
+mode budgets that count `recommendations.md` rise to 59392 bytes. Specs `kit/install/init-project` 42 (root, parts
+gate-hook-lists and hook-writers) and `kit/core-seeds` 2.
+
 ## 2026-12-03 — AD-249: the kit seeds no read-only core and its gate hook asks on none of it (kit 25.0.0 MAJOR, engine 7.2.0 MINOR, agy bridge 8.1.1 PATCH; memory and the codex and judge bridges unchanged)
 
 S1 of PROMPTING-COMMAND-REACHES-THE-USER. The new module **`agent-workflow-kit/tools/core-seeds/`** (index, plan, apply,

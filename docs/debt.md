@@ -3,6 +3,12 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **SPEC-STAGE-NAMES-NO-CONSULT-OR-EPIC-AS-ITS-NEXT** — invariant: a stage's next stages hold every stage its own rules lead to. Origin:
+  `agent-workflow-kit/tools/stage-render/stages.json:31`, `spec-and-plan.next`: a measurement that meets its stop in a spec session
+  leads to a design consult, then to an epic session, and neither is offered, so the slot was `pause`. Narrow fix: `design-consult` and
+  `epic` join that list, with the cell that pins it. Proof: the stage table's suite. Residual exposure, not live: a session
+  that stops there is started by the user naming the consult; decided in the consult of 2026-12-03 (S3 of PROMPTING-COMMAND-REACHES-THE-USER).
+
 - **ATOMIC-WRITE-FAILURE-LEAVES-AN-UNNAMED-TEMP-FILE** — invariant: a failed contained write names the temporary file it
   left, or leaves none. Origin: `agent-workflow-kit/tools/atomic-write.mjs` (`writeContainedFileAtomic`): the `wx` write of
   the temporary file stands outside the `try`, so a write that breaks off part way throws with the file left and unnamed,
@@ -282,7 +288,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **ROLLBACK-TEXTS-PROMISE-A-WHOLE-ROLLBACK** — invariant: a shipped rollback text names each file the rollback leaves.
   Origin: `agent-workflow-kit/references/modes/recommendations.md:42` ("an install it refuses removes the scripts this
   apply copied"), `agent-workflow-kit/references/modes/bootstrap.md:29` (exit 6 "leaves no script"), pinned by S37
-  (`agent-workflow-kit/test/recommendations-language-contract.test.mjs:64`), the git-hooks part's Shipped text bullet and
+  (`agent-workflow-kit/test/recommendations-language-contract.test.mjs:89`), the git-hooks part's Shipped text bullet and
   its sentences at `git-hooks.md:21` ("all or nothing") and `:45` ("leaves the tree as the advisor read it").
   Pre-existing since revision 17 (an unremovable file is left and named). Residual, NOT live: a rollback that fails
   partway is described as whole, and a left file can hide the enforcement re-offer.
@@ -692,13 +698,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE moves the procedures command to `tools/procedures/cli.mjs`
   (`agent-workflow-kit/tools/velocity-profile.mjs:153`), and its S2 the bridge tier's facts assembler from
   `tools/grounding.mjs` to `tools/grounding/cli.mjs`, with no retire step: the old rule fails safe and prompts
-  (`:138-142`), a velocity run lists it among the pre-existing entries to remove by hand (`:724-730`), and the
+  (`:138-142`), a velocity run lists it among the pre-existing entries to remove by hand (`:691-697`), and the
   upgrade's `kit-tools-tier` item, or its `bridge-tier` item for the assembler, offers the new rule where its
-  locations are seedable (`:826-828`, `agent-workflow-kit/tools/recommendations.mjs:525-567`). Narrow fix: S2 of PROMPTING-COMMAND-REACHES-THE-USER retires the entries
-  the kit derived for its moved tool paths, proving ownership and reporting an ambiguous entry without removing it.
-  Proof: a velocity cell over a tier seeded under the old path. Residual exposure, not live: one extra prompt per
-  moved tool, the profile writer's included, accepted until that retirement, which may follow the first release that
-  carries the moved commands; decided at the plan's yes (2026-12-01), re-pointed to S2 on 2026-12-03.
+  locations are seedable (`:793-795`, `agent-workflow-kit/tools/recommendations.mjs:525-567`). Narrow fix: S2 of PROMPTING-COMMAND-REACHES-THE-USER lists
+  under its one yes, and removes on it, every entry of the project file byte-equal to a shape the kit derives, over a path below the
+  running kit's root whose file is proven absent, with no claim of who wrote it; any other outcome leaves the entry (A3 of its decisions).
+  Proof: a velocity cell over a tier seeded under the old path. Residual exposure, not live: dead lines in settings; the
+  extra prompt of a moved tool ends when the new rule is applied, and the retirement removes no prompt; decided at the
+  plan's yes (2026-12-01), re-pointed to S2 and corrected on 2026-12-03.
 
 - **KIT-TIER-TOOL-PATHS-HAVE-TWO-DEFINITIONS** — invariant: each kit tool path the read-only tier seeds is defined
   once. Origin: `agent-workflow-kit/tools/procedures/tool-paths.mjs:6-16` holds the procedures render's tool paths and
@@ -842,16 +849,16 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **GATE-HOOK-RESTATES-THE-DECLARATION-SCHEMA** — invariant: every constant the bundled gate hook shares with a kit
   module is a generated, drift-checked copy of that module's export, never a hand copy. Origin:
-  `agent-workflow-kit/references/hooks/gate-approve.mjs:145-152` restates the gate id rule, `GATE_KEYS` and
+  `agent-workflow-kit/references/hooks/gate-approve.mjs:102-108` restates the gate id rule, `GATE_KEYS` and
   `LCOV_PRODUCER_KEY` from `agent-workflow-kit/tools/gates-declaration.mjs:25-33`, and
-  `agent-workflow-kit/references/hooks/gate-approve.mjs:143` restates `BASH_ALLOW_PATTERN` from
-  `agent-workflow-kit/tools/velocity-profile.mjs:279`, by hand (the stated limit of the part gate-hook-lists, JEV S16). Since S1 of PROMPTING-COMMAND-REACHES-THE-USER the
+  `agent-workflow-kit/references/hooks/gate-approve.mjs:100` restates `BASH_ALLOW_PATTERN` from
+  `agent-workflow-kit/tools/velocity-profile.mjs:246`, by hand (the stated limit of the part gate-hook-lists, JEV S16). Since S1 of PROMPTING-COMMAND-REACHES-THE-USER the
   read-lane list is the generated `READ_LANE_CORE`, and these restatements are what is left.
   Narrow fix: a second generated region rendered by the `gate-hook-lists` family of `scripts/sync-mirrors.mjs` from
   `gates-declaration.mjs` and `velocity-profile.mjs`, each constant first exported by its source. Proof: a sync-mirrors
   cell where a changed source value makes `--check` name the hook at exit 1, and the hook's suite green on the region.
   Residual exposure, not live: today each restated value equals its source, and the hook suite's `lcovProducer` cells
-  (`agent-workflow-kit/test/gate-approve-hook.test.mjs:229-262`) hold the hook and the runner to one verdict.
+  (`agent-workflow-kit/test/gate-approve-hook.test.mjs:227-265`) hold the hook and the runner to one verdict.
 
 - **RELEASE-POLL-DIES-ON-ONE-GH-ERROR** — invariant: a transport failure of one `gh api` call while a dispatched run is
   polled is retried on the next tick within the poll timeout; it never ends the stage. Origin:
@@ -977,19 +984,19 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   over an unreadable bundle root with today's result. Raised by the S11 spec review (lens).
 - **BRIDGE-TIER-ADVISOR-ON-WRONG-TYPED-NETWORK-KEY-UNPINNED** — invariant: a wrong-typed project network key or an
   unreadable manifest makes the Recommendations bridge-tier item a stated skip, never an offer the apply refuses.
-  Origin: the shared velocity preflight takes no flag (`agent-workflow-kit/tools/velocity-profile.mjs:903`), so where
+  Origin: the shared velocity preflight takes no flag (`agent-workflow-kit/tools/velocity-profile.mjs:862`), so where
   the S11 network check lives decides the advisor's outcome (`recommendations.mjs:435-442,458-465`), and spec
   velocity-profile does not pin it. Narrow fix: one advisor cell over `allowedDomains: "<string>"` expecting the skip
   line. Raised by the S11 spec review (lens, round 2).
 - **BRIDGE-TIER-S1-ZERO-HOSTS-COUNT-UNPINNED** — invariant: with no bridge placed a `--bridge-tier` run prints no
   `allowedDomains` count line. Origin: `agent-workflow-kit/tools/velocity-profile.test.mjs:1114` asserts no match on
   `entries: [1-9]`, which an `entries: 0` line passes; the code gates the three lines on `hostsToAdd +
-  hostsAlreadyPresent` (`agent-workflow-kit/tools/velocity-profile.mjs:663`). Narrow fix:
+  hostsAlreadyPresent` (`agent-workflow-kit/tools/velocity-profile.mjs:651`). Narrow fix:
   `assert.equal(listedHosts(r.stdout), undefined)`. Residual: not live, the line is not printed today. Raised by the
   S11 diff review (lens).
 - **VELOCITY-PREFLIGHT-REFUSES-A-SETTINGS-AUTO-MODE** — invariant: a project whose settings run the harness in auto mode
   gets the apply ask rule like any other. Origin: the velocity preflight stops on any `permissions.defaultMode` outside
-  `SAFE_DEFAULT_MODES` in either project settings file (`agent-workflow-kit/tools/velocity-profile.mjs:853`,
+  `SAFE_DEFAULT_MODES` in either project settings file (`agent-workflow-kit/tools/velocity-profile.mjs:847`,
   `isUnsafeMode`), and the gate-hook preflight reads the same judgement through `resolveEffectiveMode`
   (`agent-workflow-kit/tools/gate-hook.mjs:289`), so admitting `auto` reaches beyond this writer. Narrow fix: none in
   story S7 of BRIDGES-WORK-UNDER-THE-SANDBOX (a non-goal of its plan); such a project's user takes the one plain step on
@@ -1512,7 +1519,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   resolves through. Origin: `init` re-judges only the forms `isRejudged` names (`worktrees-dir`, and from S11
   `footprint-global`: `agent-workflow-kit/tools/write-lanes.mjs:209`, `agent-workflow-kit/tools/init-project.mjs:277,290`);
   every other form applies the record taken at the preview, and `autonomy-render` writes or drops its credential
-  denials by the `claude` version on PATH (`agent-workflow-kit/tools/velocity-profile.mjs:1469-1475`), pre-existing.
+  denials by the `claude` version on PATH (`agent-workflow-kit/tools/velocity-profile.mjs:1452-1466`), pre-existing.
   Narrow fix (S10, S45 of init-project): the `rejudged` form property, the batch re-running a rejudged item's check
   just before its launch. Generalization: every form whose written value reads host state is rejudged, or its record
   carries that state. Residual: a `claude` upgrade between the preview and the y changes the credential block written.
@@ -1888,7 +1895,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   manifest and checks the SECOND bridge's facts file stays absent, but the refusal throws before the second bridge is
   planned, so a write-as-you-go regression would leave it absent too. Narrow fix: break the second bridge's manifest
   and remove the first bridge's facts file, so any write before the refusal turns the cell red. Residual exposure, NOT
-  live: `planAllMirrors` computes every plan before any apply (`scripts/sync-mirrors.mjs:285`, `:289`).
+  live: `planAllMirrors` computes every plan before any apply (`scripts/sync-mirrors.mjs:402`, `:404`).
 
 - **BRIDGE-TEXTS-KEEP-STATE-DIR-DEFAULTS** — invariant: a bridge's state dir is written once, in its service
   fragment. Origin: JEV S14 (codex bridge 6.0.0, antigravity bridge 8.0.0): every `~/.codex`, `$HOME/.codex` or
@@ -2058,7 +2065,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `plan-shape-facts.mjs:30`, `jev-facts.mjs:94`, `task-brief.mjs:155`, `robustness-brief.mjs:19`,
   `worktrees.mjs:399`, `core-evidence-red-proof.mjs:55` and `lcov.mjs:81`, `feedback-record-cli.mjs:82`,
   `spec-check.mjs:38`, `review-rounds-cli.mjs:29`, `declared-paths.mjs:29`, `path-inventory.mjs:180` and
-  `repo-search.mjs:260`, beside `archive-decisions.mjs:789` and
+  `repo-search.mjs:253`, beside `archive-decisions.mjs:789` and
   `lint-plugin/import-through-index.mjs:7` of the memory package; S2 of
   NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE adds `grounding/location/containment.mjs`, whose judgement is by
   path segments. Narrow fix: the kit's readers take one shared helper, each in the story that cleans its file, the three that
@@ -2098,7 +2105,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Residual exposure, live: every such call is one prompt. Raised by the S10 spec session of
   EVERY-PROJECT-IS-LAID-OUT-BY-MEANING.
   Closed for the read-only core in S1 of PROMPTING-COMMAND-REACHES-THE-USER (2026-12-03): the hook asks on no core
-  command; it still asks on the two scanned kit tools. Proof: `agent-workflow-kit/test/gate-approve-hook.test.mjs`.
+  command. Closed whole in S3 of the same epic (2026-12-03): it asks on no command, whatever path the command names.
+  Proof: the cells of the former asks in `agent-workflow-kit/test/gate-approve-hook.test.mjs`.
 
 - **HOOK-MD-CONSENT-STEPS-NOT-SCOPED-TO-AN-UNWIRED-HOOK** — invariant: a mode doc's consent steps apply only where a yes
   is asked. Origin: `agent-workflow-kit/references/modes/hook.md` consent steps 2 and 3 are not scoped to an unwired
@@ -2552,8 +2560,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   review (round 1).
 - **REPO-SEARCH-OVERSIZED-FILE-ENDS-THE-WALK** — invariant: a file over the per-file bound is skipped and the walk goes
   on. Origin: `readRegularFile` sets `state.incomplete` for a file over `maxBytes`
-  (`agent-workflow-kit/tools/repo-search.mjs:291-297`), and `walk` returns at once while `state.incomplete` is set
-  (`:381`), so one large file (`docs/ai/history/queue-purge-archive.txt`) turns a search of the whole tree into "no
+  (`agent-workflow-kit/tools/repo-search.mjs:284-290`), and `walk` returns at once while `state.incomplete` is set
+  (`:374`), so one large file (`docs/ai/history/queue-purge-archive.txt`) turns a search of the whole tree into "no
   matches" plus INCOMPLETE, exit 3. Narrow fix: the per-file skip records its own flag, reported as INCOMPLETE at the
   end, and only the result, walk and total budgets stop the walk; one cell with a large file before a matching one.
   Residual exposure, live: callers pass `--max-bytes 67108864`. Raised by the S10 plan session of

@@ -456,10 +456,8 @@ describe('router contract — command-shapes promptless bar (f)', () => {
     'OUTSIDE this contract', 'plain pipeline per call', 'host/config-dependent',
     'read-lane may auto-approve', 'slip past a prefix allow rule',
     // The search clause: the ordered lanes, the tool, the byte-carrying lane, and the honest
-    // residual. Pinned by token so the clause cannot be dropped or softened silently — the whole
-    // point is that a byte-carrying pattern has NO promptless shell spelling.
-    'Searching for TEXT', 'repo-search.mjs', '--pattern-file', 'Quoting is not a workaround',
-    'scanned kit tool', 'never enter the command string',
+    // residual. Pinned by token so the clause cannot be dropped or softened silently.
+    'Searching for TEXT', 'repo-search.mjs', '--pattern-file', 'never enter the command string',
     // A byte-carrying TARGET has the same problem as a byte-carrying pattern, and the canon taught
     // only the pattern half — which is the doc an agent reads when choosing its shell shape, so a
     // stale half here is the reason to improvise a compound.
@@ -483,9 +481,10 @@ describe('router contract — command-shapes promptless bar (f)', () => {
     assert.deepEqual(missingTokens(SHAPES_TEXT, SHAPES_TOKENS), []);
   });
 
-  it('the contract file names no seeded core and calls no shell form promptless by construction', () => {
+  it('the contract file names no seeded core and no scanned tool and calls no shell form promptless by construction', () => {
     const shapes = SHAPES_TEXT.toLowerCase().replace(/\s+/gu, ' ');
-    assert.deepEqual(['seeded-core', 'promptless by construction'].filter((words) => shapes.includes(words)), []);
+    assert.deepEqual(['seeded-core', 'promptless by construction', 'scanned kit tool', 'quoting is not a workaround']
+      .filter((words) => shapes.includes(words)), []);
   });
 
   it('the contract file promises NO guaranteed prompt (negative pin on the withdrawn claim)', () => {

@@ -34,7 +34,6 @@ import {
   writeVelocityProfile,
 } from './velocity-profile.mjs';
 import { kitToolPaths } from './procedures/index.mjs';
-import { SCANNED_TOOL_LANES } from '../references/hooks/gate-approve.mjs';
 import { buildRecommendations } from './recommendations.mjs';
 import { bundledSandboxRecipe, usedBridges } from './bridge-sandbox-recipe.mjs';
 import { stateDirsOf } from './bridge-state-dirs.mjs';
@@ -162,7 +161,7 @@ describe('UNIVERSAL_READONLY_ALLOWLIST', () => {
     // AD-040) are deliberately ABSENT.
     // `git tag`/`git stash`/`git worktree` join as FIXED read-only forms only (their bare forms
     // mutate — probe-proven); `git blame`/`git shortlog` carry the same bounded `--output` write
-    // residual as the kept git diff/log/show (documented + hook-covered).
+    // residual as the kept git diff/log/show (documented).
     const expected = [
       'Bash(git status:*)',
       'Bash(git diff:*)',
@@ -358,20 +357,6 @@ describe('KIT_READONLY_TOOLS tier — frozen membership + derivation', () => {
     for (const file of ['velocity-profile.mjs', 'velocity-profile.test.mjs']) {
       const text = readFileSync(join(KIT_ROOT, 'tools', file), 'utf8');
       assert.equal(text.includes(retired), false, `${file} must not claim the seeded rule IS the declared gate cmd`);
-    }
-  });
-
-  // The hook's scanned-tool lanes are DELIBERATELY untouched: each entry promises an out-of-band
-  // recovery flag for caller-supplied argument bytes, and the source-size checker has none — a wrong
-  // entry would make the hook advise the impossible. The settings allow rule alone is the mechanism.
-  it('hook-lanes-unchanged: the source-size checker is NOT in the hook\'s scanned-tool lanes', () => {
-    assert.deepEqual(
-      Object.keys(SCANNED_TOOL_LANES),
-      ['agent-workflow-kit/tools/repo-search.mjs', 'agent-workflow-kit/tools/path-inventory.mjs'],
-      'scanned-tool lane membership sentinel — the two tools that take caller-supplied argument bytes',
-    );
-    for (const lane of Object.keys(SCANNED_TOOL_LANES)) {
-      assert.equal(lane.includes('source-size'), false, lane);
     }
   });
 
@@ -948,7 +933,9 @@ describe('velocity profile CLI — the opt-in --kit-tools tier', () => {
     assert.match(dry.stdout, /project-exec/);
     assert.match(dry.stdout, /runs YOUR declared gates\.json/);
     assert.match(dry.stdout, /every --apply\/--write\/--yes still prompts/);
-    assert.match(dry.stdout, /NO PreToolUse-hook residual coverage/);
+    const coverageClause = dry.stdout.match(/tier entries get NO PreToolUse-hook residual coverage[^\n]*/u)?.[0];
+    assert.ok(coverageClause, dry.stdout);
+    assert.doesNotMatch(coverageClause, /EXCEPT|repo-search\.mjs|path-inventory\.mjs/u);
   });
 
   it('--kit-tools --apply hits the same refusal paths (stamp, bypassPermissions) with zero writes', (t) => {

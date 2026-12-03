@@ -642,11 +642,9 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     //       fan-out that needs judgment previously had no vehicle at all (the cheap ones are scoped
     //       away from review, and a review-capable full-tool subagent shells out and floods the
     //       maintainer with approval prompts), so the lens ships with NO Bash grant.
-    // 164 = 163 + tools/repo-search.mjs — the promptless LITERAL search lane. A pattern carrying a
-    //       shell-significant byte cannot ride a seeded-core command without the residual ASK (the
-    //       scan reads the raw string and a quote-stripped copy), so the search moves off that
-    //       surface: --pattern-file keeps the bytes out of the command string entirely, and the
-    //       tool's own prefix is in the hook's scanned list so a byte on the INVOCATION still asks.
+    // 164 = 163 + tools/repo-search.mjs — the promptless LITERAL search lane. For a pattern
+    //       carrying a shell-significant byte, --pattern-file keeps the bytes out of the command
+    //       string entirely.
     //       Its *.test.mjs sibling is stripped by files[].
     // 165 = 164 + tools/path-inventory.mjs — the promptless INVENTORY lane, the other half of the
     //       same idea. The corpus of useless approvals is mostly small path questions (exists, size,

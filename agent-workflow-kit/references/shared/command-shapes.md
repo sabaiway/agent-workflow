@@ -13,14 +13,12 @@ where approval prompts come from. The bar:
   command substitution may even slip past a prefix allow rule.
 - **Improvised file writes ride the host's file-edit tools** (Write/Edit or equivalent) — never an
   ad-hoc heredoc or shell-redirect write.
-- **Searching for TEXT is its own case.** A pattern carrying `>`, `` ` `` or `$(` on the command
-  of a scanned kit tool asks however quoted — the hook scans the raw string and a quote-stripped copy.
-  Quoting is not a workaround. (`|`/`&&` do not trip it.) Use the host's search tool if it has
+- **Searching for TEXT is its own case.** A pattern carrying `>`, `` ` `` or `$(` has no spelling on a
+  command line that is sure not to prompt, quoted or not. Use the host's search tool if it has
   one; else, with the kit tier seeded, `node <kit>/tools/repo-search.mjs --pattern <literal>`,
   switching to `--pattern-file <path>` for a byte-carrying pattern and `--paths-file <path>` for a
   byte-carrying TARGET — written with the file-write tool above, so their bytes never enter the
-  command string; else one plain command, taking the prompt. A wrong lane earns an ask naming the
-  right lane back to YOU, not just the human. **PATH questions too:** exists / size / lines / listing
+  command string; else one plain command, taking the prompt. **PATH questions too:** exists / size / lines / listing
   (file text needs `--contents`), any number of paths, is ONE
   `node <kit>/tools/path-inventory.mjs --path <p>` — not a bannered compound. Residual: a bare `grep` may prompt, and the file lanes need
   promptless writes.

@@ -142,7 +142,7 @@ export const SHELL_READONLY = Object.freeze([
 // seed time from the RUNNING tool's own location — resolved-absolute, so a moved or reinstalled
 // skill leaves a stale rule that FAIL-SAFE prompts again (never a silent widening).
 //
-// Membership (14, frozen): the read-only kit tools plus run-gates.mjs — which is NOT read-only but
+// Membership (15, frozen): the read-only kit tools plus run-gates.mjs — which is NOT read-only but
 // project-exec (it runs the project's OWN declared gates.json commands), so it seeds as ONE exact
 // byte-string pinned to this project root (`--cwd <resolved root>`): a wildcard would be BROADER
 // than the AD-037 hook boundary (`--cwd <dir>` executes an arbitrary OTHER project's gates.json)
@@ -227,41 +227,8 @@ const isQuotedGroundingToken = (token) => {
 // seed pattern carrying these metacharacters so the SEEDED patterns are always single commands; the
 // RUNTIME residual (redirection, command substitution, a command's own `--output=<file>` write flag)
 // makes a read-only entry a user allows a TRUST POSTURE that no settings rule and no kit hook closes,
-// NOT a sandbox. velocity never ADDS commit/push/publish as allow rules and keeps acceptEdits opt-in;
-// the opt-in PreToolUse hook's scan guards a command naming a scanned kit tool's path (Mode: hook).
+// NOT a sandbox. velocity never ADDS commit/push/publish as allow rules and keeps acceptEdits opt-in.
 export { SHELL_METACHARACTERS };
-
-// The RUNTIME residual documented above, as data: the exact write-redirection / command-
-// substitution / bounded write-flag forms a settings-level allow rule cannot see. Consumed by
-// the PreToolUse gate hook's residual guard — scripts/sync-mirrors.mjs writes the generated region
-// in the bundled hook (references/hooks/gate-approve.mjs; a placed file cannot import the kit),
-// alongside UNIVERSAL_READONLY_ALLOWLIST.
-export const RUNTIME_RESIDUAL_FORMS = Object.freeze({
-  writeRedirections: Object.freeze(['>', '>>', '1>', '2>', '&>', '>|']),
-  // `$(…)` + backtick + BOTH process substitutions `<(…)` / `>(…)` RUN a nested command. `>(…)` is
-  // named here explicitly because that is the class it is IN: the redirection scan also happens to
-  // match its `>`, but a command that RUNS something must be reported as running something, and a
-  // classification must not depend on another class's coincidence. Bare `<` is input redirection
-  // (reads a file — read-only commands may
-  // already do that), so it is deliberately NOT here. The bash-5.3 function substitutions `${ cmd; }`
-  // (a blank — space/tab/newline/CR — right after `${`) and `${| cmd; }` (runs a command, assigns
-  // REPLY) also execute a nested command — matched as the literal openers `${ ` / `${\t` / `${\n` /
-  // `${\r` / `${|` (AD-055 Part II; the `\r` opener guards CRLF payloads — council agy nit). An
-  // ordinary `${VAR}` parameter expansion has NO blank after `${`, so it trips none of these (rung (c)
-  // excludes all `$`).
-  commandSubstitutions: Object.freeze(['$(', '`', '<(', '>(', '${ ', '${\t', '${\n', '${\r', '${|']),
-  // A backslash immediately before a newline/CR is a bash LINE CONTINUATION: bash removes it and
-  // splices the two lines into ONE word, which can reconstruct a residual token (`--output`, `$(`,
-  // `${ …; }`) that a raw substring scan on the pre-splice string misses (`--outp\<newline>ut=f` →
-  // `--output=f`). Guards a command naming a scanned kit tool's path (rung (c) already forbids
-  // backslash in every segment).
-  lineContinuations: Object.freeze(['\\\n', '\\\r']),
-  // The `--output` write-flag family, matched as a raw SUBSTRING of the whole command (never a
-  // whitespace-token check): the hook sees the pre-shell command string, so `--output=f`,
-  // `"--output=f"`, `'--output' f`, and `\--output` must all trip it — over-asking on a benign
-  // `--output-indicator` is the safe direction (never under-allow a real write flag through quotes).
-  boundedWriteFlags: Object.freeze(['--output']),
-});
 
 export const VELOCITY_OFFCORE = 'VELOCITY_OFFCORE';
 export const VELOCITY_NON_READONLY = 'VELOCITY_NON_READONLY';
@@ -650,9 +617,9 @@ const formatAllowlist = (result) => [
 ];
 
 // The tier's honest posture, printed on every --kit-tools run: run-gates is project-exec (never
-// "read-only"), previews stay dry-run-only, and the tier gets none of the hook's residual ask-net.
+// "read-only"), previews stay dry-run-only, and the tier gets no hook coverage of a residual.
 const KIT_TIER_NOTICE =
-  'kit-tools tier: paths are resolved absolute at seed time (fail-safe - a moved skill or stale path simply prompts again); run-gates.mjs is seeded as ONE exact byte-string pinned to this project root and is project-exec - it runs YOUR declared gates.json commands, never "read-only"; source-size-check.mjs is seeded as ONE exact --check byte-string - its --write-baseline/--adopt writers are NOT covered and still prompt; writer previews are exact dry-run byte-strings - every --apply/--write/--yes still prompts; tier entries get NO PreToolUse-hook residual coverage EXCEPT repo-search.mjs and path-inventory.mjs, whose invocations the hook scans because they take caller-supplied argument bytes (settings-level posture only for the rest - see the velocity mode notes).';
+  'kit-tools tier: paths are resolved absolute at seed time (fail-safe - a moved skill or stale path simply prompts again); run-gates.mjs is seeded as ONE exact byte-string pinned to this project root and is project-exec - it runs YOUR declared gates.json commands, never "read-only"; source-size-check.mjs is seeded as ONE exact --check byte-string - its --write-baseline/--adopt writers are NOT covered and still prompt; writer previews are exact dry-run byte-strings - every --apply/--write/--yes still prompts; tier entries get NO PreToolUse-hook residual coverage (settings-level posture only - see the velocity mode notes).';
 
 const formatKitTier = (result) =>
   result.kitTools
@@ -798,9 +765,9 @@ export const screenAllowlistEntry = (pattern) => {
 };
 
 /**
- * Derive the opt-in kit-tools tier for a project: 13 wildcard entries (resolved-absolute script
- * path + args wildcard), ONE exact run-gates entry pinned to the resolved project root, and the
- * writer-preview exact dry-run byte-strings. Pure derivation — a stale path simply prompts again.
+ * Derive the opt-in kit-tools tier for a project: 14 wildcard entries (resolved-absolute script
+ * path + args wildcard), ONE exact run-gates entry pinned to the resolved project root, ONE exact
+ * source-size --check entry, and the writer-preview exact dry-run byte-strings. Pure derivation — a stale path simply prompts again.
  */
 // A seedable path must survive UNQUOTED inside a byte-exact allow rule: POSIX-absolute, no
 // whitespace, no shell metacharacter, no quoting/glob syntax (isSeedablePathToken). Anything else

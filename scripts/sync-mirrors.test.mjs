@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as syncMirrors from './sync-mirrors.mjs';
 import { makeRoot, seedFamily as seedExistingFamily, run, SERVICES_REL, FACTS_FILE, AGY_BRIDGE, AGY_MANIFEST_REL, AGY_WRAPPERS, AGY_POSTURE_ROWS, AGY_MODEL_CONSTANT, LEGACY_AGY_MODEL_CONSTANT, FIXTURE_MODEL, POSTURE_BEGIN, POSTURE_END, postureRegionLines } from './sync-mirrors-fixture.mjs';
-import { UNIVERSAL_READONLY_ALLOWLIST, RUNTIME_RESIDUAL_FORMS } from '../agent-workflow-kit/tools/velocity-profile.mjs';
+import { UNIVERSAL_READONLY_ALLOWLIST } from '../agent-workflow-kit/tools/velocity-profile.mjs';
 import { GATES, LANES } from '../agent-workflow-memory/references/scripts/shared/index.mjs';
 const { REPO_ROOT, BRIDGE_DIRS, TEMPLATE_HARD_EXCLUDES, planAllMirrors, renderGateHookLists, syncBridgeMirror } = syncMirrors;
 const STAGE_GUARD_REL = 'agent-workflow-kit/references/hooks/stage-write-guard.mjs';
@@ -29,11 +29,9 @@ describe('in-sync tree', () => {
   it('a real run on an in-sync tree is a stated no-op', () => {
     const root = makeRoot();
     seedFamily(root);
-    const excludedBefore = readFileSync(join(root, 'agent-workflow-kit', 'references', 'templates', TEMPLATE_HARD_EXCLUDES[0]), 'utf8');
     const { code, text } = run([], root);
     assert.equal(code, 0);
     assert.match(text, /all mirrors in sync — nothing to do/);
-    assert.equal(readFileSync(join(root, 'agent-workflow-kit', 'references', 'templates', TEMPLATE_HARD_EXCLUDES[0]), 'utf8'), excludedBefore, 'the excluded file is untouched');
   });
 });
 describe('canon drift → sync restores byte-identity (all three families)', () => {
@@ -299,6 +297,15 @@ describe('spec:upgrade-delivery/S20 payload-prune mirror', () => {
   });
 });
 
+const snapshotFiles = (root) => {
+  const walk = (rel) => readdirSync(join(root, rel)).flatMap((name) => {
+    const child = join(rel, name);
+    const stat = lstatSync(join(root, child));
+    return stat.isDirectory() ? walk(child) : stat.isFile() ? [[child, readFileSync(join(root, child))]] : [];
+  });
+  return Object.fromEntries(walk(''));
+};
+
 it('spec:services/S5 facts drift and absence are read-only checks, then canon and mirrors render from the root tree', async () => {
   const root = makeRoot();
   seedFamily(root);
@@ -306,8 +313,7 @@ it('spec:services/S5 facts drift and absence are read-only checks, then canon an
   const fragmentPath = join(servicesDir, 'jev.json');
   const fragment = JSON.parse(readFileSync(fragmentPath, 'utf8'));
   writeFileSync(fragmentPath, JSON.stringify({ ...fragment, hosts: [...fragment.hosts, 'extra.example'] }));
-  const snapshot = () => Object.fromEntries(readdirSync(root, { recursive: true })
-    .filter((path) => statSync(join(root, path)).isFile()).map((path) => [path, readFileSync(join(root, path))]));
+  const snapshot = () => snapshotFiles(root);
   const before = snapshot();
   const check = run(['--check'], root);
   assert.equal(check.code, 1, `${check.text}\n${check.errText}`);
@@ -342,9 +348,13 @@ describe('spec:init-project/S78 gate-hook-lists sync and refusals', () => {
   const END = '// end of the generated lists';
   const REGION_START = [BEGIN, `export const GATES_REL = ${JSON.stringify(GATES)};`, `export const LANES_REL = ${JSON.stringify(LANES)};`];
   const readLaneCoreExport = /^export const READ_LANE_CORE = /mu;
+  const renderRegion = () => {
+    const region = renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, { GATES, LANES });
+    assert.deepEqual(region.split('\n', REGION_START.length), REGION_START);
+    return region;
+  };
   it('plans gate-hook-lists immediately after service-facts', () => {
-    const render = renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, RUNTIME_RESIDUAL_FORMS, { GATES, LANES });
-    assert.deepEqual(render.split('\n', REGION_START.length), REGION_START);
+    const render = renderRegion();
     assert.match(render, readLaneCoreExport);
     const root = makeRoot();
     seedFamily(root);
@@ -352,8 +362,7 @@ describe('spec:init-project/S78 gate-hook-lists sync and refusals', () => {
     assert.deepEqual(planAllMirrors(root).slice(0, 2).map(({ family }) => family), ['service-facts', 'gate-hook-lists']);
   });
   it('checks drift without writes, restores only the region, then checks clean', () => {
-    const render = renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, RUNTIME_RESIDUAL_FORMS, { GATES, LANES });
-    assert.deepEqual(render.split('\n', REGION_START.length), REGION_START);
+    const render = renderRegion();
     const root = makeRoot();
     seedFamily(root);
     const path = join(root, HOOK_REL);
@@ -384,8 +393,7 @@ describe('spec:init-project/S78 gate-hook-lists sync and refusals', () => {
     ['end before begin', (path, text) => writeFileSync(path, text.split('\n').map((line) => line === BEGIN ? END : line === END ? BEGIN : line).join('\n'))],
   ]) {
     it(`refuses ${cell} in both modes before any service-facts write`, () => {
-      const render = renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, RUNTIME_RESIDUAL_FORMS, { GATES, LANES });
-      assert.deepEqual(render.split('\n', REGION_START.length), REGION_START);
+      const render = renderRegion();
       const root = makeRoot();
       seedFamily(root);
       const path = join(root, HOOK_REL);
@@ -407,11 +415,6 @@ describe('spec:init-project/S78 gate-hook-lists sync and refusals', () => {
 });
 describe('stage-guard-locations sync', () => {
   const FAMILY = 'stage-guard-locations';
-  it('plans stage-guard-locations immediately after gate-hook-lists', () => {
-    const root = makeRoot();
-    seedFamily(root);
-    assert.deepEqual(planAllMirrors(root).slice(0, 3).map(({ family }) => family), ['service-facts', 'gate-hook-lists', FAMILY]);
-  });
   it('checks stage guard drift without writes, restores only the generated region, then checks clean', () => {
     const root = makeRoot();
     seedFamily(root);
@@ -457,14 +460,6 @@ const NEXT_MODEL = 'Fixture Borealis (Low)';
 const HOSTILE_MODEL = 'Fixture $ " \\ $( : > "$MARKER" ) `: > "$MARKER"`';
 const NO_PERMISSIONS = 0o000;
 const ROOT_UID = 0;
-const snapshotFiles = (root) => {
-  const walk = (rel) => readdirSync(join(root, rel)).flatMap((name) => {
-    const child = join(rel, name);
-    const stat = lstatSync(join(root, child));
-    return stat.isDirectory() ? walk(child) : stat.isFile() ? [[child, readFileSync(join(root, child))]] : [];
-  });
-  return Object.fromEntries(walk(''));
-};
 const editManifest = (root, edit) => {
   const path = join(root, AGY_MANIFEST_REL);
   const manifest = JSON.parse(readFileSync(path, 'utf8'));

@@ -42,7 +42,7 @@ import { readFileSync, existsSync, readdirSync, mkdirSync, statSync, lstatSync, 
 import { join, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadServiceFragments, mergeServices, renderServiceFacts, SERVICE_FACTS_FILE } from '../agent-workflow-kit/tools/services/index.mjs';
-import { UNIVERSAL_READONLY_ALLOWLIST, RUNTIME_RESIDUAL_FORMS } from '../agent-workflow-kit/tools/velocity-profile.mjs';
+import { UNIVERSAL_READONLY_ALLOWLIST } from '../agent-workflow-kit/tools/velocity-profile.mjs';
 import { DOCS, DOCS_TREE, GATES, LANES, ORCHESTRATION, PLANS, STAGE_GUARD_HOOK } from '../agent-workflow-memory/references/scripts/shared/index.mjs';
 import { SLOT_FILE_NAME, STAGES_REL, STAGE_RECORD_BASENAME, composeRenderLine, loadStages } from '../agent-workflow-kit/tools/stage-render/index.mjs';
 
@@ -234,20 +234,13 @@ const planServiceFacts = (root) => {
 
 const renderLiteral = (value) => JSON.stringify(value).replaceAll('\u007f', '\\u007f');
 
-export const renderGateHookLists = (readonlyCore, residualForms, locations) => [
+export const renderGateHookLists = (readonlyCore, locations) => [
   GATE_HOOK_LISTS_BEGIN,
   `export const GATES_REL = ${renderLiteral(locations.GATES)};`,
   `export const LANES_REL = ${renderLiteral(locations.LANES)};`,
   'export const READ_LANE_CORE = Object.freeze([',
   ...readonlyCore.map((item) => `  ${renderLiteral(item)},`),
   ']);',
-  'export const RESIDUAL_FORMS = Object.freeze({',
-  ...Object.entries(residualForms).flatMap(([key, items]) => [
-    `  ${renderLiteral(key)}: Object.freeze([`,
-    ...items.map((item) => `    ${renderLiteral(item)},`),
-    '  ]),',
-  ]),
-  '});',
   GATE_HOOK_LISTS_END,
 ].join('\n');
 
@@ -289,7 +282,7 @@ const planGeneratedRegion = (root, rel, begin, end, render, read = readFileSync,
 };
 
 const planGateHookLists = (root) => planGeneratedRegion(root, GATE_HOOK_REL, GATE_HOOK_LISTS_BEGIN, GATE_HOOK_LISTS_END,
-  renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, RUNTIME_RESIDUAL_FORMS, { GATES, LANES }));
+  renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, { GATES, LANES }));
 
 const readStageIds = (root) => {
   const rel = `${KIT_DIR}/${STAGES_REL}`;

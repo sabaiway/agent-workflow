@@ -37,10 +37,6 @@ const TOOL_SOURCE = read('tools/recommendations.mjs');
 const TOOL_TEST = read('tools/recommendations.test.mjs');
 const PARITY_SOURCE = read('tools/doc-parity.mjs');
 
-// The README contract surface is the ONE table row of the recommendations command (line-scoped —
-// other rows legitimately keep their own verbatim contracts, e.g. the tool-composed status lines).
-const readmeRow = README.split('\n').find((l) => l.includes('`/agent-workflow-kit recommendations`'));
-
 // Slice between two anchors (report-contract.test.mjs precedent — a missing anchor is red).
 const between = (text, from, to) => {
   const a = text.indexOf(from);
@@ -49,6 +45,36 @@ const between = (text, from, to) => {
   assert.notEqual(b, -1, `missing anchor: "${to}"`);
   return text.slice(a, b);
 };
+
+const POSTURE_NOTE_BOUNDARY = '\n- ';
+const collapseWhitespace = (text) => text.replace(/\s+/gu, ' ');
+const findReadmeRow = (command) => README.split('\n').find((line) => line.includes(`\`/agent-workflow-kit ${command}\``)) ?? '';
+const readPostureNotes = () => between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+const readApplyLane = () => between(MODE_DOC, '3. **The apply-through-agent lane', '**Per-item posture notes');
+const readApplyStep = () => between(MODE_DOC, '3. **The apply-through-agent lane', '\n4.');
+const readModeInvariants = () => between(MODE_DOC, '**Invariants:**', '\n');
+const readModeIntro = () => between(MODE_DOC, 'The **read-only deployment advisor**', '**Live host/session facts');
+const readSandboxLanes = () => between(MODE_DOC, '**Sandbox lanes', '**Invariants');
+const readWorktreesNote = () => between(readPostureNotes(), '- `worktrees-dir` —', POSTURE_NOTE_BOUNDARY);
+const readWorktreesConsent = () => between(WORKTREES_DOC, '**Host-specific consent', '\n\n');
+const readExecutorItem = () => between(MODE_DOC, '**The `executor-vehicle` item', '\n\n');
+const readExecutorEnsure = () => between(UPGRADE_DOC, '**What the executor ensure does.**', '\n\n');
+const readInstallRestatements = () => [
+  between(README, '### 1.', '### 2.'),
+  between(README, 'After `init`,', '> **Optional standalone'),
+  between(README, '> **Two kinds of "upgrade":', '\n---'),
+  between(README, 'The kit is the member you install', '\n```'),
+];
+const readHelp = (tool) => {
+  const usage = spawnSync(process.execPath, [resolve(kitRoot, tool), '--help'], { encoding: 'utf8' });
+  assert.deepEqual([usage.error, usage.status], [undefined, 0], usage.stderr);
+  return usage.stdout;
+};
+const slotFacts = { toolsDir: resolve(kitRoot, 'tools'), root: '/project', home: '/home/example', env: {}, platform: 'linux' };
+
+// The README contract surface is the ONE table row of the recommendations command (line-scoped —
+// other rows legitimately keep their own verbatim contracts, e.g. the tool-composed status lines).
+const readmeRow = findReadmeRow('recommendations');
 
 const assertModeBudget = async () => {
   const { recommendationsModeBudget } = await import('./mode-budgets/index.test.mjs');
@@ -60,7 +86,6 @@ const LANGUAGE_TOKEN = /in the user's conversational language/i;
 const BYTE_EXACT_TOKEN = /byte-exact/;
 const RAW_BLOCK_TOKEN = /raw tool block/i;
 const ENFORCEMENT_NOTE_START = '- `enforcement` —';
-const POSTURE_NOTE_BOUNDARY = '\n- ';
 const ENFORCEMENT_NOTE_LITERALS = Object.freeze({
   chatApply: 'the agent applies the item on the chat yes after the check',
   optionalInit: '`init` applies it on the batch terminal yes as the route the user may take instead',
@@ -124,7 +149,7 @@ describe('recommendations language contract — the presentation tokens are PRES
   });
 
   it('the README status row names the feature-spec adoption state it now renders', () => {
-    const statusRow = README.split('\n').find((l) => l.includes('`/agent-workflow-kit status`'));
+    const statusRow = findReadmeRow('status');
     assert.ok(statusRow, 'the README status row exists');
     assert.match(statusRow, /feature-spec adoption state/);
   });
@@ -153,9 +178,9 @@ describe('recommendations language contract — the retired paste-verbatim phras
 });
 
 describe('recommendations contract — risk lives at the consent moment (D3, closed bidirectional)', () => {
-  const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+  const notes = readPostureNotes();
 
-  it('risk-marked keys == mode-doc posture-note keys, exactly (a dropped note goes red)', () => {
+  it('risk-marked keys == mode-doc posture-note keys, exactly (a dropped note goes red; the clause of init-project S57)', () => {
     const noteKeys = [...notes.matchAll(/^- `([a-z-]+)`/gmu)].map((m) => m[1]);
     assert.deepEqual([...noteKeys].sort(), [...RISK_NOTED_KEYS].sort());
     for (const key of RISK_NOTED_KEYS) {
@@ -164,7 +189,7 @@ describe('recommendations contract — risk lives at the consent moment (D3, clo
   });
 
   it('the worktrees-dir note pins checked chat consent, local settings, widening, narrowing and the ack fallback', () => {
-    const note = between(notes, '- `worktrees-dir` —', POSTURE_NOTE_BOUNDARY).replace(/\s+/gu, ' ');
+    const note = collapseWhitespace(readWorktreesNote());
     for (const literal of WORKTREES_NOTE_LITERALS) {
       assert.ok(note.includes(literal), `the worktrees-dir note states: ${literal}`);
     }
@@ -219,7 +244,7 @@ describe('recommendations contract — risk lives at the consent moment (D3, clo
 
   it('worktrees-dir-consent-flow-applies-the-grant-after-its-check-with-the-ack-as-fallback', () => {
     assert.doesNotMatch(MODE_DOC, /maintainer territory/i, 'the retired maintainer territory sentence is absent');
-    const lane = between(MODE_DOC, '3. **The apply-through-agent lane', '**Per-item posture notes').replace(/\s+/gu, ' ');
+    const lane = collapseWhitespace(readApplyLane());
     assert.ok(lane.includes(WORKTREES_LANE_SENTENCE), 'the grant follows its check and the ack is the fallback');
     assert.doesNotMatch(lane, /wait for the maintainer to confirm the grant/iu);
     assert.doesNotMatch(
@@ -227,7 +252,7 @@ describe('recommendations contract — risk lives at the consent moment (D3, clo
       /acknowledgement carried by this item's rendered `recipe:` line/,
       'the retired ack-in-recipe claim is gone',
     );
-    const consent = between(WORKTREES_DOC, '**Host-specific consent', '\n\n').replace(/\s+/gu, ' ');
+    const consent = collapseWhitespace(readWorktreesConsent());
     for (const literal of WORKTREES_CONSENT_LITERALS) {
       assert.ok(consent.includes(literal), `worktrees.md consent states: ${literal}`);
     }
@@ -262,13 +287,13 @@ describe('recommendations contract — risk lives at the consent moment (D3, clo
   });
 
   it('the sandbox-lanes section explains the recipe per host class', () => {
-    const lanes = between(MODE_DOC, '**Sandbox lanes', '**Invariants');
+    const lanes = readSandboxLanes();
     assert.match(lanes, /settings-native/i);
     assert.match(lanes, /harness-managed/i);
   });
 
   it('the harness-managed lane keeps the harness controls without a kit shape or ack step', () => {
-    const lanes = between(MODE_DOC, '**Sandbox lanes', '**Invariants');
+    const lanes = readSandboxLanes();
     const harnessLane = between(lanes, '- **Harness-managed sandbox**', '\n- ');
     assert.match(harnessLane, /scoped/i);
     assert.match(harnessLane, /session/i);
@@ -281,7 +306,7 @@ describe('recommendations contract — risk lives at the consent moment (D3, clo
 // convergence costs lives in the notes at the consent moment. A new arm whose identifier never
 // reaches the doc is exactly the OPT-IN-SHIPS-INVISIBLE shape one layer down.
 describe('recommendations contract — the third-outcome vocabulary reaches the consent moment', () => {
-  const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+  const notes = readPostureNotes();
 
   it('every third-outcome arm is named in the posture notes by its own identifier', () => {
     for (const arm of ['producer-unrecognized', 'coverage-domain-narrow', 'adopted-elsewhere', 'id-squatter']) {
@@ -346,7 +371,7 @@ describe('recommendations contract — the retired item key is gone from LIVE su
   });
 
   it('hook.md scopes consent to an unwired hook and retires the core over-ask and residual sections', () => {
-    const consent = between(HOOK_DOC, '\n2. **Ask consent**', '\n**The hook file is the kit\'s.**').replace(/\s+/gu, ' ');
+    const consent = collapseWhitespace(between(HOOK_DOC, '\n2. **Ask consent**', '\n**The hook file is the kit\'s.**'));
     const steps = consent.split(/\b3\. /u);
     assert.equal(steps.length, 2);
     for (const step of steps) assert.match(step, /unwired|not (?:yet )?wired/iu);
@@ -354,7 +379,7 @@ describe('recommendations contract — the retired item key is gone from LIVE su
   });
 
   it('the read-lane posture note names the enable preview and the kit item for a stale or absent hook (council R2-minor)', () => {
-    const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+    const notes = readPostureNotes();
     assert.match(notes, /- `read-lane` —/, 'the read-lane posture note exists');
     const note = between(notes, '- `read-lane` —', POSTURE_NOTE_BOUNDARY);
     assert.match(note, /gate-hook --read-lane/u, 'the note names the enable preview');
@@ -407,10 +432,10 @@ const PROFILE_GAP_NOTE_LITERALS = Object.freeze([
 ]);
 
 describe('recommendations contract — the profile-gap posture note (spec:gap-screen/S9)', () => {
-  const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+  const notes = readPostureNotes();
   const note = notes.slice(notes.indexOf(PROFILE_GAP_NOTE_START)).split(POSTURE_NOTE_BOUNDARY)[0];
   it('the intro names the gap; the profile-gap note occurs once, carries every literal and closes on its risk profile', () => {
-    assert.match(between(MODE_DOC, 'The **read-only deployment advisor**', '**Live host/session facts'), /a difference from the reference profile the project has not declined/);
+    assert.match(readModeIntro(), /a difference from the reference profile the project has not declined/);
     assert.equal(notes.split(PROFILE_GAP_NOTE_START).length - 1, 1, 'exactly one profile-gap bullet');
     for (const literal of PROFILE_GAP_NOTE_LITERALS) assert.ok(note.includes(literal), `the profile-gap note states: ${literal}`);
     assert.match(note, ENFORCEMENT_RISK_PROFILE_END);
@@ -446,7 +471,7 @@ const PROBE_ORDER = Object.freeze(['probeVelocityItems', 'probeAttribution', 'pr
   'probeMasksItem', 'probeFootprintGlobal', 'probeWorktreesDir', 'probeMcpChannel', 'probeSpecAdoption', 'probeProfileGaps']);
 
 describe('spec:jev-guide/S19 — the jev-connect user step and jev-skill checked apply', () => {
-  const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes').trimEnd();
+  const notes = readPostureNotes().trimEnd();
   it('the two opt-in rows, the jev.md declarations on lines 3 and 4 and the two RISK_NOTED_KEYS entries', () => {
     assert.deepEqual(OPT_IN_CAPABILITIES.filter(({ mode }) => mode === 'jev'), [{ id: 'jev-connect', mode: 'jev', advisorKey: 'jev-connect' },
       { id: 'jev-skill', mode: 'jev', advisorKey: 'jev-skill' }]);
@@ -461,7 +486,7 @@ describe('spec:jev-guide/S19 — the jev-connect user step and jev-skill checked
     }
     assert.doesNotMatch(note, /HAND-APPLY/);
     assert.match(note, ENFORCEMENT_RISK_PROFILE_END);
-    assert.match(between(MODE_DOC, 'The **read-only deployment advisor**', '**Live host/session facts'), /Jev not connected on this host, the Jev skill not installed for every agent/);
+    assert.match(readModeIntro(), /Jev not connected on this host, the Jev skill not installed for every agent/);
   });
   it('the jev-skill note occurs once, carries every literal and closes on its risk profile', () => {
     assert.equal(notes.split(JEV_SKILL_NOTE_START).length - 1, 1, 'exactly one jev-skill bullet');
@@ -475,10 +500,9 @@ describe('spec:jev-guide/S19 — the jev-connect user step and jev-skill checked
   it('ACK_LANES maps jev-connect to jevConnectAck and jev-skill to jevSkillAck, and the writer usage names both lanes', () => {
     assert.equal(ACK_LANES['jev-connect'], 'jevConnectAck');
     assert.equal(ACK_LANES['jev-skill'], 'jevSkillAck');
-    const usage = spawnSync(process.execPath, [resolve(kitRoot, 'tools/ack-write.mjs'), '--help'], { encoding: 'utf8' });
-    assert.deepEqual([usage.error, usage.status], [undefined, 0], usage.stderr);
-    assert.match(usage.stdout, /--lane <[^>]*\bjev-connect\b[^>]*>/);
-    assert.match(usage.stdout, /--lane <[^>]*\bjev-skill\b[^>]*>/);
+    const help = readHelp('tools/ack-write.mjs');
+    assert.match(help, /--lane <[^>]*\bjev-connect\b[^>]*>/);
+    assert.match(help, /--lane <[^>]*\bjev-skill\b[^>]*>/);
   });
   it('probeJevConnect and probeJevSkill are declared export const and sit in PROBES directly before probeProfileGaps, every other probe in its order', () => {
     assert.match(TOOL_SOURCE, /^export const probeJevConnect = /m);
@@ -532,9 +556,8 @@ const UNMEASURED_HOSTS = Object.freeze(['Codex', 'Devin', 'agy', 'macOS']);
 describe('spec:init-project/S6 — apply slots and posture notes permit the checked consent route', () => {
   it('harness and user slots carry no HAND-APPLY, inability or retired line', () => {
     const applySlot = need(lanes, 'applySlot');
-    const facts = { toolsDir: resolve(kitRoot, 'tools'), root: '/project', home: '/home/example', env: {}, platform: 'linux' };
     for (const variant of SLOT_VARIANTS) {
-      const slot = applySlot(variant, facts);
+      const slot = applySlot(variant, slotFacts);
       assert.ok(slot, `${variant} has a slot`);
       for (const line of [slot.check, slot.apply].filter((value) => value !== null)) {
         assert.doesNotMatch(line, /HAND-APPLY|\bcannot\b|\bmust not\b/, variant);
@@ -547,8 +570,8 @@ describe('spec:init-project/S6 — apply slots and posture notes permit the chec
   });
 
   it('the lane paragraph and every posture note drop inability sentences; harness notes name the chat yes after the check and optional init', () => {
-    const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
-    const lane = between(MODE_DOC, '3. **The apply-through-agent lane', '**Per-item posture notes');
+    const notes = readPostureNotes();
+    const lane = readApplyLane();
     assert.doesNotMatch(lane, INABILITY_TOKEN, 'the lane paragraph');
     assert.doesNotMatch(notes, INABILITY_TOKEN, 'all notes, including gates-inert');
     for (const key of HARNESS_POSTURE_KEYS) {
@@ -566,7 +589,7 @@ describe('spec:init-project/S6 — apply slots and posture notes permit the chec
 
 describe('spec:init-project/S7 — consent route, doc pointers and optional console init', () => {
   it('recommendations.md states the revised route and the kit route: apply once outside at once, a velocity pick first, the one plain step, no retired arm', () => {
-    const doc = MODE_DOC.replace(/\s+/gu, ' ').toLowerCase();
+    const doc = collapseWhitespace(MODE_DOC).toLowerCase();
     for (const literal of CONSENT_ROUTE_LITERALS) {
       assert.ok(doc.includes(literal), `recommendations.md states: ${literal}`);
     }
@@ -586,7 +609,7 @@ describe('spec:init-project/S7 — consent route, doc pointers and optional cons
     const report = between(BOOTSTRAP_DOC, '11. **Report & ask.', 'Fill strategy:');
     assert.match(report, /user items[^.]*pending|pending user items/i);
     assert.match(report, /user's own step/i);
-    const applyLane = between(MODE_DOC, '3. **The apply-through-agent lane', '\n4.');
+    const applyLane = readApplyStep();
     assert.doesNotMatch(applyLane, /family-freshness/);
     assert.match(applyLane, /spec-adoption[^.]*ensure-configs --reconcile --only specs/);
     assert.equal(lanes.laneOf('spec-adoption'), 'chat');
@@ -603,11 +626,7 @@ describe('spec:init-project/S7 — consent route, doc pointers and optional cons
   });
 
   it('README install, upgrade lines and composition paragraph and mcp.md name the agent apply after the check with init optional', () => {
-    const surfaces = [
-      between(README, '### 1.', '### 2.'), between(README, 'After `init`,', '> **Optional standalone'),
-      between(README, '> **Two kinds of "upgrade":', '\n---'),
-      between(README, 'The kit is the member you install', '\n```'), MCP_DOC,
-    ];
+    const surfaces = [...readInstallRestatements(), MCP_DOC];
     for (const text of surfaces) {
       assert.match(text, /\bagent\b[^.]*\bappl(?:y|ies)\b/i);
       assert.match(text, /after the check/i);
@@ -624,9 +643,9 @@ describe('spec:velocity-profile/S24 — the ask rule is named by its purpose: al
   it('velocity.md and the README velocity row name the seeded rule by its purpose', () => {
     const rule = need(velocityModule, 'APPLY_ASK_RULE');
     assert.ok(VELOCITY_DOC.includes(rule));
-    const row = README.split('\n').find((line) => line.includes('`/agent-workflow-kit velocity`'));
+    const row = findReadmeRow('velocity');
     for (const [name, text] of [['velocity.md', VELOCITY_DOC], ['README velocity row', row]]) {
-      const doc = text.replace(/\s+/gu, ' ').toLowerCase();
+      const doc = collapseWhitespace(text).toLowerCase();
       for (const phrase of ['so all work can stay in auto mode', 'auto mode refuses a harness', 'the rule allows nothing']) assert.ok(doc.includes(phrase), name);
       assert.doesNotMatch(doc, /ask rule[^.|]*\b(?:removes|silences|stops)\b[^.|]*\bprompt/, name);
     }
@@ -643,9 +662,8 @@ describe('spec:velocity-profile/S24 — the ask rule is named by its purpose: al
 
 const CORE_SEEDS_NOTE_START = '- `core-seeds` \u2014';
 const GATE_HOOK_NOTE_START = '- `gate-hook` \u2014';
-const collapseWhitespace = (text) => text.replace(/\s+/gu, ' ');
 const readPostureNote = (start) => {
-  const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+  const notes = readPostureNotes();
   assert.ok(notes.includes(start), `missing posture note: ${start}`);
   assert.equal(notes.split(start).length - 1, 1, `one posture note: ${start}`);
   return collapseWhitespace(notes.slice(notes.indexOf(start)).split(POSTURE_NOTE_BOUNDARY)[0]);
@@ -695,8 +713,30 @@ const retiredCoreWordings = [
   /which of those commands you seeded/u,
   /a read wearing `2>\/dev\/null`, prompts/u,
 ];
+const retiredAskWordings = [
+  /scanned[- ](?:kit )?tool/u,
+  /residual guard/u,
+  /residual ask-net/u,
+  /over-ask/u,
+  /names no such path/u,
+  /ask's reason names the tool's out-of-band lane/u,
+  /raises the ask, whose reason names that tool's out-of-band lane/u,
+  /\*\*asks\*\*, naming the tool's out-of-band lane/u,
+  /in the hook's scanned list/u,
+  /tier tools that carry hook residual coverage/u,
+  /hook residual coverage as with repo-search/u,
+  /two deliberate exceptions, `repo-search\.mjs` and `path-inventory\.mjs`/u,
+  /on every other tier entry the opt-in hook asks nothing/u,
+  /asks however quoted/u,
+  /quoting is not a workaround/u,
+  /quote-stripped copy/u,
+  /wrong lane earns an ask/u,
+  /on this tool's own invocation the gate hook asks/u,
+  /the hook covers this tool's invocation/u,
+  /raises an ask whose reason names lane 2/u,
+];
 const normalizeWording = (text) => collapseWhitespace(text.replace(/^\s*\/\/ ?/gmu, '')).toLowerCase();
-const findRetiredCoreWordings = (text) => retiredCoreWordings.filter((pattern) => pattern.test(normalizeWording(text)));
+const findRetiredWordings = (text) => [...retiredCoreWordings, ...retiredAskWordings].filter((pattern) => pattern.test(normalizeWording(text)));
 
 describe('spec:core-seeds/S16 the core-seeds note carries the measured reductions once', () => {
   const readSentences = () => readPostureNote(CORE_SEEDS_NOTE_START).replaceAll('`', '').split(/\.\s/u);
@@ -708,6 +748,8 @@ describe('spec:core-seeds/S16 the core-seeds note carries the measured reduction
   const negation = /\b(?:no|not|none|cannot|never)\b/iu;
   const noFollow = /no-follow|O_NOFOLLOW/iu;
   const asking = /\b(?:ask|prompt)/iu;
+  const twoToolsPattern = /repo-search\.mjs|path-inventory\.mjs|\bthe two tools\b/iu;
+  const diagnostics = [/repo-search\.mjs alone\b/iu, /\btwo diagnostics\b/iu, /\bone run each\b/iu, /\bunder a line authorizing the calls\b/iu];
   const rows = [
     ['the harness version', [coreMeasuredFigures[0]]],
     ['17 listed forms', [/\b17\b/u, /\bforms\b/iu]],
@@ -725,7 +767,31 @@ describe('spec:core-seeds/S16 the core-seeds note carries the measured reduction
     ['a user rule over a core command', [/\bown\b/iu, /\brules?\b/iu, /\bcore\b/iu, /unasked|\b(?:no|without)\b.*\b(?:ask|prompt)/iu]],
     ['the bypass mode loses its ask', [/bypass/iu, asking, /no longer|gone|lost|loses?\b|unasked/iu]],
     ['the automatic mode named in settings', [/\bauto/iu, /settings/iu, /refus|stop|keep/iu]],
-    ['a scanned kit tool path in a command still asks', [/scanned/iu, /path/iu, /command/iu, asking]],
+    ['no ask on a command that names a path of the two tools and carries a decoration',
+      [/repo-search\.mjs/u, /path-inventory\.mjs/u, /asks on no command/iu, /redirect/iu, /substitution/iu, /line continuation/iu, /--output/u]],
+    ['plan mode where the classifier judges: most forms may run and write, outside the project too',
+      [twoToolsPattern, /\bplan mode\b/iu, /\bclassifier\b/iu, /\bmost forms\b/iu, /redirects?/iu, /substitutions?/iu, /continuations?/iu, /\bmay run and write\b/iu, /outside the project too/iu]],
+    ['accept-edits: a redirect inside the project may', [twoToolsPattern, /accept[- ]?edits(?=[^;]*\bmay\b)[^;]*\bredirect\b[^;]*\binside the project\b/iu]],
+    ['bypass: everything may', [twoToolsPattern, /\bbypass\b[^;]*\beverything\b[^;]*\bmay\b/iu]],
+    ['automatic mode and the prompt and sandbox levels not measured under these rules',
+      [twoToolsPattern, /\bautomatic mode\b[^;]*\bprompt\b[^;]*\bsandbox\b[^;]*\blevels?\b[^;]*\bnot measured under these rules\b/iu]],
+    ['the human ask over an own or a bridge rule lost', [twoToolsPattern, /\bhuman ask\b[^;]*\bown rule\b[^;]*\bbridge rule\b[^;]*\b(?:lost|gone)\b/iu]],
+    ['the hint lost', [twoToolsPattern, /\b(?:lost|gone)\b[^;]*\bhint\b|\bhint\b[^;]*\b(?:lost|gone)\b/iu]],
+    ['the confirmation of --output lost', [twoToolsPattern, /\bconfirmation of --output\b[^;]*\b(?:lost|gone)\b/iu]],
+    ['the flag writes nothing on the own runs of the two tools', [twoToolsPattern, /\bown runs\b[^;]*\bflag writes nothing\b/iu]],
+    ['the rejection by the path inventory stays', [twoToolsPattern, /\bpath[- ]inventory\b[^;]*\brejection\b[^;]*\b(?:remains|stays)\b/iu]],
+    ['a diff with --output under an own rule writes with no dialog, outside the project too',
+      [twoToolsPattern, /\bgit diff --output=f -- /u, /\bwrites with no dialog\b/iu, /\boutside the project too\b/iu, /\bunder a user's own rule\b/iu]],
+    ['the same where an old core entry stands beside the new hook',
+      [twoToolsPattern, /\bgit diff --output=f -- /u, /\bwrites with no dialog\b/iu, /\bold core entry stands beside the new hook\b/iu, /\bwriter refuses to place\b/iu, /\blater edit or a checkout makes\b/iu]],
+    ["everything else judged by the harness's mode", [twoToolsPattern, /\beverything else\b[^;]*\bharness's mode judges\b|\bharness's mode judges everything else\b/iu]],
+    ['a line continuation between two words ran silently in the default mode on 2.1.334',
+      [twoToolsPattern, /\bline continuation between two words\b/iu, /\bran silently in the default mode\b/iu, coreMeasuredFigures[0], /\bwrites and runs nothing beyond\b/iu]],
+    ['discards on the own runs of the two tools not measured', [twoToolsPattern, /\bdiscards\b[^;]*2>&1[^;]*\bown runs\b[^;]*\bnot measured\b/iu]],
+    ['nothing measured lost on 2.1.335 in the default mode and accept-edits outside the project with no sandbox key',
+      [twoToolsPattern, /\bdefault mode\b/iu, /accept[- ]?edits outside the project\b/iu, /\bno sandbox key\b/iu, /\blose nothing measured\b/iu, /\b2\.1\.335\b/u]],
+    ['the own dialog of the harness stands and the kit cannot remove it',
+      [twoToolsPattern, /\bharness's own dialog stands\b/iu, /\bno rule\b/iu, /\bdiff\b/iu, /\bdefault mode\b/iu, /\boutside the project\b/iu, /accept[- ]?edits/iu, /\bkit cannot remove it\b/iu]],
     ['a decline keeps the old hook or pair', [declining, keeping, /old (?:hook|pair)|\bhook\b/iu]],
     ['a decline keeps the entries', [declining, keeping, /seeds|entries|old pair/iu]],
     ['a decline means no later fix of the hook', [/no later fix/iu, /rung|hook/iu]],
@@ -738,6 +804,12 @@ describe('spec:core-seeds/S16 the core-seeds note carries the measured reduction
   for (const [label, patterns] of rows) it(`the note states ${label}`, () => {
     const sentences = readSentences();
     assert.ok(sentences.some((sentence) => patterns.every((pattern) => pattern.test(sentence))), sentences.join('\n'));
+  });
+
+  it('the note states the two diagnostics, one run each, and never that nothing is lost', () => {
+    const sentences = readSentences();
+    assert.ok(sentences.some((sentence) => diagnostics.every((pattern) => pattern.test(sentence))), sentences.join('\n'));
+    for (const sentence of sentences) assert.doesNotMatch(sentence, /nothing is lost/iu);
   });
 
   it('the note makes no promise of a refusal, block or ask in automatic mode', () => {
@@ -763,10 +835,13 @@ describe('spec:core-seeds/S16 the core-seeds note carries the measured reduction
     assert.equal(lines.length, 1);
     assert.match(lines[0], /recommendations\.md|recommendations mode/iu);
     assert.match(lines[0], /note/iu);
+    assert.match(lines[0], /\bwhere the run wrote the hook file\b/iu);
+    assert.match(lines[0], /\bguard (?:now )?asks on no command\b/iu);
+    assert.match(lines[0], /\bearlier body may have asked on\b.*repo-search\.mjs.*path-inventory\.mjs/iu);
   });
 });
 
-describe('no shipped kit text says the kit seeds the read-only core or that its hook asks on it', () => {
+describe('no shipped kit text says the kit seeds the read-only core or that its hook asks', () => {
   const referenceFolders = ['references/modes', 'references/shared', 'references/agents'];
   const texts = [
     ...referenceFolders.flatMap((folder) => readdirSync(resolve(kitRoot, folder), { recursive: true, withFileTypes: true })
@@ -774,7 +849,7 @@ describe('no shipped kit text says the kit seeds the read-only core or that its 
     'README.md', 'SKILL.md', 'references/hooks/gate-approve.mjs', 'tools/gate-hook.mjs', 'tools/velocity-profile.mjs',
     'tools/recommendations.mjs', 'tools/commands.mjs', 'tools/repo-search.mjs',
   ].sort();
-  for (const path of texts) it(path, () => assert.deepEqual(findRetiredCoreWordings(read(path)).map(String), [], path));
+  for (const path of texts) it(path, () => assert.deepEqual(findRetiredWordings(read(path)).map(String), [], path));
 
   const truthfulTexts = [
     'seeds no core and no ask rule', 'a seeded ask rule', 'never a seeding of a read-only core',
@@ -782,7 +857,7 @@ describe('no shipped kit text says the kit seeds the read-only core or that its 
     'the core-seeds note names the removal of old core entries',
   ];
   it('truthful non-core and negative wording is not considered retired', () => {
-    for (const phrase of truthfulTexts) assert.deepEqual(findRetiredCoreWordings(phrase), [], phrase);
+    for (const phrase of truthfulTexts) assert.deepEqual(findRetiredWordings(phrase), [], phrase);
   });
 
   const keptPhrases = [
@@ -801,14 +876,20 @@ describe('no shipped kit text says the kit seeds the read-only core or that its 
     assert.doesNotMatch(read('references/hooks/gate-approve.mjs'), /seeded|HINT_CORE/iu);
   });
 
+  it('hook.md states two rungs and no ask', () => {
+    const hookMode = collapseWhitespace(HOOK_DOC);
+    assert.match(hookMode, /\btwo rungs\b/iu);
+    assert.match(hookMode, /\bnever an ask\b|\bnever (?:emits `)?asks?\b|\basks on no command\b/iu);
+    assert.doesNotMatch(hookMode, /\*\*Ask\*\* on a command|\bscanned\b|\bask rung\b|\bover-asks?\b/iu);
+  });
+
   const revisedPhrases = [
-    ['references/modes/hook.md', /(?:repo-search\.mjs[^;]*path-inventory\.mjs|scanned (?:kit )?tool)[^;]*(?:ask|prompt)|(?:ask|prompt)[^;]*(?:repo-search\.mjs[^;]*path-inventory\.mjs|scanned (?:kit )?tool)/iu],
     ['references/shared/report-footer.md', /--kit-tools|kit-tools tier/iu],
     ['references/modes/recommendations.md', /`core-seeds`/u],
   ];
   for (const [path, pattern] of revisedPhrases) it(`${path} names the retained or new route`, () => assert.match(collapseWhitespace(read(path)), pattern));
 
-  const velocityRow = README.split('\n').find((line) => line.includes('`/agent-workflow-kit velocity`'));
+  const velocityRow = findReadmeRow('velocity');
   it('the README velocity row names the ask rule and the opt-in tiers', () => {
     for (const phrase of ['permissions.ask', '--kit-tools', '--bridge-tier', '--worktrees']) assert.ok(velocityRow.includes(phrase), phrase);
   });
@@ -824,8 +905,7 @@ describe('spec:init-project/S19 — native Windows, unmeasured hosts and first-s
 });
 
 it('spec:velocity-profile/S10 — every bridge-tier passage names used bridges and seeded sandbox surfaces', () => {
-  const usage = spawnSync(process.execPath, [resolve(kitRoot, 'tools/recommendations.mjs'), '--help'], { encoding: 'utf8' });
-  assert.deepEqual([usage.error, usage.status], [undefined, 0], usage.stderr);
+  const help = readHelp('tools/recommendations.mjs');
   assert.ok(readmeRow, 'the README recommendations row exists');
   const surfaces = [
     ['velocity.md bridge tier', between(VELOCITY_DOC, '**The `--bridge-tier`', '**Consented posture')],
@@ -833,7 +913,7 @@ it('spec:velocity-profile/S10 — every bridge-tier passage names used bridges a
     ['recommendations.md settings-native lane', between(MODE_DOC, '- **Settings-native sandbox**', '\n- ')],
     ['README advisor row', between(readmeRow, '`/agent-workflow-kit recommendations`', '`--cwd` is required')],
     ['schema.md services', between(read('tools/manifest/schema.md'), '## Services', '## Mode catalog')],
-    ['recommendations --help bridge tier', between(usage.stdout, 'Apply lines are cwd-independent', '\n\nRead-only:')],
+    ['recommendations --help bridge tier', between(help, 'Apply lines are cwd-independent', '\n\nRead-only:')],
     ['BENEFITS[bridge-tier]', BENEFITS['bridge-tier']],
   ];
   const forbidden = [
@@ -847,7 +927,7 @@ it('spec:velocity-profile/S10 — every bridge-tier passage names used bridges a
     'credential dirs',
   ];
   for (const [label, passage] of surfaces) {
-    const text = passage.replace(/[`*]/gu, '').replace(/\s+/gu, ' ').toLowerCase();
+    const text = collapseWhitespace(passage.replace(/[`*]/gu, '')).toLowerCase();
     assert.ok(text.includes('used bridge'), `${label} names the used bridges`);
     if (label !== 'BENEFITS[bridge-tier]') {
       assert.ok(passage.includes('codex-exec *'), `${label} names the execution wrapper's * exclusion`);
@@ -909,12 +989,11 @@ const splitSentences = (text, markdown) => {
 
 describe('spec:velocity-profile/S21 — shipped bridge keys have no hand-apply advice', () => {
   it('sweeps retired lines and bridge sentences while preserving unrelated hand steps', () => {
-    const usage = spawnSync(process.execPath, [resolve(kitRoot, 'tools/recommendations.mjs'), '--help'], { encoding: 'utf8' });
-    assert.deepEqual([usage.error, usage.status], [undefined, 0], usage.stderr);
+    const help = readHelp('tools/recommendations.mjs');
     const surfaces = [
       ...S21_PATHS.map((path) => [path, read(path)]),
       ['tools/recommendations.mjs', TOOL_SOURCE.match(/^#![^\n]*\n(?:\/\/[^\n]*\n)+/u)[0]],
-      ['tools/recommendations.mjs --help', usage.stdout],
+      ['tools/recommendations.mjs --help', help],
     ];
     const hits = surfaces.flatMap(([path, text]) => [
       ...text.split('\n').flatMap((line, index) => {
@@ -933,7 +1012,7 @@ describe('spec:velocity-profile/S21 — shipped bridge keys have no hand-apply a
       assert.match(read(`references/modes/${path}.md`), /paste-ready/iu, path);
     }
     for (const command of ['mcp']) {
-      const row = README.split('\n').find((line) => line.includes(`\`/agent-workflow-kit ${command}\``));
+      const row = findReadmeRow(command);
       assert.ok(row, `README row: ${command}`);
       assert.match(row, /`mcp-channel`/u, command);
       assert.doesNotMatch(row, /paste-ready/iu, command);
@@ -945,13 +1024,13 @@ describe('spec:velocity-profile/S21 — shipped bridge keys have no hand-apply a
   });
 
   it('no worktrees consent surface pairs the grant with a hand step', () => {
-    const row = README.split('\n').find((line) => line.includes('`/agent-workflow-kit worktrees`'));
+    const row = findReadmeRow('worktrees');
     assert.ok(row, 'the README worktrees row exists');
     const surfaces = [
-      ['worktrees-dir posture note', between(MODE_DOC, '- `worktrees-dir` —', POSTURE_NOTE_BOUNDARY)],
-      ['lane paragraph', between(MODE_DOC, '3. **The apply-through-agent lane', '**Per-item posture notes')],
-      ['invariants', between(MODE_DOC, '**Invariants:**', '\n')],
-      ['worktrees.md consent', between(WORKTREES_DOC, '**Host-specific consent', '\n\n')],
+      ['worktrees-dir posture note', readWorktreesNote()],
+      ['lane paragraph', readApplyLane()],
+      ['invariants', readModeInvariants()],
+      ['worktrees.md consent', readWorktreesConsent()],
       ['README worktrees row', row],
     ];
     const hits = surfaces.flatMap(([label, text]) => splitSentences(text, true).flatMap(({ text: sentence, first, last }) =>
@@ -968,22 +1047,20 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
   const gatesDoc = read('references/modes/gates.md');
   const skillDoc = read('SKILL.md');
   const OWN_HOOK = '.claude/hooks/<name>.local.mjs';
-  const readmeRowOf = (command) => README.split('\n').find((line) => line.includes(`\`/agent-workflow-kit ${command}\``)) ?? '';
   // A retired word anywhere, or a clause (split at ; and at a sentence end) that says preserved or by hand of a hook file.
   const retiredHookWords = (text) => [...(text.match(/reseed|never clobbered|placement stays opt-in|never place new ones/giu) ?? []),
     ...text.split(/;|\.\s/u).filter((clause) => /preserved|by hand/iu.test(clause) && /\.mjs|hook file|placed hook/iu.test(clause))];
 
   it('hook.md, gates.md, state-block-guard.md, recommendations.md and the README hook rows carry no retired hook-file word', () => {
     const surfaces = { 'hook.md': HOOK_DOC, 'gates.md': gatesDoc, 'state-block-guard.md': stateBlockDoc, 'recommendations.md': MODE_DOC,
-      'README hook row': readmeRowOf('hook'), 'README state-block-guard row': readmeRowOf('state-block-guard') };
+      'README hook row': findReadmeRow('hook'), 'README state-block-guard row': findReadmeRow('state-block-guard') };
     for (const [name, text] of Object.entries(surfaces)) assert.deepEqual(retiredHookWords(text), [], name);
   });
 
   it('the three writers have apply slots with no retired hand-step tokens', () => {
-    const facts = { toolsDir: resolve(kitRoot, 'tools'), root: '/project', home: '/home/example', env: {}, platform: 'linux' };
     const applySlot = need(lanes, 'applySlot');
     for (const variant of variants) {
-      const slot = applySlot(variant, facts);
+      const slot = applySlot(variant, slotFacts);
       assert.ok(slot, `${variant} has a slot`);
       for (const line of [slot.check, slot.apply].filter((value) => value !== null)) {
         assert.doesNotMatch(line, bannedTokens, variant);
@@ -992,7 +1069,7 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
   });
 
   it('the gate-hook and read-lane notes carry no retired arm, name the kit item and keep the checked chat yes and optional init', () => {
-    const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+    const notes = readPostureNotes();
     for (const key of ['gate-hook', 'read-lane']) {
       const note = between(notes, `- \`${key}\` —`, POSTURE_NOTE_BOUNDARY);
       assert.doesNotMatch(note, bannedTokens, key);
@@ -1003,12 +1080,12 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
       assert.match(note, /\binit\b[^.]*\b(?:may take|instead)\b/i, key);
     }
     const gateNote = readPostureNote(GATE_HOOK_NOTE_START);
-    assert.match(gateNote, /asks on no read-only core command/iu);
+    assert.match(gateNote, /asks on no command/iu);
     assert.match(gateNote, /`core-seeds`[^.]*note|note[^.]*`core-seeds`/iu);
   });
 
   it('one stage-guard posture note names the offer and the kit item', () => {
-    const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+    const notes = readPostureNotes();
     const start = '- `stage-guard` —';
     const matching = notes.split(POSTURE_NOTE_BOUNDARY).filter((note) => note.startsWith(start.slice(2)));
     assert.equal(matching.length, 1, 'stage-guard posture note');
@@ -1057,7 +1134,7 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
   });
 
   it('the README hook and state-block-guard rows state the rule, the own hook file and the writer', () => {
-    const [hookRow, stateBlockRow] = [readmeRowOf('hook'), readmeRowOf('state-block-guard')];
+    const [hookRow, stateBlockRow] = [findReadmeRow('hook'), findReadmeRow('state-block-guard')];
     for (const [name, row] of [['hook', hookRow], ['state-block-guard', stateBlockRow]]) {
       assert.ok(row.includes(OWN_HOOK), `README ${name} row names the own hook file`);
       assert.match(row, /\bwith no question\b/iu, `README ${name} row states the rule`);
@@ -1074,7 +1151,7 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
   });
 
   it('the user-item example excludes read-lane.stale and both sandbox passages call the bare item the user\'s own step', () => {
-    const lane = between(MODE_DOC, '3. **The apply-through-agent lane', '\n4.');
+    const lane = readApplyStep();
     const example = between(lane, 'A user item is the user', 'After presenting');
     assert.doesNotMatch(example, /`read-lane\.stale`/u);
     assert.match(example, /source-size\.id-squatter/u);
@@ -1086,16 +1163,16 @@ describe('spec:init-project/S33 shipped text of the three writers', () => {
     }
   });
 
-  it('recommendations.md and SKILL.md together stay within the router budget', async () => {
+  it('recommendations.md and SKILL.md together stay within the one mode budget (the clause of S33, S37, S44, S57 and carriers S28)', async () => {
     await assertModeBudget();
   });
 });
 
 describe('spec:init-project/S37 shipped text of the two git-hook items', () => {
-  const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+  const notes = readPostureNotes();
   const note = between(notes, ENFORCEMENT_NOTE_START, POSTURE_NOTE_BOUNDARY);
-  const lane = between(MODE_DOC, '3. **The apply-through-agent lane', '\n4.');
-  const invariants = between(MODE_DOC, '**Invariants:**', '\n');
+  const lane = readApplyStep();
+  const invariants = readModeInvariants();
   const step8 = between(BOOTSTRAP_DOC, '8. **Offer enforcement', '\n9. **');
   const step9 = between(BOOTSTRAP_DOC, '9. **Wire / hide**', '\n   - **visible**');
   const upgrade = between(UPGRADE_DOC, '**What the enforcement-script ensure does.**', '\n\n');
@@ -1113,10 +1190,9 @@ describe('spec:init-project/S37 shipped text of the two git-hook items', () => {
   });
 
   it('both apply slots and the advisor source retire the installer and hand-copy instructions', () => {
-    const facts = { toolsDir: resolve(kitRoot, 'tools'), root: '/project', home: '/home/example', env: {}, platform: 'linux' };
     const applySlot = need(lanes, 'applySlot');
     for (const variant of ['enforcement', 'commit-guard']) {
-      const slot = applySlot(variant, facts);
+      const slot = applySlot(variant, slotFacts);
       assert.ok(slot, `${variant} has a slot`);
       for (const line of [slot.check, slot.apply]) {
         assert.doesNotMatch(line, /HAND-APPLY|install-git-hooks|\bcp\b|mkdir -p|by hand/u, variant);
@@ -1141,15 +1217,11 @@ describe('spec:init-project/S37 shipped text of the two git-hook items', () => {
     assert.ok(upgrade.includes('the `enforcement` check line and apply, by the consent route'));
     assert.doesNotMatch(upgrade, /node scripts\/install-git-hooks\.mjs/u);
   });
-
-  it('recommendations.md with the router stays within the shared budget', async () => {
-    await assertModeBudget();
-  });
 });
 
 describe('spec:velocity-profile/S26 — velocity.md and the README velocity row document the --worktrees mode', () => {
   it('the worktrees paragraph pins the one local entry, created parent, home refusal, widening and narrowing', () => {
-    const paragraph = between(VELOCITY_DOC, '**The `--worktrees` grant (own opt-in, its own mode).**', '\n\n').replace(/\s+/gu, ' ');
+    const paragraph = collapseWhitespace(between(VELOCITY_DOC, '**The `--worktrees` grant (own opt-in, its own mode).**', '\n\n'));
     for (const literal of [
       'velocity-profile.mjs --worktrees [--apply] [--cwd <dir>]',
       'It writes ONE `sandbox.filesystem.allowWrite` entry, the worktrees parent itself',
@@ -1164,8 +1236,8 @@ describe('spec:velocity-profile/S26 — velocity.md and the README velocity row 
   });
 
   it('the opening and invariants name the worktrees exception to the project settings target', () => {
-    const opening = between(VELOCITY_DOC, 'The opt-in onboarding', '\n\n').replace(/\s+/gu, ' ');
-    const invariants = between(VELOCITY_DOC, '**Invariants:**', '\n').replace(/\s+/gu, ' ');
+    const opening = collapseWhitespace(between(VELOCITY_DOC, 'The opt-in onboarding', '\n\n'));
+    const invariants = collapseWhitespace(between(VELOCITY_DOC, '**Invariants:**', '\n'));
     assert.ok(opening.includes('its `--worktrees` mode alone writes `.claude/settings.local.json` plus the created parent'));
     assert.ok(invariants.includes('and with `--worktrees` alone `.claude/settings.local.json` plus the created parent'));
   });
@@ -1178,35 +1250,32 @@ describe('spec:velocity-profile/S26 — velocity.md and the README velocity row 
   });
 
   it('the README velocity row names the fourth local opt-in and neither surface denies the grant writer', () => {
-    const row = README.split('\n').find((line) => line.includes('`/agent-workflow-kit velocity`'));
+    const row = findReadmeRow('velocity');
     assert.ok(row, 'the README velocity row exists');
-    assert.ok(row.replace(/\s+/gu, ' ').includes('a fourth opt-in, `--worktrees`, writes the worktrees grant into the local settings, `.claude/settings.local.json`, alone'));
+    assert.ok(collapseWhitespace(row).includes('a fourth opt-in, `--worktrees`, writes the worktrees grant into the local settings, `.claude/settings.local.json`, alone'));
     for (const [label, text] of [['velocity.md', VELOCITY_DOC], ['README velocity row', row]]) {
-      assert.doesNotMatch(text.replace(/\s+/gu, ' '), /kit never writes the grant|yours to paste/iu, label);
+      assert.doesNotMatch(collapseWhitespace(text), /kit never writes the grant|yours to paste/iu, label);
     }
     assert.doesNotMatch(row, /never writes `settings\.local\.json`/iu, 'README velocity row');
   });
 
   it('the velocity help limits the apply ask rule to flagless, kit-tools and bridge-tier applies', () => {
-    const usage = spawnSync(process.execPath, [resolve(kitRoot, 'tools/velocity-profile.mjs'), '--help'], { encoding: 'utf8' });
-    assert.deepEqual([usage.error, usage.status], [undefined, 0], usage.stderr);
-    assert.ok(usage.stdout.replace(/\s+/gu, ' ').includes('Every flagless, --kit-tools and --bridge-tier apply also appends the apply ask rule'));
+    const help = readHelp('tools/velocity-profile.mjs');
+    assert.ok(collapseWhitespace(help).includes('Every flagless, --kit-tools and --bridge-tier apply also appends the apply ask rule'));
   });
 });
 
 describe("spec:init-project/S44 — the worktrees grant's shipped text", () => {
-  const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
-  const note = between(notes, '- `worktrees-dir` —', POSTURE_NOTE_BOUNDARY).replace(/\s+/gu, ' ');
-  const lane = between(MODE_DOC, '3. **The apply-through-agent lane', '**Per-item posture notes').replace(/\s+/gu, ' ');
-  const invariants = between(MODE_DOC, '**Invariants:**', '\n').replace(/\s+/gu, ' ');
-  const consent = between(WORKTREES_DOC, '**Host-specific consent', '\n\n').replace(/\s+/gu, ' ');
-  const worktreesRow = README.split('\n').find((line) => line.includes('`/agent-workflow-kit worktrees`'));
+  const note = collapseWhitespace(readWorktreesNote());
+  const lane = collapseWhitespace(readApplyLane());
+  const invariants = collapseWhitespace(readModeInvariants());
+  const consent = collapseWhitespace(readWorktreesConsent());
+  const worktreesRow = findReadmeRow('worktrees');
 
-  it('the recipe list names the ack fallback and the lane applies the checked grant within the router budget', async () => {
-    const recipes = between(MODE_DOC, 'The **read-only deployment advisor**', '**Live host/session facts').replace(/\s+/gu, ' ');
+  it('the recipe list names the ack fallback and the lane applies the checked grant', () => {
+    const recipes = collapseWhitespace(readModeIntro());
     assert.ok(recipes.includes('the `worktrees-dir` ack fallback'));
     assert.ok(lane.includes(WORKTREES_LANE_SENTENCE));
-    await assertModeBudget();
   });
 
   it('the posture note and invariants pin local consent, scope, narrowing, the home step and the recipe ack recorder', () => {
@@ -1231,8 +1300,8 @@ describe("spec:init-project/S44 — the worktrees grant's shipped text", () => {
   it('the README advisor and worktrees rows name the ack fallback, checked chat apply, local settings and optional init', () => {
     assert.ok(readmeRow, 'the README advisor row exists');
     assert.ok(worktreesRow, 'the README worktrees row exists');
-    assert.ok(readmeRow.replace(/\s+/gu, ' ').includes('the worktrees-dir ack fallback for a host that ignores the settings key'));
-    assert.ok(worktreesRow.replace(/\s+/gu, ' ').includes("an unwritable parent prints the `worktrees-dir` check line: the agent applies the grant on your chat yes after the check, one entry in this copy's `.claude/settings.local.json`, never the committed project settings (`init` is the route you may take instead, and the ack is the fallback for a host that ignores the key)"));
+    assert.ok(collapseWhitespace(readmeRow).includes('the worktrees-dir ack fallback for a host that ignores the settings key'));
+    assert.ok(collapseWhitespace(worktreesRow).includes("an unwritable parent prints the `worktrees-dir` check line: the agent applies the grant on your chat yes after the check, one entry in this copy's `.claude/settings.local.json`, never the committed project settings (`init` is the route you may take instead, and the ack is the fallback for a host that ignores the key)"));
   });
 
   it('the shipped grant surfaces retire the hand-apply-first, waiting and paste instructions', () => {
@@ -1242,7 +1311,7 @@ describe("spec:init-project/S44 — the worktrees grant's shipped text", () => {
       ['recommendations.md', MODE_DOC], ['worktrees.md consent', consent],
       ['README advisor row', readmeRow], ['README worktrees row', worktreesRow],
     ]) {
-      assert.doesNotMatch(text.replace(/\s+/gu, ' '), /hand-apply-first|wait for the maintainer to confirm the grant|maintainer-pasted commands|The kit does not write this worktrees grant|yours to paste/iu, label);
+      assert.doesNotMatch(collapseWhitespace(text), /hand-apply-first|wait for the maintainer to confirm the grant|maintainer-pasted commands|The kit does not write this worktrees grant|yours to paste/iu, label);
     }
   });
 
@@ -1254,7 +1323,7 @@ describe("spec:init-project/S44 — the worktrees grant's shipped text", () => {
       ['README advisor row', readmeRow], ['README worktrees row', worktreesRow],
     ];
     const hits = surfaces.flatMap(([label, text]) => splitSentences(text, true).flatMap(({ text: sentence, first, last }) => {
-      const normalized = sentence.replace(/[`*]/gu, '').replace(/\s+/gu, ' ');
+      const normalized = collapseWhitespace(sentence.replace(/[`*]/gu, ''));
       const ackHit = /worktreesDirAck|--lane worktrees-dir|the worktrees-dir acknowledgement/iu.test(normalized)
         && /apply one-liner|never by the recipe: line/iu.test(normalized);
       const grantHit = /worktrees-dir/iu.test(normalized) && /grant advice|HAND-APPLY/iu.test(normalized);
@@ -1264,7 +1333,7 @@ describe("spec:init-project/S44 — the worktrees grant's shipped text", () => {
   });
 });
 
-const namesAgentsItem = (name, text, flat = text.replace(/\s+/gu, ' ')) => assert.ok(/\bagents`? item\b/u.test(flat) && !/executor-vehicle\.differing|agents\.not-current|\bwith no question\b|\bon consent\b|\byes\b/u.test(flat), `${name}: ${flat}`);
+const namesAgentsItem = (name, text, flat = collapseWhitespace(text)) => assert.ok(/\bagents`? item\b/u.test(flat) && !/executor-vehicle\.differing|agents\.not-current|\bwith no question\b|\bon consent\b|\byes\b/u.test(flat), `${name}: ${flat}`);
 describe('spec:init-project/S50 — shipped text of the five writes', () => {
   it('bootstrap declares both capabilities and routes steps 4 and 9 through their items without hand steps', () => {
     for (const key of ['attribution', 'footprint-global']) {
@@ -1283,7 +1352,7 @@ describe('spec:init-project/S50 — shipped text of the five writes', () => {
     const footprint = between(UPGRADE_DOC, '**`footprint` — hidden-mode footprint reconcile', '\n\n');
     assert.ok(footprint.includes("the advisor's `footprint-global` item removes it"));
     assert.doesNotMatch(footprint, /\bask before `--remove-global`/iu);
-    const executor = between(UPGRADE_DOC, '**What the executor ensure does.**', '\n\n');
+    const executor = readExecutorEnsure();
     for (const text of [between(UPGRADE_DOC, '3. `configs` —', '\n'), between(UPGRADE_DOC, '**`configs` —', '\n\n'), executor]) {
       assert.ok(text.includes('`pending`'));
       assert.doesNotMatch(text, /\b(?:re-derived|would-re-derive)\b/u);
@@ -1302,10 +1371,10 @@ describe('spec:init-project/S50 — shipped text of the five writes', () => {
       ['attribution', between(attribution, '## Rollback', '')], ['commit-guard', step4],
     ]) {
       assert.ok(text.includes(`\`${key}\``), key);
-      assert.doesNotMatch(text.replace(/\s+/gu, ' '), /\b(?:create it as|if absent|STOP and merge|by hand|grep|preserves existing scripts|cmp -s|your own step)\b/iu, key);
+      assert.doesNotMatch(collapseWhitespace(text), /\b(?:create it as|if absent|STOP and merge|by hand|grep|preserves existing scripts|cmp -s|your own step)\b/iu, key);
     }
-    assert.ok(step5.replace(/\s+/gu, ' ').includes('"includeCoAuthoredBy": false already converges the item'));
-    assert.ok(['makes the apply exit 6 with one line naming the hook and the guard line the installer left out, ending with the upgrade route', '`/agent-workflow-kit upgrade`'].every((phrase) => step4.replace(/\s+/gu, ' ').includes(phrase)));
+    assert.ok(collapseWhitespace(step5).includes('"includeCoAuthoredBy": false already converges the item'));
+    assert.ok(['makes the apply exit 6 with one line naming the hook and the guard line the installer left out, ending with the upgrade route', '`/agent-workflow-kit upgrade`'].every((phrase) => collapseWhitespace(step4).includes(phrase)));
   });
 
   it('the trailer gotcha and the attribution and visibility contracts name the advisor items', () => {
@@ -1320,22 +1389,22 @@ describe('spec:init-project/S50 — shipped text of the five writes', () => {
   });
 
   it('the two posture notes permit checked chat consent and optional init, warn about other repositories and distinguish differing from placed', () => {
-    const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+    const notes = readPostureNotes();
     for (const key of ['attribution', 'footprint-global']) {
       const note = between(notes, `- \`${key}\` — `, POSTURE_NOTE_BOUNDARY);
       assert.ok(note.includes('the agent applies the item on the chat yes after the check'), key);
       assert.ok(note.includes('`init` applies it on the terminal y as the route the user may take instead'), key);
     }
     assert.ok(between(notes, '- `footprint-global` — ', POSTURE_NOTE_BOUNDARY).includes("Another of the user's repositories may rely on the same lines"));
-    const executor = between(MODE_DOC, '**The `executor-vehicle` item', '\n\n');
-    const flat = executor.replace(/\s+/gu, ' ');
+    const executor = readExecutorItem();
+    const flat = collapseWhitespace(executor);
     assert.ok(/\bkit item\b[^.;]*\bwith no question\b/u.test(flat) && /\byield[^.;]*agents\.not-current/u.test(flat) && !flat.includes('executor-vehicle.differing'), flat);
     assert.ok(executor.includes('**`placed` renders NOTHING**'));
     assert.doesNotMatch(executor, /\bcustomized\b[^.;\n]*\brenders? NOTHING\b/iu);
   });
 
   it('composition and vehicles name the pending items and ensure-configs help retires re-derive', () => {
-    assert.ok(read('references/shared/composition-handoff.md').replace(/\s+/gu, ' ').includes("(a stale memory's residual global block is the advisor's footprint-global item)"));
+    assert.ok(collapseWhitespace(read('references/shared/composition-handoff.md')).includes("(a stale memory's residual global block is the advisor's footprint-global item)"));
     assert.ok(JSON.parse(read('references/templates/vehicles.json'))._README.includes('the upgrade reports a differing body as pending'));
     const help = between(read('tools/ensure-configs.mjs'), 'Usage:', '`;');
     assert.ok(help.includes('is pending'));
@@ -1346,19 +1415,19 @@ describe('spec:init-project/S50 — shipped text of the five writes', () => {
     const agents = read('references/modes/agents.md');
     assert.ok(agents.includes('differs from the body derived from the vehicle settings') && !agents.includes('--executor'));
     assert.ok(readmeRow.includes("; a kit item it applies with no question, its check line first, the harness's own dialog the only ask, or the one plain step where auto mode refuses its check or apply"));
-    assert.ok(README.split('\n').find((line) => line.includes('`/agent-workflow-kit velocity`')).includes('a harness or kit apply (the `apply:` line of each harness or kit item'));
+    assert.ok(findReadmeRow('velocity').includes('a harness or kit apply (the `apply:` line of each harness or kit item'));
   });
 });
 
 describe('spec:carriers/S28 shipped text of the kit agent files rule', () => {
   const [OWN, RETIRED] = ['.claude/agents/<name>.local.md', /--executor|\bpreserved\b|never overwritten|delete the file to reseed|Only on an explicit yes/iu];
   const EXECUTOR_AUTHORING = /execution\s*[,/]\s*authoring|of execution\s*,\s*of plan\/contract authoring/iu;
-  it("agents.md, the writer's --help and header and the README agents row state the rule and the own-vehicle file with no retired word; agents.md's step 2, the base arm's yield, the router budget, upgrade.md and ensure-configs", async () => {
+  it("agents.md, the writer's --help and header and the README agents row state the rule and the own-vehicle file with no retired word; agents.md's step 2, the base arm's yield, upgrade.md and ensure-configs", async () => {
     const help = [];
     (await import('../tools/cheap-agents.mjs')).main(['--help'], { log: (line) => help.push(line) });
-    const surfaces = { 'agents.md': read('references/modes/agents.md'), '--help': help.join('\n'), header: read('tools/cheap-agents.mjs').split('\nimport ')[0], 'README agents row': README.split('\n').find((line) => line.startsWith('| `/agent-workflow-kit agents`')) ?? '' };
+    const surfaces = { 'agents.md': read('references/modes/agents.md'), '--help': help.join('\n'), header: read('tools/cheap-agents.mjs').split('\nimport ')[0], 'README agents row': findReadmeRow('agents') };
     const misses = Object.entries(surfaces).flatMap(([name, text]) => {
-      const flat = text.replace(/(?:^|\n)\/\/\s*/gu, ' ').replace(/\s+/gu, ' ');
+      const flat = collapseWhitespace(text.replace(/(?:^|\n)\/\/\s*/gu, ' '));
       const sentences = flat.replace(/[`*]/gu, '').split(/\.(?=\s)/u);
       const authorSentences = sentences.filter((sentence) => /(?<![\w.-])author(?![\w.-])/u.test(sentence));
       return [
@@ -1371,16 +1440,15 @@ describe('spec:carriers/S28 shipped text of the kit agent files rule', () => {
         sentences.some((sentence) => /\bdrafts\b(?:(?!\bfrom\b)[^;])*\bbriefs?\b/u.test(sentence)) && `${name}: the author drafts a brief`].filter(Boolean);
     });
     assert.deepEqual(misses, []);
-    const step2 = between(read('references/modes/agents.md'), '\n2. ', '\n3. ').replace(/\s+/gu, ' ');
+    const step2 = collapseWhitespace(between(read('references/modes/agents.md'), '\n2. ', '\n3. '));
     assert.ok(['agents.not-current', '--apply'].every((word) => step2.includes(word)) && /\bwith no question\b/u.test(step2) && /\bfirst placement\b[^.]*\byes\b/iu.test(step2), step2);
-    assert.match(between(MODE_DOC, '**The `executor-vehicle` item', '\n\n').replace(/\s+/gu, ' '), /\byield[^.;]*agents\.not-current/u);
-    await assertModeBudget();
-    namesAgentsItem('upgrade.md', between(UPGRADE_DOC, '**What the executor ensure does.**', '\n\n'));
+    assert.match(collapseWhitespace(readExecutorItem()), /\byield[^.;]*agents\.not-current/u);
+    namesAgentsItem('upgrade.md', readExecutorEnsure());
     namesAgentsItem('ensure-configs help', between(between(read('tools/ensure-configs.mjs'), 'Usage:', '`;'), 'The executor ensure writes nothing', 'A fifth writes too'));
   });
 
   it("recipes.md step 2 prints a named slot's plan by its role and both role plans with no slot named", () => {
-    const step2 = between(read('references/modes/recipes.md'), '\n2. ', '\n3. ').replace(/[`*]/gu, '').replace(/\s+/gu, ' ');
+    const step2 = collapseWhitespace(between(read('references/modes/recipes.md'), '\n2. ', '\n3. ').replace(/[`*]/gu, ''));
     assert.ok(step2.includes('planRecipe(chosenId, detection, slotRole(activity, slot))'), step2);
     assert.match(step2, /\bboth role-specific plans\b/u);
   });
@@ -1390,12 +1458,12 @@ describe('spec:carriers/S28 shipped text of the kit agent files rule', () => {
       'recipes.md': read('references/modes/recipes.md'),
       'set-recipe.md': read('references/modes/set-recipe.md'),
       'status.md': read('references/modes/status.md'),
-      'README recipes row': README.split('\n').find((line) => line.startsWith('| `/agent-workflow-kit recipes`')) ?? '',
+      'README recipes row': findReadmeRow('recipes'),
       'root README recipe line': between(read('../README.md'), '**Subagent** (', '\n\n'),
-      'recommendations.md executor-vehicle item': between(MODE_DOC, '**The `executor-vehicle` item', '\n\n'),
+      'recommendations.md executor-vehicle item': readExecutorItem(),
     };
     const misses = Object.entries(roleSurfaces).flatMap(([name, text]) => {
-      const flat = text.replace(/[`*]/gu, '').replace(/\s+/gu, ' ');
+      const flat = collapseWhitespace(text.replace(/[`*]/gu, ''));
       const clauses = flat.split(/;|\.(?=\s)/u);
       const authorSlot = /\bauthor(?:-role|ing)? slots?\b|\bslots? (?:of (?:the )?)?author role\b|plan-authoring\.author/u;
       const carrySlot = /\bcarry(?:-role)? slots?\b|\bslots? (?:of (?:the )?)?carry role\b|\b(?:all|every) other (?:subagent(?:-capable)? )?slots?\b/u;
@@ -1413,21 +1481,15 @@ describe("spec:init-project/S57 shipped text of revision 11: no apply slot, reci
   "maintainer-territory sentence, and its printed-follow-up sentence carries, in the same sentence and alone, the profile-gap second-yes exception and, from revision 38, the kit-lint items' yes over the relayed preview, its install line run once outside the sandbox and a refusal left as the user's own step; recommendations.md line 7 and the README advisor row name the recipe line by class with their pinned examples " +
   "kept; the gates-inert, additional-arms and source-size notes name the user's own step, no adr-store-migration note remains, the spec-adoption, jev-connect and jev-skill notes the decline the agent records on the user's decline, asked apart before the confirmation; the masked-state clause of the README mcp row (README.md:254, its exact-entry-before-consent clause kept) and of the catalog oneLine (commands.mjs:197, " +
   "using none of the words commands.test.mjs:184 bans) names the mcp-channel item and carries no merge, paste or printed-entry promise for the masked state; mcp.md's MASKED arm (line 30) names the mcp-channel item by the consent route and carries no mcpServers, no paste and no hands over (its masked settings.json refusal keeps merge), and mcp.md lines 32 and 44 name the item; upgrade.md line 50 reads the decline the " +
-  "agent records and carries no hand-apply; the README's advisor row points to references/advisor-writers.md; RISK_NOTED_KEYS still equals the note keys; recommendations.md with the router stays within the shared budget", () => {
-  const readmeSurfaces = [
-    between(README, '### 1.', '### 2.'),
-    between(README, 'After `init`,', '> **Optional standalone'),
-    between(README, '> **Two kinds of "upgrade":', '\n---'),
-    between(README, 'The kit is the member you install', '\n```'),
-  ];
+  "agent records and carries no hand-apply; the README's advisor row points to references/advisor-writers.md", () => {
+  const readmeSurfaces = readInstallRestatements();
 
   it('the advisor sources, help and shipped restatements retire HAND-APPLY', () => {
-    const usage = spawnSync(process.execPath, [resolve(kitRoot, 'tools/recommendations.mjs'), '--help'], { encoding: 'utf8' });
-    assert.deepEqual([usage.error, usage.status], [undefined, 0], usage.stderr);
+    const help = readHelp('tools/recommendations.mjs');
     const surfaces = [
       ['tools/recommendations.mjs', TOOL_SOURCE],
       ['tools/write-lanes.mjs', read('tools/write-lanes.mjs')],
-      ['recommendations --help', usage.stdout],
+      ['recommendations --help', help],
       ['recommendations.md', MODE_DOC],
       ['gates.md producer paragraph', between(read('references/modes/gates.md'), '**The coverage PRODUCER', '\n')],
       ['mcp.md MASKED arm', between(MCP_DOC, '- **MASKED**', '\n')],
@@ -1441,7 +1503,7 @@ describe("spec:init-project/S57 shipped text of revision 11: no apply slot, reci
   });
 
   it('the lane names the user step and keeps the second-yes exception in the printed-follow-up sentence', () => {
-    const lane = between(MODE_DOC, '3. **The apply-through-agent lane', '\n4.').replace(/\s+/gu, ' ');
+    const lane = collapseWhitespace(readApplyStep());
     assert.ok(lane.includes("A user item is the user's own step, handed over as worded"), 'the lane names the user item as the user\'s own step');
     assert.ok(lane.includes('(e.g. `source-size.id-squatter`)'), 'the lane keeps the user-item example');
     assert.doesNotMatch(lane, /maintainer territory/iu);
@@ -1464,8 +1526,8 @@ describe("spec:init-project/S57 shipped text of revision 11: no apply slot, reci
       'the README advisor row names the follow-up commands, the recorded decline and the second yes');
   });
 
-  it('the posture notes name user steps and recorded declines, keep no adr-store-migration note and drop no risk key', () => {
-    const notes = between(MODE_DOC, '**Per-item posture notes', '**Sandbox lanes');
+  it('the posture notes name user steps and recorded declines and keep no adr-store-migration note', () => {
+    const notes = readPostureNotes();
     const bullets = notes.split(POSTURE_NOTE_BOUNDARY);
     const gatesNote = bullets.find((note) => note.startsWith('`gates-inert` —'));
     assert.ok(gatesNote?.includes('the user item `gates-inert.unfillable`'), 'the gates-inert note names the unfillable user item');
@@ -1480,12 +1542,10 @@ describe("spec:init-project/S57 shipped text of revision 11: no apply slot, reci
       assert.ok(note?.includes('the agent records'), `${key} names the decline the agent records`);
       assert.ok(note.includes('BEFORE the confirmation'), `${key} asks apart before the confirmation`);
     }
-    const noteKeys = [...notes.matchAll(/^- `([a-z-]+)`/gmu)].map((match) => match[1]);
-    assert.deepEqual([...noteKeys].sort(), [...RISK_NOTED_KEYS].sort(), 'risk-marked keys still equal the posture-note keys');
   });
 
   it('the README and catalog masked clauses name the mcp-channel consent route', () => {
-    const row = README.split('\n').find((line) => line.includes('`/agent-workflow-kit mcp`'));
+    const row = findReadmeRow('mcp');
     assert.ok(row, 'the README mcp row exists');
     const masked = between(row, 'Where an OS sandbox masks', '. ');
     assert.ok(masked.includes('`mcp-channel`'), 'the README masked sentence names mcp-channel');
@@ -1511,10 +1571,9 @@ describe("spec:init-project/S57 shipped text of revision 11: no apply slot, reci
     assert.doesNotMatch(MCP_DOC, /hand-apply|paste|hands over|what it would have/iu, 'mcp.md retires the masked text handoff');
   });
 
-  it('upgrade names the recorded decline and the advisor stays within the router byte budget', async () => {
+  it('upgrade names the recorded decline', () => {
     assert.ok(UPGRADE_DOC.includes('the decline the agent records'), 'upgrade.md names the decline the agent records');
     assert.doesNotMatch(UPGRADE_DOC, /hand-apply/iu, 'upgrade.md retires hand-apply');
-    await assertModeBudget();
   });
 });
 

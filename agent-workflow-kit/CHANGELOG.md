@@ -4,6 +4,31 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 26.0.0 — the kit's guard asks on no command (AD-250)
+
+**No ask from the kit's guard.** Before, the gate hook still asked on a command that named the path of
+`repo-search.mjs` or `path-inventory.mjs` and carried a redirect, a substitution, a line continuation or `--output`, so
+a plain `git diff … > file` over one of these files stopped for you. Now the hook approves a declared gate and, opted
+in, a read-lane command, and on everything else decides nothing: Claude Code itself decides. MAJOR: the ask that 25.0.0
+kept on the two tools is withdrawn.
+
+- **What you give up** is listed once, each with its direction, in the `core-seeds` note of
+  `references/modes/recommendations.md`. Claude Code's own dialog stays where it has no rule; the kit cannot remove it.
+- **How it reaches you.** Over a wired hook with no core entry standing, the upgrade's `gate-hook.not-current` writes
+  the new file with no question, and the report says in one line that the guard now asks on no command. Where core
+  entries stand in `.claude/settings.json` alone, the new file of a wired hook that is not current rides the
+  `core-seeds` item's one yes; a local core entry over such a hook is your own edit first. A project that declined the
+  item, or where a stop of the hook writer holds, keeps the hook state it has.
+- **The read lane is no wider.** It refuses `--output` itself now, in any command that holds the word.
+- **Unchanged.** Declared gates, the opt-in read lane, the allow rules of the kit-tools tier (the two tools' own
+  included), and the ask rules on commit, push and publish. The hook never denies.
+- **The rule texts follow:** the hook, velocity and recommendations modes, the shared command-shapes text, the search
+  tool's help and the README no longer say that the hook asks; the upgrade's what-changed line says it stopped.
+- **The moved rules, walked** against 25.0.0 in a throwaway project that uses agy and holds the old rules of the
+  `procedures` and `grounding` commands: the upgrade offered `kit-tools-tier` and `bridge-tier`, each preview listing
+  exactly the current rule of its moved command; the two consented applies added those two rules and left every older
+  settings line as it was, the two old rules included; the second render offered neither item.
+
 ## 25.0.0 — the kit no longer seeds read permissions, and its guard no longer asks about reads (AD-249)
 
 **Fewer pointless approvals.** Before, the kit added allow rules for common read commands (`grep`, `git diff`,
