@@ -238,7 +238,7 @@ export const renderGateHookLists = (readonlyCore, residualForms, locations) => [
   GATE_HOOK_LISTS_BEGIN,
   `export const GATES_REL = ${renderLiteral(locations.GATES)};`,
   `export const LANES_REL = ${renderLiteral(locations.LANES)};`,
-  'export const SEEDED_READONLY_CORE = Object.freeze([',
+  'export const READ_LANE_CORE = Object.freeze([',
   ...readonlyCore.map((item) => `  ${renderLiteral(item)},`),
   ']);',
   'export const RESIDUAL_FORMS = Object.freeze({',

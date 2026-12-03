@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync, execFileSync } from 'node:child_process';
+import childProcess, { spawnSync, execFileSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import {
   main,
   buildRecommendations,
@@ -65,6 +66,9 @@ import { KIT_COMMANDS } from '../references/scripts/run.mjs';
 import * as shared from '../references/scripts/shared/index.mjs';
 import { SOURCE_SIZE_DEFAULTS } from './source-size-config.mjs';
 import { readPins } from '../references/scripts/kit-lint/index.mjs';
+import { composeSkip } from './advisor-skip/index.mjs';
+import { BUNDLED_HOOK_PATH, HOOKS_DIR, HOOK_COMMAND, HOOK_FILE_REL, HOOK_MATCHER, PRE_TOOL_USE_EVENT, writeGateHook } from './gate-hook.mjs';
+import { GATES_REL } from './gates-declaration.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PACKAGE_JSON = '{"name":"fixture"}\n';
@@ -568,7 +572,7 @@ const buildInventoryFixtures = () => {
   rmSync(root2, { recursive: true, force: true });
   const root3 = makeProject();
   mkdirSync(join(root3, '.claude'), { recursive: true });
-  writeFileSync(join(root3, '.claude', 'settings.json'), JSON.stringify({ sandbox: { excludedCommands: ['agy-review'] }, permissions: { allow: ['Bash(agy-review code:*)'] } }));
+  writeFileSync(join(root3, '.claude', 'settings.json'), JSON.stringify({ sandbox: { excludedCommands: ['agy-review'] }, permissions: { allow: ['Bash(agy-review code:*)', UNIVERSAL_READONLY_ALLOWLIST[0]] } }));
   results.push(buildRecommendations({ cwd: root3, deps: hermeticDeps(root3, { detect: agyReady, findWrapper: (c) => c === 'agy-review' }) }));
   rmSync(root3, { recursive: true, force: true });
   const root4 = makeProject();
@@ -963,13 +967,17 @@ describe('recommendations — honest probe degradation', () => {
   });
 });
 
+const APPLY_ASK_RULE_WHAT = 'auto mode refuses a harness apply, so work cannot stay in auto mode \u2014 the apply ask rule is not seeded';
+const HARNESS_VARIANT_COUNT = 19;
+
 describe('recommendations — item probes over fixtures', () => {
-  it('an undeployed allowlist fires velocity-core with its registry benefit', () => {
+  it('an absent apply ask rule fires velocity-core with its registry benefit', () => {
     const root = makeProject();
     const { items } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
     const core = items.find((i) => i.key === 'velocity-core');
-    assert.ok(core, 'velocity-core fires on a project with no seeded allowlist');
+    assert.ok(core, 'velocity-core fires on a project with no apply ask rule');
+    assert.equal(core.what, APPLY_ASK_RULE_WHAT);
     assert.equal(core.benefit, BENEFITS['velocity-core']);
   });
 
@@ -1092,43 +1100,49 @@ describe('recommendations — item probes over fixtures', () => {
 });
 
 describe('spec:init-project/S25 — velocity-core names the apply ask rule while it is missing', () => {
-  const velocityCoreOn = (core, rule) => {
+  const findVelocityCore = (core, rule) => {
     const root = makeProject();
     mkdirSync(join(root, '.claude'));
     writeFileSync(join(root, '.claude', 'settings.json'), JSON.stringify({ permissions: {
       allow: core ? [...UNIVERSAL_READONLY_ALLOWLIST] : [],
       ask: rule ? [need(velocityModule, 'APPLY_ASK_RULE')] : [],
     } }));
-    const { items } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
+    const { items, skips } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
+    assert.ok(!skips.some((entry) => entry.key === 'velocity-core'));
     return items.find((item) => item.key === 'velocity-core');
   };
   const rows = [
-    ['core seeded, rule absent', true, false, 'auto mode refuses a harness apply, so work cannot stay in auto mode — the apply ask rule is not seeded'],
-    ['neither', false, false, `routine read-only commands still prompt, and auto mode refuses a harness apply — ${UNIVERSAL_READONLY_ALLOWLIST.length + 1} entr(ies) not seeded`],
-    ['rule present, no core', false, true, `routine read-only commands still prompt — ${UNIVERSAL_READONLY_ALLOWLIST.length} audited read-only allowlist entr(ies) not seeded`],
+    ['core seeded, rule absent', true, false],
+    ['neither', false, false],
+    ['rule present, no core', false, true],
+    ['both present', true, true],
   ];
-  for (const [state, core, rule, what] of rows) {
-    it(`fires with the text of its state, within ITEM_LINE_CAP: ${state}`, () => {
+  for (const [state, core, rule] of rows) {
+    it(`fires only for the missing ask rule, within ITEM_LINE_CAP: ${state}`, () => {
       need(velocityModule, 'APPLY_ASK_RULE');
-      const item = velocityCoreOn(core, rule);
+      const item = findVelocityCore(core, rule);
+      if (rule) {
+        assert.equal(item, undefined);
+        return;
+      }
       assert.ok(item);
       assert.equal(item.variant, 'velocity-core');
-      assert.equal(item.what, what);
+      assert.equal(item.what, APPLY_ASK_RULE_WHAT);
       assert.ok(item.what.length <= ITEM_LINE_CAP);
     });
   }
-  it('silent with both present', () => {
+  it('one benefit naming the purpose (all work stays in auto mode); no retired variant or core offer; nineteen harness variants', () => {
     need(velocityModule, 'APPLY_ASK_RULE');
-    assert.equal(velocityCoreOn(true, true), undefined);
-  });
-  it('one benefit naming the purpose (all work stays in auto mode); no text claims the rule removes a prompt; eighteen harness variants', () => {
-    need(velocityModule, 'APPLY_ASK_RULE');
-    assert.equal(BENEFITS['velocity-core'], 'velocity — routine read-only commands stop prompting while the maintainer is away; all work stays in auto mode');
-    for (const text of [...Object.values(WHATS), ...Object.values(BENEFITS), ...rows.map((row) => row[3])]) {
-      if (/ask rule|harness apply/i.test(text)) assert.doesNotMatch(text, /\b(?:remov|silenc)/i);
+    assert.equal(BENEFITS['velocity-core'], 'velocity \u2014 all work stays in auto mode while the maintainer is away');
+    for (const retired of ['velocity-core.rule', 'velocity-core.both']) {
+      assert.ok(!Object.hasOwn(WHATS, retired) && !Object.hasOwn(BENEFITS, retired), retired);
     }
-    assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, 18);
+    for (const text of [...Object.values(WHATS), ...Object.values(BENEFITS), APPLY_ASK_RULE_WHAT]) {
+      if (/ask rule|harness apply/i.test(text)) assert.doesNotMatch(text, /\b(?:remov|silenc|stops?\b[^.]*prompt)/i);
+      assert.doesNotMatch(text, /routine read-only commands (?:still prompt|stop prompting)|audited read-only allowlist entr\(ies\) not seeded|seed(?:s|ing)? (?:the |a )?read-only core/iu);
+    }
+    assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT);
   });
 });
 
@@ -1238,7 +1252,7 @@ describe('spec:init-project/S31 the three render as harness items', () => {
     }
   });
 
-  it('VARIANT_LANES contains eighteen harness variants', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, 18));
+  it('VARIANT_LANES contains nineteen harness variants', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
 });
 
 describe('spec:stage-write-guard/S8 the stage-guard key: the offer while unwired, stage-guard.not-current while wired and not current, nothing when current', () => {
@@ -1461,13 +1475,79 @@ describe('recommendations — the read-lane offer (AD-055 Part II, Help-through-
 
 });
 
+const CORE_SEED_KEY = 'core-seeds';
+const GATE_HOOK_KEY = 'gate-hook';
+const READ_LANE_KEY = 'read-lane';
+const projectSettingsFile = velocityModule.SETTINGS_FILE;
+const localSettingsFile = velocityModule.SETTINGS_LOCAL_FILE;
+const OLD_GATE_HOOK = '// an earlier kit hook body\n';
+const currentGateHook = readFileSync(BUNDLED_HOOK_PATH);
+const projectCoreEntries = UNIVERSAL_READONLY_ALLOWLIST.slice(0, 2);
+const localCoreEntries = UNIVERSAL_READONLY_ALLOWLIST.slice(2, 5);
+const seedHookEntry = { matcher: HOOK_MATCHER, hooks: [{ type: 'command', command: HOOK_COMMAND }] };
+const nonRepositoryExit = { status: 128, stdout: '', stderr: 'fatal: not a git repository' };
+const nonRepositoryQuery = ['git', 'rev-parse'];
+const UNEXPECTED_PROCESS = 'unexpected process in advisor fixture';
+const SKIP = 'skip';
+const makeSeededHookProject = (test, { projectEntries = [], localEntries = [], wired = false, wiringFile = projectSettingsFile, file, gates = true, readLane = false } = {}) => {
+  const root = makeProject();
+  test.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, HOOKS_DIR), { recursive: true });
+  const wiring = wired ? { [wiringFile]: { hooks: { [PRE_TOOL_USE_EVENT]: [seedHookEntry] } } } : {};
+  for (const [path, allow] of [[projectSettingsFile, projectEntries], [localSettingsFile, localEntries]]) writeFileSync(join(root, path), JSON.stringify({ permissions: { allow }, ...wiring[path] }));
+  if (file !== undefined) writeFileSync(join(root, HOOK_FILE_REL), file);
+  if (gates) writeFileSync(join(root, GATES_REL), JSON.stringify({ gates: [{ id: 'unit-tests', title: 'Tests', cmd: 'node --test' }] }));
+  writeFileSync(join(root, LANES_FILE), JSON.stringify({ readLane }));
+  return root;
+};
+const buildSeededHookRecommendations = (test, root) => {
+  const gitMock = test.mock.method(childProcess, 'spawnSync', () => nonRepositoryExit);
+  const refuseProcess = () => { throw new Error(UNEXPECTED_PROCESS); };
+  const otherProcesses = ['execFileSync', 'execSync', 'spawn', 'execFile', 'exec'].map((name) => test.mock.method(childProcess, name, refuseProcess));
+  syncBuiltinESMExports();
+  try {
+    const built = buildRecommendations({ cwd: root, deps: hermeticDeps(root, { detect: () => [], gitHooksPath: () => null, surveyFamily: () => [], hasBinary: () => false, planGlobalRemoval: () => null }) });
+    for (const call of gitMock.mock.calls) {
+      const [command, argumentsList] = call.arguments;
+      assert.deepEqual([command, argumentsList[0]], nonRepositoryQuery);
+    }
+    for (const processMock of otherProcesses) assert.equal(processMock.mock.callCount(), 0, UNEXPECTED_PROCESS);
+    return built;
+  } finally {
+    for (const processMock of [gitMock, ...otherProcesses]) processMock.mock.restore();
+    syncBuiltinESMExports();
+  }
+};
+const selectSeededHookOutcome = (built, key) => ({ items: built.items.filter((item) => item.key === key), skips: built.skips.filter((skip) => skip.key === key) });
+const assertSeededHookOutcome = (outcome, { variant, names = [], absentNames = [], reasonPattern }) => {
+  assert.deepEqual(outcome.items.map((item) => item.variant), variant ? [variant] : []);
+  assert.equal(outcome.skips.length, names.length ? 1 : 0);
+  if (!names.length) return;
+  const skip = outcome.skips[0];
+  const reason = skip.whole?.join(' ') ?? skip.reason;
+  for (const name of names) assert.ok(reason.includes(name), `${name} missing from ${reason}`);
+  for (const name of absentNames) assert.ok(!reason.includes(name), `${name} unexpectedly in ${reason}`);
+  if (reasonPattern) assert.match(reason, reasonPattern);
+};
+const getSeedRefusal = ({ projectEntries, localEntries, wired }) => {
+  const offersRemoval = projectEntries.length > 0 && (!localEntries.length || !wired);
+  return {
+    names: [
+      ...(projectEntries.length ? [projectSettingsFile, ...projectEntries] : []),
+      ...(localEntries.length ? [localSettingsFile, ...localEntries] : []),
+      ...(offersRemoval ? [CORE_SEED_KEY, 'core-seeds/cli.mjs', '/agent-workflow-kit upgrade'] : ['own step']),
+    ],
+    absentNames: offersRemoval ? [] : [CORE_SEED_KEY],
+  };
+};
+
 describe('spec:init-project/S72 the gate-hook and state-block keys by their state table', () => {
-  const GATE = '.claude/hooks/agent-workflow-gates.mjs';
+  const GATE = HOOK_FILE_REL;
   const STOP = '.claude/hooks/state-block-guard.mjs';
-  const OLD = '// an earlier kit hook body\n';
-  const CURRENT = { [GATE]: readFileSync(join(HERE, '..', 'references', 'hooks', 'gate-approve.mjs')), [STOP]: readFileSync(join(HERE, '..', 'references', 'hooks', 'state-block-guard.mjs')) };
+  const OLD = OLD_GATE_HOOK;
+  const CURRENT = { [GATE]: currentGateHook, [STOP]: readFileSync(join(HERE, '..', 'references', 'hooks', 'state-block-guard.mjs')) };
   const KIT_BENEFIT = 'currency — a hook you wired runs the body the kit writes for it today';
-  const gateEntry = (matcher = 'Bash') => ({ matcher, hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-workflow-gates.mjs"' }] });
+  const gateEntry = (matcher = HOOK_MATCHER) => ({ ...seedHookEntry, matcher });
   const stopEntry = (command = recommendations.STATE_BLOCK_HOOK_COMMAND) => ({ hooks: [{ type: 'command', command }] });
   // wired: 'project' | 'local' | null; an entry is written to the project file in place of the kit's;
   // file: undefined (absent) | bytes | 'link' | 'dir'; device: a rel read as a character device.
@@ -1537,6 +1617,146 @@ describe('spec:init-project/S72 the gate-hook and state-block keys by their stat
     for (const retired of ['gate-hook.marker-stale', 'read-lane.stale', 'read-lane.missing']) {
       assert.equal(Object.hasOwn(WHATS, retired) || Object.hasOwn(SEVERITIES, retired), false, retired);
     }
+  });
+  const seedRows = [
+    ['wired, absent', { wired: true }, SKIP, SKIP],
+    ['wired, differing', { wired: true, file: OLD_GATE_HOOK }, SKIP, SKIP],
+    ['unwired, declared gate', { file: OLD_GATE_HOOK }, SKIP, undefined],
+    ['wired, current', { wired: true, file: currentGateHook }, undefined, READ_LANE_KEY],
+    ['unwired, no declaration', { gates: false }, undefined, undefined],
+    ['wired, differing, lane on', { wired: true, file: OLD_GATE_HOOK, readLane: true }, SKIP, undefined],
+    ['wired, absent, lane on', { wired: true, readLane: true }, SKIP, undefined],
+    ['wired in the local file, differing', { wired: true, wiringFile: localSettingsFile, file: OLD_GATE_HOOK }, SKIP, SKIP],
+  ];
+  for (const [label, source] of [['project', { projectEntries: projectCoreEntries, localEntries: [] }], ['local', { projectEntries: [], localEntries: localCoreEntries }], ['both', { projectEntries: projectCoreEntries, localEntries: localCoreEntries }]]) {
+    for (const [state, setup, gateOutcome, laneOutcome] of seedRows) it(`standing ${label} core entries: ${state}`, (test) => {
+      const facts = { ...source, ...setup };
+      const root = makeSeededHookProject(test, facts);
+      const built = buildSeededHookRecommendations(test, root);
+      const { names, absentNames } = getSeedRefusal(facts);
+      assertSeededHookOutcome(selectSeededHookOutcome(built, GATE_HOOK_KEY), { names: gateOutcome === SKIP ? names : [], absentNames });
+      assertSeededHookOutcome(selectSeededHookOutcome(built, READ_LANE_KEY), { names: laneOutcome === SKIP ? names : [], absentNames, variant: laneOutcome === READ_LANE_KEY ? laneOutcome : undefined });
+      if (setup.gates === false) assert.ok(built.items.some((item) => item.key === 'gates-declaration'));
+    });
+  }
+});
+
+describe('spec:core-seeds/S15 the advisor renders the core seed state table', () => {
+  const offer = CORE_SEED_KEY;
+  const silence = undefined;
+  const gateOffer = GATE_HOOK_KEY;
+  const kitRefresh = 'gate-hook.not-current';
+  const laneOffer = READ_LANE_KEY;
+  const localNames = [localSettingsFile, ...localCoreEntries];
+  const rows = [
+    [false, false, false, false, silence, gateOffer, silence],
+    [false, false, false, true, silence, gateOffer, silence],
+    [false, false, true, false, silence, kitRefresh, laneOffer],
+    [false, false, true, true, silence, silence, laneOffer],
+    [false, true, false, false, silence, SKIP, silence],
+    [false, true, false, true, silence, SKIP, silence],
+    [false, true, true, false, silence, SKIP, SKIP],
+    [false, true, true, true, SKIP, silence, laneOffer],
+    [true, false, false, false, offer, SKIP, silence],
+    [true, false, false, true, offer, SKIP, silence],
+    [true, false, true, false, offer, SKIP, SKIP],
+    [true, false, true, true, offer, silence, laneOffer],
+    [true, true, false, false, offer, SKIP, silence],
+    [true, true, false, true, offer, SKIP, silence],
+    [true, true, true, false, SKIP, SKIP, SKIP],
+    [true, true, true, true, offer, silence, laneOffer],
+  ];
+  for (const [projectSeeded, localSeeded, wired, current, expected, gateOutcome, laneOutcome] of rows) {
+    it(`project=${projectSeeded}, local=${localSeeded}, wired=${wired}, current=${current}`, (test) => {
+      const facts = { projectEntries: projectSeeded ? projectCoreEntries : [], localEntries: localSeeded ? localCoreEntries : [], wired, file: current ? currentGateHook : OLD_GATE_HOOK };
+      const root = makeSeededHookProject(test, facts);
+      const built = buildSeededHookRecommendations(test, root);
+      const outcome = selectSeededHookOutcome(built, CORE_SEED_KEY);
+      assertSeededHookOutcome(outcome, { variant: expected === offer ? offer : undefined, names: expected === SKIP ? localNames : [], reasonPattern: !projectSeeded && current && expected === SKIP ? /(?:no longer asks|asks on no|does not ask)/iu : undefined });
+      if (expected === offer) {
+        const item = outcome.items[0];
+        const slot = need(lanes, 'applySlot')(CORE_SEED_KEY, { toolsDir: HERE, root, env: {}, home: root, platform: 'linux' });
+        assert.deepEqual([item.lane, item.check, item.apply], ['harness', slot.check, slot.apply]);
+        const count = projectCoreEntries.length;
+        assert.match(item.what, new RegExp(`\\b${count}\\b[^.]*\\b(?:entr(?:y|ies|\\(ies\\))|rules?)|\\b(?:entr(?:y|ies|\\(ies\\))|rules?)[^.]*\\b${count}\\b`, 'iu'));
+        assert.ok(item.what.length <= ITEM_LINE_CAP);
+      }
+      const { names, absentNames } = getSeedRefusal(facts);
+      assertSeededHookOutcome(selectSeededHookOutcome(built, GATE_HOOK_KEY), { variant: gateOutcome === SKIP ? undefined : gateOutcome, names: gateOutcome === SKIP ? names : [], absentNames });
+      assertSeededHookOutcome(selectSeededHookOutcome(built, READ_LANE_KEY), { variant: laneOutcome === SKIP ? undefined : laneOutcome, names: laneOutcome === SKIP ? names : [], absentNames });
+    });
+  }
+  const invalidJson = '{ not json';
+  const unreadableRows = [
+    [projectSettingsFile, [], []], [projectSettingsFile, [], localCoreEntries],
+    [localSettingsFile, [], []], [localSettingsFile, projectCoreEntries, []],
+  ];
+  for (const [file, projectEntries, localEntries] of unreadableRows) {
+    it(`unreadable ${file}, other entries=${projectEntries.length + localEntries.length}`, (test) => {
+      const root = makeSeededHookProject(test, { projectEntries, localEntries, wired: true, file: OLD_GATE_HOOK });
+      writeFileSync(join(root, file), invalidJson);
+      const built = buildSeededHookRecommendations(test, root);
+      for (const key of [CORE_SEED_KEY, GATE_HOOK_KEY, READ_LANE_KEY]) {
+        assertSeededHookOutcome(selectSeededHookOutcome(built, key), { names: [file, 'malformed JSON'] });
+      }
+    });
+  }
+  const linkProjectSettings = (root) => {
+    const target = join(root, 'linked-settings.json');
+    const file = join(root, projectSettingsFile);
+    writeFileSync(target, readFileSync(file));
+    rmSync(file);
+    symlinkSync(target, file);
+  };
+  const setUnsafeMode = (root) => {
+    const file = join(root, projectSettingsFile);
+    const settings = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...settings, permissions: { ...settings.permissions, defaultMode: 'auto' } }));
+  };
+  const setMalformedHookList = (root) => {
+    const projectFile = join(root, projectSettingsFile);
+    writeFileSync(projectFile, JSON.stringify({ permissions: { allow: projectCoreEntries }, hooks: { [PRE_TOOL_USE_EVENT]: {} } }));
+    writeFileSync(join(root, localSettingsFile), JSON.stringify({ hooks: { [PRE_TOOL_USE_EVENT]: [seedHookEntry] } }));
+  };
+  const stopRows = [
+    ['linked project file', linkProjectSettings, /symlink|(?:not a |non-)regular file/iu],
+    ['unsafe default mode', setUnsafeMode, /unsafe|defaultMode|auto/iu],
+    ['malformed PreToolUse', setMalformedHookList, /PreToolUse[^.]*array/iu],
+  ];
+  for (const [label, arrange, reasonPattern] of stopRows) {
+    it(`a plan stop: ${label}`, async (test) => {
+      const root = makeSeededHookProject(test, { projectEntries: projectCoreEntries, wired: true, file: OLD_GATE_HOOK });
+      arrange(root);
+      const built = buildSeededHookRecommendations(test, root);
+      const outcome = selectSeededHookOutcome(built, CORE_SEED_KEY);
+      assertSeededHookOutcome(outcome, { names: [projectSettingsFile], reasonPattern });
+      const { planCoreSeeds } = await import('./core-seeds/index.mjs');
+      assert.throws(() => planCoreSeeds({ root }, {}), (error) => {
+        assert.equal(typeof error.code, 'string');
+        assert.ok(error.message.includes(projectSettingsFile), error.message);
+        assert.match(error.message, reasonPattern);
+        assert.deepEqual(outcome.skips, [composeSkip(CORE_SEED_KEY, error)]);
+        return true;
+      });
+      const gateOutcome = selectSeededHookOutcome(built, GATE_HOOK_KEY);
+      assert.deepEqual(gateOutcome.items, []);
+      assert.throws(() => writeGateHook({ cwd: root, dryRun: true }), (error) => {
+        assert.deepEqual(gateOutcome.skips, [composeSkip(GATE_HOOK_KEY, error)]);
+        return true;
+      });
+      const laneOutcome = selectSeededHookOutcome(built, READ_LANE_KEY);
+      assert.deepEqual(laneOutcome.items, []);
+      assert.equal(laneOutcome.skips.length, 1);
+      assert.ok(laneOutcome.skips[0].reason);
+    });
+  }
+  it('a stale stamp leaves the item offered and the hook keys on the refusal', (test) => {
+    const root = makeSeededHookProject(test, { projectEntries: projectCoreEntries, wired: true, file: OLD_GATE_HOOK });
+    writeFileSync(join(root, velocityModule.WORKFLOW_STAMP), '2.9.0\n');
+    const built = buildSeededHookRecommendations(test, root);
+    assertSeededHookOutcome(selectSeededHookOutcome(built, CORE_SEED_KEY), { variant: offer });
+    const { names, absentNames } = getSeedRefusal({ projectEntries: projectCoreEntries, localEntries: [], wired: true });
+    for (const key of [GATE_HOOK_KEY, READ_LANE_KEY]) assertSeededHookOutcome(selectSeededHookOutcome(built, key), { names, absentNames });
   });
 });
 
@@ -1799,14 +2019,14 @@ describe('recommendations — every probe degrades honestly (per-branch skip cov
     assert.ok(!items.some((i) => ['velocity-core', 'autonomy-render'].includes(i.key)), 'no fabricated items');
   });
 
-  it('an unseedable (space-carrying) project root skips ONLY the kit-tools tier — core still fires', () => {
+  it('an unseedable (space-carrying) project root skips ONLY the kit-tools tier - the ask rule offer still fires', () => {
     const root = mkdtempSync(join(tmpdir(), 'rec space-'));
     mkdirSync(join(root, 'docs', 'ai'), { recursive: true });
     writeFileSync(join(root, 'docs', 'ai', '.workflow-version'), `${EXPECTED_WORKFLOW_VERSION}\n`);
     const { items, skips } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
     assert.ok(skips.some((s) => s.key === 'kit-tools-tier'), 'the tier derivation refuses the unseedable root — a stated skip');
-    assert.ok(items.some((i) => i.key === 'velocity-core'), 'the core item still fires (its apply line shell-quotes the root)');
+    assert.equal(items.find((item) => item.key === 'velocity-core')?.what, APPLY_ASK_RULE_WHAT, 'the ask rule item still fires (its apply line shell-quotes the root)');
   });
 
   it('a throwing detector skips the bridge-tier item with the detector error', () => {
@@ -3058,7 +3278,7 @@ describe('recommendations — the worktrees-dir arming item', () => {
 });
 
 describe('spec:init-project/S40 — the worktrees-dir item by the table', () => {
-  it('the harness variant count is eighteen', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, 18));
+  it('the harness variant count is nineteen', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
   const makeHarnessProject = () => {
     const root = makeProject();
     const dir = join(root, 'farm');
@@ -3757,7 +3977,7 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
       assert.doesNotMatch(formatRecommendations(built), /HAND-APPLY/u);
     });
   }
-  it('the harness variant count is eighteen', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, 18));
+  it('the harness variant count is nineteen', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
 });
 
 describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES carries gates-inert.unfillable as attention and WHATS its row; over a declaration whose checker is not last, whose offered producer collides on its id, or with no offerable producer the item is gates-inert.unfillable, lane user, its apply the slot's step and its recipe line the blocked sentence of the part alone, while the " +

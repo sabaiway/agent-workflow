@@ -8,8 +8,8 @@
 //     class (append/prepend/normalize/subdir variants) never yields an `allow`;
 //   • validation parity with run-gates.mjs in BOTH directions (template + live declaration
 //     accepted; the runner's invalid matrix approves nothing);
-//   • the residual guard asks on every documented residual form over the seeded core;
-//   • the fail-safe is DECOUPLED: a broken declaration darkens only ladder (a), never (b);
+//   • a core command gets no decision whatever residual form it carries, and the scanned-tool ask sees every one;
+//   • the fail-safe is DECOUPLED: a broken declaration darkens only ladder (a), never the scanned-tool ask;
 //   • NO anomaly path ever exits 2 (exit 2 is an immediate block).
 
 import { describe, it, after } from 'node:test';
@@ -27,7 +27,6 @@ import {
   DECISION_ALLOW,
   DECISION_ASK,
   GATES_REL,
-  HINT_CORE,
   LANES_REL,
   READ_LANE_KEY,
   HOOK_EVENT_NAME,
@@ -39,7 +38,6 @@ import {
   detectResidualClasses,
   formatDecision,
   isReadLaneCommand,
-  matchSeededCorePrefix,
   readDeclarationGates,
   readReadLaneEnabled,
   runHook,
@@ -129,6 +127,19 @@ const bashPayload = (command, over = {}) =>
   JSON.stringify({ tool_name: BASH_TOOL_NAME, tool_input: { command }, cwd: ROOT, permission_mode: 'default', ...over });
 
 const decisionOf = (result) => result?.permissionDecision ?? null;
+
+const SCANNED_TOOL_PATH = 'agent-workflow-kit/tools/repo-search.mjs';
+const scannedToolWithResidual = `node ${SCANNED_TOOL_PATH} --pattern x > out`;
+const CORE_WITH_RESIDUAL = 'grep x file > out';
+const scannedToolLane = /--pattern-file/u;
+
+// A core command is asked about only where it names a scanned tool, and then in that tool's words.
+const assertAskedOnlyWithScannedTool = (command) => {
+  assert.equal(runHook(bashPayload(command), hookDeps(undefined)), null);
+  const asked = runHook(bashPayload(`${command} ${SCANNED_TOOL_PATH}`), hookDeps(undefined));
+  assert.equal(decisionOf(asked), DECISION_ASK);
+  assert.match(asked.permissionDecisionReason, scannedToolLane);
+};
 
 // ── ladder (a): declared-gate exact match ─────────────────────────────────────────────
 
@@ -255,10 +266,9 @@ describe('declaration validation parity with run-gates.mjs', () => {
     assert.notEqual(decisionOf(runHook(bashPayload(MARKED_CMD), hookDeps(marked('true')))), DECISION_ALLOW);
   });
 
-  // D8 — the cost of the marker being FORWARD-ONLY, characterized rather than assumed. A placed hook
-  // that predates a gate key treats it as unknown and goes DARK: auto-approval off, every gate
-  // prompting again, no error anywhere. That silence is exactly why the advisor carries a
-  // marker-scoped reseed arm — this pins the mechanism the arm exists for.
+  // A placed hook that predates a gate key treats it as unknown and goes DARK: auto-approval off,
+  // every gate prompting again, no error anywhere. That silence is why the advisor names a placed
+  // hook that is not current.
   it('a key this hook does not know darkens ladder (a) SILENTLY — auto-approval off, exit 0, no crash', () => {
     const fromTheFuture = { gates: [{ id: 'suite', title: 'Suite', cmd: MARKED_CMD, lcovProducerV2: true }] };
     assert.equal(validateDeclarationShape(fromTheFuture).ok, false, 'an unknown gate key is not a shape this hook can honor');
@@ -266,9 +276,9 @@ describe('declaration validation parity with run-gates.mjs', () => {
     // NULL, not a block: the hook emits no decision at all, so the host falls back to its ordinary
     // prompt. A darkened declaration must never become an exit-2 refusal of the user's own command.
     assert.equal(runHook(bashPayload(MARKED_CMD), hookDeps(fromTheFuture)), null, 'the cmd the runner runs happily stops auto-approving');
-    // The decoupling still holds: ladder (b) keeps running over a darkened declaration, so the
+    // The decoupling still holds: the scanned-tool ask keeps running over a darkened declaration, so the
     // failure mode really is "quietly less velocity", never "quietly less safety".
-    assert.equal(decisionOf(runHook(bashPayload('cat x > y'), hookDeps(fromTheFuture))), DECISION_ASK);
+    assert.equal(decisionOf(runHook(bashPayload(scannedToolWithResidual), hookDeps(fromTheFuture))), DECISION_ASK);
   });
 
   it('accepts/rejects EXACTLY where the runner does (shared-fixture cross-check)', () => {
@@ -286,88 +296,56 @@ describe('declaration validation parity with run-gates.mjs', () => {
   });
 });
 
-// ── ladder (b): the residual guard ────────────────────────────────────────────────────
+// ── a core command's residual ─────────────────────────────────────────────────────────
 
-describe('residual guard asks on seeded-core commands carrying the documented residual', () => {
+describe('a core command with a residual gets no decision of its own', () => {
   const noDeclaration = hookDeps(undefined);
-
-  for (const form of RESIDUAL_FORMS.writeRedirections) {
-    it(`write redirection \`${form}\` over a seeded-core command → ask`, () => {
-      const result = runHook(bashPayload(`grep pattern file ${form} out`), noDeclaration);
-      assert.equal(decisionOf(result), DECISION_ASK);
-      assert.match(result.permissionDecisionReason, /output redirection/u);
+  const coreResiduals = [
+    ...RESIDUAL_FORMS.writeRedirections.map((form) => `grep pattern file ${form} out`),
+    'cat $(evil) file',
+    'cat `evil` file',
+    'cat <(touch pwned)',
+    'git log --output=stolen.txt',
+    'git diff --output stolen.txt',
+    'git log "--output=out"',
+    "git diff '--output' out",
+    'git show \\--output=out',
+    'grep -n "a>b" file',
+  ];
+  for (const command of coreResiduals) {
+    it(`${command} gets no decision, and the scanned-tool ask with a scanned tool named`, () => {
+      assertAskedOnlyWithScannedTool(command);
     });
   }
 
-  it('command substitution `$(…)` → ask', () => {
-    const result = runHook(bashPayload('cat $(evil) file'), noDeclaration);
-    assert.equal(decisionOf(result), DECISION_ASK);
-    assert.match(result.permissionDecisionReason, /command substitution/u);
+  const undecided = [
+    ['a command that is neither core nor a gate', 'node build.js > out.log'],
+    ['a kit tool outside the scanned list', 'node agent-workflow-kit/tools/release-scan.mjs "a>b"'],
+    ['a core read without a residual', 'grep -r pattern .'],
+    ['a core read of a scanned tool without a residual', `grep -n pattern ${SCANNED_TOOL_PATH}`],
+  ];
+  for (const [name, command] of undecided) {
+    it(`${name} gets no decision`, () => {
+      assert.equal(runHook(bashPayload(command), noDeclaration), null);
+    });
+  }
+
+  it('a declared gate whose cmd carries a residual and a scanned tool is allowed before the scan', () => {
+    const declaration = { gates: [{ id: 'search-gate', title: 'Search', cmd: scannedToolWithResidual }] };
+    assert.equal(decisionOf(runHook(bashPayload(scannedToolWithResidual), hookDeps(declaration))), DECISION_ALLOW);
   });
 
-  it('command substitution via backticks → ask', () => {
-    assert.equal(decisionOf(runHook(bashPayload('cat `evil` file'), noDeclaration)), DECISION_ASK);
-  });
-
-  it('process substitution `<(…)` over a seeded-core command → ask (it RUNS a nested command)', () => {
-    const result = runHook(bashPayload('cat <(touch pwned)'), noDeclaration);
-    assert.equal(decisionOf(result), DECISION_ASK);
-    assert.match(result.permissionDecisionReason, /command substitution/u);
-  });
-
-  it('the bounded --output= write flag → ask', () => {
-    const result = runHook(bashPayload('git log --output=stolen.txt'), noDeclaration);
-    assert.equal(decisionOf(result), DECISION_ASK);
-    assert.match(result.permissionDecisionReason, /--output/u);
-  });
-
-  it('the bare --output <file> form → ask', () => {
-    assert.equal(decisionOf(runHook(bashPayload('git diff --output stolen.txt'), noDeclaration)), DECISION_ASK);
-  });
-
-  it('a QUOTED --output flag still asks (the hook sees the pre-shell string; quotes must not hide it)', () => {
-    // The shell strips the quotes and git gets a real write flag — a whitespace-token check would
-    // miss `"--output=out"`; the substring scan must not.
-    assert.equal(decisionOf(runHook(bashPayload('git log "--output=out"'), noDeclaration)), DECISION_ASK);
-    assert.equal(decisionOf(runHook(bashPayload("git diff '--output' out"), noDeclaration)), DECISION_ASK);
-    assert.equal(decisionOf(runHook(bashPayload('git show \\--output=out'), noDeclaration)), DECISION_ASK);
-  });
-
-  it('a DECLARED gate whose cmd contains metachars still gets allow (ladder order a > b)', () => {
-    const declaration = { gates: [{ id: 'grep-gate', title: 'G', cmd: 'grep -r "todo" . > /dev/null' }] };
-    const result = runHook(bashPayload('grep -r "todo" . > /dev/null'), hookDeps(declaration));
-    assert.equal(decisionOf(result), DECISION_ALLOW);
-  });
-
-  it('a non-core, non-gate command with metachars → NO decision', () => {
-    assert.equal(runHook(bashPayload('node build.js > out.log'), noDeclaration), null);
-  });
-
-  it('a kit-tool invocation with a residual byte INSIDE a quoted argument → NO decision, while the same byte in a core command asks', () => {
-    // Characterization of EXISTING behaviour (green from the start, never a red-first test): rung (b)
-    // is gated on seeded-core membership — `matchSeededCorePrefix` runs BEFORE
-    // `detectResidualClasses` — so a kit tool never reaches the residual scan whatever bytes its
-    // arguments carry. THIS test is the evidence for that claim; a dispatched command is not, because
-    // an approved prompt and a never-prompted command are indistinguishable from the caller's side.
-    const kitToolCall = 'node agent-workflow-kit/tools/release-scan.mjs "a>b"';
-    assert.equal(matchSeededCorePrefix(kitToolCall), null, 'a kit tool must never be a seeded-core prefix');
-    assert.equal(runHook(bashPayload(kitToolCall), noDeclaration), null);
-    // The contrast IS the point — the identical byte in a seeded-core command asks, which is the
-    // mechanism behind the quoted-pattern firings. Quoting protects nothing: the scan also runs over
-    // a copy with quote characters stripped.
-    assert.equal(decisionOf(runHook(bashPayload('grep -n "a>b" file'), noDeclaration)), DECISION_ASK);
-  });
-
-  it('a seeded-core command WITHOUT residual → NO decision (the guard never blanket-asks)', () => {
-    assert.equal(runHook(bashPayload('grep -r pattern .'), noDeclaration), null);
-  });
-
-  it('core matching is word-boundary token matching, not string prefix', () => {
-    assert.equal(matchSeededCorePrefix('grep -r x .'), 'grep');
-    assert.equal(matchSeededCorePrefix('grepx -r x .'), null);
-    assert.equal(matchSeededCorePrefix('git branch --list'), 'git branch --list');
-    assert.equal(matchSeededCorePrefix('git push origin main'), null);
-  });
+  const coreMatches = [
+    ['grep -r x .', true],
+    ['grepx -r x .', false],
+    ['git branch --list', true],
+    ['git push origin main', false],
+  ];
+  for (const [command, isCore] of coreMatches) {
+    it(`core matching is by word-boundary tokens: ${command}`, () => {
+      assert.equal(isReadLaneCommand(command), isCore);
+    });
+  }
 });
 
 // ── mode fencing ──────────────────────────────────────────────────────────────────────
@@ -389,8 +367,8 @@ describe('mode fencing — allow only under default/acceptEdits', () => {
     });
   }
 
-  it('the residual guard is NOT mode-fenced (an ask never loosens): asks under plan too', () => {
-    const result = runHook(bashPayload('grep x file > f', { permission_mode: 'plan' }), hookDeps(undefined));
+  it('the scanned-tool ask is NOT mode-fenced (an ask never loosens): asks under plan too', () => {
+    const result = runHook(bashPayload(scannedToolWithResidual, { permission_mode: 'plan' }), hookDeps(undefined));
     assert.equal(decisionOf(result), DECISION_ASK);
   });
 });
@@ -404,9 +382,9 @@ describe('fail-safe — a declaration anomaly darkens ONLY ladder (a)', () => {
     ['schema-invalid declaration', { gates: [{ id: 'a', title: 'A', cmd: 'x', model: 'haiku' }] }],
   ];
   for (const [name, declaration] of anomalies) {
-    it(`${name}: a declared-looking cmd gets NO decision, the residual guard STILL asks`, () => {
+    it(`${name}: a declared-looking cmd gets NO decision, the scanned-tool ask STILL asks`, () => {
       assert.equal(runHook(bashPayload('x'), hookDeps(declaration)), null);
-      assert.equal(decisionOf(runHook(bashPayload('grep x file > f'), hookDeps(declaration))), DECISION_ASK);
+      assert.equal(decisionOf(runHook(bashPayload(scannedToolWithResidual), hookDeps(declaration))), DECISION_ASK);
     });
   }
 
@@ -461,14 +439,14 @@ describe('spawned hook — decision shape, exit codes, never exit 2', () => {
     assert.deepEqual(Object.keys(parsed.hookSpecificOutput), ['hookEventName', 'permissionDecision', 'permissionDecisionReason']);
   });
 
-  it('emits an ask for a residual-carrying core command', () => {
-    const res = spawnHook(payload('grep x file > exfil'));
+  it('emits an ask for a residual-carrying scanned tool', () => {
+    const res = spawnHook(payload(scannedToolWithResidual));
     assert.equal(res.status, 0);
     assert.equal(JSON.parse(res.stdout).hookSpecificOutput.permissionDecision, DECISION_ASK);
   });
 
-  it('stays silent (exit 0, no output) on a no-decision command', () => {
-    const res = spawnHook(payload('ls -la'));
+  it('stays silent (exit 0, no output) on a core command with a residual', () => {
+    const res = spawnHook(payload(CORE_WITH_RESIDUAL));
     assert.equal(res.status, 0);
     assert.equal(res.stdout, '');
   });
@@ -507,7 +485,7 @@ describe('spawned hook — decision shape, exit codes, never exit 2', () => {
     assert.equal(brokenDeclared.stdout, '');
 
     const brokenGuard = spawnHook(
-      JSON.stringify({ tool_name: BASH_TOOL_NAME, tool_input: { command: 'grep x file > f' }, cwd: broken, permission_mode: 'default' }),
+      JSON.stringify({ tool_name: BASH_TOOL_NAME, tool_input: { command: scannedToolWithResidual }, cwd: broken, permission_mode: 'default' }),
       { env: { CLAUDE_PROJECT_DIR: broken }, cwd: broken },
     );
     assert.equal(brokenGuard.status, 0);
@@ -597,11 +575,10 @@ describe('read-lane rung (c) — approves core-read compounds ONLY when the lane
   });
 });
 
-describe('read-lane rung (c) — the adversarial no-allow battery (lane ON; never allow, never deny)', () => {
+describe('read-lane rung (c) — the adversarial battery gets no decision (lane ON)', () => {
   const laneOn = hookDepsLane(undefined, { readLane: true });
-  // LITERAL named cases (NOT an iteration over the frozen list — an anti-shrink guard). Each MUST
-  // NOT be auto-approved by rung (c); some ASK via rung (b) (a core prefix carrying a residual), the
-  // rest get NO decision — but NEVER an allow, and NEVER a deny.
+  // LITERAL named cases (NOT an iteration over the frozen list — an anti-shrink guard). None is in
+  // the lane, and none names a scanned tool, so each gets NO decision: never an allow, an ask or a deny.
   const battery = [
     ['backtick substitution', 'cat `evil` file'],
     ['$(…) substitution', 'cat $(evil) file'],
@@ -639,41 +616,16 @@ describe('read-lane rung (c) — the adversarial no-allow battery (lane ON; neve
     ['adjacent empty segments', 'grep x file ;; ls'],
   ];
   for (const [name, cmd] of battery) {
-    it(`${name} → never allow, never deny`, () => {
-      const result = runHook(bashPayload(cmd), laneOn);
-      assert.notEqual(decisionOf(result), DECISION_ALLOW);
-      // the hook never emits deny — a non-null decision is only ever an ask.
-      if (result !== null) assert.equal(result.permissionDecision, DECISION_ASK);
+    it(`${name} → no decision`, () => {
+      assert.equal(runHook(bashPayload(cmd), laneOn), null);
     });
   }
 
   // An ask is answered by the HUMAN and its reason never reaches the caller that composed the
-  // command, so for two months the guard has known the right lane and had no way to say it. Probed
-  // live 2026-07-28: `additionalContext` is delivered to the model on allow, on ask, and on no
-  // decision alike. It rides the ASK here — the refusal-shaped channel is what seven withdrawn
-  // mechanisms were chasing, and this one refuses nothing. A host that ignores the field degrades to
-  // exactly today's behaviour: silence.
+  // command; `additionalContext` is delivered to the model on allow, on ask, and on no decision
+  // alike. A host that ignores the field degrades to silence.
   describe('the ask teaches the caller, not only the human', () => {
     const noDeclaration = hookDeps(undefined);
-
-    // HINT_CORE ORDER. The hint exists to name the lane that avoids the prompt, and the two lanes
-    // are no longer equivalent: the typed MCP tools take their pattern and paths as JSON fields, so
-    // the residual byte cannot appear in a command string at all, while the CLI forms still compose
-    // one. Naming the CLI first would teach the weaker recovery to every caller who reads only as
-    // far as the first suggestion — so the ORDER is the contract, not merely the presence.
-    it('the lane hint names the TYPED tools BEFORE the CLI lanes', () => {
-      const at = (needle) => HINT_CORE.indexOf(needle);
-      for (const typed of ['repo_search', 'path_inventory']) assert.notEqual(at(typed), -1, `the hint names ${typed}`);
-      for (const cli of ['repo-search.mjs', 'path-inventory.mjs']) assert.notEqual(at(cli), -1, `the hint still names ${cli}`);
-      assert.ok(at('repo_search') < at('repo-search.mjs'), 'the typed search tool is named before the CLI form');
-      assert.ok(at('path_inventory') < at('path-inventory.mjs'), 'the typed inventory tool is named before the CLI form');
-    });
-
-    it('a residual on a seeded-core read carries a lane hint addressed to the caller', () => {
-      const result = runHook(bashPayload('wc -l a b c 2>/dev/null'), noDeclaration);
-      assert.equal(decisionOf(result), DECISION_ASK);
-      assert.match(result.additionalContext, /path-inventory/u);
-    });
 
     it('a residual on a scanned kit tool names THAT tool\'s out-of-band lane to the caller', () => {
       const result = runHook(bashPayload('node agent-workflow-kit/tools/repo-search.mjs --pattern "a>b"'), noDeclaration);
@@ -701,49 +653,47 @@ describe('read-lane rung (c) — the adversarial no-allow battery (lane ON; neve
     });
 
     it('the hint is carried in the emitted JSON, not merely computed', () => {
-      const result = runHook(bashPayload('wc -l a b c 2>/dev/null'), noDeclaration);
+      const result = runHook(bashPayload(scannedToolWithResidual), noDeclaration);
       const emitted = JSON.parse(formatDecision(result));
-      assert.match(emitted.hookSpecificOutput.additionalContext, /path-inventory/u);
+      assert.match(emitted.hookSpecificOutput.additionalContext, scannedToolLane);
       assert.equal(emitted.hookSpecificOutput.hookEventName, HOOK_EVENT_NAME);
     });
   });
 
-  it('anti-shrink: RESIDUAL_FORMS still carries backtick + $( (rung (b) coverage cannot silently thin)', () => {
+  it('anti-shrink: RESIDUAL_FORMS still carries backtick + $( (the residual scan cannot silently thin)', () => {
     assert.ok(RESIDUAL_FORMS.commandSubstitutions.includes('`'));
     assert.ok(RESIDUAL_FORMS.commandSubstitutions.includes('$('));
   });
 
-  it('subset invariant: every segment of a lane-ALLOWED compound is itself a seeded-core read', () => {
-    const allowed = 'git status && grep foo file ; ls -la';
-    assert.equal(decisionOf(runHook(bashPayload(allowed), laneOn)), DECISION_ALLOW);
-    for (const seg of allowed.split(/&&|;|\|\||\|/)) {
-      assert.notEqual(matchSeededCorePrefix(seg.trim()), null);
-    }
+  it('subset invariant: every segment of a lane-ALLOWED compound is itself a core read', async () => {
+    const { READ_LANE_CORE: readLaneCore } = await import('../references/hooks/gate-approve.mjs');
+    assert.equal(decisionOf(runHook(bashPayload('git status && grep foo file ; ls -la'), laneOn)), DECISION_ALLOW);
+    for (const entry of ['Bash(git status:*)', 'Bash(grep:*)', 'Bash(ls:*)']) assert.ok(readLaneCore.includes(entry), entry);
     // a compound with ONE non-core segment is refused — the lane adds no per-command exposure.
     assert.notEqual(decisionOf(runHook(bashPayload('git status && rm -rf /'), laneOn)), DECISION_ALLOW);
   });
 });
 
-describe('rung (b) funsub extension (Decisions 8) — a settings-allowed SINGLE', () => {
-  const noLane = hookDeps(undefined);
-  it('funsub `${ cmd; }` (space blank) on a core single → ask', () => {
-    assert.equal(decisionOf(runHook(bashPayload('grep ${ ls; } file'), noLane)), DECISION_ASK);
-  });
-  it('funsub `${| cmd; }` on a core single → ask', () => {
-    assert.equal(decisionOf(runHook(bashPayload('grep ${| ls; } file'), noLane)), DECISION_ASK);
-  });
-  it('funsub with a newline blank on a core single → ask', () => {
-    assert.equal(decisionOf(runHook(bashPayload('grep ${\n ls; } file'), noLane)), DECISION_ASK);
-  });
-  it('ordinary `${VAR}` on a core single → NO decision (stays rung-(b)-silent, both directions)', () => {
-    assert.equal(runHook(bashPayload('grep ${VAR} file'), noLane), null);
-  });
-  it('ordinary `$VAR` on a core single → NO decision', () => {
-    assert.equal(runHook(bashPayload('grep $VAR file'), noLane), null);
-  });
+describe('the residual scan over a function substitution', () => {
+  const substitutions = [
+    ['a space blank', 'grep ${ ls; } file'],
+    ['a pipe', 'grep ${| ls; } file'],
+    ['a newline blank', 'grep ${\n ls; } file'],
+    ['a carriage-return blank', 'grep ${\r ls; } file'],
+  ];
+  for (const [name, command] of substitutions) {
+    it(`${name} is a substitution, asked about only with a scanned tool`, () => {
+      assert.ok(detectResidualClasses(command).includes(RESIDUAL_CLASS_SUBSTITUTION));
+      assertAskedOnlyWithScannedTool(command);
+    });
+  }
+  for (const command of ['grep ${VAR} file', 'grep $VAR file']) {
+    it(`an ordinary variable is no residual: ${command}`, () => {
+      assert.deepEqual(detectResidualClasses(command), []);
+      assert.equal(runHook(bashPayload(`${command} ${SCANNED_TOOL_PATH}`), hookDeps(undefined)), null);
+    });
+  }
 });
-
-// ── council round-1 folds (AD-055 Part II) ─────────────────────────────────────────────
 
 describe('read-lane rung (c) — glob brackets close the lane (council B1)', () => {
   const laneOn = hookDepsLane(undefined, { readLane: true });
@@ -757,27 +707,24 @@ describe('read-lane rung (c) — glob brackets close the lane (council B1)', () 
   });
 });
 
-describe('residual guard — backslash-newline splice + funsub CR (council B3 + agy nit1)', () => {
-  const noLane = hookDeps(undefined);
-  it('a backslash-newline line-continuation splice on a settings-allowed SINGLE → ask', () => {
-    // bash removes `\<newline>` and splices the words: `--outp\<LF>ut=f` becomes `--output=f`, past the
-    // raw --output scan; `${\<LF> ls; }` becomes the funsub `${ ls; }`. Both must ASK.
-    assert.equal(decisionOf(runHook(bashPayload('git log --outp\\\nut=f'), noLane)), DECISION_ASK);
-    assert.equal(decisionOf(runHook(bashPayload('grep ${\\\n ls; } file'), noLane)), DECISION_ASK);
-  });
-  it('funsub with a CR blank `${\\r …; }` on a settings-allowed SINGLE → ask (CRLF completeness)', () => {
-    assert.equal(decisionOf(runHook(bashPayload('grep ${\r ls; } file'), noLane)), DECISION_ASK);
-  });
+describe('residual guard — a backslash-newline splice', () => {
+  // bash removes `\<newline>` and splices the words: `--outp\<LF>ut=f` becomes `--output=f`, past the
+  // raw --output scan; `${\<LF> ls; }` becomes the function substitution `${ ls; }`.
+  for (const command of ['git log --outp\\\nut=f', 'grep ${\\\n ls; } file']) {
+    it(`is a residual, asked about only with a scanned tool: ${JSON.stringify(command)}`, () => {
+      assert.ok(detectResidualClasses(command).length > 0);
+      assertAskedOnlyWithScannedTool(command);
+    });
+  }
   it('rung (c) also rejects a spliced compound', () => {
     const laneOn = hookDepsLane(undefined, { readLane: true });
     assert.notEqual(decisionOf(runHook(bashPayload('git log --outp\\\nut=f && ls'), laneOn)), DECISION_ALLOW);
   });
 });
 
-describe('residual guard — word-construction reconstructs --output on a SINGLE (council R2-M1)', () => {
-  const noLane = hookDeps(undefined);
+describe('residual guard — word construction reconstructs --output', () => {
   // The literal --output scan is defeated by quoting/backslash/bracket/brace splicing that Bash
-  // collapses back to --output on a settings-allowed single. The de-spliced re-scan must ASK.
+  // collapses back to --output. The de-spliced re-scan must see it.
   const cases = [
     ['quote-splice', 'git log --out"put"=target'],
     ['single-quote splice', "git log --out'put'=target"],
@@ -786,8 +733,9 @@ describe('residual guard — word-construction reconstructs --output on a SINGLE
     ['brace splice', 'git log --out{put}=target'],
   ];
   for (const [name, cmd] of cases) {
-    it(`${name}: reconstructs --output → ask`, () => {
-      assert.equal(decisionOf(runHook(bashPayload(cmd), noLane)), DECISION_ASK);
+    it(`${name} is the write flag, asked about only with a scanned tool`, () => {
+      assert.ok(detectResidualClasses(cmd).includes(RESIDUAL_CLASS_OUTPUT_FLAG));
+      assertAskedOnlyWithScannedTool(cmd);
     });
   }
 });
@@ -835,8 +783,8 @@ describe('decideBashCall — ladder order and invariants as a pure function', ()
 });
 
 
-describe("residual guard — the guard's real value is UNCHANGED (characterization, green before and after)", () => {
-  const stillAsks = [
+describe('residual guard — every write or nested command is still seen', () => {
+  const residuals = [
     'cat a > b',
     'grep x f >> out',
     'grep x f > "$TARGET"',
@@ -850,10 +798,10 @@ describe("residual guard — the guard's real value is UNCHANGED (characterizati
     'git log ${ rm x; }',
     'grep -rn "never deny\\|never \\`deny\\`\\|NEVER emits" agent-workflow-kit --output=f',
   ];
-  for (const command of stillAsks) {
-    it(`still asks: ${command}`, () => {
+  for (const command of residuals) {
+    it(`is a residual, asked about only with a scanned tool: ${command}`, () => {
       assert.ok(detectResidualClasses(command).length > 0);
-      assert.equal(decisionOf(runHook(bashPayload(command), hookDeps(undefined))), DECISION_ASK);
+      assertAskedOnlyWithScannedTool(command);
     });
   }
 });
@@ -898,23 +846,24 @@ describe('read-lane rung (c) — a redirection byte still closes the lane (I6 ch
 // A quote/escape-aware active view would have stopped a `>` inside a search pattern being read as
 // an operator. It was removed when the council named a construct that defeats it, on a stop rule
 // declared before the round. These tests pin BOTH halves of that outcome so neither can drift: the
-// counterexample must keep asking, and the false-ASK class it forced us to leave open is recorded
-// here at its real value rather than a wished one.
+// counterexample must stay a residual, and the over-ask class it forced us to leave open on a
+// scanned tool is recorded here at its real value rather than a wished one.
 
-describe('the three removed mechanisms — each counterexample must keep ASKING', () => {
+describe('the three removed mechanisms — each counterexample stays a residual', () => {
   // 2. The fd-DUPLICATION exemption: `>&word` duplicates only when the word is a bare number, so
   //    bash writes the FILE `12file` here. A pattern without a token boundary deleted the prefix.
-  it('the fd-duplication counterexample ASKS — a removal never hides a real write', () => {
-    assert.deepEqual(detectResidualClasses('grep x f >&12file'), [RESIDUAL_CLASS_REDIRECTION]);
-    assert.equal(decisionOf(runHook(bashPayload('grep x f >&12file'), hookDeps(undefined))), DECISION_ASK);
+  it('the fd-duplication counterexample is seen — a removal never hides a real write', () => {
+    const command = 'grep x f >&12file';
+    assert.deepEqual(detectResidualClasses(command), [RESIDUAL_CLASS_REDIRECTION]);
+    assertAskedOnlyWithScannedTool(command);
   });
 
   // 3. The NULL-DEVICE exemption, boundary and all: JavaScript `\s` counts U+00A0 as a boundary and
   //    bash does not, so the target word here is the FILE `/dev/null sink`.
-  it('the no-break-space counterexample ASKS — JS and bash disagree on word boundaries', () => {
+  it('the no-break-space counterexample is seen — JS and bash disagree on word boundaries', () => {
     const command = `grep x f >/dev/null${String.fromCodePoint(0x00a0)}sink`;
     assert.deepEqual(detectResidualClasses(command), [RESIDUAL_CLASS_REDIRECTION]);
-    assert.equal(decisionOf(runHook(bashPayload(command), hookDeps(undefined))), DECISION_ASK);
+    assertAskedOnlyWithScannedTool(command);
   });
 
   it('no span-removal helper is exported (a re-introduction needs its own council round)', async () => {
@@ -926,12 +875,12 @@ describe('the three removed mechanisms — each counterexample must keep ASKING'
 describe('the quote-aware reading is ABSENT — its counterexample is the reason', () => {
   // A heredoc body is not shell code. Two quotes inside two bodies flip a quote-state walker twice,
   // so it never unbalances and never falls back — and the `$(…)` between them reads as quoted text
-  // while bash runs it. `cat` is a frozen-core prefix, so this is exactly rung (b)'s territory.
+  // while bash runs it.
   const heredocCounterexample = ["cat <<A", "'", 'A', '$(touch owned)', 'cat <<B', "'", 'B'].join('\n');
 
-  it('the heredoc counterexample ASKS — a nested command is never silently allowed', () => {
+  it('the heredoc counterexample is seen — a nested command is never read as quoted text', () => {
     assert.deepEqual(detectResidualClasses(heredocCounterexample), [RESIDUAL_CLASS_SUBSTITUTION]);
-    assert.equal(decisionOf(runHook(bashPayload(heredocCounterexample), hookDeps(undefined))), DECISION_ASK);
+    assertAskedOnlyWithScannedTool(heredocCounterexample);
   });
 
   it('no quote-aware reading is exported (a re-introduction must come with its own council round)', async () => {
@@ -940,38 +889,32 @@ describe('the quote-aware reading is ABSENT — its counterexample is the reason
   });
 });
 
-describe('KNOWN OPEN — the false-ASK class the removal leaves behind (recorded, not fixed)', () => {
-  const stillAsksAndShouldNot = [
+describe('KNOWN OPEN — the over-ask class a scanned tool keeps (recorded, not fixed)', () => {
+  const inertResiduals = [
     ['a redirection byte inside a quoted search PATTERN (corpus firing 29)', 'grep -rln "2>/dev/null" agent-workflow-kit'],
     ['the JavaScript arrow token as a search pattern', 'grep -rn "=>" src'],
     ['an fd duplication (corpus firings 27 and 28)', 'grep -rn "x" dirs 2>&1 | head -20'],
     ['an fd duplication on its own', 'ls 1>&2'],
   ];
-  for (const [name, command] of stillAsksAndShouldNot) {
-    it(`still asks, and that is the open defect: ${name}`, () => {
+  for (const [name, command] of inertResiduals) {
+    it(`no decision on a core command, an ask with a scanned tool: ${name}`, () => {
       assert.deepEqual(detectResidualClasses(command), [RESIDUAL_CLASS_REDIRECTION]);
-      assert.equal(decisionOf(runHook(bashPayload(command), hookDeps(undefined))), DECISION_ASK);
+      assertAskedOnlyWithScannedTool(command);
     });
   }
 
-  // The release's ONLY behaviour change, pinned by the class it must produce — a `length > 0` check
-  // would have passed before it too, because the `>` alone already matched the redirection class.
   it('`>(…)` is reported as a SUBSTITUTION, not only as a redirection', () => {
     assert.ok(detectResidualClasses('cat >(rm x)').includes(RESIDUAL_CLASS_SUBSTITUTION));
     assert.ok(RESIDUAL_FORMS.commandSubstitutions.includes('>('));
   });
 });
 
-// ── the repo-search lane's scanned prefix (RED until the rung (b) change lands) ──────
-// The search tool is deliberately NOT in the seeded read-only core (so it never inherits the
-// rung (c) read-lane allow), but its invocation prefix joins a SEPARATE scanned list that rung (b)
-// checks before running the UNCHANGED detectResidualClasses. That buys back the coverage a plain
-// non-core tool would not have: a real substitution or redirection ON THE INVOCATION still asks,
-// while the pattern itself travels by file and never reaches the command string at all.
-//
-// Asserted at the BEHAVIOUR level on purpose: importing a not-yet-existing symbol would throw at
-// module load and redden the whole file, destroying the signal these cases carry.
-describe('repo-search scanned prefix — rung (b) covers the tool without coring it', () => {
+// ── the repo-search lane's scanned prefix ─────────────────────────────────────────────
+// The search tool is deliberately NOT in the read-lane core (so it never inherits the rung (c)
+// read-lane allow), but its path is in a SEPARATE scanned list whose residual asks: a real
+// substitution or redirection ON THE INVOCATION asks, while the pattern itself travels by file and
+// never reaches the command string at all.
+describe('repo-search scanned prefix — the residual scan covers the tool without coring it', () => {
   const noDeclaration = hookDeps(undefined);
   const TOOL = 'node agent-workflow-kit/tools/repo-search.mjs';
 
@@ -993,8 +936,7 @@ describe('repo-search scanned prefix — rung (b) covers the tool without coring
     assert.equal(decisionOf(runHook(bashPayload(`${TOOL} --pattern-file $(evil) --path src`), noDeclaration)), DECISION_ASK);
   });
 
-  it('the tool is never a seeded-core prefix — it must not inherit the rung (c) read-lane allow', () => {
-    assert.equal(matchSeededCorePrefix(`${TOOL} --pattern foo`), null);
+  it('the tool never inherits the rung (c) read-lane allow', () => {
     assert.equal(isReadLaneCommand(`${TOOL} --pattern foo`), false);
   });
 
@@ -1018,7 +960,7 @@ describe('repo-search scanned prefix — rung (b) covers the tool without coring
     assert.equal(decisionOf(runHook(bashPayload(win), noDeclaration)), DECISION_ASK);
   });
 
-  // Matching on the BASENAME alone would pull an unrelated script of the same name into rung (b2),
+  // Matching on the BASENAME alone would pull an unrelated script of the same name into rung (b),
   // turning a pre-existing NO decision into an ASK — a change to someone else's decision path that
   // this release has no business making. The match is on the kit-qualified suffix.
   it('a FOREIGN script that merely shares the basename keeps its previous NO decision', () => {
@@ -1057,8 +999,7 @@ describe('path-inventory scanned prefix — the inventory lane carries the same 
     assert.equal(decisionOf(runHook(bashPayload(`${INVENTORY} --path src > out.log`), noDeclaration)), DECISION_ASK);
   });
 
-  it('the tool is never a seeded-core prefix — it must not inherit the rung (c) read-lane allow', () => {
-    assert.equal(matchSeededCorePrefix(`${INVENTORY} --path src`), null);
+  it('the tool never inherits the rung (c) read-lane allow', () => {
     assert.equal(isReadLaneCommand(`${INVENTORY} --path src`), false);
   });
 

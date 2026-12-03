@@ -4,6 +4,40 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 25.0.0 — the kit no longer seeds read permissions, and its guard no longer asks about reads (AD-249)
+
+**Fewer pointless approvals.** Before, the kit added allow rules for common read commands (`grep`, `git diff`,
+`cat` and others) to your project, and its gate hook then asked you about the same commands when one carried a
+redirect, a substitution or an output option, even a discarded error stream. Now the kit adds no such rule, takes
+back the ones an earlier kit added on your one yes, and the hook asks on none of these commands, save one that names
+a scanned kit tool's path: Claude Code itself decides. MAJOR.
+
+- **One item, one yes.** The upgrade offers `core-seeds` where a core entry stands in `.claude/settings.json`, but for
+  the local-entry case below. Its preview lists each entry it removes and says that an entry equal to the kit's may be one you wrote, which the change
+  takes away too. It removes the entries and, over a wired hook that is not current, reads the settings again and only
+  then writes the new hook body. It never changes the wiring, and over an unwired hook it only removes the entries.
+  `init` makes the same change on its one y.
+- **Nothing loosens before your yes.** `gate-hook --apply` places, replaces or wires the hook only while neither
+  settings file holds a core entry; otherwise it stops and names the step. A no, or an entry you keep in
+  `.claude/settings.local.json` over a hook that is not current, keeps the old entries and the old hook together.
+- **What you give up** is listed once, with the measured counts, in the `core-seeds` note of
+  `references/modes/recommendations.md`, which the agent shows before the yes: a bypass session loses the hook's ask, in
+  automatic mode the classifier decides instead of you, and at the prompt level some plain reads prompt.
+- **Unchanged.** Declared gates are approved as before, the hook still asks on the two scanned kit tools
+  (`repo-search.mjs`, `path-inventory.mjs`), the read lane stays an opt-in, and commit, push and publish keep their
+  ask rules.
+- **The rule texts follow.** The kit's texts, its agent vehicles and, in engine 7.2.0, the lens no longer demand one
+  plain form of every command; the form of a command an allow rule approves, one plain pipeline per call, stays.
+- **Two commands moved, with no alias.** `tools/procedures.mjs` is now `tools/procedures/cli.mjs`, and
+  `tools/grounding.mjs` is now `tools/grounding/cli.mjs`. The upgrade's `kit-tools-tier` and `bridge-tier` items
+  offer the new allow rules; the old ones no longer match, and you may remove them by hand.
+- **Both commands stop or say more.** `procedures` takes only a real activity name, names a plans listing or a bridge
+  settings registry that failed to load instead of reading it as empty, and prints no unsafe plan name as an operand.
+  `grounding` stops, naming the flag and the cause, where git cannot say which project this is, and refuses a `--out`
+  path inside a git dir or with a segment named `.git`, and a destination whose state it cannot read.
+
+The package carries the agy bridge 8.1.1, whose missing-facts hint names the moved `grounding` command.
+
 ## 24.6.0 — the upgrade merges your old code rules on its one yes, with no question per rule, and the code rules are stronger (AD-248)
 
 **Your old code rules no longer cost you a keep-or-take answer each.** Before, where `docs/ai/agent_rules.md` still

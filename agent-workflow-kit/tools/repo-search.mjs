@@ -2,9 +2,9 @@
 // repo-search.mjs — the promptless repository search lane (LITERAL search, read-only).
 //
 // WHY THIS EXISTS. A search whose pattern carries a shell-significant byte (`>`, `` ` ``, `$(`)
-// cannot be issued as a seeded-core command without raising the residual ASK: the guard scans the
-// raw command string AND a quote-stripped copy, so no quoting protects the byte. That is not a bug
-// to fix in the guard — AD-079 closed that direction on four verified counterexamples. This tool
+// has no spelling in a command line that is sure not to prompt: a shell form carrying it may, and on this tool's
+// own invocation the gate hook ASKS, scanning the raw command string AND a quote-stripped copy, so no
+// quoting protects the byte. That is not a bug to fix in the hook — AD-079 closed that direction. This tool
 // routes around it instead, in two lanes:
 //
 //   lane 1  --pattern <literal>        for a pattern with no shell-significant byte

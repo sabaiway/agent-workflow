@@ -151,6 +151,10 @@
       "word": "writer"
     },
     {
+      "path": "agent-workflow-kit/tools/core-seeds/cli.mjs",
+      "word": "writer"
+    },
+    {
       "path": "agent-workflow-kit/tools/coverage-check.mjs",
       "commandLines": [
         {

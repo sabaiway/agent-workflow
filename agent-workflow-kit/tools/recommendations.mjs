@@ -49,7 +49,8 @@ import { loadAutonomy, isSparseSeedConfig, AUTONOMY_REL } from './autonomy-confi
 import { deriveDoctorPlan, TRUSTED_DIRS } from './autonomy-doctor.mjs';
 import { LANE_KIT, laneOf, applySlot, consoleArgv } from './write-lanes.mjs';
 import { STATE_BLOCK_HOOK_COMMAND, STATE_BLOCK_HOOK_FILE_REL, STATE_BLOCK_HOOK_RUNTIME, isStopHookWired, writeStateBlockHook } from './state-block-hook.mjs';
-import { HOOK_FILE_REL, HOOKS_DIR, writeGateHook } from './gate-hook.mjs';
+import { HOOK_FILE_REL, HOOKS_DIR, writeGateHook, describeCoreSeedRecovery, findBlockingRecovery } from './gate-hook.mjs';
+import { planCoreSeeds } from './core-seeds/index.mjs';
 import { isStageGuardWired, writeStageGuard } from './stage-write-guard/index.mjs';
 import { detectBackends } from './detect-backends.mjs';
 import { isDirectRun } from './direct-run.mjs';
@@ -127,6 +128,7 @@ const toolPath = (rel) => join(HERE, rel);
 const q = shellQuoteArg;
 // A user variant's own step, as the lane leaf words it: the rendered apply of every user item.
 const userStepOf = (variant, root) => applySlot(variant, { toolsDir: HERE, root }).apply;
+const formsApply = (variant, root) => consoleArgv(variant, { toolsDir: HERE, root }).apply.map(q).join(' ');
 const ABSENT_CODE = 'ENOENT';
 const ENFORCEMENT_KIT_ROOT = resolve(HERE, '..');
 const ENFORCEMENT_BUNDLE_ROOT = join(ENFORCEMENT_KIT_ROOT, 'references', 'scripts');
@@ -180,6 +182,7 @@ export const SEVERITIES = Object.freeze({
   'sandbox-provision.installable': SEVERITY_OPTIONAL,
   'review-recipe': SEVERITY_ATTENTION,
   'gates-declaration': SEVERITY_OPTIONAL,
+  'core-seeds': SEVERITY_OPTIONAL,
   'gates-inert': SEVERITY_ATTENTION,
   'gates-inert.unfillable': SEVERITY_ATTENTION,
   'gates-inert.no-verification': SEVERITY_ATTENTION,
@@ -283,9 +286,7 @@ export const composeVerdict = ({ attention, optional, skipped, kit = 0 }) => {
 // WHAT is never truncated: the leaf's suite pins every composed WHAT under the cap.
 const GATES_INERT_WHAT = 'the declared coverage checker ({id}): no gate before it is a producer this kit reads';
 export const WHATS = Object.freeze({
-  'velocity-core': 'routine read-only commands still prompt — {n} audited read-only allowlist entr(ies) not seeded',
-  'velocity-core.rule': 'auto mode refuses a harness apply, so work cannot stay in auto mode — the apply ask rule is not seeded',
-  'velocity-core.both': 'routine read-only commands still prompt, and auto mode refuses a harness apply — {n} entr(ies) not seeded',
+  'velocity-core': 'auto mode refuses a harness apply, so work cannot stay in auto mode — the apply ask rule is not seeded',
   'kit-tools-tier': "the kit's own read-only tools still prompt — {n} kit-tools tier entr(ies) not seeded",
   'bridge-tier': 'bridge-wrappers tier incomplete — {n} entr(ies) missing (allow rules, exclusions, hosts or state dirs of used bridges)',
   'autonomy-policy': 'no {path} — the computed defaults apply implicitly (red-lines ask/deny; every activity floors at prompt)',
@@ -309,11 +310,12 @@ export const WHATS = Object.freeze({
   ...KIT_LINT_WHATS,
   ...SCRIPT_GATE_WHATS,
   'gate-hook': '{n} declared gate(s) prompt per run — the gate-approval hook is not wired',
+  'core-seeds': `{n} read-only core entries an earlier kit seeded stand in ${SETTINGS_FILE} — they go with this item`,
   'gate-hook.not-current': `${HOOK_FILE_REL} is absent or differs from the body the kit writes for it — written with that body, with no question`,
   'commit-guard': 'the gate matrix is final-run-capable but no commit-guard arms the pre-commit hook — a commit needs no green receipt yet',
   'hook-checks': 'the pre-commit hook lacks this kit\'s {checks} — the kit arms each line',
   enforcement: ENFORCEMENT_WHAT,
-  'read-lane': 'the gate hook is wired but the read-only compound lane is off — pipes/chains of seeded reads still prompt one by one',
+  'read-lane': 'the gate hook is wired but its opt-in read-only lane is off — the hook approves no pipe or chain of reads through it',
   'state-block': 'nothing checks the closing state block — a turn that ends on «nothing needed from you», or on a promise it never started, passes unseen',
   'state-block.not-current': `${STATE_BLOCK_HOOK_FILE_REL} is absent or differs from the body the kit writes for it — written with that body, with no question`,
   'stage-guard': 'refuse a code or test write through the edit tools while the recorded stage writes no code',
@@ -371,7 +373,7 @@ const templateBudget = (template) => ITEM_LINE_CAP - template.replace(/\{[A-Za-z
 // ── the frozen benefit registry (fact-true; pinned by tests) ────────────────────────────────────
 const { [KIT_LINT_GATE_ID]: KIT_LINT_ITEM_BENEFIT, ...KIT_LINT_ARM_BENEFITS } = KIT_LINT_BENEFITS;
 export const BENEFITS = Object.freeze({
-  'velocity-core': 'velocity — routine read-only commands stop prompting while the maintainer is away; all work stays in auto mode',
+  'velocity-core': 'velocity — all work stays in auto mode while the maintainer is away',
   'kit-tools-tier': "velocity — the kit's own read-only tools run promptless (audited, resolved-absolute tier)",
   'bridge-tier':
     'velocity — used bridges get <wrapper> * exclusions (codex-exec * if delegated), hosts, state dirs (allowWrite); reviews: code-mode allows',
@@ -385,10 +387,11 @@ export const BENEFITS = Object.freeze({
   [KIT_LINT_GATE_ID]: KIT_LINT_ITEM_BENEFIT,
   ...SCRIPT_GATE_BENEFITS,
   'gate-hook': 'velocity — your own declared gate commands auto-approve byte-exactly (opt-in PreToolUse hook)',
+  'core-seeds': 'control — read-only core commands return to the harness permission flow',
   'commit-guard': 'integrity — commits require the ONE green --final receipt at the exact staged fingerprint (consented pre-commit arm)',
   'hook-checks': 'enforcement — every commit runs the checks armed here, so their findings stop the commit',
   enforcement: 'enforcement — bundled checks and the pre-commit hook keep caps, archives, and the generated index current',
-  'read-lane': 'velocity — pipes/chains of your seeded read-only commands auto-approve instead of prompting (opt-in, conservatively classified)',
+  'read-lane': 'velocity — pipes/chains of read-only commands are approved by the hook (opt-in, conservatively classified)',
   'state-block': 'no silent stalls — a turn ending on «you are not needed», or on work it never started, warns at once instead of waiting to be spotted',
   'stage-guard': 'prevention — a stage that writes no code cannot write it through the edit tools',
   'mcp-channel': 'velocity — path facts and literal searches arrive as typed tool calls whose arguments are JSON fields, never a shell string',
@@ -451,6 +454,7 @@ export const OPT_IN_CAPABILITIES = Object.freeze([
   { id: 'kit-lint', mode: 'gates', advisorKey: 'kit-lint' },
   { id: SCRIPT_GATE_ID, mode: 'gates', advisorKey: SCRIPT_GATE_ID },
   { id: 'gate-hook', mode: 'hook', advisorKey: 'gate-hook' },
+  { id: 'core-seeds', mode: 'hook', advisorKey: 'core-seeds' },
   { id: 'read-lane', mode: 'hook', advisorKey: 'read-lane' },
   { id: 'commit-guard', mode: 'commit-guard', advisorKey: 'commit-guard' },
   { id: 'enforcement', mode: 'bootstrap', advisorKey: 'enforcement' },
@@ -518,10 +522,8 @@ const probeVelocityItems = ({ root, deps, add, skip }) => {
   // deliberately carries NO defensive catch (a dead branch is not honesty; the preflight catch
   // above owns the real failure modes).
   const core = planVelocityProfile(preflight, {});
-  if (core.toAdd.length > 0 || core.askToAdd.length > 0) {
-    const template = core.toAdd.length === 0 ? WHATS['velocity-core.rule']
-      : core.askToAdd.length === 0 ? WHATS['velocity-core'] : WHATS['velocity-core.both'];
-    add('velocity-core', fillTemplate(template, { n: core.toAdd.length + core.askToAdd.length }), applyLine(''));
+  if (core.askToAdd.length) {
+    add('velocity-core', WHATS['velocity-core'], applyLine(''));
   }
   try {
     const kt = planVelocityProfile(preflight, { kitTools: true });
@@ -656,6 +658,22 @@ const probeKitHook = ({ key, write, rel, root, deps, add }) => {
   add(key, WHATS[variant], formsApply(variant, root), variant, `writes: ${rel}`);
 };
 
+const LOCAL_CORE_CURRENT_REASON = 'the placed hook no longer asks on these entries';
+
+const probeCoreSeeds = ({ root, deps: dependencies, add, skip }) => {
+  try {
+    const { projectEntries, localEntries, hookWired, hookCurrent, hookChange } = planCoreSeeds({ root }, dependencies);
+    if (!projectEntries.length && localEntries.length && hookWired && hookCurrent) {
+      return skip('core-seeds', new Error(`${SETTINGS_LOCAL_FILE}: ${localEntries.join(', ')} — ${LOCAL_CORE_CURRENT_REASON}`));
+    }
+    if (!projectEntries.length) return;
+    if (localEntries.length && hookChange) return skip('core-seeds', new Error(describeCoreSeedRecovery({ root, projectEntries, localEntries, hookWired })));
+    add('core-seeds', fillTemplate(WHATS['core-seeds'], { n: projectEntries.length }), formsApply('core-seeds', root));
+  } catch (error) {
+    skip('core-seeds', error);
+  }
+};
+
 const probeGates = ({ root, deps, add, skip, shared }) => {
   try {
     const sg = surveyGateHook(root, deps);
@@ -671,7 +689,10 @@ const probeGates = ({ root, deps, add, skip, shared }) => {
     // unreadable one is the gates-inert probe's skip). An unwired one keeps the order of its offer.
     if (sg.wired) return probeKitHook({ key: 'gate-hook', write: writeGateHook, rel: HOOK_FILE_REL, root, deps, add });
     if (sg.declaredGates === null) throw new Error(sg.declarationError ?? 'gates.json present but unreadable');
-    if (!undeclared) add('gate-hook', fillTemplate(WHATS['gate-hook'], { n: sg.declaredGates }), `node ${q(toolPath('gate-hook.mjs'))} --apply --cwd ${q(root)}`);
+    if (undeclared) return;
+    const recovery = findBlockingRecovery(root, deps);
+    if (recovery) return skip('gate-hook', new Error(recovery));
+    add('gate-hook', fillTemplate(WHATS['gate-hook'], { n: sg.declaredGates }), `node ${q(toolPath('gate-hook.mjs'))} --apply --cwd ${q(root)}`);
   } catch (err) {
     skip('gate-hook', err);
   }
@@ -1007,7 +1028,6 @@ const readHookState = (root, deps) => {
   if (hook.state === 'unreadable') throw new Error(`${hook.path} is unreadable (${hook.code}) — the pre-commit hook cannot be judged`);
   return hook;
 };
-const formsApply = (variant, root) => consoleArgv(variant, { toolsDir: HERE, root }).apply.map(q).join(' ');
 const probeCommitGuard = ({ root, deps, add, skip }) => {
   try {
     const read = deps.readFile ?? readFileSync;
@@ -1118,18 +1138,15 @@ export const probeEnforcement = ({ root, deps, add, skip }) => {
   }
 };
 
-// The read-lane offer (AD-055 Part II, Help-through-Recommendations): once the gate hook is WIRED,
-// offer to enable the opt-in read-only compound lane, whatever the placed hook's bytes — a stale or
-// absent hook under it is a planned file of `gate-hook.not-current`, which the kit route applies
-// before the offers. Mutually exclusive with the gate-hook offer BY CONSTRUCTION — that offer keys
-// on `!wired`, this one on `wired`. The apply is the gate-hook --read-lane PREVIEW one-liner (its
-// own currency check + posture note fire at the writer; it IS a consent flow). Converges once
-// lanes.json enables the lane.
+// The read-lane preview follows acceptance of the gate hook; standing core entries beside an
+// absent or differing hook block it until the hook can be made current by the kit route.
 const probeReadLane = ({ root, deps, add, skip }) => {
   try {
     const sg = surveyGateHook(root, deps);
     if (sg.error) throw new Error(sg.error);
     if (!sg.wired || readReadLaneToggle(root, deps)) return;
+    const recovery = findBlockingRecovery(root, deps);
+    if (recovery) return skip('read-lane', new Error(recovery));
     add('read-lane', fillTemplate(WHATS['read-lane'], {}), `node ${q(toolPath('gate-hook.mjs'))} --read-lane --cwd ${q(root)}`);
   } catch (err) {
     skip('read-lane', err);
@@ -1404,7 +1421,7 @@ const readReadLaneToggle = (root, deps) => {
 // D3: the risk-marked keys — every key here has a per-item posture note in the mode doc, surfaced
 // at the consent moment; the static contract test asserts EXACT bidirectional coverage
 // (risk-marked keys == mode-doc note keys — a dropped note goes red, not silent).
-export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'kit-lint', 'gate-hook', 'stage-guard', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
+export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'kit-lint', 'gate-hook', 'core-seeds', 'stage-guard', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
 
 // The feature-spec layer's adoption state (contract: kit/spec-adoption). The canon lets a plan cite
 // zero governing specs while a project adopts the layer, and nothing ever said whether adoption had
@@ -1676,6 +1693,7 @@ const PROBES = Object.freeze([
   probeAutonomyItems,
   probeSandboxProvision,
   probeReviewRecipe,
+  probeCoreSeeds,
   probeGates,
   probeGatesInert,
   probeSourceSize,

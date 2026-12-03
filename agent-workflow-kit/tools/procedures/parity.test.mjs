@@ -12,7 +12,15 @@ const differences = Object.freeze({
   listing: { name: 'plan listing failure', suite: 'main.test.mjs' },
   inherited: { name: 'inherited activity or slot name', suite: 'arguments.test.mjs' },
   command: { name: 'command path', suite: 'help.test.mjs' },
-  assembler: { name: 'facts assembler path and name', suite: 'review/grounding-step.test.mjs', before: 'grounding.mjs', after: 'grounding/cli.mjs' },
+  assembler: { name: 'facts assembler path and name', suite: 'review/grounding-step.test.mjs', replacements: [['grounding.mjs', 'grounding/cli.mjs']] },
+  shellForm: {
+    name: 'cost lanes shell form and gated write',
+    suite: 'parity.test.mjs',
+    replacements: [
+      ["the orchestrator's own shell form is ONE plain pipeline", 'a command an allow rule approves is issued as ONE plain pipeline'],
+      ['(each write is its own prompt)', '(each gated write is its own prompt)'],
+    ],
+  },
 });
 const overridePrefix = `${OVERRIDE}=`;
 const COMMAND_TOKEN = 'node <command> ';
@@ -45,8 +53,8 @@ const assertOwnNames = (argumentsList) => {
 
 const assertParity = async (entry, inputs) => {
   const actual = await run(entry.arguments, inputs);
-  const { before: oldAssembler, after: newAssembler } = differences.assembler;
-  const captured = entry.answer.stdout.replaceAll(oldAssembler, newAssembler);
+  const replacements = [differences.assembler, differences.shellForm].flatMap((difference) => difference.replacements);
+  const captured = replacements.reduce((text, [outgoing, incoming]) => text.replaceAll(outgoing, incoming), entry.answer.stdout);
   const expected = entry.arguments.includes(HELP_FLAG) ? captured.replace(COMMAND_TOKEN, newCommand) : captured;
   assert.equal(actual.code, entry.answer.code, entry.id);
   assert.equal(tokenize(actual.stdout, inputs), expected, entry.id);

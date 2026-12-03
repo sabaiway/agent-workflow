@@ -157,6 +157,8 @@ const step11 = between(BOOTSTRAP_FILE, '11. **Report & ask.**', 'Fill strategy:'
 const accelerators = between(step11, 'present ONE compact optional-accelerators block', 'Then **ask before committing**');
 const GATES_CLAUSE = "the Recommendations section's `gates-declaration` item renders that offer first";
 const PRIOR_GATES_CLAUSE = 'this block is where that offer fires';
+const VELOCITY_CLAUSE = 'the apply ask rule, so all work can stay in auto mode (and the opt-in';
+const PRIOR_VELOCITY_CLAUSE = 'routine read-only commands stop prompting (incl. the';
 const count = (text, literal) => text.split(literal).length - 1;
 
 describe('report contract — bootstrap step 11 renders the Recommendations section (spec:gap-screen/S11)', () => {
@@ -172,9 +174,10 @@ describe('report contract — bootstrap step 11 renders the Recommendations sect
     const positions = ['Show `tree docs/ai/`', 'left as TODO', 'tools/recommendations.mjs', 'print the **report footer**', 'optional-accelerators block'].map((anchor) => step11.indexOf(anchor));
     assert.deepEqual(positions.filter((position) => position >= 0).sort((left, right) => left - right), positions, `anchors in order: ${positions}`);
   });
-  it('keeps the accelerators block byte-equal to HEAD 6fabf9f but for the gates bullet clause', () => {
+  it('keeps the accelerators block byte-equal to HEAD 6fabf9f but for the gates bullet clause and the velocity clause', () => {
     assert.deepEqual([count(accelerators, GATES_CLAUSE), count(accelerators, PRIOR_GATES_CLAUSE)], [1, 0]);
-    const prior = accelerators.replace(GATES_CLAUSE, PRIOR_GATES_CLAUSE);
+    assert.deepEqual([count(accelerators, VELOCITY_CLAUSE), count(accelerators, PRIOR_VELOCITY_CLAUSE)], [1, 0]);
+    const prior = accelerators.replace(GATES_CLAUSE, PRIOR_GATES_CLAUSE).replace(VELOCITY_CLAUSE, PRIOR_VELOCITY_CLAUSE);
     assert.deepEqual([prior.length, createHash('sha256').update(prior).digest('hex')], [1182, '37f564e8d373b2202edce2cd94ec571692356a182d0f984a4814fdcf7683f2cd']);
   });
 });

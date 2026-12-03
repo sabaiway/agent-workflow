@@ -4,6 +4,17 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 7.2.0 — the one-plain-pipeline rule covers only commands an allow rule approves (AD-249)
+
+Kit 25.0.0 seeds no read-only allow rule and its gate hook asks on none of those reads, so the canon no longer asks
+one plain form of every command. MINOR.
+
+- `references/rules/lens.md`, the prompt-economy clause: a command an allow rule approves is issued as one plain
+  pipeline per call; before, every command of the orchestrator was. The routing of read-only work to restricted-tool
+  vehicles and the ban on a subagent shelling out for facts it can read stay.
+- `references/orchestration.md`, the same clause: the sentence that each chained or env-prefixed call is a prompt goes;
+  that such a call never matches a prefix allow rule stays.
+
 ## 7.1.1 — republished with no change to the engine
 
 7.1.1 ships the same methodology text and installer logic as 7.1.0; only the version number and this entry move. The

@@ -138,7 +138,7 @@ const CATALOG = [
     invocation: invocationOf('velocity'),
     group: 'Configure',
     kind: WRITER,
-    oneLine: 'Seed a read-only command allowlist so routine read-only commands stop prompting (Claude Code; opt-in; preview first).',
+    oneLine: 'Seed the apply ask rule and offer the kit-tools and bridge tiers (Claude Code; opt-in; preview first).',
   },
   {
     key: 'agents',
@@ -375,7 +375,7 @@ const pad = (s, n) => (s.length >= n ? s : s + ' '.repeat(n - s.length));
 const TUNE_TAIL = Object.freeze([
   '',
   'Tune — opt-in accelerators (consent-first: every writer previews before writing; nothing runs without your yes)',
-  `  ${BARE_INVOCATION} velocity      routine read-only commands stop prompting (incl. the --kit-tools tier for the kit's own read-only tools)`,
+  `  ${BARE_INVOCATION} velocity      the apply ask rule for auto mode, with opt-in --kit-tools and --bridge-tier tiers`,
   `  ${BARE_INVOCATION} agents        subagent vehicles: four read-only (cheap ones take the mechanical work, a review lens gives another opinion) + the author for authoring (files, no shell) + the one full-tool executor that carries bounded slices you verify`,
   `  ${BARE_INVOCATION} gates         run your declared gates (docs/ai/gates.json) as one batch; its guide also offers the consent-gated seeding preview — writes only on your yes`,
   `  ${BARE_INVOCATION} hook          auto-approve exactly your declared gate commands (byte-exact matches only)`,

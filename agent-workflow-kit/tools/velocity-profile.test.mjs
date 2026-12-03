@@ -104,11 +104,16 @@ const runMainWithoutCwd = (argv) => {
   return { code, stdout: stdout.join('\n'), stderr: stderr.join('\n') };
 };
 
-const assertCorePresentOnce = (allow) => {
-  for (const entry of UNIVERSAL_READONLY_ALLOWLIST) {
-    assert.equal(allow.filter((candidate) => candidate === entry).length, 1, entry);
-  }
+const coreEntry = UNIVERSAL_READONLY_ALLOWLIST[0];
+const coreReport = /read-only core/iu;
+const askAddedNone = /added permissions\.ask entries: 0/u;
+const askPreviewOne = /would add permissions\.ask entries: 1/u;
+const assertAskRuleAlone = (settings) => {
+  assert.deepEqual(Object.keys(settings), ['permissions']);
+  assert.deepEqual([settings.permissions.allow ?? [], settings.permissions.ask], [[], [velocityModule.APPLY_ASK_RULE]]);
 };
+const selectListedCoreEntries = (allow) => allow.filter((entry) => UNIVERSAL_READONLY_ALLOWLIST.includes(entry));
+const assertNoCoreEntries = (allow) => assert.deepEqual(selectListedCoreEntries(allow ?? []), []);
 
 // Characterization of the real statSync primitive (AD-044 Plan 2, characterize-first): the probe's
 // injectable seam is pinned elsewhere with fake predicates — THIS pins the default predicate itself
@@ -554,8 +559,48 @@ describe('validateProfile', () => {
   });
 });
 
+describe('spec:core-seeds/S14 exact entry selection and gate-hook refusal agree', () => {
+  const reversedCoreEntries = [...UNIVERSAL_READONLY_ALLOWLIST].reverse();
+  const cases = [
+    { label: 'absent permissions', settings: {}, expected: [] },
+    { label: 'absent allow', settings: { permissions: {} }, expected: [] },
+    { label: 'empty allow', settings: { permissions: { allow: [] } }, expected: [] },
+    { label: 'every core entry in reverse order', settings: { permissions: { allow: reversedCoreEntries } }, expected: reversedCoreEntries },
+    { label: 'repeated entry with foreign entry between', settings: { permissions: { allow: [coreEntry, READ_ALLOW, coreEntry] } }, expected: [coreEntry, coreEntry] },
+    { label: 'trailing space', settings: { permissions: { allow: [`${coreEntry} `] } }, expected: [] },
+    { label: 'case change', settings: { permissions: { allow: [coreEntry.replace('Bash', 'bash')] } }, expected: [] },
+    { label: 'derived kit-tools entry', settings: { permissions: { allow: [deriveKitToolsAllowlist({ projectDir: TIER_PROJECT })[0]] } }, expected: [] },
+    { label: 'ask and deny only', settings: { permissions: { ask: UNIVERSAL_READONLY_ALLOWLIST, deny: UNIVERSAL_READONLY_ALLOWLIST } }, expected: [] },
+  ];
+  for (const { label, settings, expected } of cases) {
+    it(label, async (testContext) => {
+      const { selectCoreSeedEntries } = velocityModule;
+      assert.equal(typeof selectCoreSeedEntries, 'function', 'selectCoreSeedEntries is absent');
+      const selected = selectCoreSeedEntries(settings);
+      assert.deepEqual(selected, expected);
+      assert.ok(selected.every((entry) => UNIVERSAL_READONLY_ALLOWLIST.includes(entry)));
+      const { writeGateHook } = await import('./gate-hook.mjs');
+      const projectRoot = makeTempProject(testContext);
+      ensureClaudeDir(projectRoot);
+      writeJson(settingsPath(projectRoot), settings);
+      const before = readText(settingsPath(projectRoot));
+      const preview = () => writeGateHook({ cwd: projectRoot, dryRun: true });
+      if (selected.length) {
+        assert.throws(preview, (error) => {
+          assert.equal(error.code, 'GATE_HOOK_SEEDED');
+          for (const entry of settings.permissions.allow) assert.equal(error.message.includes(entry), selected.includes(entry), entry);
+          return true;
+        });
+      } else {
+        assert.equal(preview().placePlanned, true);
+      }
+      assert.equal(readText(settingsPath(projectRoot)), before);
+    });
+  }
+});
+
 describe('velocity profile writer + CLI', () => {
-  it('merges without clobbering existing settings and preserves legacy entries', (t) => {
+  it('merges without clobbering existing settings or seeding the core', (t) => {
     const cwd = makeTempProject(t);
     seedWorkflowStamp(cwd);
     ensureClaudeDir(cwd);
@@ -573,7 +618,7 @@ describe('velocity profile writer + CLI', () => {
     assert.equal(settings.custom, 1);
     assert.equal(settings.permissions.allow.includes(READ_ALLOW), true);
     assert.equal(settings.permissions.allow.includes(LEGACY_FETCH_ALLOW), true);
-    assertCorePresentOnce(settings.permissions.allow);
+    assertNoCoreEntries(settings.permissions.allow);
   });
 
   it('writes nothing for explicit --dry-run and for the default mode', (t) => {
@@ -714,7 +759,7 @@ describe('velocity profile writer + CLI', () => {
     assert.equal(existsSync(localSettingsPath(absentCwd)), false);
   });
 
-  it('enforces the workflow stamp only on apply', (t) => {
+  it('enforces the workflow stamp only on apply; previews the ask rule without the core', (t) => {
     const missingCwd = makeTempProject(t);
     const missingApply = runMain(['--apply'], missingCwd);
     const missingDryRun = runMain(['--dry-run'], missingCwd);
@@ -731,7 +776,8 @@ describe('velocity profile writer + CLI', () => {
     assert.match(missingApply.stderr, /found none/);
     assert.equal(existsSync(settingsPath(missingCwd)), false);
     assert.equal(missingDryRun.code, EXIT_OK);
-    assert.match(missingDryRun.stdout, /would add read-only core entries/);
+    assert.match(missingDryRun.stdout, askPreviewOne);
+    assert.doesNotMatch(missingDryRun.stdout, coreReport);
     assert.equal(wrongApply.code, EXIT_PRECONDITION);
     assert.match(wrongApply.stderr, /found 0\.0\.0/);
     assert.equal(readText(settingsPath(wrongCwd)), original);
@@ -760,7 +806,7 @@ describe('velocity profile writer + CLI', () => {
     assert.equal(parseArgs(['--bridge-tier', '--apply']).apply, true);
   });
 
-  it('is idempotent on a second apply', (t) => {
+  it('is idempotent on a second ask-rule-only apply', (t) => {
     const cwd = makeTempProject(t);
     seedWorkflowStamp(cwd);
     const first = runMain(['--apply'], cwd);
@@ -771,8 +817,9 @@ describe('velocity profile writer + CLI', () => {
     assert.equal(first.code, EXIT_OK);
     assert.equal(second.code, EXIT_OK);
     assert.equal(secondBytes, firstBytes);
-    assert.match(second.stdout, /added read-only core entries: 0/);
-    assertCorePresentOnce(readJson(settingsPath(cwd)).permissions.allow);
+    assert.match(second.stdout, askAddedNone);
+    assert.doesNotMatch(second.stdout, coreReport);
+    assertNoCoreEntries(readJson(settingsPath(cwd)).permissions.allow);
   });
 
   it('refuses an unsafe project mode even when a safe local override masks it', (t) => {
@@ -806,24 +853,23 @@ describe('velocity profile writer + CLI', () => {
     assert.deepEqual(readJson(pathOf(cwd, 'real-settings.json')), { custom: 1 });
   });
 
-  it('degrades gracefully when package.json is malformed (advisory only, still writes)', (t) => {
+  it('degrades gracefully when package.json is malformed (advisory only, writes no core)', (t) => {
     const cwd = makeTempProject(t);
     seedWorkflowStamp(cwd);
     writeText(pathOf(cwd, 'package.json'), '{ broken json\n');
     const result = runMain(['--apply'], cwd);
 
     assert.equal(result.code, EXIT_OK);
-    assertCorePresentOnce(readJson(settingsPath(cwd)).permissions.allow);
+    assertNoCoreEntries(readJson(settingsPath(cwd)).permissions.allow);
   });
 
-  it('always prints the honest residual notice (locks the release honesty contract)', (t) => {
+  it('always prints the honest residual notice without a read-only core report', (t) => {
     const cwd = makeTempProject(t);
     seedWorkflowStamp(cwd);
     const dry = runMain(['--dry-run'], cwd);
     assert.match(dry.stdout, /trust-posture convenience, NOT a sandbox/);
     assert.match(dry.stdout, /commit\/push\/publish are never allowlisted/);
-    assert.match(dry.stdout, /runtime residual is not closed here/);
-    assert.match(dry.stdout, /opt-in PreToolUse hook — Mode: hook/);
+    assert.doesNotMatch(dry.stdout, coreReport);
   });
 
   it('the residual notice carries the approval floor, mirrored in the velocity.md prose twin (F15, AD-040)', (t) => {
@@ -849,26 +895,24 @@ describe('velocity profile writer + CLI', () => {
 describe('velocity profile CLI — the opt-in --kit-tools tier', () => {
   const derivedFor = (cwd) => deriveKitToolsAllowlist({ projectDir: cwd });
 
-  it('--kit-tools --apply seeds core + tier; the flagless apply stays core-only', (t) => {
+  it('--kit-tools --apply seeds the tier without the core; flagless apply seeds only the ask rule', (t) => {
     const tierCwd = makeTempProject(t);
     seedWorkflowStamp(tierCwd);
     const tierResult = runMain(['--apply', '--kit-tools'], tierCwd);
     const tierAllow = readJson(settingsPath(tierCwd)).permissions.allow;
 
-    const coreCwd = makeTempProject(t);
-    seedWorkflowStamp(coreCwd);
-    const coreResult = runMain(['--apply'], coreCwd);
-    const coreAllow = readJson(settingsPath(coreCwd)).permissions.allow;
+    const flaglessProject = makeTempProject(t);
+    seedWorkflowStamp(flaglessProject);
+    const flaglessRun = runMain(['--apply'], flaglessProject);
+    const flaglessSettings = readJson(settingsPath(flaglessProject));
 
     assert.equal(tierResult.code, EXIT_OK);
-    assertCorePresentOnce(tierAllow);
+    assertNoCoreEntries(tierAllow);
     for (const entry of derivedFor(tierCwd)) {
       assert.equal(tierAllow.filter((candidate) => candidate === entry).length, 1, entry);
     }
-    assert.equal(coreResult.code, EXIT_OK);
-    for (const entry of coreAllow) {
-      assert.equal(entry.includes('/tools/'), false, `flagless apply must stay core-only: ${entry}`);
-    }
+    assert.equal(flaglessRun.code, EXIT_OK);
+    assertAskRuleAlone(flaglessSettings);
   });
 
   it('--kit-tools --dry-run works undeployed (no stamp), predicts the tier, writes nothing', (t) => {
@@ -925,7 +969,7 @@ describe('velocity profile CLI — the opt-in --kit-tools tier', () => {
     assert.equal(readText(settingsPath(bypassCwd)), before);
   });
 
-  it('is idempotent on a second --kit-tools apply', (t) => {
+  it('is idempotent on a second --kit-tools apply without the core', (t) => {
     const cwd = makeTempProject(t);
     seedWorkflowStamp(cwd);
     const first = runMain(['--apply', '--kit-tools'], cwd);
@@ -935,7 +979,9 @@ describe('velocity profile CLI — the opt-in --kit-tools tier', () => {
     assert.equal(first.code, EXIT_OK);
     assert.equal(second.code, EXIT_OK);
     assert.equal(readText(settingsPath(cwd)), firstBytes);
-    assert.match(second.stdout, /added read-only core entries: 0/);
+    assert.match(second.stdout, askAddedNone);
+    assert.doesNotMatch(second.stdout, coreReport);
+    assertNoCoreEntries(readJson(settingsPath(cwd)).permissions.allow);
     assert.match(second.stdout, /added kit-tools tier entries: 0/);
   });
 
@@ -1028,6 +1074,47 @@ describe('bridge-wrappers tier — frozen membership, derivation, screen, audit 
     return { cwd, home, env, writes, writeFile, detect: () => readiness, findWrapper: nonePlaced, ...bundleDeps() };
   };
   const bundleDeps = (entries = BUNDLES, readFile = readFileSync) => ({ userServicesFile: ABSENT_USER_SERVICES, bundleRoot: BUNDLE_ROOT, readdir: (dir) => (dir === BUNDLE_ROOT ? entries : readdirSync(dir)), readFile });
+  describe('spec:velocity-profile/S27 no run seeds the core or removes a standing entry', () => {
+    const profiles = [
+      { label: 'flagless', arguments: [] },
+      { label: 'kit-tools', arguments: ['--kit-tools'] },
+      { label: 'bridge-tier', arguments: ['--bridge-tier'] },
+    ];
+    const modes = [
+      { label: 'dry run', arguments: [], dryRun: true },
+      { label: 'apply', arguments: ['--apply'], dryRun: false },
+    ];
+    const settingsCases = [
+      { label: 'fresh settings', allow: [] },
+      { label: 'standing entry', allow: [READ_ALLOW, coreEntry, LEGACY_FETCH_ALLOW] },
+    ];
+    const cases = profiles.flatMap((profile) => modes.flatMap((mode) =>
+      settingsCases.map((settingsCase) => ({ profile, mode, settingsCase }))));
+    for (const { profile, mode, settingsCase } of cases) {
+      it(`${profile.label} ${mode.label}: ${settingsCase.label}`, (testContext) => {
+        const dependencies = bridgeProject(testContext);
+        const projectRoot = dependencies.cwd;
+        const settingsFile = settingsPath(projectRoot);
+        const initialAllow = settingsCase.allow;
+        if (initialAllow.length) writeJson(settingsFile, { permissions: { allow: initialAllow } });
+        const before = existsSync(settingsFile) ? readText(settingsFile) : undefined;
+        const execution = runBridgeMain([...profile.arguments, ...mode.arguments], projectRoot, nonePlaced, dependencies);
+        assert.equal(execution.code, EXIT_OK, execution.stderr);
+        const afterBytes = existsSync(settingsFile) ? readText(settingsFile) : undefined;
+        const after = afterBytes === undefined ? {} : JSON.parse(afterBytes);
+        const allow = after.permissions?.allow ?? [];
+        if (mode.dryRun) assert.equal(afterBytes, before);
+        assert.deepEqual(selectListedCoreEntries(allow), selectListedCoreEntries(initialAllow));
+        assert.deepEqual(allow.slice(0, initialAllow.length), initialAllow);
+        assert.ok(UNIVERSAL_READONLY_ALLOWLIST.every((entry) => !execution.stdout.includes(entry)), execution.stdout);
+        assert.doesNotMatch(execution.stdout, coreReport);
+        if (!mode.dryRun) assert.equal(afterBytes, `${JSON.stringify(after, null, JSON_INDENT)}\n`);
+        if (!mode.dryRun && !profile.arguments.length && !initialAllow.length) {
+          assertAskRuleAlone(after);
+        }
+      });
+    }
+  });
   const failWith = (code) => { throw Object.assign(new Error(`${code}: fixture`), { code }); };
   const HOSTS_HEADER = /^(?:would add|added) sandbox\.network\.allowedDomains entries: (\d+)$/;
   const listedEntries = (stdout, header) => {
@@ -1218,7 +1305,7 @@ describe('bridge-wrappers tier — frozen membership, derivation, screen, audit 
         `bridge-wrappers tier incomplete — ${delta} entr(ies) missing (allow rules, exclusions, hosts or state dirs of used bridges)`);
       assert.equal(before.skips.some((skip) => skip.key === 'bridge-tier'), false);
       const settings = readJson(settingsPath(deps.cwd));
-      assert.deepEqual(settings.permissions.allow, [...allow, ...UNIVERSAL_READONLY_ALLOWLIST]);
+      assert.deepEqual(settings.permissions.allow, allow);
       assert.deepEqual(settings.sandbox, {
         ...sandbox,
         excludedCommands: [...excludedCommands, ...expected.excluded],
@@ -1854,7 +1941,7 @@ describe('spec:velocity-profile/S23 — the apply ask rule: one byte-form, glob 
   it('every harness apply line matches; no plain check line does', (t) => {
     const toolsDir = join(makeTempProject(t), "kit dir's", 'tools');
     const variants = Object.keys(VARIANT_LANES).filter((v) => VARIANT_LANES[v] === 'harness');
-    assert.equal(variants.length, 18);
+    assert.equal(variants.length, 19);
     const rule = askRule();
     for (const platform of ['linux', 'win32']) for (const variant of variants) {
       const slot = applySlot(variant, { toolsDir, root: '/project', home: '/home/example', env: {}, platform });

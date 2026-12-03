@@ -341,9 +341,11 @@ describe('spec:init-project/S78 gate-hook-lists sync and refusals', () => {
   const BEGIN = '// generated from agent-workflow-kit/tools/velocity-profile.mjs and agent-workflow-memory/references/scripts/shared/locations.mjs by scripts/sync-mirrors.mjs; do not edit';
   const END = '// end of the generated lists';
   const REGION_START = [BEGIN, `export const GATES_REL = ${JSON.stringify(GATES)};`, `export const LANES_REL = ${JSON.stringify(LANES)};`];
+  const readLaneCoreExport = /^export const READ_LANE_CORE = /mu;
   it('plans gate-hook-lists immediately after service-facts', () => {
     const render = renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, RUNTIME_RESIDUAL_FORMS, { GATES, LANES });
     assert.deepEqual(render.split('\n', REGION_START.length), REGION_START);
+    assert.match(render, readLaneCoreExport);
     const root = makeRoot();
     seedFamily(root);
     assert.ok(readFileSync(join(root, HOOK_REL), 'utf8').includes(render));

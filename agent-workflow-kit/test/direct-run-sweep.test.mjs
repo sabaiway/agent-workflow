@@ -20,6 +20,7 @@ const SWEPT_MODULES = Object.freeze([
   'agent-workflow-kit/tools/commands.mjs',
   'agent-workflow-kit/tools/commit-guard.mjs',
   'agent-workflow-kit/tools/core-evidence.mjs',
+  'agent-workflow-kit/tools/core-seeds/cli.mjs',
   'agent-workflow-kit/tools/coverage-check.mjs',
   'agent-workflow-kit/tools/delegation.mjs',
   'agent-workflow-kit/tools/detect-backends.mjs',
@@ -85,8 +86,8 @@ const REMAINING_STANDALONE_MODULES = Object.freeze([
 test('the swept-module list is complete and duplicate-free', () => {
   // Object.freeze pins the CONTENTS, never the completeness: a dropped entry, or one replaced by a
   // duplicate, would silently narrow both arms below. These two literals are what makes that loud.
-  assert.equal(SWEPT_MODULES.length, 42, 'the frozen W1 site list is 42 files');
-  assert.equal(new Set(SWEPT_MODULES).size, 42, 'the frozen W1 site list has no duplicate entry');
+  assert.equal(SWEPT_MODULES.length, 43, 'the frozen W1 site list is 43 files');
+  assert.equal(new Set(SWEPT_MODULES).size, 43, 'the frozen W1 site list has no duplicate entry');
 });
 
 test('the standalone-module list is complete and duplicate-free', async () => {

@@ -9,13 +9,14 @@ import {
   APPLY_ASK_RULE, CLAUDE_DIR, RENDER_OWNED_REDLINE_RULES,
   SAFE_DEFAULT_MODES, SETTINGS_FILE, SETTINGS_LOCAL_FILE, UNIVERSAL_READONLY_ALLOWLIST,
   deriveKitToolsAllowlist, detectAtRoot, mergeAutonomySettings,
-  readSettingsFile, writeAutonomyProfile, writeVelocityProfile,
+  readSettingsFile, selectCoreSeedEntries, writeAutonomyProfile, writeVelocityProfile,
 } from './velocity-profile.mjs';
 import { KIT_GROUNDING_TOOL, bundledSandboxRecipe, usedBridges } from './bridge-sandbox-recipe.mjs';
 import { homeRelative, mergeAllowWrite, stateDirsOf } from './bridge-state-dirs.mjs';
 import { nearestExistingDir, worktreesGrantDir, worktreesGrantHoldsHome } from './worktrees.mjs';
 import { loadConfig } from './orchestration-config.mjs';
-import { HOOK_FILE_REL, HOOKS_DIR, buildHookSettingsEntry, isHookWired, mergeHookEntry, writeGateHook } from './gate-hook.mjs';
+import { HOOK_FILE_REL, HOOKS_DIR, TARGET_CURRENT, buildHookSettingsEntry, describeCoreSeedRecovery, fsDeps, isHookWired, mergeHookEntry, planTarget, readBundledHook, readHookWiring, writeGateHook } from './gate-hook.mjs';
+import { planCoreSeeds } from './core-seeds/index.mjs';
 import { STATE_BLOCK_HOOK_FILE_REL, buildStopHookEntry, isStopHookWired, mergeStopEntry, writeStateBlockHook } from './state-block-hook.mjs';
 import { buildStageGuardEntry, isStageGuardWired, writeStageGuard } from './stage-write-guard/index.mjs';
 import { mergeHookEntryInto } from './hook-writer/index.mjs';
@@ -37,6 +38,10 @@ const TOOLS = dirname(fileURLToPath(import.meta.url));
 const SKILL_KIT = 'jev-skill.not-current';
 const SKILL_VARIANTS = ['jev-skill', SKILL_KIT];
 const VELOCITY_VARIANTS = ['velocity-core', 'kit-tools-tier', 'bridge-tier'];
+const CORE_SEEDS = 'core-seeds';
+const ALLOW_KEY = 'permissions.allow';
+const PERMISSIONS_KEY = 'permissions';
+const REMOVED = 'removed';
 const [GATE_KIT, STOP, STOP_KIT] = ['gate-hook.not-current', 'state-block', 'state-block.not-current'];
 const [GUARD, GUARD_KIT] = ['stage-guard', 'stage-guard.not-current'];
 const [HOOK_VARIANTS, STOP_VARIANTS, GUARD_VARIANTS, KIT_HOOKS] = [['gate-hook', GATE_KIT], [STOP, STOP_KIT], [GUARD, GUARD_KIT], [GATE_KIT, STOP_KIT, GUARD_KIT]];
@@ -49,7 +54,7 @@ const GIT_VARIANTS = ['enforcement', 'commit-guard', 'hook-checks'];
 const WORKTREES = 'worktrees-dir';
 const ATTRIBUTION = 'attribution';
 const FOOTPRINT = 'footprint-global';
-const VARIANTS = [...VELOCITY_VARIANTS, 'autonomy-render', ...HOOK_VARIANTS, ...STOP_VARIANTS, ...GUARD_VARIANTS, ...MCP_VARIANTS, ...AGENT_VARIANTS, ...SKILL_VARIANTS, ...GIT_VARIANTS, WORKTREES, ATTRIBUTION, FOOTPRINT];
+const VARIANTS = [...VELOCITY_VARIANTS, 'autonomy-render', ...HOOK_VARIANTS, ...STOP_VARIANTS, ...GUARD_VARIANTS, ...MCP_VARIANTS, ...AGENT_VARIANTS, ...SKILL_VARIANTS, ...GIT_VARIANTS, WORKTREES, ATTRIBUTION, FOOTPRINT, CORE_SEEDS];
 const HOOK_KEYS = ['hooks.PreToolUse', 'hooks.Stop'];
 const CREDENTIALS = 'sandbox.credentials.envVars';
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -148,6 +153,11 @@ export const judgeChange = ({ variant, files, scope }) => {
   const entries = [];
   const refused = [];
   for (const { path, before, after } of files) {
+    const refusedKey = scope.refuseFile?.({ path, before, after });
+    if (refusedKey !== undefined) {
+      refused.push({ path, key: refusedKey, reason: `beyond the declared scope of ${variant}` });
+      continue;
+    }
     for (const diff of diffFiles(before, after)) {
       const entry = { ...diff, path, class: classOf(diff) };
       entries.push(entry);
@@ -182,13 +192,45 @@ const hookFileOf = (variant) => HOOK_VARIANTS.includes(variant) ? HOOK_FILE_REL
   : STOP_VARIANTS.includes(variant) ? STATE_BLOCK_HOOK_FILE_REL : GUARD_VARIANTS.includes(variant) ? STAGE_GUARD_HOOK : null;
 const skillIo = (deps) => ({ lstat: deps.lstat ?? lstatSync, readdir: deps.readdir ?? readdirSync, readFile: deps.readFile ?? readFileSync, pins: deps.pins });
 
+const removeCoreEntries = (settings, entries) => ({ ...settings, permissions: { ...settings.permissions,
+  allow: settings.permissions.allow.filter((entry) => !entries.includes(entry)) } });
+
+const findDifferentKey = (before, after) => [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])]
+  .find((key) => !equal(before?.[key], after?.[key]));
+
+const findCoreSeedRefusal = ({ path, before, after }) => {
+  if (path !== SETTINGS_FILE) return path;
+  const entries = selectCoreSeedEntries(before);
+  const expected = entries.length ? removeCoreEntries(before, entries) : before;
+  if (equal(expected, after)) return undefined;
+  if (!equal(expected?.permissions, after?.permissions)) {
+    const key = findDifferentKey(expected?.permissions, after?.permissions);
+    return key === undefined ? PERMISSIONS_KEY : `${PERMISSIONS_KEY}.${key}`;
+  }
+  return findDifferentKey(expected, after) ?? path;
+};
+
+const admitCoreHookPath = ({ path, directory }, facts) => {
+  if (path !== join(facts.root, directory ? HOOKS_DIR : HOOK_FILE_REL)) return false;
+  if (!readHookWiring(facts.root, {}).hookWired) return false;
+  return planTarget(join(facts.root, HOOK_FILE_REL), HOOK_FILE_REL, readBundledHook(), fsDeps()).action !== TARGET_CURRENT;
+};
+
+const scopeCoreSeeds = (facts) => ({
+  refuseFile: findCoreSeedRefusal,
+  admitsRun: () => false,
+  admits: ({ path, key, change, value }) => path === SETTINGS_FILE && key === ALLOW_KEY && change === REMOVED && UNIVERSAL_READONLY_ALLOWLIST.includes(value),
+  admitsPath: (path, directory = false) => admitCoreHookPath({ path, directory }, facts),
+});
+
 export const scopeOf = (variant, facts, deps = {}) => {
+  if (variant === CORE_SEEDS) return scopeCoreSeeds(facts);
   const allowed = {};
   const set = (key, values) => {
     allowed[key] = (value) => values.some((entry) => equal(entry, value));
   };
   if (VELOCITY_VARIANTS.includes(variant)) {
-    const allow = [...UNIVERSAL_READONLY_ALLOWLIST];
+    const allow = [];
     if (variant === 'kit-tools-tier') allow.push(...deriveKitToolsAllowlist({ projectDir: facts.root }));
     if (variant === 'bridge-tier') {
       const detect = deps.detect ?? facts.detect ?? (() => detectAtRoot(facts.root, { env: facts.env, home: facts.home }));
@@ -273,9 +315,19 @@ export const scopeOf = (variant, facts, deps = {}) => {
 const jsonAt = (path) => existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
 const regularBytes = (path) => lstatSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path) : undefined;
 const halted = (lines) => Object.assign(new Error(lines.join('\n')), { code: 'CHECK_HALTED', lines });
+const planCoreSeedChange = (facts, { deps, writerDeps }) => {
+  const plan = (deps.planCoreSeeds ?? planCoreSeeds)({ root: facts.root }, writerDeps);
+  if (!plan.projectEntries.length) return { files: [], writes: [] };
+  if (plan.hookChange && plan.localEntries.length) throw halted([describeCoreSeedRecovery({ root: facts.root, ...plan })]);
+  const before = readSettingsFile(join(facts.root, SETTINGS_FILE), { cwd: facts.root }).data;
+  return {
+    files: [{ path: SETTINGS_FILE, before, after: removeCoreEntries(before, plan.projectEntries) }],
+    writes: plan.hookChange ? [{ path: plan.hookChange.path, bytes: plan.hookChange.content }] : [],
+  };
+};
 const maskedFiles = (variant, facts) => {
   const paths = VELOCITY_VARIANTS.includes(variant) || variant === 'autonomy-render' || variant === 'gate-hook'
-    || variant === STOP || variant === GUARD || variant === WORKTREES || variant === ATTRIBUTION ? [SETTINGS_FILE, SETTINGS_LOCAL_FILE] : MCP_VARIANTS.includes(variant) ? [MCP_JSON_REL, SETTINGS_FILE] : [];
+    || variant === STOP || variant === GUARD || variant === WORKTREES || variant === ATTRIBUTION || variant === CORE_SEEDS ? [SETTINGS_FILE, SETTINGS_LOCAL_FILE] : MCP_VARIANTS.includes(variant) ? [MCP_JSON_REL, SETTINGS_FILE] : [];
   return paths.flatMap((path) => lstatSync(join(facts.root, path), { throwIfNoEntry: false })?.isCharacterDevice()
     ? [`masked: ${path}`] : []);
 };
@@ -324,6 +376,10 @@ export const plannedChange = (variant, facts, deps = {}) => {
       const plan = (deps.writeStageGuard ?? writeStageGuard)({ cwd: facts.root, dryRun: true }, writerDeps);
       if (plan.mergePlanned) addFile(SETTINGS_FILE, plan.projectSettings.data, mergeHookEntryInto(plan.projectSettings.data, PRE_TOOL_USE, buildStageGuardEntry()));
       if (plan.placePlanned) writes.push({ path: join(facts.root, STAGE_GUARD_HOOK), bytes: plan.bundleContent });
+    } else if (variant === CORE_SEEDS) {
+      const coreChange = planCoreSeedChange(facts, { deps, writerDeps });
+      files.push(...coreChange.files);
+      writes.push(...coreChange.writes);
     } else if (MCP_VARIANTS.includes(variant)) {
       const result = writeMcp({ cwd: facts.root, dryRun: true, replace: variant === 'mcp-channel.differing' }, writerDeps);
       const { plan, registration } = result;
@@ -369,7 +425,7 @@ export const plannedChange = (variant, facts, deps = {}) => {
     throw error.code === 'CHECK_HALTED' ? error : halted([error.message]);
   }
   const directories = new Set();
-  const changedFiles = files.filter(({ before, after }) => diffFiles(before, after).length);
+  const changedFiles = variant === CORE_SEEDS ? files : files.filter(({ before, after }) => diffFiles(before, after).length);
   for (const path of [...changedFiles.map(({ path }) => join(facts.root, path)), ...writes.map(({ path }) => path)]) {
     for (let parent = dirname(path); !existsSync(parent); parent = dirname(parent)) directories.add(parent);
   }
@@ -463,7 +519,7 @@ export const main = (argv, io = {}) => {
     platform: resolved.platform, claudeDir: args['claude-dir'] };
   let result;
   try {
-    result = checkApply(args.variant, facts, { detect: resolved.detect, planGitHooks: resolved.planGitHooks, planGlobalRemoval: resolved.planGlobalRemoval });
+    result = checkApply(args.variant, facts, { detect: resolved.detect, planGitHooks: resolved.planGitHooks, planGlobalRemoval: resolved.planGlobalRemoval, planCoreSeeds: resolved.planCoreSeeds });
   } catch (error) {
     for (const line of error.lines ?? [error.message]) resolved.log(line);
     return 3;

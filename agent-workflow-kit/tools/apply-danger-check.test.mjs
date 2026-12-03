@@ -44,6 +44,17 @@ const danger = await import('./apply-danger-check.mjs').catch((cause) => new Pro
 }));
 const TOOLS = dirname(fileURLToPath(import.meta.url));
 const SETTINGS = '.claude/settings.json';
+const localSettingsFile = velocity.SETTINGS_LOCAL_FILE;
+const OLD = '// an earlier kit hook body\n';
+const CORE_SEEDS = 'core-seeds';
+const coreEntries = velocity.UNIVERSAL_READONLY_ALLOWLIST.slice(0, 2);
+const ALLOW_KEY = 'permissions.allow';
+const ASK_KEY = 'permissions.ask';
+const DENY_KEY = 'permissions.deny';
+const FOREIGN_FIRST = 'Bash(foreign-reader:*)';
+const FOREIGN_SECOND = 'Bash(other-reader:*)';
+const FOREIGN_ADDED = 'Bash(third-reader:*)';
+const FOREIGN_HOOK = '.claude/hooks/x.local.mjs';
 const VARIANTS = ['velocity-core', 'kit-tools-tier', 'bridge-tier', 'autonomy-render', 'gate-hook',
   'mcp-channel', 'mcp-channel.differing', 'agents', 'executor-vehicle',
   'jev-skill', 'worktrees-dir'];
@@ -245,6 +256,18 @@ const assertAppliedPaths = (f, before, result, files) => {
 };
 const snapshot = (f) => ({ ...tree(f.root),
   ...Object.fromEntries(Object.entries(tree(f.home)).map(([p, v]) => [join(f.home, p), v])) });
+const asDevice = (t, path, body) => {
+  const original = fs.lstatSync;
+  const mocked = t.mock.method(fs, 'lstatSync', (file, ...args) => file === path ? Object.assign(Object.create(original(file)),
+    { isCharacterDevice: () => true, isFile: () => false, isDirectory: () => false, isSymbolicLink: () => false }) : original(file, ...args));
+  syncBuiltinESMExports();
+  try {
+    return body();
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
+};
 
 const LIST_ROWS = [
   ['permissions.allow', 'Bash(ls:*)', CLASSES[3], NOTHING],
@@ -412,6 +435,165 @@ describe('spec:init-project/S22 real writers, declared scopes and unchanged tree
     });
     assert.deepEqual(hashes(f), originalHashes, 'original retained while copy applied');
   });
+  const createCoreFixture = (testContext, { wired = false, hookBytes, local = false, allow = coreEntries } = {}) => {
+    const fixtureProject = fixture(testContext);
+    const settings = { permissions: { allow, ask: [FOREIGN_FIRST], deny: [FOREIGN_SECOND], defaultMode: 'default' } };
+    put(join(fixtureProject.root, SETTINGS), JSON.stringify(wired ? hook.mergeHookEntry(settings) : settings));
+    if (hookBytes !== undefined) put(join(fixtureProject.root, hook.HOOK_FILE_REL), hookBytes);
+    if (local) put(join(fixtureProject.root, localSettingsFile), JSON.stringify(atKey(ALLOW_KEY, coreEntries)));
+    return fixtureProject;
+  };
+  const assertCorePreview = (fixtureProject, preview) => {
+    const settings = json(join(fixtureProject.root, SETTINGS));
+    const removed = settings.permissions.allow.filter((entry) => velocity.UNIVERSAL_READONLY_ALLOWLIST.includes(entry));
+    assert.deepEqual(preview.lines.filter((line) => line.startsWith('  ')),
+      removed.map((entry) => lineOf({ key: ALLOW_KEY, change: 'removed', value: entry, class: NOTHING })));
+    assert.deepEqual(preview.refused, []);
+    assert.ok(preview.lines.includes(`scope: within the declared scope of ${CORE_SEEDS}`));
+    assert.ok(!preview.lines.some((line) => line.includes(localSettingsFile)));
+    digestResult(preview);
+  };
+  const coreBundle = fs.readFileSync(hook.BUNDLED_HOOK_PATH);
+  const interleaved = [FOREIGN_FIRST, coreEntries[0], FOREIGN_SECOND, coreEntries[1], FOREIGN_FIRST];
+  const createLine = `writes: ${hook.HOOK_FILE_REL} sha256:${sha(coreBundle)}`;
+  const coreCases = [
+    ['unwired', {}, []],
+    ['wired current', { wired: true, hookBytes: coreBundle }, []],
+    ['wired old', { wired: true, hookBytes: OLD }, [`${createLine} \u2014 replaces sha256:${sha(OLD)}`]],
+    ['wired absent', { wired: true }, [createLine, 'writes: .claude/hooks/ created']],
+    ['foreign entries interleaved and repeated', { allow: interleaved }, []],
+    ['local seeds, unwired', { local: true }, []],
+    ['local seeds, wired current', { local: true, wired: true, hookBytes: coreBundle }, []],
+  ];
+  for (const [title, setup, writes] of coreCases) it(`core-seeds: ${title}, exact preview, real copy apply, and no remaining change`, (testContext) => {
+    const fixtureProject = createCoreFixture(testContext, setup);
+    const preview = unchanged(fixtureProject, () => danger.checkApply(CORE_SEEDS, fixtureProject));
+    assertCorePreview(fixtureProject, preview);
+    assert.deepEqual(preview.lines.filter((line) => line.startsWith('writes: ')), writes);
+    unchanged(fixtureProject, () => {
+      assert.deepEqual(danger.checkApply(CORE_SEEDS, fixtureProject), preview);
+      const consoleRun = capture(fixtureProject, () => { throw new Error('preview spawned'); });
+      assert.equal(danger.main(argvFor(CORE_SEEDS, fixtureProject), consoleRun.io), 0);
+      assert.deepEqual(consoleRun.lines, preview.lines);
+      assert.deepEqual(consoleRun.errors, []);
+    });
+    const copy = copyFixture(testContext, fixtureProject);
+    const before = snapshot(copy);
+    const settingsBefore = json(join(copy.root, SETTINGS));
+    const consoleRun = capture(copy, (argumentList, options) => {
+      const outcome = spawnSync(process.execPath, argumentList.slice(1), { cwd: options.cwd, env: options.env, encoding: 'utf8' });
+      assert.deepEqual([outcome.status, outcome.signal, outcome.error], [0, null, undefined], outcome.stderr);
+      return outcome;
+    });
+    assert.equal(danger.main([...argvFor(CORE_SEEDS, copy), '--apply', '--expect', preview.digest], consoleRun.io), 0, consoleRun.errors.join('\n'));
+    assert.deepEqual(consoleRun.lines, preview.lines);
+    const written = json(join(copy.root, SETTINGS));
+    assert.deepEqual(written, { ...settingsBefore, permissions: { ...settingsBefore.permissions,
+      allow: settingsBefore.permissions.allow.filter((entry) => !velocity.UNIVERSAL_READONLY_ALLOWLIST.includes(entry)) } });
+    assert.deepEqual(danger.diffFiles(settingsBefore, written).map((entry) => lineOf({ ...entry, class: NOTHING })),
+      preview.lines.filter((line) => line.startsWith('  ')));
+    assertAppliedPaths(copy, before, preview, [SETTINGS]);
+    const after = snapshot(copy);
+    const changedPaths = Object.keys(after).filter((path) => JSON.stringify(after[path]) !== JSON.stringify(before[path]));
+    const printedPaths = writes.map((line) => line.slice('writes: '.length).split(' sha256:')[0].replace(/\/ created$/, ''));
+    assert.deepEqual(changedPaths.sort(), [SETTINGS, ...printedPaths].sort());
+    if (writes.length) assert.deepEqual(fs.readFileSync(join(copy.root, hook.HOOK_FILE_REL)), coreBundle);
+    assert.deepEqual(unchanged(copy, () => danger.checkApply(CORE_SEEDS, copy)).lines.slice(0, -1),
+      [`nothing to change: ${CORE_SEEDS} is already applied`]);
+  });
+  const structuralPlants = [
+    ['foreign order', SETTINGS, ALLOW_KEY, [FOREIGN_SECOND, FOREIGN_FIRST, FOREIGN_FIRST]],
+    ['foreign repeat', SETTINGS, ALLOW_KEY, [FOREIGN_FIRST, FOREIGN_SECOND]],
+    ['foreign removal', SETTINGS, ALLOW_KEY, [FOREIGN_FIRST, FOREIGN_FIRST]],
+    ['foreign addition', SETTINGS, ALLOW_KEY, [FOREIGN_FIRST, FOREIGN_SECOND, FOREIGN_FIRST, FOREIGN_ADDED]],
+    ['another key', SETTINGS, 'permissions.defaultMode', 'plan'],
+    ['ask removal', SETTINGS, ASK_KEY, []],
+    ['deny removal', SETTINGS, DENY_KEY, []],
+    ['local file', localSettingsFile, ALLOW_KEY, []],
+  ];
+  for (const [title, path, key, replacement] of structuralPlants) it(`core-seeds: refuses ${title} naming ${key} or ${path}`, (testContext) => {
+    const fixtureProject = createCoreFixture(testContext, { allow: interleaved, local: true });
+    const projectBefore = json(join(fixtureProject.root, SETTINGS));
+    const projectAfter = { ...projectBefore, permissions: { ...projectBefore.permissions,
+      allow: projectBefore.permissions.allow.filter((entry) => !velocity.UNIVERSAL_READONLY_ALLOWLIST.includes(entry)) } };
+    const scope = unchanged(fixtureProject, () => danger.scopeOf(CORE_SEEDS, fixtureProject));
+    assert.deepEqual(unchanged(fixtureProject, () => danger.judgeChange({
+      variant: CORE_SEEDS, files: [{ path: SETTINGS, before: projectBefore, after: projectAfter }], scope,
+    })).refused, []);
+    const before = json(join(fixtureProject.root, path));
+    const after = structuredClone(before);
+    after.permissions.allow = before.permissions.allow.filter((entry) => !velocity.UNIVERSAL_READONLY_ALLOWLIST.includes(entry));
+    after.permissions[key.split('.')[1]] = replacement;
+    const judgement = unchanged(fixtureProject, () => danger.judgeChange({
+      variant: CORE_SEEDS, files: [{ path, before, after }], scope,
+    }));
+    assert.ok(judgement.refused.some((entry) => entry.path === path && (entry.key === key || entry.key === path)),
+      JSON.stringify(judgement));
+  });
+  const hookPlants = [
+    ['another hook file', { wired: true, hookBytes: OLD }, FOREIGN_HOOK],
+    ['unwired hook', { hookBytes: OLD }, hook.HOOK_FILE_REL],
+    ['current hook', { wired: true, hookBytes: coreBundle }, hook.HOOK_FILE_REL],
+  ];
+  for (const [title, setup, path] of hookPlants) it(`core-seeds: refuses a write to ${title}`, async (testContext) => {
+    const { planCoreSeeds } = await import('./core-seeds/index.mjs');
+    const fixtureProject = createCoreFixture(testContext, setup);
+    const plan = unchanged(fixtureProject, () => planCoreSeeds({ root: fixtureProject.root }));
+    const plantPlan = () => ({ ...plan, hookWired: true, hookCurrent: false,
+      hookChange: { path: join(fixtureProject.root, path), content: coreBundle.toString('utf8') } });
+    const judgement = unchanged(fixtureProject, () => danger.checkApply(CORE_SEEDS, fixtureProject, { planCoreSeeds: plantPlan }));
+    assert.ok(judgement.refused.some((entry) => entry.path === path && entry.key === path), JSON.stringify(judgement));
+    assert.equal(judgement.lines.at(-2), 'nothing written');
+    unchanged(fixtureProject, () => {
+      const consoleRun = capture(fixtureProject, () => { throw new Error('refused writer spawned'); });
+      consoleRun.io.planCoreSeeds = plantPlan;
+      assert.equal(danger.main([...argvFor(CORE_SEEDS, fixtureProject), '--apply', '--expect', judgement.digest], consoleRun.io), 1);
+      assert.deepEqual(consoleRun.lines, judgement.lines);
+      assert.deepEqual(consoleRun.errors, []);
+    });
+  });
+  const stopCases = [
+    ['malformed settings', {}, (fixtureProject) => put(join(fixtureProject.root, SETTINGS), '{')],
+    ['linked project settings', {}, (fixtureProject) => {
+      const settings = join(fixtureProject.root, SETTINGS);
+      const target = join(fixtureProject.root, 'settings-copy.json');
+      put(target, fs.readFileSync(settings));
+      fs.rmSync(settings);
+      fs.symlinkSync(target, settings);
+    }],
+  ];
+  for (const [title, setup, prepare] of stopCases) it(`core-seeds: real writer stop for ${title}, exit 3 before judgement`, async (testContext) => {
+    const { planCoreSeeds } = await import('./core-seeds/index.mjs');
+    const fixtureProject = createCoreFixture(testContext, setup);
+    prepare(fixtureProject);
+    unchanged(fixtureProject, () => {
+      assert.throws(() => planCoreSeeds({ root: fixtureProject.root }), (error) => {
+        assert.equal(typeof error.code, 'string');
+        const consoleRun = capture(fixtureProject, () => { throw new Error('stopped writer spawned'); });
+        assert.equal(danger.main(argvFor(CORE_SEEDS, fixtureProject), consoleRun.io), 3);
+        assert.deepEqual([...consoleRun.lines, ...consoleRun.errors], [error.message]);
+        return true;
+      });
+    });
+  });
+  it('core-seeds: local seeds over a wired old hook exit 3 naming the local file and its entries', (testContext) => {
+    const fixtureProject = createCoreFixture(testContext, { wired: true, hookBytes: OLD, local: true });
+    unchanged(fixtureProject, () => {
+      const consoleRun = capture(fixtureProject, () => { throw new Error('stopped writer spawned'); });
+      assert.equal(danger.main(argvFor(CORE_SEEDS, fixtureProject), consoleRun.io), 3);
+      const message = [...consoleRun.lines, ...consoleRun.errors].join('\n');
+      for (const name of [localSettingsFile, ...coreEntries]) assert.ok(message.includes(name), message);
+    });
+  });
+  for (const path of [SETTINGS, localSettingsFile]) it(`core-seeds: masked ${path} exits 3 before judgement`, (testContext) => {
+    const fixtureProject = createCoreFixture(testContext, { local: true });
+    unchanged(fixtureProject, () => asDevice(testContext, join(fixtureProject.root, path), () => {
+      const consoleRun = capture(fixtureProject, () => { throw new Error('masked writer spawned'); });
+      assert.equal(danger.main(argvFor(CORE_SEEDS, fixtureProject), consoleRun.io), 3);
+      assert.deepEqual(consoleRun.lines, [`masked: ${path}`]);
+      assert.deepEqual(consoleRun.errors, []);
+    }));
+  });
   const plants = [
     ['a host of a bridge no slot uses', 'bridge-tier', 'sandbox.network.allowedDomains', () => {
       const [agy, codex] = ['antigravity-cli-bridge', 'codex-cli-bridge'].map(getBridgeHosts);
@@ -419,6 +601,7 @@ describe('spec:init-project/S22 real writers, declared scopes and unchanged tree
     }],
     ['non-wrapper exclusion', 'bridge-tier', 'sandbox.excludedCommands', () => 'codex-exec'],
     ['unaudited allow', 'velocity-core', 'permissions.allow', () => 'Bash(node:*)'],
+    ...['velocity-core', 'kit-tools-tier', 'bridge-tier'].map((variant) => ['core allow', variant, ALLOW_KEY, () => coreEntries[0]]),
     ['writer apply rule', 'kit-tools-tier', 'permissions.allow', () => `Bash(node ${join(TOOLS, 'gate-hook.mjs')} --apply)`],
     ['source-size write rule', 'kit-tools-tier', 'permissions.allow', () => `Bash(node ${join(TOOLS, 'source-size-check.mjs')} --write-baseline)`],
     ['final gates rule', 'kit-tools-tier', 'permissions.allow', (f) => `Bash(node ${join(TOOLS, 'run-gates.mjs')} --cwd ${f.root} --final)`],
@@ -1356,6 +1539,7 @@ describe('spec:init-project/S26 — the velocity variants admit exactly the appl
     const result = unchanged(f, () => danger.checkApply(variant, f));
     const rule = askRule();
     assert.ok(result.lines.includes(`  permissions.ask: added ${rule} — nothing widened`));
+    assert.ok(velocity.UNIVERSAL_READONLY_ALLOWLIST.every((entry) => result.lines.every((line) => !line.includes(entry))));
     assert.ok(result.lines.includes(`scope: within the declared scope of ${variant}`));
     assert.deepEqual(result.refused, []);
     put(join(f.root, SETTINGS), JSON.stringify({ permissions: { ask: [rule] } }));
@@ -1389,6 +1573,9 @@ describe('spec:init-project/S26 — the velocity variants admit exactly the appl
       danger.diffFiles(before, json(join(copy.root, SETTINGS))).map((entry, i) => lineOf({ ...entry, class: judgedEntries.entries[i].class })));
     const rule = askRule();
     assert.ok(result.lines.includes(`  permissions.ask: added ${rule} — nothing widened`));
+    assert.deepEqual(result.lines.filter((line) => line.startsWith('  ')), [lineOf({
+      key: ASK_KEY, change: 'added', value: rule, class: NOTHING,
+    })]);
   });
 });
 describe('spec:velocity-profile/S8 used bridge scope, additions only and state-dir refusals', () => {
@@ -1772,26 +1959,12 @@ describe('spec:init-project/S47 the danger check over in-session writers by proo
   });
 });
 
-const OLD = '// an earlier kit hook body\n';
-const LOCAL = '.claude/settings.local.json';
 const bundleOf = (kit) => fs.readFileSync(join(TOOLS, '../references/hooks', kit.bundle));
 const within = (kit) => `scope: within the declared scope of ${kit.variant}`;
 const refusedWrite = (kit, rel) => `refused: ${rel} ${rel} — beyond the declared scope of ${kit.variant}`;
 const run = (f, kit) => {
   const cli = capture(f, () => { throw new Error('preview spawned'); });
   return { code: danger.main(argvFor(kit.variant, f), cli.io), lines: cli.lines };
-};
-const asDevice = (t, path, body) => {
-  const original = fs.lstatSync;
-  const mocked = t.mock.method(fs, 'lstatSync', (file, ...args) => file === path ? Object.assign(Object.create(original(file)),
-    { isCharacterDevice: () => true, isFile: () => false, isDirectory: () => false, isSymbolicLink: () => false }) : original(file, ...args));
-  syncBuiltinESMExports();
-  try {
-    return body();
-  } finally {
-    mocked.mock.restore();
-    syncBuiltinESMExports();
-  }
 };
 const assertRefusedUnwired = (kit, { code, lines }, title) => {
   assert.equal(code, 1, `${title}: ${lines.join('\n')}`);
@@ -1811,7 +1984,7 @@ describe('spec:init-project/S73 the danger check over the two kit hook variants 
   const tree = (t, kit, { wired = SETTINGS, hookBytes = OLD, entry = kit.entry } = {}) => {
     const f = fixture(t);
     put(join(f.root, SETTINGS), JSON.stringify(wired === SETTINGS ? atKey(kit.key, [entry]) : {}));
-    if (wired === LOCAL) put(join(f.root, LOCAL), JSON.stringify(atKey(kit.key, [entry])));
+    if (wired === localSettingsFile) put(join(f.root, localSettingsFile), JSON.stringify(atKey(kit.key, [entry])));
     if (hookBytes !== null) put(join(f.root, kit.rel), hookBytes);
     return f;
   };
@@ -1823,6 +1996,25 @@ describe('spec:init-project/S73 the danger check over the two kit hook variants 
         : [writes, ...(state === 'absent' ? ['writes: .claude/hooks/ created'] : []), within(kit)];
       const { code, lines } = unchanged(f, () => run(f, kit));
       assert.deepEqual([code, lines.slice(0, -1)], [0, expected], state);
+    }
+  });
+  for (const path of [SETTINGS, localSettingsFile]) it(`gate-hook.not-current: a core entry in ${path} stops a differing or absent hook at exit 3`, (testContext) => {
+    const kit = KITS[0];
+    for (const hookBytes of [OLD, null]) {
+      const fixtureProject = tree(testContext, kit, { hookBytes });
+      const settings = json(join(fixtureProject.root, path)) ?? {};
+      const coreEntry = coreEntries[0];
+      put(join(fixtureProject.root, path), JSON.stringify({ ...settings, permissions: { allow: [coreEntry] } }));
+      unchanged(fixtureProject, () => {
+        assert.throws(() => hook.writeGateHook({ cwd: fixtureProject.root, dryRun: true }), (error) => {
+          assert.ok(error.message.includes(path));
+          assert.ok(error.message.includes(coreEntry));
+          const consoleRun = capture(fixtureProject, () => { throw new Error('stopped refresh spawned'); });
+          assert.equal(danger.main(argvFor(kit.variant, fixtureProject), consoleRun.io), 3);
+          assert.deepEqual([...consoleRun.lines, ...consoleRun.errors], [error.message]);
+          return true;
+        });
+      });
     }
   });
   for (const kit of KITS) it(`${kit.variant} over an unwired hook refuses each planned write and the planned entry at exit 1`, (t) => {
@@ -1851,17 +2043,17 @@ describe('spec:init-project/S73 the danger check over the two kit hook variants 
   });
   for (const kit of KITS) it(`${kit.variant}: a masked local file beside a wired project file is within scope; a masked project file reads as unwired`, (t) => {
     const wired = tree(t, kit);
-    put(join(wired.root, LOCAL), '');
-    const admitted = unchanged(wired, () => asDevice(t, join(wired.root, LOCAL), () => run(wired, kit)));
+    put(join(wired.root, localSettingsFile), '');
+    const admitted = unchanged(wired, () => asDevice(t, join(wired.root, localSettingsFile), () => run(wired, kit)));
     assert.deepEqual([admitted.code, admitted.lines.at(-2), admitted.lines.filter((line) => line.startsWith('masked:'))], [0, within(kit), []], admitted.lines.join('\n'));
     const masked = tree(t, kit, { wired: null });
     put(join(masked.root, SETTINGS), '');
-    put(join(masked.root, LOCAL), '{}');
+    put(join(masked.root, localSettingsFile), '{}');
     assertRefusedUnwired(kit, unchanged(masked, () => asDevice(t, join(masked.root, SETTINGS), () => run(masked, kit))), 'masked project file');
   });
   it('each variant wired only in settings.local.json, and state-block.not-current under another copy of the runtime, is admitted within scope', (t) => {
     for (const kit of KITS) {
-      const f = tree(t, kit, { wired: LOCAL, entry: kit.bare });
+      const f = tree(t, kit, { wired: localSettingsFile, entry: kit.bare });
       unchanged(f, () => assert.deepEqual(((r) => [r.code, r.lines.at(-2)])(run(f, kit)), [0, within(kit)], kit.variant));
     }
     const kit = KITS[1];
@@ -1872,15 +2064,15 @@ describe('spec:init-project/S73 the danger check over the two kit hook variants 
   });
   for (const kit of KITS) it(`${kit.variant}: the real apply on a copy writes exactly the hook file, and a file edited after the yes is exit 5`, (t) => {
     const f = tree(t, kit);
-    put(join(f.root, LOCAL), '{"otherLocal":"kept"}\n');
+    put(join(f.root, localSettingsFile), '{"otherLocal":"kept"}\n');
     const copy = copyFixture(t, f);
     const before = snapshot(copy);
-    const settingsBytes = [SETTINGS, LOCAL].map((rel) => fs.readFileSync(join(copy.root, rel)));
+    const settingsBytes = [SETTINGS, localSettingsFile].map((rel) => fs.readFileSync(join(copy.root, rel)));
     const result = unchanged(copy, () => danger.checkApply(kit.variant, copy));
     const cli = capture(copy);
     assert.equal(danger.main([...argvFor(kit.variant, copy), '--apply', '--expect', result.digest], cli.io), 0, cli.errors.join('\n'));
     assert.deepEqual(fs.readFileSync(join(copy.root, kit.rel)), bundleOf(kit));
-    assert.deepEqual([SETTINGS, LOCAL].map((rel) => fs.readFileSync(join(copy.root, rel))), settingsBytes);
+    assert.deepEqual([SETTINGS, localSettingsFile].map((rel) => fs.readFileSync(join(copy.root, rel))), settingsBytes);
     assertAppliedPaths(copy, before, result, []);
     const first = unchanged(f, () => danger.checkApply(kit.variant, f));
     put(join(f.root, kit.rel), '// edited after the yes\n');
@@ -1910,7 +2102,7 @@ describe('spec:stage-write-guard/S9 the danger check over stage-guard and stage-
   const guardTree = (t, { settings = {}, local, hookBytes = OLD } = {}) => {
     const f = fixture(t);
     if (settings !== null) put(join(f.root, SETTINGS), JSON.stringify(settings));
-    if (local !== undefined) put(join(f.root, LOCAL), JSON.stringify(local));
+    if (local !== undefined) put(join(f.root, localSettingsFile), JSON.stringify(local));
     if (hookBytes !== null) put(join(f.root, GUARD), hookBytes);
     return f;
   };
@@ -2007,10 +2199,10 @@ describe('spec:stage-write-guard/S9 the danger check over stage-guard and stage-
   it('stage-guard.not-current: the real apply on a copy writes exactly the hook file, both settings files byte-equal, and a file edited after the yes is exit 5', async (t) => {
     const { buildStageGuardEntry } = await loadGuard();
     const f = guardTree(t, { settings: atKey(PRE_TOOL_USE, [buildStageGuardEntry()]) });
-    put(join(f.root, LOCAL), '{"otherLocal":"kept"}\n');
+    put(join(f.root, localSettingsFile), '{"otherLocal":"kept"}\n');
     const copy = copyFixture(t, f);
     const before = snapshot(copy);
-    const settingsBytes = () => [SETTINGS, LOCAL].map((rel) => fs.readFileSync(join(copy.root, rel)));
+    const settingsBytes = () => [SETTINGS, localSettingsFile].map((rel) => fs.readFileSync(join(copy.root, rel)));
     const settingsBefore = settingsBytes();
     const result = unchanged(copy, () => danger.checkApply(KIT.variant, copy));
     const cli = capture(copy);

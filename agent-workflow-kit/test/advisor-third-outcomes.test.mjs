@@ -38,6 +38,7 @@ const ACK_WRITE = join(TOOLS, 'ack-write.mjs');
 const PLACED_HOOK_REL = join('.claude', 'hooks', 'agent-workflow-gates.mjs');
 const REAL_BUNDLE = readFileSync(join(KIT, 'references', 'hooks', 'gate-approve.mjs'), 'utf8');
 const HOOK_WIRING = JSON.stringify({
+  permissions: { allow: ['Read(README.md)'] },
   hooks: {
     PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-workflow-gates.mjs"' }] }],
   },
@@ -338,7 +339,7 @@ describe('advisor third outcomes — an UNAVAILABLE census never buys an optimal
   });
 });
 
-describe('spec:init-project/S32 advisor third outcomes — a wired gate hook over an older body (revision 23)', () => {
+describe('spec:init-project/S32 advisor third outcomes — a wired gate hook over an older body, no core entry standing (revision 23)', () => {
   // The placed hook validates the declaration through its OWN baked copy and goes dark on any key it
   // does not know. Within a wired hook the kit writes its current body with no question, so an older
   // body is one kit item whatever the declaration carries and whatever the read-lane toggle says.

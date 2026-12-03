@@ -3,8 +3,7 @@
 // PreToolUse gate-approval hook runtime (references/hooks/gate-approve.mjs) to the project's
 // .claude/hooks/agent-workflow-gates.mjs and wires ONE `PreToolUse` "Bash" entry into
 // .claude/settings.json. The hook then auto-approves byte-exact invocations of the gates
-// declared in docs/ai/gates.json (run from the project root) and asks on seeded-read-only
-// commands carrying the documented runtime residual — see the runtime's own header.
+// declared in docs/ai/gates.json (run from the project root) — see the runtime's own header.
 //
 // A separate SIBLING of velocity, deliberately NOT a velocity flag: velocity's test-pinned
 // invariant is "writes ONLY .claude/settings.json", while this writer also places a file. It
@@ -26,7 +25,8 @@
 //   • the kit's hook file is written current: placed create-only when absent, a differing one
 //     written with the bundled body in place (no copy kept), an identical one `already current`;
 //     the entry is wired only while it is wired in neither settings file, so over a wired hook the
-//     apply writes only the file. Every printed recovery of a stale hook is `gate-hook --apply`;
+//     apply writes only the file. When a core entry stands, recover through core-seeds or the user's
+//     own local settings step; otherwise use `gate-hook --apply --cwd <dir>`;
 //   • never writes settings.local.json; never commits.
 //
 // The `--read-lane` flag is a SEPARATE operation (AD-055 Part II): it enables the opt-in read-only
@@ -47,15 +47,18 @@ import {
   SETTINGS_FILE,
   SETTINGS_LOCAL_FILE,
   UNSAFE_BYPASS_MODE,
+  UNSAFE_MODE_REASON,
   SAFE_DEFAULT_MODES,
   WORKFLOW_STAMP,
   readSettingsFile,
   resolveEffectiveMode,
+  selectCoreSeedEntries,
 } from './velocity-profile.mjs';
 import { assertDocsAiDeployment, writeDocsAiFileAtomic } from './atomic-write.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { fileLine } from './distribution-files/index.mjs';
 import { shellQuoteArg } from './review-state.mjs';
+import { consoleArgv } from './write-lanes.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // This tool's own absolute path — the recovery / apply one-liners the read-lane writer prints.
@@ -78,6 +81,7 @@ export const GATE_HOOK_UNSAFE_MODE = 'GATE_HOOK_UNSAFE_MODE';
 export const GATE_HOOK_MALFORMED = 'GATE_HOOK_MALFORMED';
 export const GATE_HOOK_DIVERGED = 'GATE_HOOK_DIVERGED';
 export const GATE_HOOK_BUNDLE = 'GATE_HOOK_BUNDLE';
+export const GATE_HOOK_SEEDED = 'GATE_HOOK_SEEDED';
 // --read-lane (AD-055 Part II): the opt-in read-only compound lane toggle + its currency guard.
 export const LANES_REL = LANES;
 export const READ_LANE_KEY = 'readLane';
@@ -94,10 +98,11 @@ const ERROR_PREFIX = '[agent-workflow-kit]';
 const SETTINGS_JSON_INDENT = 2;
 const JSON_NEWLINE_PATTERN = /\n/gu;
 
-const GATE_HOOK_BYPASS_REASON = 'refusing because it auto-approves Bash';
+export const GATE_HOOK_BYPASS_REASON = 'refusing because it auto-approves Bash';
 
+const CORE_SEEDS_VARIANT = 'core-seeds';
 const TARGET_PLACE = 'place';
-const TARGET_CURRENT = 'already-current';
+export const TARGET_CURRENT = 'already-current';
 const TARGET_DIVERGED = 'diverged';
 
 const USAGE = `usage: gate-hook [--dry-run | --apply] [--cwd <dir>] [--help]
@@ -106,17 +111,17 @@ const USAGE = `usage: gate-hook [--dry-run | --apply] [--cwd <dir>] [--help]
 Places the bundled PreToolUse gate-approval hook to ${HOOK_FILE_REL} and wires ONE
 PreToolUse "Bash" entry into ${SETTINGS_FILE}. Default is --dry-run (a preview; writes
 nothing). --apply writes. The hook auto-approves byte-exact declared gate cmds
-(docs/ai/gates.json, project root) and asks on seeded-read-only commands carrying the
-documented runtime residual.
+(docs/ai/gates.json, project root).
 
 --apply places an absent hook file, writes a differing one with the bundled body in place, leaves
 a current one, and wires the entry only while it is wired in neither settings file. A symlinked or
 non-regular hook file is refused.
 
 --read-lane enables the opt-in read-only COMPOUND lane in ${LANES_REL} ("${READ_LANE_KEY}": true) — the
-hook then auto-approves compounds of the seeded read-only core carrying zero shell metaprogramming.
+hook then auto-approves compounds of the audited read-only core carrying zero shell metaprogramming.
 --apply --read-lane verifies the PLACED hook is the CURRENT bundle first (a pre-1.48 hook never reads
-${LANES_REL}) and refuses otherwise, naming the route that writes it (gate-hook --apply --cwd <dir>).
+${LANES_REL}) and refuses otherwise. When a core entry stands, recover through core-seeds or the user's
+own local settings step; otherwise use gate-hook --apply --cwd <dir>.
 Never touches ${SETTINGS_FILE} or docs/ai/gates.json.
 
 Never writes ${SETTINGS_LOCAL_FILE}; never commits.`;
@@ -135,14 +140,17 @@ export const fsDeps = (deps = {}) => ({
   noFollow: 'noFollow' in deps ? deps.noFollow : fsConstants.O_NOFOLLOW,
 });
 
+export const assertNoFollow = (relativePath, filesystem) => {
+  if (filesystem.noFollow) return;
+  throw makeGateHookError(GATE_HOOK_SYMLINK, `this platform exposes no O_NOFOLLOW open flag — refusing to replace ${relativePath} in place (fail closed)`);
+};
+
 // A hook file is written through open flags that refuse a symlink planted at the hook path after the
 // preflight: a create is exclusive (O_EXCL fails on any existing entry), a replace opens no-follow and
 // truncates in place (the inode stays). Without a no-follow flag a replace refuses before truncating.
 const LATE_CHANGE_CODES = new Set(['EEXIST', 'ELOOP', 'EMLINK', 'ENOENT', 'EISDIR']);
 export const writeHookFile = (absPath, rel, bytes, create, fs) => {
-  if (!create && !fs.noFollow) {
-    throw makeGateHookError(GATE_HOOK_SYMLINK, `this platform exposes no O_NOFOLLOW open flag — refusing to replace ${rel} in place (fail closed)`);
-  }
+  if (!create) assertNoFollow(rel, fs);
   const flag = create ? 'wx' : fsConstants.O_WRONLY | fs.noFollow | fsConstants.O_TRUNC;
   try {
     fs.writeFile(absPath, bytes, { encoding: UTF8, flag });
@@ -194,17 +202,20 @@ export const assertDirSafe = (absPath, relPath, fs) => {
   if (!stat.isDirectory()) throw makeGateHookError(GATE_HOOK_SYMLINK, `${relPath} exists but is not a directory — refusing to write through it`);
 };
 
+const describeUnsafeModes = (projectData, localData) =>
+  [[SETTINGS_FILE, projectData], [SETTINGS_LOCAL_FILE, localData]]
+    .map(([path, settings]) => ({ path, ...resolveEffectiveMode(settings, undefined) }))
+    .filter(({ unsafeModePresent }) => unsafeModePresent)
+    .map(({ path, effectiveMode }) => `${path}: ${JSON.stringify(effectiveMode)}`)
+    .join('; ');
+
 export const assertSafeModes = (projectData, localData, bypassReason) => {
   const { bypassPermissionsPresent, unsafeModePresent } = resolveEffectiveMode(projectData, localData);
-  if (bypassPermissionsPresent) {
-    throw makeGateHookError(GATE_HOOK_UNSAFE_MODE, `${UNSAFE_BYPASS_MODE} appears in Claude settings - ${bypassReason}`);
-  }
-  if (unsafeModePresent) {
-    throw makeGateHookError(
-      GATE_HOOK_UNSAFE_MODE,
-      `an unsafe or unknown permissions.defaultMode is present in Claude settings - accepted modes: ${SAFE_DEFAULT_MODES.join(', ')}`,
-    );
-  }
+  if (!unsafeModePresent) return;
+  const reason = bypassPermissionsPresent
+    ? `${UNSAFE_BYPASS_MODE} appears in Claude settings - ${bypassReason}`
+    : `${UNSAFE_MODE_REASON} - accepted modes: ${SAFE_DEFAULT_MODES.join(', ')}`;
+  throw makeGateHookError(GATE_HOOK_UNSAFE_MODE, `${reason} (${describeUnsafeModes(projectData, localData)})`);
 };
 
 export const assertStampCurrent = (stamp) => {
@@ -231,7 +242,11 @@ export const planTarget = (absPath, rel, bundleContent, fs) => {
   if (stat.isSymbolicLink() || !stat.isFile()) {
     throw makeGateHookError(GATE_HOOK_SYMLINK, `${rel} exists but is not a regular file — refusing to touch it`);
   }
-  return fs.readFile(absPath, UTF8) === bundleContent ? { action: TARGET_CURRENT } : { action: TARGET_DIVERGED };
+  try {
+    return fs.readFile(absPath, UTF8) === bundleContent ? { action: TARGET_CURRENT } : { action: TARGET_DIVERGED };
+  } catch (error) {
+    throw makeGateHookError(GATE_HOOK_MALFORMED, `${rel}: unreadable (${error.code ?? error.message})`);
+  }
 };
 
 // The reused readSettingsFile validates permissions.* ONLY — this writer scans and appends
@@ -289,7 +304,16 @@ export const mergeHookEntry = (base) => {
   return { ...root, hooks: { ...hooks, [PRE_TOOL_USE_EVENT]: [...entries, buildHookSettingsEntry()] } };
 };
 
-export const preflightGateHook = ({ cwd }, deps = {}) => {
+export const readHookWiring = (root, dependencies) => {
+  const settingsDependencies = { ...dependencies, cwd: root };
+  const projectSettings = readSettingsFile(join(root, SETTINGS_FILE), settingsDependencies);
+  const localSettings = readSettingsFile(join(root, SETTINGS_LOCAL_FILE), settingsDependencies);
+  const wiredInProject = isHookWired(projectSettings.data);
+  const wiredInLocal = isHookWired(localSettings.data);
+  return { projectSettings, localSettings, wiredInProject, wiredInLocal, hookWired: wiredInProject || wiredInLocal };
+};
+
+export const inspectGateHook = ({ cwd }, deps = {}) => {
   const fs = fsDeps(deps);
   const projectDir = resolve(cwd ?? deps.cwd ?? process.cwd());
   const bundleContent = readBundledHook(deps);
@@ -299,14 +323,46 @@ export const preflightGateHook = ({ cwd }, deps = {}) => {
   assertDirSafe(join(projectDir, HOOKS_DIR), HOOKS_DIR, fs);
   const target = planTarget(join(projectDir, HOOK_FILE_REL), HOOK_FILE_REL, bundleContent, fs);
   assertSettingsWritable(join(projectDir, SETTINGS_FILE), fs);
-  const projectSettings = readSettingsFile(join(projectDir, SETTINGS_FILE), { ...deps, cwd: projectDir });
-  const localSettings = readSettingsFile(join(projectDir, SETTINGS_LOCAL_FILE), { ...deps, cwd: projectDir });
-  assertSafeModes(projectSettings.data, localSettings.data, GATE_HOOK_BYPASS_REASON);
-  assertHooksShape(projectSettings.data, SETTINGS_FILE);
+  const wiring = readHookWiring(projectDir, deps);
+  assertSafeModes(wiring.projectSettings.data, wiring.localSettings.data, GATE_HOOK_BYPASS_REASON);
+  assertHooksShape(wiring.projectSettings.data, SETTINGS_FILE);
+  return { projectDir, bundleContent, stamp, stampOk, target, ...wiring };
+};
 
-  const wiredInProject = isHookWired(projectSettings.data);
-  const wiredInLocal = isHookWired(localSettings.data);
-  return { projectDir, bundleContent, stamp, stampOk, target, projectSettings, localSettings, wiredInProject, wiredInLocal };
+export const describeCoreSeedRecovery = ({ root, projectEntries, localEntries, hookWired }) => {
+  const entrySummary = [
+    ...(projectEntries.length ? [`${SETTINGS_FILE}: ${projectEntries.join(', ')}`] : []),
+    ...(localEntries.length ? [`${SETTINGS_LOCAL_FILE}: ${localEntries.join(', ')}`] : []),
+  ].join('; ');
+  const route = projectEntries.length && !(hookWired && localEntries.length)
+    ? `choose the ${CORE_SEEDS_VARIANT} item of /agent-workflow-kit upgrade; preview: ${consoleArgv(CORE_SEEDS_VARIANT, { toolsDir: HERE, root }).preview.map(q).join(' ')}`
+    : `removing those entries from ${SETTINGS_LOCAL_FILE} is your own step`;
+  return `standing core entries: ${entrySummary} — ${route}`;
+};
+
+const selectSeedRecovery = (root, { projectSettings, localSettings, hookWired }) => {
+  const projectEntries = selectCoreSeedEntries(projectSettings.data);
+  const localEntries = selectCoreSeedEntries(localSettings.data);
+  if (!projectEntries.length && !localEntries.length) return undefined;
+  return describeCoreSeedRecovery({ root, projectEntries, localEntries, hookWired });
+};
+
+const isHookInForce = ({ hookWired, readTarget }) => hookWired && readTarget().action === TARGET_CURRENT;
+
+export const findBlockingRecovery = (root, dependencies = {}) => {
+  const wiring = readHookWiring(root, dependencies);
+  const recovery = selectSeedRecovery(root, wiring);
+  if (!recovery) return undefined;
+  const readTarget = () => planTarget(join(root, HOOK_FILE_REL), HOOK_FILE_REL, readBundledHook(dependencies), fsDeps(dependencies));
+  return isHookInForce({ hookWired: wiring.hookWired, readTarget }) ? undefined : recovery;
+};
+
+export const preflightGateHook = (options, deps = {}) => {
+  const inspection = inspectGateHook(options, deps);
+  if (isHookInForce({ hookWired: inspection.hookWired, readTarget: () => inspection.target })) return inspection;
+  const recovery = selectSeedRecovery(inspection.projectDir, inspection);
+  if (recovery) throw makeGateHookError(GATE_HOOK_SEEDED, recovery);
+  return inspection;
 };
 
 // ── the writer ────────────────────────────────────────────────────────────────────────
@@ -319,7 +375,7 @@ export const writeGateHook = ({ cwd, dryRun = true } = {}, deps = {}) => {
   const preflight = preflightGateHook({ cwd: cwd ?? deps.cwd ?? process.cwd() }, deps);
   const placePlanned = preflight.target.action === TARGET_PLACE;
   const replacePlanned = preflight.target.action === TARGET_DIVERGED;
-  const wirePlanned = !preflight.wiredInProject && !preflight.wiredInLocal;
+  const wirePlanned = !preflight.hookWired;
   const base = { placePlanned, replacePlanned, wirePlanned, ...preflight };
   if (dryRun) return { wrote: false, dryRun: true, ...base };
 
@@ -361,8 +417,9 @@ export const writeGateHook = ({ cwd, dryRun = true } = {}, deps = {}) => {
 // merge-preserve, symlink/non-regular refusal, malformed-JSON fail-closed, atomic), PLUS a CURRENCY
 // CHECK (Decisions 9): --apply refuses unless the PLACED hook is byte-identical to the current
 // bundle — enabling a lane a pre-1.48 hook can never read would be a silent no-op the user paid
-// consent for. The refusal names `gate-hook --apply`, which writes the hook current.
+// consent for. The refusal names the recovery that can write the hook current.
 
+const READ_LANE_RERUN = 'then re-run with --read-lane, which names the next step while one is left';
 const laneStop = (message) => makeGateHookError(GATE_HOOK_LANE, message);
 
 // Read the existing lanes.json (already gated as a regular file). ENOENT (a TOCTOU vanish) → absent
@@ -405,14 +462,14 @@ export const applyReadLaneCommand = (root) => `node ${q(GATE_HOOK_TOOL)} --read-
 // The currency check (Decisions 9): the PLACED hook must be byte-identical to the current bundle,
 // else enabling the lane is a no-op. Returns { current, reason, refusal? }; a symlinked / non-regular
 // placed hook is a hard STOP.
-const checkHookCurrency = (root, bundleContent, fs) => {
+const checkHookCurrency = ({ root, bundleContent, recovery }, fs) => {
   const hookAbs = join(root, HOOK_FILE_REL);
   const st = lstatNoFollow(hookAbs, fs);
   if (st === null) {
     return {
       current: false,
       reason: `${HOOK_FILE_REL} is not placed`,
-      refusal: `${HOOK_FILE_REL} is not placed — the read-lane cannot fire. Place the hook first:\n  ${applyGateHookCommand(root)}\nthen re-run with --read-lane.`,
+      refusal: `${HOOK_FILE_REL} is not placed — the read-lane cannot fire. Place the hook first:\n  ${recovery}\n${READ_LANE_RERUN}.`,
     };
   }
   if (st.isSymbolicLink() || !st.isFile()) {
@@ -422,7 +479,7 @@ const checkHookCurrency = (root, bundleContent, fs) => {
     return {
       current: false,
       reason: `${HOOK_FILE_REL} is not the current bundle`,
-      refusal: `${HOOK_FILE_REL} is NOT the current bundle — enabling the read-lane now would be a silent no-op (a pre-1.48 hook never reads ${LANES_REL}). Write it current, then re-run with --read-lane:\n  ${applyGateHookCommand(root)}`,
+      refusal: `${HOOK_FILE_REL} is NOT the current bundle — enabling the read-lane now would be a silent no-op (a pre-1.48 hook never reads ${LANES_REL}). Write it current:\n  ${recovery}\n${READ_LANE_RERUN}.`,
     };
   }
   return { current: true, reason: 'the placed hook is the current bundle' };
@@ -440,29 +497,24 @@ export const planReadLane = ({ cwd }, deps = {}) => {
   return { root, absPath, existed, existing, merged, already, otherKeys };
 };
 
-// A byte-current hook that is not WIRED never fires — enabling the lane against it is the same
-// silent no-op the currency check guards (council B5). Wired-detection reuses the writer's own
-// isHookWired over BOTH settings scopes (the hooks contract merges both).
-const checkHookWired = (root, deps) => {
-  const project = readSettingsFile(join(root, SETTINGS_FILE), { ...deps, cwd: root });
-  const local = readSettingsFile(join(root, SETTINGS_LOCAL_FILE), { ...deps, cwd: root });
-  return isHookWired(project.data) || isHookWired(local.data);
-};
-
+// A byte-current hook that is not WIRED never fires: enabling the lane against it is the same
+// silent no-op the currency check guards, so wiring counts in either settings scope.
 export const writeReadLane = ({ cwd, dryRun = true } = {}, deps = {}) => {
   const fs = fsDeps(deps);
   const bundleContent = readBundledHook(deps);
   const plan = planReadLane({ cwd: cwd ?? deps.cwd ?? process.cwd() }, deps);
-  const currency = checkHookCurrency(plan.root, bundleContent, fs);
-  const wired = checkHookWired(plan.root, deps);
+  const wiring = readHookWiring(plan.root, deps);
+  const wired = wiring.hookWired;
+  const recovery = selectSeedRecovery(plan.root, wiring) ?? applyGateHookCommand(plan.root);
+  const currency = checkHookCurrency({ root: plan.root, bundleContent, recovery }, fs);
   const stamp = readStamp(join(plan.root, WORKFLOW_STAMP), fs);
   const stampOk = stamp === EXPECTED_WORKFLOW_VERSION;
-  if (dryRun) return { wrote: false, dryRun: true, currency, wired, stamp, stampOk, ...plan };
+  if (dryRun) return { wrote: false, dryRun: true, currency, wired, recovery, stamp, stampOk, ...plan };
   if (!currency.current) throw makeGateHookError(GATE_HOOK_STALE, currency.refusal);
   if (!wired) {
     throw makeGateHookError(
       GATE_HOOK_STALE,
-      `${HOOK_FILE_REL} is placed and current but NOT wired into ${SETTINGS_FILE} — the read-lane cannot fire. Wire it first:\n  ${applyGateHookCommand(plan.root)}\nthen re-run with --read-lane.`,
+      `${HOOK_FILE_REL} is placed and current but NOT wired into ${SETTINGS_FILE} — the read-lane cannot fire. Wire it first:\n  ${recovery}\n${READ_LANE_RERUN}.`,
     );
   }
   assertStampCurrent(stamp);
@@ -473,7 +525,7 @@ export const writeReadLane = ({ cwd, dryRun = true } = {}, deps = {}) => {
 };
 
 const READ_LANE_POSTURE =
-  "posture: an auto-allowed read chain runs UNATTENDED and can read any file you can — the SAME trust boundary as the AUDITED read-only core velocity seeds, extended to COMPOUNDS (and singles) of that core. The subset invariant holds against that AUDITED CORE (every segment is an audited-core read), so the lane is a standalone opt-in grant BOUNDED BY the audited core — never a command outside it; it auto-approves those core commands REGARDLESS of which you seeded as individual settings rules (not strictly a subset of your current settings). This consent is a PROJECT-PERSISTENT declaration in docs/ai/lanes.json — it applies to every future session, to subagents' Bash where the host fires hooks on subagent Bash, and where docs/ai is committed, to every checkout. It bypasses the PROMPT only, never the OS sandbox; on engine builds where a hook allow supersedes an ask rule, the opt-in covers EXACTLY the audited read-only core — nothing else.";
+  "posture: an auto-allowed read chain runs UNATTENDED and can read any file you can — the SAME trust boundary as the AUDITED read-only core, extended to COMPOUNDS (and singles) of that core. The subset invariant holds against that AUDITED CORE (every segment is an audited-core read), so the lane is a standalone opt-in grant BOUNDED BY the audited core — never a command outside it; it auto-approves those core commands REGARDLESS of individual settings rules (not strictly a subset of your current settings). This consent is a PROJECT-PERSISTENT declaration in docs/ai/lanes.json — it applies to every future session, to subagents' Bash where the host fires hooks on subagent Bash, and where docs/ai is committed, to every checkout. It bypasses the PROMPT only, never the OS sandbox; on engine builds where a hook allow supersedes an ask rule, the opt-in covers EXACTLY the audited read-only core — nothing else.";
 
 export const formatReadLaneResult = (result) => {
   const merge = result.otherKeys.length > 0 ? ` (merge-preserving ${result.otherKeys.length} existing key(s))` : '';
@@ -496,10 +548,10 @@ export const formatReadLaneResult = (result) => {
   lines.push(
     result.currency.current
       ? '  hook currency: current — the lane will fire once enabled.'
-      : `  hook currency: STALE — ${result.currency.reason}; --apply will REFUSE until the hook is written current (${applyGateHookCommand(result.root)}).`,
+      : `  hook currency: STALE — ${result.currency.reason}; --apply will REFUSE until the hook is written current (${result.recovery}).`,
   );
   if (!result.wired) {
-    lines.push(`  hook wiring: NOT wired into ${SETTINGS_FILE}; --apply will REFUSE until you wire it (${applyGateHookCommand(result.root)}).`);
+    lines.push(`  hook wiring: NOT wired into ${SETTINGS_FILE}; --apply will REFUSE until you wire it (${result.recovery}).`);
   }
   if (!result.stampOk) {
     lines.push(`  deployment stamp: ${result.stamp ?? 'none'} ≠ lineage head ${EXPECTED_WORKFLOW_VERSION}; --apply will REFUSE until init/upgrade runs.`);

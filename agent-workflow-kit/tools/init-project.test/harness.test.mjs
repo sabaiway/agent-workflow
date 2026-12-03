@@ -110,7 +110,7 @@ export const realFixture = (t, wanted = WANTED) => {
   assert.equal(codex?.readiness, 'ready', 'realFixture must make codex-cli-bridge ready');
   f.respond = (argv, opts) => {
     assert.equal(argv[0], 'node');
-    assert.ok(['velocity-profile.mjs', 'gate-hook.mjs', 'mcp.mjs'].some((name) => argv[1] === join(TOOLS, name)));
+    assert.ok(['velocity-profile.mjs', 'gate-hook.mjs', 'mcp.mjs', join('core-seeds', 'cli.mjs')].some((name) => argv[1] === join(TOOLS, name)));
     const r = spawnSync(argv[0] === 'node' ? process.execPath : argv[0], argv.slice(1), { cwd: opts.cwd, env: opts.env, encoding: 'utf8' });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
   };

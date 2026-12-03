@@ -7,6 +7,20 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-03 — AD-249: the kit seeds no read-only core and its gate hook asks on none of it (kit 25.0.0 MAJOR, engine 7.2.0 MINOR, agy bridge 8.1.1 PATCH; memory and the codex and judge bridges unchanged)
+
+S1 of PROMPTING-COMMAND-REACHES-THE-USER. The new module **`agent-workflow-kit/tools/core-seeds/`** (index, plan, apply,
+run, cli) removes the project settings entries equal to an entry of `UNIVERSAL_READONLY_ALLOWLIST` and, over a wired
+hook that is not current, reads both settings files again before it writes the hook body. **`velocity-profile.mjs`**
+seeds no core entry and exports `selectCoreSeedEntries`; **`gate-hook.mjs`** stops with `GATE_HOOK_SEEDED` while a core
+entry stands; **`references/hooks/gate-approve.mjs`** drops the ask on the core and keeps the ask on the two scanned
+tools, its list renamed `READ_LANE_CORE`; **`recommendations.mjs`** and **`write-lanes.mjs`** carry the item and
+**`apply-danger-check.mjs`** its scope. The rule texts of the engine, the kit and its vehicles follow. The release is
+the first to carry the modules `tools/procedures/` and `tools/grounding/` (NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE
+S1 and S2), so the agy bridge, whose hint names the facts command, ships. Specs `kit/core-seeds` (new),
+`bridges/velocity-profile` 12, `kit/install/init-project` 41, `kit/project-rules` 21, `kit/procedures` 3,
+`kit/carriers` 17.
+
 ## 2026-12-01 — AD-248: an old code rule is merged on the upgrade's one yes with no question per rule, and the code themes take three rules strengthened (kit 24.6.0 MINOR; memory, engine and the bridges unchanged)
 
 A storyless plan. **`agent-workflow-kit/references/modes/upgrade.md`**'s Old code

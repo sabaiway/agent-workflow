@@ -190,13 +190,13 @@ describe('router contract — D4 pointer audits over the whole split corpus (d)'
 });
 
 // ── (e) the D6 byte budgets, read sets from the parsed Requires: lines ───────
-const BUDGET = {
+const FILE_BUDGET = {
   router: 12288, // router alone. 11264 → 12288 (12 KB): delegation Plan 1 Phase 3 — the dispatch
   // mode header lands in the router (~120 B) against 35 B of headroom, so it overflows by 85 B — a
   // documented KB-multiple bump, never a silent re-pin. History: 10240 → 11264 (11 KB): AD-044
   // Plan 4 adds the sandbox-masks and recommendations modes to the router (~110 B each) against
   // 27 B of headroom — the same documented bump.
-  routerPlusMode: 58368, // 56320 → 58368 (57 KB): router + any single mode file. AD-248 — upgrade.md's Old code rules paragraph merges each old code rule on the upgrade's one yes (requirement by requirement, the list, the lint exceptions and the settings file, the prune, the one removal condition), measured 57670 B (router 12086 + upgrade 45584), 1350 B over the 56320 ceiling; 698 B of headroom. History: 54272 → 56320 (55 KB): story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED, on the maintainer's word (2026-11-29) — upgrade.md gains the kit-lint operation, measured 55508 B (router 12086 + upgrade 43422), 1236 B over the 54272 ceiling; 812 B of headroom. History: 53248 → 54272 (53 KB): story S1 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED — upgrade.md's project-rules paragraph names the unproved-merge rerun and the what-changed list (+149 B).
+  // routerPlusMode, the constant of mode-budgets/index.test.mjs. 56320 → 58368 (57 KB): router + any single mode file. AD-248 — upgrade.md's Old code rules paragraph merges each old code rule on the upgrade's one yes (requirement by requirement, the list, the lint exceptions and the settings file, the prune, the one removal condition), measured 57670 B (router 12086 + upgrade 45584), 1350 B over the 56320 ceiling; 698 B of headroom. History: 54272 → 56320 (55 KB): story S4 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED, on the maintainer's word (2026-11-29) — upgrade.md gains the kit-lint operation, measured 55508 B (router 12086 + upgrade 43422), 1236 B over the 54272 ceiling; 812 B of headroom. History: 53248 → 54272 (53 KB): story S1 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED — upgrade.md's project-rules paragraph names the unproved-merge rerun and the what-changed list (+149 B).
   // Measured 53391 B (router 12086 + upgrade 41305), 143 B over the 53248 ceiling; 881 B of headroom — one documented KB-multiple bump. History: 52224 → 53248 (52 KB): project-rules story S3 — the rules mode header lands in the router and references/modes/upgrade.md gains the Memory Map row and rules-mode words.
   // Measured 52573 B (router 12213 + upgrade 40360), 349 B over the 52224 ceiling; 675 B of headroom — one documented KB-multiple bump. History: 51200 → 52224 (51 KB): Consumers epic story S6 — upgrade.md gains the `full-flow-profile` declaration (46 B), measured 51232 B.
   // History: 50176 → 51200 (50 KB): story S3 — references/modes/upgrade.md gains the `tier` run-list row and rationale block, hands the lens ask to it and names `tier` in the step-4/8 reports (+1138 B).
@@ -390,44 +390,50 @@ const BUDGET = {
   // mode headers land in the router (two lines riding EVERY daily read set), overflowing gates
   // (18639 B) by 207 B; the same documented KB-multiple bump.
 };
+const readBudget = async () => {
+  const { routerPlusModeBudget } = await import('./mode-budgets/index.test.mjs');
+  return { ...FILE_BUDGET, routerPlusMode: routerPlusModeBudget };
+};
 const DAILY = ['help', 'backends', 'recipes', 'procedures', 'gates'];
 
 describe('router contract — D6 byte budgets hold over the real files (e)', () => {
   const routerBytes = bytesOf(join(kitRoot, 'SKILL.md'));
 
-  it(`router ≤ ${BUDGET.router} B`, () => {
-    assert.ok(routerBytes <= BUDGET.router, `router is ${routerBytes} B (> ${BUDGET.router})`);
+  it(`router ≤ ${FILE_BUDGET.router} B`, () => {
+    assert.ok(routerBytes <= FILE_BUDGET.router, `router is ${routerBytes} B (> ${FILE_BUDGET.router})`);
   });
 
   for (const key of modeKeys) {
-    it(`${key}: router+mode ≤ ${BUDGET.routerPlusMode} B and full read set ≤ ${BUDGET.fullReadSet} B`, () => {
+    it(`${key}: router+mode and the full read set stay within their budgets`, async () => {
+      const budget = await readBudget();
       const modeBytes = bytesOf(join(MODES_DIR, `${key}.md`));
       const sharedBytes = parseRequires(readMode(key), `modes/${key}.md`)
         .map((d) => bytesOf(join(SHARED_DIR, d.slice(`${VAR}/references/shared/`.length))))
         .reduce((a, b) => a + b, 0);
       const pair = routerBytes + modeBytes;
       const full = pair + sharedBytes;
-      assert.ok(pair <= BUDGET.routerPlusMode, `${key}: router+mode = ${pair} B (> ${BUDGET.routerPlusMode})`);
-      assert.ok(full <= BUDGET.fullReadSet, `${key}: full read set = ${full} B (> ${BUDGET.fullReadSet})`);
+      assert.ok(pair <= budget.routerPlusMode, `${key}: router+mode = ${pair} B (> ${budget.routerPlusMode})`);
+      assert.ok(full <= budget.fullReadSet, `${key}: full read set = ${full} B (> ${budget.fullReadSet})`);
     });
   }
 
-  it(`the daily modes declare no shared files and stay ≤ ${BUDGET.daily} B with the router`, () => {
+  it(`the daily modes declare no shared files and stay ≤ ${FILE_BUDGET.daily} B with the router`, () => {
     for (const key of DAILY) {
       assert.deepEqual(parseRequires(readMode(key), `modes/${key}.md`), [],
         `${key} is a daily mode — it must not declare shared files`);
       const set = routerBytes + bytesOf(join(MODES_DIR, `${key}.md`));
-      assert.ok(set <= BUDGET.daily, `${key}: daily read set = ${set} B (> ${BUDGET.daily})`);
+      assert.ok(set <= FILE_BUDGET.daily, `${key}: daily read set = ${set} B (> ${FILE_BUDGET.daily})`);
     }
   });
 
-  it("spec:jev-guide/S14 BUDGET's keys are exactly router, routerPlusMode, fullReadSet and daily, each a whole multiple of 1024", () => {
-    assert.deepEqual(Object.entries(BUDGET).map(([key, v]) => [key, Number.isInteger(v / 1024) && v > 0]), [['router', true], ['routerPlusMode', true], ['fullReadSet', true], ['daily', true]]);
+  it("spec:jev-guide/S14 BUDGET's keys are exactly router, routerPlusMode, fullReadSet and daily, each a whole multiple of 1024", async () => {
+    assert.deepEqual(Object.entries(await readBudget()).map(([key, v]) => [key, Number.isInteger(v / 1024) && v > 0]), [['router', true], ['fullReadSet', true], ['daily', true], ['routerPlusMode', true]]);
   });
 
-  it('is non-vacuous: an inflated synthetic read set trips the same budget comparison (red→green probe)', () => {
-    const inflated = routerBytes + BUDGET.routerPlusMode; // guaranteed over any real mode size
-    assert.ok(!(inflated <= BUDGET.routerPlusMode), 'the budget comparison must reject an oversized read set');
+  it('is non-vacuous: an inflated synthetic read set trips the same budget comparison (red→green probe)', async () => {
+    const { routerPlusMode } = await readBudget();
+    const inflated = routerBytes + routerPlusMode; // guaranteed over any real mode size
+    assert.ok(!(inflated <= routerPlusMode), 'the budget comparison must reject an oversized read set');
   });
 });
 
@@ -453,7 +459,7 @@ describe('router contract — command-shapes promptless bar (f)', () => {
     // residual. Pinned by token so the clause cannot be dropped or softened silently — the whole
     // point is that a byte-carrying pattern has NO promptless shell spelling.
     'Searching for TEXT', 'repo-search.mjs', '--pattern-file', 'Quoting is not a workaround',
-    'a bare `grep` still', 'never enter the command string',
+    'scanned kit tool', 'never enter the command string',
     // A byte-carrying TARGET has the same problem as a byte-carrying pattern, and the canon taught
     // only the pattern half — which is the doc an agent reads when choosing its shell shape, so a
     // stale half here is the reason to improvise a compound.
@@ -475,6 +481,11 @@ describe('router contract — command-shapes promptless bar (f)', () => {
 
   it('the contract file carries the promptless-bar tokens (content-pin)', () => {
     assert.deepEqual(missingTokens(SHAPES_TEXT, SHAPES_TOKENS), []);
+  });
+
+  it('the contract file names no seeded core and calls no shell form promptless by construction', () => {
+    const shapes = SHAPES_TEXT.toLowerCase().replace(/\s+/gu, ' ');
+    assert.deepEqual(['seeded-core', 'promptless by construction'].filter((words) => shapes.includes(words)), []);
   });
 
   it('the contract file promises NO guaranteed prompt (negative pin on the withdrawn claim)', () => {

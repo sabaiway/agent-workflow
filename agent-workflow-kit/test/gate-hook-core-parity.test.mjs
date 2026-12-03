@@ -36,12 +36,12 @@ describe('spec:init-project/S77 generated hook lists preserve values and frozen 
     const hookUrl = new URL('../references/hooks/gate-approve.mjs', import.meta.url);
     const text = readFileSync(hookUrl, 'utf8');
     assert.equal(text.split(render).length - 1, 1);
-    const { GATES_REL, LANES_REL, SEEDED_READONLY_CORE, RESIDUAL_FORMS } = await import(hookUrl.href);
+    const { GATES_REL, LANES_REL, READ_LANE_CORE, RESIDUAL_FORMS } = await import(hookUrl.href);
     assert.equal(GATES_REL, GATES);
     assert.equal(LANES_REL, LANES);
-    assert.deepEqual(SEEDED_READONLY_CORE, UNIVERSAL_READONLY_ALLOWLIST);
+    assert.deepEqual(READ_LANE_CORE, UNIVERSAL_READONLY_ALLOWLIST);
     assert.deepEqual(RESIDUAL_FORMS, RUNTIME_RESIDUAL_FORMS);
-    assertFrozenLists(SEEDED_READONLY_CORE, RESIDUAL_FORMS);
+    assertFrozenLists(READ_LANE_CORE, RESIDUAL_FORMS);
     assert.match(render, /^export const GATES_REL = /m);
     assert.match(render, /^export const LANES_REL = /m);
   });
@@ -61,10 +61,10 @@ describe('spec:init-project/S77 generated hook lists preserve values and frozen 
     try {
       const file = join(dir, 'lists.mjs');
       writeFileSync(file, render);
-      const { GATES_REL, LANES_REL, SEEDED_READONLY_CORE, RESIDUAL_FORMS } = await import(pathToFileURL(file).href);
-      assert.deepEqual(SEEDED_READONLY_CORE, core);
+      const { GATES_REL, LANES_REL, READ_LANE_CORE, RESIDUAL_FORMS } = await import(pathToFileURL(file).href);
+      assert.deepEqual(READ_LANE_CORE, core);
       assert.deepEqual(RESIDUAL_FORMS, forms);
-      assertFrozenLists(SEEDED_READONLY_CORE, RESIDUAL_FORMS);
+      assertFrozenLists(READ_LANE_CORE, RESIDUAL_FORMS);
       assert.deepEqual({ GATES: GATES_REL, LANES: LANES_REL }, locations);
     } finally {
       rmSync(dir, { recursive: true, force: true });

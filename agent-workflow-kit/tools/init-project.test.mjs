@@ -6,7 +6,7 @@ import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, r
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXPECTED_WORKFLOW_VERSION } from './velocity-profile.mjs';
+import { APPLY_ASK_RULE, EXPECTED_WORKFLOW_VERSION, SETTINGS_FILE, UNIVERSAL_READONLY_ALLOWLIST } from './velocity-profile.mjs';
 
 const project = await import('./init-project.mjs').catch(() => ({}));
 const lanes = await import('./write-lanes.mjs').catch(() => ({}));
@@ -168,6 +168,27 @@ describe('spec:init-project/S9 finding the project and offering its console item
     assert.deepEqual(f.spawned[0].opts.env, { KEEP: '1' });
     assert.equal(f.spawned[0].opts.stdio, 'pipe');
     assert.deepEqual(f.deps.env, { GIT_DIR: '/x', GIT_WORK_TREE: '/y', KEEP: '1' });
+  });
+
+  it('a fresh project applies only the ask rule through the real velocity writer', async (testContext) => {
+    const fixtureProject = fixture(testContext, { answers: ['y'], items: () => [item('velocity-core')] });
+    deploy(fixtureProject.root);
+    fixtureProject.deps.env = { HOME: fixtureProject.home, PATH: dirname(process.execPath) };
+    fixtureProject.deps.recommend = () => ({ items: fixtureProject.spawned.some(({ argv: argumentsList }) => argumentsList.includes('--apply')) ? [] : [item('velocity-core')] });
+    fixtureProject.deps.spawn = (argumentsList, options) => {
+      fixtureProject.spawned.push({ argv: argumentsList, opts: options });
+      const outcome = spawnSync(process.execPath, argumentsList.slice(1), { cwd: options.cwd, env: options.env, encoding: 'utf8' });
+      assert.deepEqual([outcome.status, outcome.signal, outcome.error], [0, null, undefined], outcome.stderr);
+      return outcome;
+    };
+    assert.deepEqual(await need(project, 'runInitProject')(fixtureProject.deps), { code: 0 });
+    assert.deepEqual(fixtureProject.spawned.map(({ argv: argumentsList }) => argumentsList), [
+      ['node', join(TOOLS, 'velocity-profile.mjs'), '--cwd', fixtureProject.root],
+      ['node', join(TOOLS, 'velocity-profile.mjs'), '--apply', '--cwd', fixtureProject.root],
+    ]);
+    const settings = JSON.parse(readFileSync(join(fixtureProject.root, SETTINGS_FILE), 'utf8'));
+    assert.deepEqual(settings.permissions.ask, [APPLY_ASK_RULE]);
+    assert.deepEqual((settings.permissions.allow ?? []).filter((entry) => UNIVERSAL_READONLY_ALLOWLIST.includes(entry)), []);
   });
 
   it('previews sandbox-provision.installable from a subfolder when the doctor reports missing binaries', async (t) => {

@@ -3,6 +3,45 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **ATOMIC-WRITE-FAILURE-LEAVES-AN-UNNAMED-TEMP-FILE** — invariant: a failed contained write names the temporary file it
+  left, or leaves none. Origin: `agent-workflow-kit/tools/atomic-write.mjs` (`writeContainedFileAtomic`): the `wx` write of
+  the temporary file stands outside the `try`, so a write that breaks off part way throws with the file left and unnamed,
+  and the `catch` runs `rm(tmp)` unguarded, so a failing removal replaces the first error and leaves the file too; only a
+  published `createOnly` write answers `tmpLeftBehind`. Narrow fix (the contract of `core-seeds`, story S1 of
+  PROMPTING-COMMAND-REACHES-THE-USER): its failure line says such a file may stand beside the hook and promises no name.
+  Direction: the typed stop carries the path, the first error kept as its cause. Residual not live: the target stays
+  whole; the leftover is an inert file beside it. Named by codex in the spec review's second round, 2026-12-03.
+- **SETTINGS-WRITE-NEVER-DETECTS-A-CONCURRENT-EDIT** — invariant: a settings write of the kit loses no edit made between its
+  read and its write. Origin: `agent-workflow-kit/tools/core-seeds/apply.mjs` (`removeEntries`) composes the file from the
+  plan's snapshot and writes it in place, as every harness writer does (`agent-workflow-kit/tools/gate-hook.mjs`,
+  `agent-workflow-kit/tools/velocity-profile.mjs`, the hook writer), and none locks the file or compares it first. Narrow
+  fix: the contract of `core-seeds` declares it. Direction: one guarded write shared by all of them, or none; a compare
+  before the write only narrows the window. Residual not live: it takes another program's edit inside one run's few
+  milliseconds. Raised by codex in the diff review of S1 of PROMPTING-COMMAND-REACHES-THE-USER, 2026-12-03.
+- **WRITERS-READ-AN-EMPTY-CWD-AS-THE-CURRENT-PROJECT** — invariant: a command given an empty `--cwd` value is a usage error, never
+  a run over the current folder. Origin: `agent-workflow-kit/tools/gate-hook.mjs:610`, `cheap-agents.mjs:278`, `ack-write.mjs:182`,
+  `state-block-hook.mjs:132`, `gates-init.mjs:784`, `commit-guard.mjs:377`, `coverage-check.mjs:327` and
+  `run-gates.mjs:364` refuse an absent value only (`ensure-configs.mjs:58` refuses an empty one). Narrow fix: `core-seeds` refuses
+  it (S13). Direction: one directory argument reader. Residual not live: the kit's own lines always name the folder; an empty value
+  comes from an unset shell variable, and gate-hook, cheap-agents, ack-write, state-block-hook and gates-init preview by default. Raised by codex, diff review of S1 of PROMPTING-COMMAND-REACHES-THE-USER, 2026-12-03.
+- **CHECKOUT-FROM-BEFORE-THE-REMOVAL-HOLDS-THE-OLD-ENTRIES** — invariant: no tree stands with the core entries beside a
+  hook that no longer asks on them without its user having chosen it. Origin: where `.claude/settings.json` is tracked and
+  `.claude/hooks/` is not, a checkout of a commit from before the removal, and a work tree `worktrees provision`
+  (`agent-workflow-kit/tools/worktrees.mjs`) makes from one, take the old entries from git and the new hook from the main
+  tree. Narrow fix: the `core-seeds` note and contract declare it, and the item offers the removal in that tree. Direction:
+  provision reports it at creation. Residual: in that tree an entry approves what the hook no longer asks on, until the
+  item is taken. Raised by the lens in the diff review of S1 of PROMPTING-COMMAND-REACHES-THE-USER, 2026-12-03.
+- **GATE-HOOK-MESSAGES-DOUBLE-THE-KIT-PREFIX** — invariant: one message carries the kit's prefix once. Origin:
+  `makeGateHookError` (`agent-workflow-kit/tools/gate-hook.mjs`) prefixes every message, and
+  `agent-workflow-kit/tools/core-seeds/apply.mjs` composes new errors from such messages, so a stop after the first write
+  can show `[agent-workflow-kit]` twice. Narrow fix: none, cosmetic. Direction: the prefix is added where the line is
+  printed. Residual not live: text only. Raised by the lens in the diff review of S1 of PROMPTING-COMMAND-REACHES-THE-USER,
+  2026-12-03.
+- **SPEC-CHECK-PLAN-REFUSAL-HIDES-THE-NAME-CAUSE** — invariant: a refusal names the fact that caused it. Origin:
+  `agent-workflow-kit/tools/spec-check-cli.mjs --plan` answers only "is not an in-flight plan" for a plan whose NAME holds
+  `PROMPT`, `prompt` or `handoff`, which `agent-workflow-kit/tools/plan-files.mjs:25-35` counts as scratch; a queue row
+  named PROMPTING-* led straight into it (2026-12-02). Narrow fix: none, the plan was named otherwise. Direction: the
+  refusal says the name marks the file as scratch and which word did. Residual not live: the gate refuses, never passes.
 - **MIGRATION-ESLINTRC-CUT-READS-ONLY-A-REGULAR-FILE** — invariant: the eslintrc cut of the kit's migration fails
   closed: any entry by an eslintrc name that lstat finds, a symlink included, counts as an eslintrc config. Origin:
   `agent-workflow-kit/tools/kit-lint-adopt/migrate.mjs:32` (`readLegacyConfigs` through `isRegularFile`,
@@ -26,15 +65,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   with no `node_modules`, before a release. Residual: not live after the fix; a later lock edit from an installed
   tree can drop entries again, caught by CI after the push.
 - **ROUTER-BUDGET-NUMBERS-ARE-COPIED-INTO-CELLS-AND-SCENARIOS** — invariant: a setting lives once, in its one
-  definition. Origin: the router-plus-mode budgets live in `agent-workflow-kit/test/router-contract.test.mjs:199`, and
-  their numbers are copied into six cells of `agent-workflow-kit/test/recommendations-language-contract.test.mjs`
-  (`:779`, `:896`, `:954`, `:1014`, `:1189`, `:1329`), `agent-workflow-kit/tools/advisor-skip/skip.test.mjs:62`, and
-  the scenario texts of init-project S33, S37, S44, S50 and S57, carriers S28 and advisor-skip S9; story S4 of
-  CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED found them only in the full matrix and moved each by hand. The
+  definition. Origin: the two router-plus-mode budgets live once in `agent-workflow-kit/test/mode-budgets/index.test.mjs`
+  and every cell imports them (S1 of PROMPTING-COMMAND-REACHES-THE-USER, 2026-12-03); the history sentences of
+  advisor-skip still copy them; story S4 of
+  CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED found the copies only in the full matrix and moved each by hand. The
   revision-1 sentence of `docs/ai/specs/kit/advisor-skip.md:83` now reads "the 52224-byte budget of that time ...
-  (54272 from revision 2)", a history line patched rather than named. Direction: one exported budget table each cell
-  imports, scenarios naming the budget by its name, never its number. Residual: not live; a budget move turns every
-  copy red loudly, none passes wrong; the cost is readers missed at plan time.
+  (54272 from revision 2)", a history line patched rather than named. Direction: scenarios name the budget by its constant,
+  never its number. Residual: not live; no test reads a copied number, so a stale one misleads only a reader of the
+  contract.
 - **JS-TS-THEME-HEAD-POINTS-AT-AN-UNSHIPPED-SPEC-FOR-THE-SETTINGS-FILE** — invariant: a location an agent writes into
   is found from what the kit ships. Origin: `agent-workflow-kit/references/rules/code-rules-js-ts.md:20` tells a local
   rule replacing a rule with ids to record each id's exception "in the project's kit lint settings file (spec
@@ -656,17 +694,18 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `tools/grounding.mjs` to `tools/grounding/cli.mjs`, with no retire step: the old rule fails safe and prompts
   (`:138-142`), a velocity run lists it among the pre-existing entries to remove by hand (`:724-730`), and the
   upgrade's `kit-tools-tier` item, or its `bridge-tier` item for the assembler, offers the new rule where its
-  locations are seedable (`:826-828`, `agent-workflow-kit/tools/recommendations.mjs:525-567`). Narrow fix: the epic's story before S4 retires the entries
+  locations are seedable (`:826-828`, `agent-workflow-kit/tools/recommendations.mjs:525-567`). Narrow fix: S2 of PROMPTING-COMMAND-REACHES-THE-USER retires the entries
   the kit derived for its moved tool paths, proving ownership and reporting an ambiguous entry without removing it.
   Proof: a velocity cell over a tier seeded under the old path. Residual exposure, not live: one extra prompt per
-  moved tool until the user removes the old entry; decided at the plan's yes (2026-12-01).
+  moved tool, the profile writer's included, accepted until that retirement, which may follow the first release that
+  carries the moved commands; decided at the plan's yes (2026-12-01), re-pointed to S2 on 2026-12-03.
 
 - **KIT-TIER-TOOL-PATHS-HAVE-TWO-DEFINITIONS** — invariant: each kit tool path the read-only tier seeds is defined
   once. Origin: `agent-workflow-kit/tools/procedures/tool-paths.mjs:6-16` holds the procedures render's tool paths and
   `agent-workflow-kit/tools/velocity-profile.mjs:153,166,173,176` spells the same four as tier literals; the
   read-only module may not import that write module (`agent-workflow-kit/test/read-graph-purity.test.mjs:30`), and
   S1's edit of the tier was `:153` alone (the dependent-file ruling). A cell keeps each pair equal
-  (`agent-workflow-kit/tools/procedures/tool-paths.test.mjs:56`). Narrow fix: the epic's story before S4, which cleans
+  (`agent-workflow-kit/tools/procedures/tool-paths.test.mjs:56`). Narrow fix: S2 of PROMPTING-COMMAND-REACHES-THE-USER, which cleans
   `velocity-profile.mjs` whole, takes the tier's paths from one read-only definition both import. Proof: that cell
   rewritten to one import. Residual exposure, not live: a drift fails the cell; decided at the plan's yes (2026-12-01).
 
@@ -803,10 +842,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **GATE-HOOK-RESTATES-THE-DECLARATION-SCHEMA** — invariant: every constant the bundled gate hook shares with a kit
   module is a generated, drift-checked copy of that module's export, never a hand copy. Origin:
-  `agent-workflow-kit/references/hooks/gate-approve.mjs:175-182` restates the gate id rule, `GATE_KEYS` and
+  `agent-workflow-kit/references/hooks/gate-approve.mjs:145-152` restates the gate id rule, `GATE_KEYS` and
   `LCOV_PRODUCER_KEY` from `agent-workflow-kit/tools/gates-declaration.mjs:25-33`, and
-  `agent-workflow-kit/references/hooks/gate-approve.mjs:173` restates `BASH_ALLOW_PATTERN` from
-  `agent-workflow-kit/tools/velocity-profile.mjs:279`, by hand (the stated limit of the part gate-hook-lists, JEV S16).
+  `agent-workflow-kit/references/hooks/gate-approve.mjs:143` restates `BASH_ALLOW_PATTERN` from
+  `agent-workflow-kit/tools/velocity-profile.mjs:279`, by hand (the stated limit of the part gate-hook-lists, JEV S16). Since S1 of PROMPTING-COMMAND-REACHES-THE-USER the
+  read-lane list is the generated `READ_LANE_CORE`, and these restatements are what is left.
   Narrow fix: a second generated region rendered by the `gate-hook-lists` family of `scripts/sync-mirrors.mjs` from
   `gates-declaration.mjs` and `velocity-profile.mjs`, each constant first exported by its source. Proof: a sync-mirrors
   cell where a changed source value makes `--check` name the hook at exit 1, and the hook's suite green on the region.
@@ -1315,7 +1355,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   write is a check line. Origin: the read-lane's printed recoveries in `agent-workflow-kit/tools/gate-hook.mjs` — the
   `--apply --read-lane` refusals of a stale, absent or unwired hook and the read-lane dry run's `STALE` and wiring
   lines — name the raw `gate-hook --apply` line (`applyGateHookCommand`), a hook-file write with no danger check that
-  also wires an unwired hook (spec init-project, part hook-writers revision 8). Narrow fix: those lines name the check
+  also wires an unwired hook (spec init-project, part hook-writers revision 8), save while a core entry stands, where
+  they name the core-seeds step (S1 of PROMPTING-COMMAND-REACHES-THE-USER). Narrow fix: those lines name the check
   line of `gate-hook.not-current` over a wired hook and of `gate-hook` over an unwired one. Raised by the S6 spec review
   (lens round 1, m5); reworded to the read-lane's recoveries during the DISTRIBUTION-FILES-STAY-CURRENT S16 spec review.
 - **S6-LIVE-ACCEPTANCE-RUNS-NO-STOP-HOOK** — invariant: a live acceptance proves the placed hook runs, not only that the
@@ -1374,10 +1415,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   not run it, and the entry errors at each turn end while no state-block item renders. Narrow fix: the probe reads the
   path the accepting entry runs and states a skip naming it when that file is absent; one cell for that state. Raised
   by the S6 release (session 51); narrowed during the DISTRIBUTION-FILES-STAY-CURRENT S16 spec review.
-- **GATE-APPROVE-SUITE-COMMENT-NAMES-THE-RESEED-ARM** — invariant: a suite's comments describe the shipped behaviour.
-  Origin: `agent-workflow-kit/test/gate-approve-hook.test.mjs:257-260` still describes the "marker-scoped reseed arm",
-  which story S16 of DISTRIBUTION-FILES-STAY-CURRENT retires for `gate-hook.not-current`. Narrow fix: the comment names
-  the kit item. Raised during the DISTRIBUTION-FILES-STAY-CURRENT S16 spec review.
 - **HOOK-KEY-UNWIRED-READS-NO-DRY-RUN-UNPINNED** — invariant: an unwired hook's key renders its offer whatever the writer
   dry run would say. Origin: spec init-project S72 has no cell proving the dry run is not read while the hook is unwired
   — unwired beside a link at the kit hook path, an unsafe `permissions.defaultMode` or a malformed `hooks.PreToolUse`
@@ -1394,14 +1431,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   spec review.
 - **HOOK-WRITERS-STOPS-OMIT-AN-UNREADABLE-HOOK-FILE** — invariant: the part's STOP list is exact. Origin: spec
   init-project, part hook-writers, "Exactly the following stop either writer" omits a regular but unreadable kit hook
-  file, which `planTarget`'s raw read (`agent-workflow-kit/tools/gate-hook.mjs`) throws on, both writers alike. Narrow
+  file, which `planTarget` (`agent-workflow-kit/tools/gate-hook.mjs`) refuses as a typed `GATE_HOOK_MALFORMED` since S1 of
+  PROMPTING-COMMAND-REACHES-THE-USER, both writers alike; the list still omits it. Narrow
   fix: the list names it, and one cell per writer pins the refusal. Raised during the DISTRIBUTION-FILES-STAY-CURRENT S16
   spec review.
-- **HOOK-MD-CONSENT-STEPS-NOT-SCOPED-TO-AN-UNWIRED-HOOK** — invariant: a mode doc's consent steps apply only where a yes
-  is asked. Origin: `agent-workflow-kit/references/modes/hook.md` consent steps 2 and 3 are not scoped to an unwired
-  hook, so a wired hook whose file differs still reads as asking a yes; no S33 cell pins the scope. Narrow fix: the two
-  steps open with the unwired case, and an S33 cell pins it. Raised during the DISTRIBUTION-FILES-STAY-CURRENT S16 spec
-  review.
 - **HOOK-WRITERS-MASK-LIMIT-TOO-BROAD-FOR-GATE-HOOK** — invariant: a stated limit is true for each key it names. Origin:
   spec init-project, part hook-writers, Stated limits, "over an unwired one the offer renders and its check stops on that
   refusal", is too broad for the gate-hook key: with no declaration that key renders `gates-declaration` alone. Narrow
@@ -1603,11 +1636,12 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Narrow fix: past `wrongNode`, read an `error` record as unreadable and replace it, the message naming the reader's
   code; a spec edit to rules-ensure. Raised by the S2 diff review (lens).
 - **ROUTER-BUDGET-LITERALS-COPIED-IN-THE-RECOMMENDATIONS-SUITE** — invariant: each router byte budget is written once,
-  in `BUDGET` of `agent-workflow-kit/test/router-contract.test.mjs`. Origin:
-  `agent-workflow-kit/test/recommendations-language-contract.test.mjs:775,858,915,976,1220` copy 52224, so a
-  documented bump of `routerPlusMode` leaves five stale pins; `agent-workflow-kit/tools/advisor-skip/skip.test.mjs:63`
-  copies `routerPlusMode` itself (CODE-RULES S1 found it red on its bump and rewrote it to 54272). Narrow fix: move `BUDGET` into a small data module both
-  suites import, and read it there. Raised by the S3 spec review (orchestrator self-review).
+  with no copy in a suite. Origin: the copies in `recommendations-language-contract.test.mjs` and
+  `tools/advisor-skip/skip.test.mjs` are gone, both suites importing the two shared budgets from
+  `agent-workflow-kit/test/mode-budgets/index.test.mjs` (S1 of PROMPTING-COMMAND-REACHES-THE-USER, 2026-12-03); what is left
+  is that `FILE_BUDGET` of `agent-workflow-kit/test/router-contract.test.mjs` keeps the three budgets one suite reads,
+  beside the history comments of all five. Narrow fix: the history comments go, and those three stay or join the
+  module. Residual, not live: no second suite reads them. Raised by the S3 spec review (orchestrator self-review).
 - **SPEC-STORE-REFUSAL-WRITES-NOTHING-UNPINNED** — invariant: a `--write-baseline` run that meets a spec store present
   but not a directory refuses, exit 1, and leaves the config byte-unchanged. Origin: spec source-size S29 (revision 3)
   states the refusal; the S5 plan's T3 names a `--check` cell over a symlinked store and no writer cell proving
@@ -2053,6 +2087,33 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   on the scratch directory mid-run, or a hard link or a second spelling the user made.
 
 ## Closed
+
+- **GATE-APPROVE-HOOK-ASKS-ON-A-QUOTED-METACHARACTER** — invariant: a read-only search or a file write the agent has a
+  no-prompt lane for reaches no human prompt. Origin: the hook asks on a seeded read-only command carrying a
+  redirection, a command substitution, an `--output` flag or a line continuation, quoted or not, and only that ask
+  hints the lane to the caller (`agent-workflow-kit/references/hooks/gate-approve.mjs:34-38,:318`); its opt-in
+  read-lane allows no metacharacter at all, and any other command gets no decision from it and no hint (`:39-46`); it
+  never denies (`:46`), so a quoted grep pattern or a shell redirect still prompts the maintainer. Narrow fix: none in the hook (the
+  string-level scan cannot tell a quoted byte safely); the hint names the MCP `repo_search` and the Write tool.
+  Residual exposure, live: every such call is one prompt. Raised by the S10 spec session of
+  EVERY-PROJECT-IS-LAID-OUT-BY-MEANING.
+  Closed for the read-only core in S1 of PROMPTING-COMMAND-REACHES-THE-USER (2026-12-03): the hook asks on no core
+  command; it still asks on the two scanned kit tools. Proof: `agent-workflow-kit/test/gate-approve-hook.test.mjs`.
+
+- **HOOK-MD-CONSENT-STEPS-NOT-SCOPED-TO-AN-UNWIRED-HOOK** — invariant: a mode doc's consent steps apply only where a yes
+  is asked. Origin: `agent-workflow-kit/references/modes/hook.md` consent steps 2 and 3 are not scoped to an unwired
+  hook, so a wired hook whose file differs still reads as asking a yes; no S33 cell pins the scope. Narrow fix: the two
+  steps open with the unwired case, and an S33 cell pins it. Raised during the DISTRIBUTION-FILES-STAY-CURRENT S16 spec
+  review.
+  Closed in S1 of PROMPTING-COMMAND-REACHES-THE-USER (2026-12-03): both steps open with the unwired case. Proof: the
+  hook.md consent cell of `agent-workflow-kit/test/recommendations-language-contract.test.mjs`.
+
+- **GATE-APPROVE-SUITE-COMMENT-NAMES-THE-RESEED-ARM** — invariant: a suite's comments describe the shipped behaviour.
+  Origin: `agent-workflow-kit/test/gate-approve-hook.test.mjs:257-260` still describes the "marker-scoped reseed arm",
+  which story S16 of DISTRIBUTION-FILES-STAY-CURRENT retires for `gate-hook.not-current`. Narrow fix: the comment names
+  the kit item. Raised during the DISTRIBUTION-FILES-STAY-CURRENT S16 spec review.
+  Closed in S1 of PROMPTING-COMMAND-REACHES-THE-USER (2026-12-03): the comment no longer names the arm. Proof: none
+  needed (comment).
 
 - **FAMILY-REGISTRY-COMMENT-SAYS-PRESERVED** — invariant: a code comment states what the code's writer does.
   Origin: `agent-workflow-kit/tools/family-registry.mjs:618-619` said a customized copy counts as placed because "the
@@ -2503,15 +2564,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   REWORK with exit 4 and no receipt (`antigravity-cli-bridge/bin/agy-review.sh:2249-2254`), so `Verdict: C` was lost.
   Narrow fix: none inside one bridge; a consult brief asks for a review verdict and puts the choice in the body.
   Residual exposure, live: each choice consult costs a re-run. Raised by the DISTRIBUTION-FILES-STAY-CURRENT S19 consult.
-- **GATE-APPROVE-HOOK-ASKS-ON-A-QUOTED-METACHARACTER** — invariant: a read-only search or a file write the agent has a
-  no-prompt lane for reaches no human prompt. Origin: the hook asks on a seeded read-only command carrying a
-  redirection, a command substitution, an `--output` flag or a line continuation, quoted or not, and only that ask
-  hints the lane to the caller (`agent-workflow-kit/references/hooks/gate-approve.mjs:34-38,:318`); its opt-in
-  read-lane allows no metacharacter at all, and any other command gets no decision from it and no hint (`:39-46`); it
-  never denies (`:46`), so a quoted grep pattern or a shell redirect still prompts the maintainer. Narrow fix: none in the hook (the
-  string-level scan cannot tell a quoted byte safely); the hint names the MCP `repo_search` and the Write tool.
-  Residual exposure, live: every such call is one prompt. Raised by the S10 spec session of
-  EVERY-PROJECT-IS-LAID-OUT-BY-MEANING.
 - **REVIEW-LOOP-COSTS-OF-THE-JEV-S13-RELEASE** — invariant: the review loop ends with no run spent on a known false
   stop. Origin, each measured on the JEV epic's S13 release (2026-10-07): (1) a codex `revise` carrying only minors is
   a recognized negative, so `review-state` vetoes it (`agent-workflow-kit/tools/review-state-judge.mjs:138,261`); (2)

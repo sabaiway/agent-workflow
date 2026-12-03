@@ -25,10 +25,10 @@ export { HOST_HONORS_QUALIFIER };
 // advisor's worktrees-dir convergence lane — ONE leaf, so the two readings cannot drift.
 import { resolveDeclaredDir, dirCovers, isResolvableDeclaredEntry } from './declared-paths.mjs';
 
-// Velocity-profile core + writer: a fixed, audited read-only allowlist that an onboarding step seeds
-// into `.claude/settings.json` so routine read-only commands stop idling on approval prompts.
+// Velocity-profile core + writer: a fixed, audited read-only allowlist for the screen and hook lane;
+// the flagless writer seeds only the apply ask rule into `.claude/settings.json`.
 //
-// Load-bearing invariant: the seeded allowlist must NEVER permit `git commit` / `git push` /
+// Load-bearing invariant: the audited allowlist must NEVER permit `git commit` / `git push` /
 // `npm publish` — commit stays the single human approval checkpoint.
 
 // Deployment-lineage head this velocity build targets; bump together with agent-workflow-memory
@@ -39,6 +39,7 @@ export const SETTINGS_LOCAL_FILE = SETTINGS_LOCAL;
 export { CLAUDE_DIR, WORKFLOW_STAMP } from '../references/scripts/shared/index.mjs';
 export const SAFE_DEFAULT_MODES = Object.freeze(['default', 'acceptEdits', 'plan']);
 export const UNSAFE_BYPASS_MODE = 'bypassPermissions';
+export const UNSAFE_MODE_REASON = 'an unsafe or unknown permissions.defaultMode is present in Claude settings';
 export const ACCEPT_EDITS_MODE = 'acceptEdits';
 // Lets all work stay in auto mode: a harness apply meets the harness dialog, not a refusal; an ask rule allows nothing.
 export const APPLY_ASK_RULE = 'Bash(node *apply-danger-check.mjs*--apply*)';
@@ -221,14 +222,13 @@ const isQuotedGroundingToken = (token) => {
 // `&& git push` is denied). BUT redirections (`>`/`>>`) are NOT separators, and command
 // substitution `$(...)`/backticks are NOT a documented separator either (the published docs are
 // silent on whether substitution is extracted and independently permission-checked — treated here
-// as the worst case: NOT extracted). So a seeded read-only prefix can still WRITE via `cmd > file`,
+// as the worst case: NOT extracted). So an allowed read-only prefix can still WRITE via `cmd > file`,
 // and via substitution `cmd $(other-cmd)` could even RUN another command. The screen rejects any
-// seed pattern carrying these metacharacters so the SEEDED patterns are always single read-only
-// commands; but the RUNTIME residual (redirection, command substitution, a kept command's own
-// `--output=<file>` write flag) means a seeded read-only entry is a TRUST-POSTURE convenience, NOT
-// a sandbox. velocity never ADDS commit/push/publish as allow rules and keeps acceptEdits opt-in;
-// runtime closure is not something settings-level allow rules can enforce — the residual guard
-// ships as the opt-in PreToolUse hook (Mode: hook, tools/gate-hook.mjs; probe record in AD-037).
+// seed pattern carrying these metacharacters so the SEEDED patterns are always single commands; the
+// RUNTIME residual (redirection, command substitution, a command's own `--output=<file>` write flag)
+// makes a read-only entry a user allows a TRUST POSTURE that no settings rule and no kit hook closes,
+// NOT a sandbox. velocity never ADDS commit/push/publish as allow rules and keeps acceptEdits opt-in;
+// the opt-in PreToolUse hook's scan guards a command naming a scanned kit tool's path (Mode: hook).
 export { SHELL_METACHARACTERS };
 
 // The RUNTIME residual documented above, as data: the exact write-redirection / command-
@@ -247,14 +247,14 @@ export const RUNTIME_RESIDUAL_FORMS = Object.freeze({
   // (a blank — space/tab/newline/CR — right after `${`) and `${| cmd; }` (runs a command, assigns
   // REPLY) also execute a nested command — matched as the literal openers `${ ` / `${\t` / `${\n` /
   // `${\r` / `${|` (AD-055 Part II; the `\r` opener guards CRLF payloads — council agy nit). An
-  // ordinary `${VAR}` parameter expansion has NO blank after `${`, so it trips none of these — kept
-  // rung-(b)-silent on a settings-allowed single (rung (c) excludes all `$`).
+  // ordinary `${VAR}` parameter expansion has NO blank after `${`, so it trips none of these (rung (c)
+  // excludes all `$`).
   commandSubstitutions: Object.freeze(['$(', '`', '<(', '>(', '${ ', '${\t', '${\n', '${\r', '${|']),
   // A backslash immediately before a newline/CR is a bash LINE CONTINUATION: bash removes it and
   // splices the two lines into ONE word, which can reconstruct a residual token (`--output`, `$(`,
   // `${ …; }`) that a raw substring scan on the pre-splice string misses (`--outp\<newline>ut=f` →
-  // `--output=f`). Guards a settings-allowed SINGLE (rung c already forbids backslash in every
-  // segment). AD-055 Part II council fold (codex B3).
+  // `--output=f`). Guards a command naming a scanned kit tool's path (rung (c) already forbids
+  // backslash in every segment).
   lineContinuations: Object.freeze(['\\\n', '\\\r']),
   // The `--output` write-flag family, matched as a raw SUBSTRING of the whole command (never a
   // whitespace-token check): the hook sees the pre-shell command string, so `--output=f`,
@@ -326,14 +326,14 @@ export const HOST_HONORS_NOTICE =
   `host-conditional: whether a host applies the sandbox.* settings keys is not knowable from here — a settings-native host honors them, a harness-managed session sandbox may ignore them in BOTH scopes, so each runtime effect above is stated "${HOST_HONORS_QUALIFIER}" rather than promised; what a key would weaken is a property of the declaration and is stated flat.`;
 
 const RESIDUAL_NOTICE =
-  'residual: seeded read-only allow entries are a trust-posture convenience, NOT a sandbox; settings-level rules cannot inspect runtime redirection/command-substitution/--output writes; commit/push/publish are never allowlisted (a DIRECT invocation still ASKs, but the runtime residual is not closed here); the residual guard ships as the opt-in PreToolUse hook — Mode: hook (/agent-workflow-kit hook). floor (never auto-approved, with or without the tier): every writer --apply/--write/--yes still prompts; clobber-protection STOPs still stop; the three release asks (commit/push/publish) stay maintainer-owned.';
+  'residual: opt-in tier allow entries are a trust-posture convenience, NOT a sandbox; settings-level rules cannot inspect runtime command behavior; commit/push/publish are never allowlisted by this writer. floor (never auto-approved, with or without the tier): every writer --apply/--write/--yes still prompts; clobber-protection STOPs still stop; the three release asks (commit/push/publish) stay maintainer-owned.';
 
 const USAGE = `usage: velocity-profile [--dry-run | --apply] [--kit-tools] [--bridge-tier] [--accept-edits] [--cwd <dir>] [--help]
        velocity-profile --autonomy [--apply] [--cwd <dir>]        (render the autonomy policy)
        velocity-profile --autonomy --check [--cwd <dir>]          (read-only drift gate)
        velocity-profile --worktrees [--apply] [--cwd <dir>]       (grant the worktrees parent)
 
-Allowlist mode (default): seeds the fixed read-only Claude Code allowlist into .claude/settings.json.
+Default mode: seeds only the apply ask rule into .claude/settings.json.
 Default is --dry-run. --apply writes; --accept-edits only sets defaultMode when applying.
 --kit-tools additionally seeds the audited kit-tool tier: ${KIT_WILDCARD_TOOLS.length} read-only kit tools by resolved
 absolute path (args wildcard), run-gates.mjs as ONE exact project-root-pinned byte-string
@@ -450,6 +450,8 @@ const getAllowEntries = (data) => {
   const allow = getPermissions(data).allow;
   return Array.isArray(allow) ? allow : [];
 };
+
+export const selectCoreSeedEntries = (settings) => getAllowEntries(settings).filter((entry) => UNIVERSAL_READONLY_ALLOWLIST.includes(entry));
 
 const getDefaultMode = (data) => {
   const permissions = getPermissions(data);
@@ -603,16 +605,16 @@ const assertTargetWritable = (absPath, deps = {}, relPath = SETTINGS_FILE) => {
 
 const formatJson = (data, eol) => `${JSON.stringify(data, null, SETTINGS_JSON_INDENT).replace(JSON_NEWLINE_PATTERN, eol)}${eol}`;
 
-const mergeProjectSettings = (projectData, toAdd, acceptEdits, excludedToAdd = [], hostsToAdd = [], askToAdd = []) => {
+const mergeProjectSettings = (projectData, tierEntries, acceptEdits, excludedToAdd = [], hostsToAdd = [], askToAdd = []) => {
   const base = projectData ?? {};
   const permissions = getPermissions(base);
   const allow = getAllowEntries(base);
-  const mergedAllow = [...allow, ...toAdd.filter((entry) => !allow.includes(entry))];
+  const mergedAllow = [...allow, ...tierEntries.filter((entry) => !allow.includes(entry))];
   const ask = permissions.ask ?? [];
   const newAsk = askToAdd.filter((entry) => !ask.includes(entry));
   const mergedPermissions = {
     ...permissions,
-    allow: mergedAllow,
+    ...(permissions.allow !== undefined || mergedAllow.length ? { allow: mergedAllow } : {}),
     ...(newAsk.length ? { ask: [...ask, ...newAsk] } : {}),
     ...(acceptEdits === true ? { defaultMode: ACCEPT_EDITS_MODE } : {}),
   };
@@ -642,9 +644,6 @@ const mergeProjectSettings = (projectData, toAdd, acceptEdits, excludedToAdd = [
 const formatEntryList = (entries) => (entries.length ? entries.map((entry) => `  - ${entry}`) : ['  - (none)']);
 
 const formatAllowlist = (result) => [
-  `${result.wrote ? 'added' : 'would add'} read-only core entries: ${result.toAdd.length}`,
-  ...formatEntryList(result.toAdd),
-  `already present: ${result.alreadyPresent.length}`,
   `${result.wrote ? 'added' : 'would add'} permissions.ask entries: ${result.askToAdd.length}`,
   ...formatEntryList(result.askToAdd),
   `already present (ask): ${result.askAlreadyPresent.length}`,
@@ -914,7 +913,7 @@ export const preflightVelocityProfile = ({ cwd }, deps = {}) => {
   if (unsafeModePresent) {
     throw makeVelocityProfileError(
       VELOCITY_UNSAFE_MODE,
-      `an unsafe or unknown permissions.defaultMode is present in Claude settings - accepted modes: ${SAFE_DEFAULT_MODES.join(', ')}`,
+      `${UNSAFE_MODE_REASON} - accepted modes: ${SAFE_DEFAULT_MODES.join(', ')}`,
     );
   }
 
@@ -1059,8 +1058,6 @@ const planWorktreesGrant = (preflight, opts) => {
   for (let at = dir; at !== existing; at = dirname(at)) worktreesDirsToCreate.unshift(at);
   return {
     ...planVelocityProfile(preflight, {}),
-    toAdd: [],
-    alreadyPresent: [],
     askToAdd: [],
     askAlreadyPresent: [],
     worktrees: true,
@@ -1078,8 +1075,6 @@ export const planVelocityProfile = (preflight, opts = {}) => {
   const projectAsk = getPermissions(preflight.projectSettings?.data).ask ?? [];
   const askToAdd = projectAsk.includes(APPLY_ASK_RULE) ? [] : [APPLY_ASK_RULE];
   const askAlreadyPresent = projectAsk.includes(APPLY_ASK_RULE) ? [APPLY_ASK_RULE] : [];
-  const toAdd = UNIVERSAL_READONLY_ALLOWLIST.filter((entry) => !projectAllow.includes(entry));
-  const alreadyPresent = UNIVERSAL_READONLY_ALLOWLIST.filter((entry) => projectAllow.includes(entry));
   const tier = kitTools === true ? deriveKitToolsAllowlist({ projectDir: preflight.cwd }) : [];
   const tierToAdd = tier.filter((entry) => !projectAllow.includes(entry));
   const tierAlreadyPresent = tier.filter((entry) => projectAllow.includes(entry));
@@ -1108,8 +1103,7 @@ export const planVelocityProfile = (preflight, opts = {}) => {
     ? sandboxSurfaceDelta({ excludedCommands: executeRecipe.excludedCommands, hosts: executeRecipe.hosts, dirs: executeDirs }, existingSandbox, { home: derived.home, root: preflight.cwd })
     : { excludedCommands: [], hosts: [], dirs: [] };
   return {
-    toAdd,
-    alreadyPresent,
+    toAdd: [],
     askToAdd,
     askAlreadyPresent,
     tierToAdd,
@@ -1155,8 +1149,7 @@ export const writeVelocityProfile = ({ cwd, acceptEdits = false, dryRun = true, 
     worktrees,
   });
   // Drift guard runs on BOTH dry-run and apply (so a dry-run faithfully predicts the apply) and
-  // validates the FULL audited core, not just the to-add delta — a drifted core entry is caught even
-  // when it is already present in the user's allow list (and toAdd is a subset of the core anyway).
+  // validates the FULL audited core used by the screen and hook lane.
   validateProfile();
   // A --kit-tools run additionally validates the SELECTED tier against core + tier — flagless
   // behavior never depends on local skill paths (the derivation does not even run without the flag).
@@ -1187,7 +1180,7 @@ export const writeVelocityProfile = ({ cwd, acceptEdits = false, dryRun = true, 
   if (preflight.claudeDirAbsent) fs.mkdir(join(projectDir, CLAUDE_DIR), { recursive: true });
   const merged = mergeAllowWrite(mergeProjectSettings(
     preflight.projectSettings.data,
-    [...plan.toAdd, ...plan.tierToAdd, ...plan.bridgeToAdd],
+    [...plan.tierToAdd, ...plan.bridgeToAdd],
     acceptEdits,
     plan.excludedToAdd,
     plan.hostsToAdd,

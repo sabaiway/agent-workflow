@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
-import { BUNDLED_HOOK_PATH, HOOK_FILE_REL, LANES_REL, buildHookSettingsEntry } from '../gate-hook.mjs';
+import { BUNDLED_HOOK_PATH, HOOK_FILE_REL, LANES_REL, PRE_TOOL_USE_EVENT, buildHookSettingsEntry } from '../gate-hook.mjs';
 import { FINAL_CORE_CHECKS } from '../gates-declaration.mjs';
 import { hermeticGitEnv } from '../git-env.mjs';
 import { INSTALLER_REL, readPreCommitState } from '../git-hooks.mjs';
@@ -13,6 +13,7 @@ import { readFamily } from '../../references/scripts/family.mjs';
 import { GATES, KIT_FOLDER, PRE_COMMIT, SOURCE_SIZE } from '../../references/scripts/shared/index.mjs';
 import { skillTargets } from '../jev-facts.mjs';
 import { SOURCE_SIZE_DEFAULTS } from '../source-size-config.mjs';
+import { APPLY_ASK_RULE, SETTINGS_FILE, SETTINGS_LOCAL_FILE, UNIVERSAL_READONLY_ALLOWLIST } from '../velocity-profile.mjs';
 import {
   APPLY, FIVE, RESTART, RUN_NONE, SUDO, TOOLS, applies, changed, facts, fixture, hashTree, init, isApply, item, lanes,
   need, ok, pending, policy, put, realFixture,
@@ -25,6 +26,31 @@ const HARNESS_VARIANTS = ['velocity-core', 'kit-tools-tier', 'bridge-tier', 'aut
 const KIT_VARIANTS = ['agents.not-current', 'jev-skill.not-current'];
 const BUNDLED_SCRIPTS = join(TOOLS, '../references/scripts');
 const GIT_HOOKS_TOOL = join(TOOLS, 'git-hooks.mjs');
+const CORE_SEEDS = 'core-seeds';
+const coreWriter = join(TOOLS, CORE_SEEDS, 'cli.mjs');
+const OLD_HOOK = '// earlier hook body\n';
+const LOCAL_BYTES = '{"otherLocal":"kept"}\n';
+const assertAskWithoutCore = (fixtureProject) => {
+  const settings = JSON.parse(readFileSync(join(fixtureProject.root, SETTINGS_FILE), 'utf8'));
+  assert.deepEqual(settings.permissions.ask, [APPLY_ASK_RULE]);
+  assert.deepEqual((settings.permissions.allow ?? []).filter((entry) => UNIVERSAL_READONLY_ALLOWLIST.includes(entry)), []);
+};
+const seedOldHook = (fixtureProject) => {
+  put(join(fixtureProject.root, SETTINGS_FILE), JSON.stringify({
+    permissions: { allow: [...UNIVERSAL_READONLY_ALLOWLIST] },
+    hooks: { [PRE_TOOL_USE_EVENT]: [buildHookSettingsEntry()] },
+  }));
+  put(join(fixtureProject.root, HOOK_FILE_REL), OLD_HOOK);
+  put(join(fixtureProject.root, SETTINGS_LOCAL_FILE), LOCAL_BYTES);
+};
+const checkWriterOutcome = (fixtureProject) => {
+  const { respond } = fixtureProject;
+  fixtureProject.respond = (argumentsList, options) => {
+    const outcome = respond(argumentsList, options);
+    assert.equal(outcome.status, 0, outcome.stderr);
+    return outcome;
+  };
+};
 const readDeployedScriptNames = () => readFamily(BUNDLED_SCRIPTS).filter(({ role }) => role === 'deployed').map(({ path }) => path);
 
 const createGitFixture = (t, variants) => {
@@ -190,7 +216,7 @@ describe('spec:init-project/S24 danger check beside each harness and each kit pr
         assert.deepEqual(deps, {});
         if (mode === 'throw' && variant === 'bridge-tier') throw new Error('check threw');
         return { lines: [`CHECK: ${variant}`, `digest: ${CHECK_DIGEST}`], digest: CHECK_DIGEST,
-          refused: mode === 'refused' && variant === 'bridge-tier' ? keys.map((key) => ({ path: '.claude/settings.json', key, reason: `beyond the declared scope of ${variant}` })) : [] };
+          refused: mode === 'refused' && variant === 'bridge-tier' ? keys.map((key) => ({ path: SETTINGS_FILE, key, reason: `beyond the declared scope of ${variant}` })) : [] };
       };
       assert.deepEqual(await need(init, 'runInitProject')(f.deps), { code: 0 });
       assert.deepEqual(checked, [...HARNESS_VARIANTS, ...KIT_VARIANTS]);
@@ -214,7 +240,7 @@ describe('spec:init-project/S24 danger check beside each harness and each kit pr
 describe('spec:init-project/S30 init over the three writers with real writers', () => {
   const placeStaleHook = (f) => {
     put(join(f.root, HOOK_FILE_REL), 'process.exit(0);\n');
-    put(join(f.root, '.claude/settings.json'), JSON.stringify({ hooks: { PreToolUse: [buildHookSettingsEntry()] } }));
+    put(join(f.root, SETTINGS_FILE), JSON.stringify({ hooks: { PreToolUse: [buildHookSettingsEntry()] } }));
   };
   const STAGE_GUARD_REL = '.claude/hooks/stage-write-guard.mjs';
   const STAGE_GUARD_WRITER = join(TOOLS, 'stage-write-guard', 'cli.mjs');
@@ -264,7 +290,7 @@ describe('spec:init-project/S30 init over the three writers with real writers', 
     assert.equal(readFileSync(join(f.root, HOOK_FILE_REL), 'utf8'), readFileSync(BUNDLED_HOOK_PATH, 'utf8'));
     assert.equal(readFileSync(join(f.root, '.claude/hooks/state-block-guard.mjs'), 'utf8'),
       readFileSync(join(TOOLS, '../references/hooks/state-block-guard.mjs'), 'utf8'));
-    const settings = JSON.parse(readFileSync(join(f.root, '.claude/settings.json'), 'utf8'));
+    const settings = JSON.parse(readFileSync(join(f.root, SETTINGS_FILE), 'utf8'));
     const leaf = await import('../state-block-hook.mjs').catch(() => ({}));
     assert.equal(need(leaf, 'isStopHookWired')(settings), true);
     assert.deepEqual(settings.hooks.Stop, [need(leaf, 'buildStopHookEntry')()]);
@@ -275,8 +301,8 @@ describe('spec:init-project/S30 init over the three writers with real writers', 
     const f = realFixture(t, new Set(['gate-hook.not-current']));
     placeStaleHook(f);
     put(join(f.root, LANES_REL), JSON.stringify({ readLane: true }));
-    put(join(f.root, '.claude/settings.local.json'), '{"otherLocal":"kept"}\n');
-    const settingsBytes = () => ['.claude/settings.json', '.claude/settings.local.json'].map((rel) => readFileSync(join(f.root, rel)));
+    put(join(f.root, SETTINGS_LOCAL_FILE), '{"otherLocal":"kept"}\n');
+    const settingsBytes = () => [SETTINGS_FILE, SETTINGS_LOCAL_FILE].map((rel) => readFileSync(join(f.root, rel)));
     const before = settingsBytes();
     assert.deepEqual(pending(f), ['gate-hook.not-current']);
     assert.deepEqual(await need(init, 'runInitProject')(f.deps), { code: 0 });
@@ -291,6 +317,27 @@ describe('spec:init-project/S30 init over the three writers with real writers', 
     assert.deepEqual(pending(f), []);
     assert.equal(readFileSync(join(f.root, HOOK_FILE_REL), 'utf8'), readFileSync(BUNDLED_HOOK_PATH, 'utf8'));
     assert.deepEqual(settingsBytes(), before);
+  });
+
+  it('core-seeds and velocity-core apply on one y and no gate-hook refresh is pending while a seed stands', async (testContext) => {
+    const variants = [CORE_SEEDS, 'velocity-core'];
+    const fixtureProject = realFixture(testContext, new Set([...variants, 'gate-hook.not-current']));
+    seedOldHook(fixtureProject);
+    checkWriterOutcome(fixtureProject);
+    const before = pending(fixtureProject);
+    assert.deepEqual([...before].sort(), [...variants].sort());
+    fixtureProject.answers = [async () => {
+      assert.deepEqual(pending(fixtureProject), before);
+      return 'y';
+    }];
+    assert.deepEqual(await need(init, 'runInitProject')(fixtureProject.deps), { code: 0 });
+    assert.deepEqual(fixtureProject.questions, [APPLY]);
+    assert.deepEqual(applies(fixtureProject).map(({ argv: argumentsList }) => argumentsList), before.map((variant) => need(lanes, 'consoleArgv')(variant, facts(fixtureProject)).apply));
+    for (const variant of variants) assertCheckAfterPreview(fixtureProject, variant);
+    assert.ok(fixtureProject.printed.includes(RESTART));
+    assert.deepEqual(pending(fixtureProject), []);
+    assertAskWithoutCore(fixtureProject);
+    assert.deepEqual(readFileSync(join(fixtureProject.root, HOOK_FILE_REL)), readFileSync(BUNDLED_HOOK_PATH));
   });
 
   it('on a fresh git project with no package.json a pending enforcement item is previewed by the leaf\'s dry run and applied on the one y, the record refreshed', async (t) => {
@@ -340,7 +387,7 @@ describe('spec:init-project/S30 init over the three writers with real writers', 
     assertCheckAfterPreview(f, 'stage-guard');
     assert.deepEqual(pending(f), []);
     assert.equal(readFileSync(join(f.root, STAGE_GUARD_REL), 'utf8'), readFileSync(STAGE_GUARD_BUNDLE, 'utf8'));
-    const settings = JSON.parse(readFileSync(join(f.root, '.claude/settings.json'), 'utf8'));
+    const settings = JSON.parse(readFileSync(join(f.root, SETTINGS_FILE), 'utf8'));
     assert.equal(isStageGuardWired(settings), true);
     assert.deepEqual(settings.hooks.PreToolUse, [buildStageGuardEntry()]);
   });
@@ -349,9 +396,9 @@ describe('spec:init-project/S30 init over the three writers with real writers', 
     const { buildStageGuardEntry } = await import('../stage-write-guard/index.mjs');
     const f = realFixture(t, new Set(['stage-guard.not-current']));
     put(join(f.root, STAGE_GUARD_REL), 'process.exit(0);\n');
-    put(join(f.root, '.claude/settings.json'), JSON.stringify({ hooks: { PreToolUse: [buildStageGuardEntry()] } }));
-    put(join(f.root, '.claude/settings.local.json'), '{"otherLocal":"kept"}\n');
-    const settingsBytes = () => ['.claude/settings.json', '.claude/settings.local.json'].map((rel) => readFileSync(join(f.root, rel)));
+    put(join(f.root, SETTINGS_FILE), JSON.stringify({ hooks: { PreToolUse: [buildStageGuardEntry()] } }));
+    put(join(f.root, SETTINGS_LOCAL_FILE), '{"otherLocal":"kept"}\n');
+    const settingsBytes = () => [SETTINGS_FILE, SETTINGS_LOCAL_FILE].map((rel) => readFileSync(join(f.root, rel)));
     const before = settingsBytes();
     assert.deepEqual(pending(f), ['stage-guard.not-current']);
     respondWithStageGuardWriter(f);
@@ -373,7 +420,7 @@ describe('spec:init-project/S43 — init over the worktrees grant', () => {
     const f = realFixture(t, new Set(['worktrees-dir']));
     const parent = join(dirname(f.root), 'farm');
     put(join(f.root, 'docs/ai/worktrees.json'), JSON.stringify({ parentDir: parent }));
-    const settings = join(f.root, '.claude/settings.json');
+    const settings = join(f.root, SETTINGS_FILE);
     const before = readFileSync(settings);
     assert.equal(existsSync(parent), false);
     assert.deepEqual(pending(f), ['worktrees-dir']);
@@ -387,7 +434,7 @@ describe('spec:init-project/S43 — init over the worktrees grant', () => {
     const preview = lines.indexOf('preview: worktrees-dir');
     const scope = lines.indexOf('scope: within the declared scope of worktrees-dir');
     assert.ok(preview >= 0 && scope > preview + 1 && lines.indexOf(RUN_NONE) > scope);
-    assert.deepEqual(JSON.parse(readFileSync(join(f.root, '.claude/settings.local.json'), 'utf8')),
+    assert.deepEqual(JSON.parse(readFileSync(join(f.root, SETTINGS_LOCAL_FILE), 'utf8')),
       { sandbox: { filesystem: { allowWrite: [parent] } } });
     assert.ok(statSync(parent).isDirectory());
     assert.deepEqual(readFileSync(settings), before);
@@ -404,7 +451,7 @@ describe('spec:init-project/S43 — init over the worktrees grant', () => {
     assert.ok(f.printed.some((line) => line.startsWith('listed, not applied here: worktrees-dir.home — ')));
     assert.ok(!f.calls.some(({ argv }) => argv[1] === join(TOOLS, 'velocity-profile.mjs') && argv.includes('--worktrees')));
     assert.deepEqual(applies(f), []);
-    assert.equal(existsSync(join(f.root, '.claude/settings.local.json')), false);
+    assert.equal(existsSync(join(f.root, SETTINGS_LOCAL_FILE)), false);
     assert.deepEqual(pending(f), ['worktrees-dir.home']);
   });
 });
@@ -435,7 +482,7 @@ describe('spec:init-project/S45 — the console y re-judges worktrees and git-ho
     assert.ok(f.printed.includes(`${REJUDGED}: its digest moved`));
     assert.ok(f.printed.includes('not applied: velocity-core — an earlier item\'s danger check no longer answers the previewed result'));
     assert.deepEqual(applies(f), []);
-    assert.equal(existsSync(join(f.root, '.claude/settings.local.json')), false);
+    assert.equal(existsSync(join(f.root, SETTINGS_LOCAL_FILE)), false);
     assert.deepEqual(readdirSync(other), []);
   });
 
@@ -470,7 +517,7 @@ describe('spec:init-project/S45 — the console y re-judges worktrees and git-ho
     assert.deepEqual(applies(f), []);
   });
 
-  it('a batch whose earlier writer creates .claude applies the grant first and then the rest', async (t) => {
+  it('a batch whose earlier writer creates .claude applies the grant first and then the ask rule alone', async (t) => {
     const f = realFixture(t, new Set(['velocity-core', 'worktrees-dir']));
     const parent = join(dirname(f.root), 'farm');
     rmSync(join(f.root, '.claude'), { recursive: true });
@@ -480,9 +527,11 @@ describe('spec:init-project/S45 — the console y re-judges worktrees and git-ho
     assert.deepEqual(await run(f.deps), { code: 0 });
     assert.deepEqual(applies(f).map(({ argv }) => argv.includes('--worktrees')), [true, false]);
     assert.ok(!f.printed.some((line) => line.startsWith(REJUDGED)));
-    assert.ok(existsSync(join(f.root, '.claude/settings.json')));
-    assert.ok(existsSync(join(f.root, '.claude/settings.local.json')));
+    assert.ok(existsSync(join(f.root, SETTINGS_FILE)));
+    assert.ok(existsSync(join(f.root, SETTINGS_LOCAL_FILE)));
     assert.ok(statSync(parent).isDirectory());
+    assertAskWithoutCore(f);
+    assert.deepEqual(JSON.parse(readFileSync(join(f.root, SETTINGS_FILE), 'utf8')).permissions.allow ?? [], []);
     assert.deepEqual(pending(f), []);
   });
 
@@ -547,7 +596,7 @@ describe('spec:init-project/S49 — init previews and applies the new variants o
     const scope = lines.indexOf('scope: within the declared scope of attribution');
     assert.ok(preview >= 0 && dryRun > preview && check > dryRun && scope > check);
     assert.deepEqual(applies(f).map(({ argv }) => argv), [['node', join(TOOLS, 'attribution.mjs'), '--apply', '--cwd', f.root]]);
-    assert.deepEqual(JSON.parse(readFileSync(join(f.root, '.claude/settings.json'), 'utf8')).attribution, { commit: '', pr: '', sessionUrl: false });
+    assert.deepEqual(JSON.parse(readFileSync(join(f.root, SETTINGS_FILE), 'utf8')).attribution, { commit: '', pr: '', sessionUrl: false });
     assert.ok(f.printed.includes(RESTART));
     assert.deepEqual(pending(f), []);
   });
@@ -761,7 +810,7 @@ describe('spec:init-project/S13 consent bound to the previewed state', () => {
   });
   it('a written path that cannot be read after its apply stops every later variant, naming it', async (t) => {
     const f = fixture(t, [item('velocity-core'), item('gate-hook')]);
-    const settings = join(f.root, '.claude/settings.json');
+    const settings = join(f.root, SETTINGS_FILE);
     let armed = false;
     f.respond = (argv) => {
       armed ||= isApply(argv);
@@ -792,7 +841,7 @@ describe('spec:init-project/S13 consent bound to the previewed state', () => {
 describe('spec:init-project/S14 protected files written in place', () => {
   it('existing protected files keep their inode and nlink, an absent hook is created, and no protected file is gone', async (t) => {
     const f = realFixture(t);
-    const paths = ['.claude/settings.json', '.mcp.json'].map((rel) => join(f.root, rel));
+    const paths = [SETTINGS_FILE, '.mcp.json'].map((rel) => join(f.root, rel));
     const before = paths.map((path) => statSync(path).ino);
     const hook = join(f.root, '.claude/hooks/agent-workflow-gates.mjs');
     assert.equal(existsSync(hook), false);
@@ -802,7 +851,29 @@ describe('spec:init-project/S14 protected files written in place', () => {
     assert.deepEqual(paths.map((path) => statSync(path).ino), before);
     assert.deepEqual(paths.map((path) => statSync(path).nlink), [1, 1]);
     assert.ok(statSync(hook).isFile());
+    assertAskWithoutCore(f);
     assert.deepEqual(pending(f), []);
+  });
+  it('core-seeds keeps the project settings inode and nlink, removes the seeds and publishes the hook without touching local settings', async (testContext) => {
+    const fixtureProject = realFixture(testContext, new Set([CORE_SEEDS]));
+    seedOldHook(fixtureProject);
+    checkWriterOutcome(fixtureProject);
+    const settingsPath = join(fixtureProject.root, SETTINGS_FILE);
+    const localPath = join(fixtureProject.root, SETTINGS_LOCAL_FILE);
+    const before = statSync(settingsPath);
+    const localBytes = readFileSync(localPath);
+    assert.deepEqual(pending(fixtureProject), [CORE_SEEDS]);
+    assert.deepEqual(await need(init, 'runInitProject')(fixtureProject.deps), { code: 0 });
+    assert.deepEqual(fixtureProject.questions, [APPLY]);
+    assert.deepEqual(applies(fixtureProject).map(({ argv: argumentsList }) => argumentsList), [['node', coreWriter, '--apply', '--cwd', fixtureProject.root]]);
+    const after = statSync(settingsPath);
+    assert.deepEqual([after.ino, after.nlink], [before.ino, before.nlink]);
+    assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')), {
+      permissions: { allow: [] }, hooks: { [PRE_TOOL_USE_EVENT]: [buildHookSettingsEntry()] },
+    });
+    assert.deepEqual(readFileSync(join(fixtureProject.root, HOOK_FILE_REL)), readFileSync(BUNDLED_HOOK_PATH));
+    assert.deepEqual(readFileSync(localPath), localBytes);
+    assert.deepEqual(pending(fixtureProject), []);
   });
   it('an empty read-only protected file is named with both readings, untouched, and has no listed or previewed item', async (t) => {
     const f = fixture(t, [item('mcp-channel'), item('velocity-core')]);
@@ -861,7 +932,7 @@ describe('spec:init-project/S15 key first, two passes, and restart hint', () => 
     assert.equal(f.recommendations.length, 2);
   });
   it('the restart hint prints exactly when the configuration changed', async (t) => {
-    for (const [rel, restart] of [['.claude/settings.json', true], ['docs/ai/notes.json', false]]) {
+    for (const [rel, restart] of [[SETTINGS_FILE, true], ['docs/ai/notes.json', false]]) {
       const f = fixture(t, [item('velocity-core')]);
       f.respond = (argv) => {
         if (isApply(argv)) put(join(f.root, rel), '{"changed":true}\n');

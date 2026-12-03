@@ -91,9 +91,9 @@ priority order:
 4. else **a backend is ready but the orchestration config is still all-Solo** (no `reviewed` /
    `council` / `delegated` slot anywhere — inspect `docs/ai/orchestration.json`, or read the
    procedures advisor's resolved recipes) → *put it to work with `/agent-workflow-kit recipes`*;
-5. else **the velocity allowlist is not yet seeded** (the envelope's velocity settings show zero
-   allow entries) → the optional *`/agent-workflow-kit velocity`* opt-in (never run it without a
-   yes);
+5. else **no allow entry stands** (the envelope's velocity settings show zero
+   allow entries) → the optional `--kit-tools` tier of *`/agent-workflow-kit velocity`* (never run it
+   without a yes);
 6. else **the cheap-lane agent vehicles are not placed** (the envelope's agents settings show zero
    placed) → the optional *`/agent-workflow-kit agents`* opt-in (never run it without a yes);
 7. else **gates are declared but the approval hook is not wired** (the envelope's hook settings:

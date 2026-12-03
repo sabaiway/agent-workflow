@@ -84,7 +84,7 @@ const survey = ({ themes, cwd, kitRoot, readFile, deps }) => {
 const classifyKit = (name, kit, template, priors) => {
   if (kit.outcome === 'absent') return 'absent';
   if (kit.bytes.equals(template)) return 'current';
-  return isKnownPrior(name, kit.bytes, priors) ? 'prior' : 'other';
+  return isKnownPrior({ theme: name, bytes: kit.bytes, catalog: priors }) ? 'prior' : 'other';
 };
 
 const planTheme = ({ theme, paths, template, reads }, record, priors) => {

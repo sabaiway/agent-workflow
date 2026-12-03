@@ -5,6 +5,7 @@
 | variant | lane | writer |
 | --- | --- | --- |
 | velocity-core | harness | velocity-profile.mjs |
+| core-seeds | harness | core-seeds/cli.mjs |
 | kit-tools-tier | harness | velocity-profile.mjs |
 | bridge-tier | harness | velocity-profile.mjs |
 | autonomy-policy | chat | set-autonomy |

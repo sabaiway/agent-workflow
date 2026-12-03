@@ -69,6 +69,7 @@ export const VARIANT_LANES = Object.freeze({
   'jev-skill': LANE_HARNESS,
   'jev-skill.not-current': LANE_KIT,
   'spec-adoption.adopting': LANE_CHAT,
+  'core-seeds': LANE_HARNESS,
 });
 
 export const laneOf = (variant) => {
@@ -220,6 +221,7 @@ const FORMS = Object.freeze({
       + ' and links its wrappers, and names the CLI install and sign-in that stay yours; /agent-workflow-kit backends shows what is'
       + ` missing), or re-pick the recipe with /agent-workflow-kit set-recipe${RERUN_ADVISOR}`,
   }),
+  'core-seeds': hookForm('core-seeds/cli.mjs', [...SETTINGS_WRITES, ...GATE_HOOK_FILE]),
 });
 
 const resolveArgument = (arg, facts) => {

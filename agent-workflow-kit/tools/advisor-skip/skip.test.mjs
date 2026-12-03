@@ -59,8 +59,6 @@ const FORGED_LINES = [
 ];
 const SECOND_WHOLE = ['another reason', 'another line'];
 const HUGE_LINE_COUNT = 150000;
-const RECOMMENDATIONS_MODE_BUDGET = 54272;
-const UPGRADE_MODE_BUDGET = 58368;
 const PROBE_MODE_SENTENCE = 'A failed probe renders as a stated `⚠ skipped item …` line, never a crash or a fabricated item; if the line lost anything, its whole reason follows on `|` lines: relay all.';
 const PROBE_HELP_CLAUSE = 'a probe failure is a stated skipped-item line, its whole reason below it whenever that line lost anything';
 const UPGRADE_RELAY_PATTERN = /every fact, count and item[^.]*nothing added or dropped/u;
@@ -291,7 +289,8 @@ describe('spec:advisor-skip/S8 library entry point', () => {
 });
 
 describe('spec:advisor-skip/S9 relay instructions', () => {
-  it('states the whole-reason relay within the mode budgets', () => {
+  it('states the whole-reason relay within the mode budgets', async () => {
+    const { recommendationsModeBudget, routerPlusModeBudget } = await import('../../test/mode-budgets/index.test.mjs');
     const recommendations = readFileSync(new URL('../../references/modes/recommendations.md', import.meta.url));
     const upgrade = readFileSync(new URL('../../references/modes/upgrade.md', import.meta.url));
     const skill = readFileSync(new URL('../../SKILL.md', import.meta.url));
@@ -305,8 +304,8 @@ describe('spec:advisor-skip/S9 relay instructions', () => {
       helpClause: help.includes(PROBE_HELP_CLAUSE),
       equalHeadRelay: UPGRADE_RELAY_PATTERN.test(equalHead),
       restampRelay: UPGRADE_RELAY_PATTERN.test(restamp),
-      recommendationsBudget: skill.length + recommendations.length <= RECOMMENDATIONS_MODE_BUDGET,
-      upgradeBudget: skill.length + upgrade.length <= UPGRADE_MODE_BUDGET,
+      recommendationsBudget: skill.length + recommendations.length <= recommendationsModeBudget,
+      upgradeBudget: skill.length + upgrade.length <= routerPlusModeBudget,
     }, {
       modeSentence: 1, helpClause: true, equalHeadRelay: true, restampRelay: true,
       recommendationsBudget: true, upgradeBudget: true,

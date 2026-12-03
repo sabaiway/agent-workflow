@@ -183,9 +183,9 @@ bound the TOOLS a dispatch may carry: **(a)** read-only fan-out — research, sw
 runs ONLY on **restricted-tool vehicles** (read-only tools, no shell); handing a full-tool
 subagent to read-only work is a **forbidden lane downgrade** — an invisible prompt-flood plus
 blast radius, not just tokens — and a subagent is never instructed to run a shell command for
-facts obtainable read-only. **(b)** The orchestrator's own shell form: ONE plain pipeline per call
-— a `;`/`&&` chain or an env-prefixed invocation never matches a prefix allow rule, so each such
-call is a prompt. **(c)** A fan-out LAUNCHER tool may itself gate per call — under a
+facts obtainable read-only. **(b)** A command an allow rule approves is issued as ONE plain pipeline per call
+— a `;`/`&&` chain or an env-prefixed invocation never matches a prefix allow rule.
+**(c)** A fan-out LAUNCHER tool may itself gate per call — under a
 zero-prompt bar prefer the agent-spawn lane with placed vehicles. This clause is
 **capability-gated** (route by what the host HAS): on a harness with restricted-tool subagent
 vehicles, use them; WITHOUT restricted-tool vehicles — whether or not generic full-tool spawning

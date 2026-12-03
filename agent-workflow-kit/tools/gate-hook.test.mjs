@@ -13,10 +13,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { statSync } from 'node:fs';
 import * as gateHook from './gate-hook.mjs';
 import { fileLine } from './distribution-files/index.mjs';
+import { CLAUDE_DIR, SETTINGS_FILE, SETTINGS_LOCAL_FILE, UNIVERSAL_READONLY_ALLOWLIST, UNSAFE_BYPASS_MODE, deriveKitToolsAllowlist } from './velocity-profile.mjs';
 
 import {
   GATE_HOOK_DIVERGED,
@@ -47,6 +48,22 @@ const HOOK_ABS = join(PROJ, HOOK_FILE_REL);
 const SETTINGS_ABS = join(PROJ, '.claude/settings.json');
 const LOCAL_ABS = join(PROJ, '.claude/settings.local.json');
 const STAMP_ABS = join(PROJ, 'docs/ai/.workflow-version');
+const claudeDirectory = join(PROJ, CLAUDE_DIR);
+const hooksDirectory = join(PROJ, gateHook.HOOKS_DIR);
+const docsAiDirectory = dirname(STAMP_ABS);
+const DEFAULT_MODE = 'default';
+const AUTO_MODE = 'auto';
+const projectCoreEntry = UNIVERSAL_READONLY_ALLOWLIST[0];
+const localCoreEntry = UNIVERSAL_READONLY_ALLOWLIST[1];
+const FOREIGN_ALLOW = 'Read(*)';
+const CORE_SEEDS_ITEM = 'core-seeds';
+const UPGRADE_COMMAND = '/agent-workflow-kit upgrade';
+const coreSeedsTool = join(dirname(gateHook.GATE_HOOK_TOOL), CORE_SEEDS_ITEM, 'cli.mjs');
+const coreSeedsPreview = `node ${coreSeedsTool} --cwd ${PROJ}`;
+const ownStep = /(?:your|user's) own step/iu;
+const conditionalRoute = /\b(?:if|when|while|where|unless|otherwise|without|with)\b[^.]*\bcore entr|\bcore entr[^.]*\b(?:if|when|while|where|unless|otherwise|without)\b/iu;
+const gateHookRecovery = /gate-hook(?:\.mjs)? --apply/u;
+const runModes = [{ label: 'dry run', dryRun: true, arguments: [] }, { label: 'apply', dryRun: false, arguments: ['--apply'] }];
 
 // The plan's literal settings fragment — asserted VERBATIM below.
 const SETTINGS_FIXTURE = {
@@ -125,6 +142,185 @@ describe('spec:init-project/S27 the plain gate-hook writer by proof', () => {
   };
   const planOf = ({ placePlanned, replacePlanned, wirePlanned }) => ({ placePlanned, replacePlanned, wirePlanned });
 
+  const changes = [
+    { label: 'place', hook: undefined, wired: true, plan: { placePlanned: true, replacePlanned: false, wirePlanned: false } },
+    { label: 'replace', hook: DIVERGED, wired: true, plan: { placePlanned: false, replacePlanned: true, wirePlanned: false } },
+    { label: 'wire', hook: BUNDLE_CONTENT, wired: false, plan: { placePlanned: false, replacePlanned: false, wirePlanned: true } },
+  ];
+  const bothLocations = { label: 'both', project: [projectCoreEntry], local: [localCoreEntry] };
+  const seedLocations = [
+    { label: 'project', project: [projectCoreEntry], local: [] },
+    { label: 'local', project: [], local: [localCoreEntry] },
+    bothLocations,
+  ];
+  const buildSettingsFiles = ({ hook, wired }, { project, local }) => ({
+    ...(hook === undefined ? {} : { [HOOK_ABS]: hook }),
+    [SETTINGS_ABS]: JSON.stringify({ ...(wired ? SETTINGS_FIXTURE : {}), ...project }),
+    [LOCAL_ABS]: JSON.stringify(local),
+  });
+  const buildSeededFiles = (change, location) => buildSettingsFiles(change, {
+    project: { permissions: { allow: [...location.project, FOREIGN_ALLOW] } },
+    local: { permissions: { allow: [...location.local, FOREIGN_ALLOW] } },
+  });
+  const expectCoreSeedsRoute = ({ wired }, { project, local }) => project.length > 0 && !(wired && local.length > 0);
+  const assertSeedRecovery = (message, { change, location }) => {
+    assert.doesNotMatch(message, gateHookRecovery);
+    assert.equal(message.includes(projectCoreEntry), location.project.length > 0);
+    assert.equal(message.includes(localCoreEntry), location.local.length > 0);
+    if (location.project.length) assert.ok(message.includes(SETTINGS_FILE), message);
+    if (location.local.length) assert.ok(message.includes(SETTINGS_LOCAL_FILE), message);
+    if (expectCoreSeedsRoute(change, location)) {
+      assert.ok(message.replace(coreSeedsPreview, '').includes(CORE_SEEDS_ITEM), message);
+      assert.ok(message.includes(UPGRADE_COMMAND), message);
+      assert.ok(message.includes(coreSeedsPreview), message);
+    } else {
+      assert.ok(message.includes(SETTINGS_LOCAL_FILE), message);
+      assert.match(message, ownStep);
+      assert.ok(!message.includes(CORE_SEEDS_ITEM), message);
+      assert.ok(!message.includes(coreSeedsPreview), message);
+    }
+  };
+  const observeFilesystem = (fixture) => {
+    const filesystem = deployedFs(fixture);
+    const createdDirectories = [];
+    const mkdir = (path) => {
+      createdDirectories.push(path);
+      filesystem.mkdir(path);
+    };
+    return { ...filesystem, mkdir, createdDirectories };
+  };
+  const assertUnchanged = (filesystem, before) => {
+    assert.deepEqual(filesystem.writes, []);
+    assert.deepEqual(filesystem.store, before);
+    assert.deepEqual(filesystem.createdDirectories, []);
+  };
+  const seededCases = changes.flatMap((change) => seedLocations.flatMap((location) =>
+    runModes.map((mode) => ({ change, location, mode }))));
+  for (const { change, location, mode } of seededCases) {
+    it(`${change.label} with core entries in ${location.label}: ${mode.label} stops without a write`, () => {
+      const filesystem = observeFilesystem({ files: buildSeededFiles(change, location) });
+      const before = new Map(filesystem.store);
+      assert.throws(
+        () => writeGateHook({ cwd: PROJ, dryRun: mode.dryRun }, filesystem),
+        (error) => {
+          assert.equal(error.code, gateHook.GATE_HOOK_SEEDED);
+          assert.equal(error.message.includes(SETTINGS_FILE), location.project.length > 0);
+          assert.equal(error.message.includes(SETTINGS_LOCAL_FILE), location.local.length > 0);
+          assert.ok(!error.message.includes(FOREIGN_ALLOW), error.message);
+          assertSeedRecovery(error.message, { change, location });
+          return true;
+        },
+      );
+      assertUnchanged(filesystem, before);
+    });
+  }
+
+  const nonCoreSettings = [
+    { label: 'kit-tools rule', permissions: { allow: [deriveKitToolsAllowlist({ projectDir: PROJ })[0]] } },
+    { label: 'one-byte difference', permissions: { allow: [`${projectCoreEntry} `] } },
+    { label: 'core text only in ask', permissions: { ask: [projectCoreEntry] } },
+    { label: 'core text only in deny', permissions: { deny: [projectCoreEntry] } },
+  ];
+  const nonCoreCases = changes.flatMap((change) => nonCoreSettings.flatMap((settings) =>
+    runModes.map((mode) => ({ change, settings, mode }))));
+  for (const { change, settings, mode } of nonCoreCases) {
+    it(`${change.label} with ${settings.label}: ${mode.label} never stops`, () => {
+      const permissions = { permissions: settings.permissions };
+      const filesystem = observeFilesystem({ files: buildSettingsFiles(change, { project: permissions, local: permissions }) });
+      const before = new Map(filesystem.store);
+      const execution = writeGateHook({ cwd: PROJ, dryRun: mode.dryRun }, filesystem);
+      assert.deepEqual(planOf(execution), change.plan);
+      if (mode.dryRun) {
+        assertUnchanged(filesystem, before);
+        return;
+      }
+      const expected = new Map(before);
+      expected.set(HOOK_ABS, BUNDLE_CONTENT);
+      if (change.plan.wirePlanned) expected.set(SETTINGS_ABS, `${JSON.stringify({ ...permissions, ...SETTINGS_FIXTURE }, null, 2)}\n`);
+      assert.deepEqual(filesystem.store, expected);
+    });
+  }
+
+  const currentChange = { hook: BUNDLE_CONTENT, wired: true, plan: { placePlanned: false, replacePlanned: false, wirePlanned: false } };
+  for (const location of seedLocations) it(`current wired hook with entries in ${location.label} never stops or writes`, () => {
+    const filesystem = observeFilesystem({ files: buildSeededFiles(currentChange, location) });
+    const before = new Map(filesystem.store);
+    for (const mode of runModes) {
+      const execution = writeGateHook({ cwd: PROJ, dryRun: mode.dryRun }, filesystem);
+      assert.deepEqual(planOf(execution), currentChange.plan);
+      assert.equal(execution.wrote, false);
+      assertUnchanged(filesystem, before);
+    }
+  });
+
+  for (const change of changes) it(`inspectGateHook plans ${change.label} despite standing entries and writes nothing`, () => {
+    const inspectGateHook = need(gateHook, 'inspectGateHook');
+    const filesystem = observeFilesystem({ files: buildSeededFiles(change, bothLocations) });
+    const unseeded = deployedFs({ files: buildSettingsFiles(change, { project: {}, local: {} }) });
+    const before = new Map(filesystem.store);
+    const inspection = inspectGateHook({ cwd: PROJ }, filesystem);
+    const preview = writeGateHook({ cwd: PROJ, dryRun: true }, unseeded);
+    for (const key of ['target', 'wiredInProject', 'wiredInLocal', 'bundleContent', 'projectDir', 'stampOk']) {
+      assert.deepEqual(inspection[key], preview[key], key);
+    }
+    assert.deepEqual(inspection.projectSettings.data, JSON.parse(before.get(SETTINGS_ABS)));
+    assert.deepEqual(inspection.localSettings.data, JSON.parse(before.get(LOCAL_ABS)));
+    assertUnchanged(filesystem, before);
+  });
+  const inspectionStops = [
+    { label: 'linked hook', symlinks: [HOOK_ABS] },
+    { label: 'non-regular hook', dirs: [HOOK_ABS] },
+    { label: 'linked .claude', symlinks: [claudeDirectory] },
+    { label: 'linked hooks directory', symlinks: [hooksDirectory] },
+    { label: 'non-regular settings', dirs: [SETTINGS_ABS] },
+    { label: 'unsafe mode', files: { [SETTINGS_ABS]: wiredSettings({ permissions: { defaultMode: UNSAFE_BYPASS_MODE } }) } },
+    { label: 'malformed hooks', files: { [SETTINGS_ABS]: JSON.stringify({ hooks: { [gateHook.PRE_TOOL_USE_EVENT]: {} } }) } },
+  ];
+  for (const fixture of inspectionStops) it(`inspectGateHook retains the writer's ${fixture.label} refusal`, () => {
+    const inspectGateHook = need(gateHook, 'inspectGateHook');
+    const filesystem = observeFilesystem(fixture);
+    const before = new Map(filesystem.store);
+    assert.throws(() => writeGateHook({ cwd: PROJ, dryRun: true }, filesystem), (writerError) => {
+      assert.throws(() => inspectGateHook({ cwd: PROJ }, filesystem), { code: writerError.code, message: writerError.message });
+      return true;
+    });
+    assertUnchanged(filesystem, before);
+  });
+  it('inspectGateHook reports a stale stamp without writing, like the plain preview', () => {
+    const inspectGateHook = need(gateHook, 'inspectGateHook');
+    const filesystem = observeFilesystem({ files: { [STAMP_ABS]: '1.0.0\n' } });
+    const before = new Map(filesystem.store);
+    assert.equal(inspectGateHook({ cwd: PROJ }, filesystem).stampOk, false);
+    assertUnchanged(filesystem, before);
+  });
+
+  const laneLocations = [{ label: 'none', project: [], local: [] }, ...seedLocations];
+  const laneDirectories = [PROJ, dirname(docsAiDirectory), docsAiDirectory, claudeDirectory, hooksDirectory];
+  const laneCases = changes.flatMap((change) => runModes.map((mode) => ({ change, mode })));
+  for (const { change, mode } of laneCases) it(`read-lane ${mode.label} recovery for ${change.label} names the route that can repair it`, () => {
+    for (const location of laneLocations) {
+      const filesystem = observeFilesystem({ files: buildSeededFiles(change, location), dirs: laneDirectories });
+      const before = new Map(filesystem.store);
+      const captured = capture();
+      const exit = main(['--read-lane', ...mode.arguments, '--cwd', PROJ], { ...filesystem, ...captured });
+      const message = captured.out();
+      assert.equal(exit, mode.dryRun ? 0 : 1, message);
+      if (mode.dryRun) {
+        assert.match(message, change.wired ? /hook currency: STALE/u : /hook wiring: NOT wired/u);
+      } else {
+        const refusal = { place: /is not placed/u, replace: /NOT the current bundle/u, wire: /NOT wired/u };
+        assert.match(message, refusal[change.label]);
+      }
+      if (location.project.length || location.local.length) {
+        assertSeedRecovery(message, { change, location });
+      } else {
+        assert.ok(message.includes(applyGateHookCommand(PROJ)), message);
+        assert.ok(!message.includes(CORE_SEEDS_ITEM), message);
+      }
+      assertUnchanged(filesystem, before);
+    }
+  });
+
   it('each dry run plans by the file and the wiring, prints the differing line and writes nothing', () => {
     const states = [
       { name: 'differing wired', files: { [HOOK_ABS]: DIVERGED, [SETTINGS_ABS]: wiredSettings() }, plan: [false, true, false] },
@@ -156,7 +352,7 @@ describe('spec:init-project/S27 the plain gate-hook writer by proof', () => {
     const source = readFileSync(new URL('./gate-hook.mjs', import.meta.url), 'utf8');
     const fromIndex = /^import \{[^}]*\bfileLine\b[^}]*\} from '\.\/distribution-files\/index\.mjs';$/mu;
     assert.ok(fromIndex.test(source), 'gate-hook.mjs imports fileLine from ./distribution-files/index.mjs');
-    assert.equal(/reseed/iu.test(source), false, 'gate-hook.mjs names no reseed');
+    assert.equal(/(?<!co)reseed/iu.test(source), false, 'gate-hook.mjs names no reseed');
     assert.equal('applyReseedCommand' in gateHook, false);
     assert.equal(fileLine({ rel: HOOK_FILE_REL, state: 'hook' }, undefined, true), hookLine(true));
     assert.equal(fileLine({ rel: HOOK_FILE_REL, state: 'hook' }, 'written', false), hookLine(false));
@@ -272,7 +468,7 @@ describe('spec:init-project/S27 the plain gate-hook writer by proof', () => {
     }
   });
 
-  it('every recovery names gate-hook --apply with the absolute root, a relative --cwd resolved, and help names no reseed', () => {
+  it('unseeded recoveries use the absolute root; help and header name both routes conditionally and help names no reseed', () => {
     const root = mkdtempSync(join(tmpdir(), 'gate-hook-recovery-'));
     try {
       mkdirSync(join(root, 'docs', 'ai'), { recursive: true });
@@ -298,9 +494,21 @@ describe('spec:init-project/S27 the plain gate-hook writer by proof', () => {
         assert.doesNotMatch(text, RETIRED);
       }
       const help = capture();
-      assert.equal(main(['--help'], help), 0);
+      const refuseRead = () => assert.fail('help must not read project settings');
+      assert.equal(main(['--help'], { ...help, readFile: refuseRead, lstat: refuseRead, exists: refuseRead }), 0);
       assert.ok(help.out().includes('gate-hook --apply --cwd <dir>'), help.out());
       assert.doesNotMatch(help.out(), RETIRED);
+      const source = readFileSync(new URL('./gate-hook.mjs', import.meta.url), 'utf8');
+      const header = source.slice(0, source.indexOf('\nimport '));
+      for (const message of [help.out(), header]) {
+        assert.ok(message.includes(CORE_SEEDS_ITEM), message);
+        assert.match(message, gateHookRecovery);
+        const lines = message.split('\n');
+        const namesRecovery = (line) => line.includes(CORE_SEEDS_ITEM) || gateHookRecovery.test(line);
+        const firstRecovery = lines.findIndex(namesRecovery);
+        const lastRecovery = lines.findLastIndex(namesRecovery);
+        assert.match(lines.slice(Math.max(0, firstRecovery - 1), lastRecovery + 2).join('\n'), conditionalRoute);
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -437,7 +645,7 @@ describe('gate-hook writer — preview-then-mutate and the exact fixture', () =>
 describe('gate-hook writer — merge-don\'t-clobber', () => {
   const foreign = {
     otherTopLevel: 'kept',
-    permissions: { allow: ['Bash(ls:*)'], defaultMode: 'acceptEdits' },
+    permissions: { allow: [FOREIGN_ALLOW], defaultMode: 'acceptEdits' },
     hooks: {
       PostToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'other-post' }] }],
       PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'foreign-pre' }] }],
@@ -537,6 +745,21 @@ describe('gate-hook writer — precondition STOPs (zero writes, dry-run predicts
     assertStop(deployedFs({ files: { [SETTINGS_ABS]: bypass } }), GATE_HOOK_UNSAFE_MODE, { dryRun: true });
     assertStop(deployedFs({ files: { [LOCAL_ABS]: bypass } }), GATE_HOOK_UNSAFE_MODE, { dryRun: true });
     assertStop(deployedFs({ files: { [LOCAL_ABS]: weird } }), GATE_HOOK_UNSAFE_MODE, { dryRun: true });
+  });
+
+  const modeCases = [
+    { label: 'bypass in the project file alone', project: UNSAFE_BYPASS_MODE, local: DEFAULT_MODE, named: [`${SETTINGS_FILE}: "${UNSAFE_BYPASS_MODE}"`] },
+    { label: 'bypass in the project file beside auto in the local one', project: UNSAFE_BYPASS_MODE, local: AUTO_MODE, named: [`${SETTINGS_FILE}: "${UNSAFE_BYPASS_MODE}"`, `${SETTINGS_LOCAL_FILE}: "${AUTO_MODE}"`] },
+    { label: 'auto in the local file alone', project: DEFAULT_MODE, local: AUTO_MODE, named: [`${SETTINGS_LOCAL_FILE}: "${AUTO_MODE}"`] },
+  ];
+  for (const { label, project, local, named } of modeCases) it(`a mode refusal names each unsafe settings file with its own mode: ${label}`, () => {
+    const composeMode = (defaultMode) => JSON.stringify({ permissions: { defaultMode } });
+    const filesystem = deployedFs({ files: { [SETTINGS_ABS]: composeMode(project), [LOCAL_ABS]: composeMode(local) } });
+    assert.throws(() => writeGateHook({ cwd: PROJ, dryRun: true }, filesystem), (error) => {
+      assert.equal(error.code, GATE_HOOK_UNSAFE_MODE);
+      assert.ok(error.message.endsWith(` (${named.join('; ')})`), error.message);
+      return true;
+    });
   });
 });
 
