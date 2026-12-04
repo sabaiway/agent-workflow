@@ -4,6 +4,28 @@ All notable changes to the memory substrate. Versions are this **package's** npm
 they are distinct from the **deployment-lineage** stamp written into a project's
 `docs/ai/.memory-version` (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 12.0.0 — `names-case` judges JS and TS alike, and a lint exception can name its file kind (AD-251)
+
+**The lint scripts give one naming answer on JS and TS files.** Before, `lint-plugin/names-case.mjs` judged JS files
+and `@typescript-eslint/naming-convention` judged the variable, function, parameter and type names on TS files. Now `names-case` runs on both and
+naming-convention judges only type-like names. MAJOR: the check reports names it passed before, and the settings
+file's current schema is 2.
+
+- **`lint-plugin/names-case.mjs`:** a module-level `const` whose whole value is a constant (literals, UPPER_CASE
+  names, spreads, a closed operator list, the built-in `Object.freeze`, `as const` and `satisfies`) takes UPPER_CASE
+  only, and UPPER_CASE is only for one; a PascalCase function name only where its body holds JSX, at most one such
+  component per file; a class PascalCase; no ambient exemption, a module-level `const` with no value in a TS file
+  taking any of the three forms. It reads parameter properties, overload signatures and bodyless methods' parameters.
+- **`kit-lint/rules-table.mjs`:** `names-case` in layer `all`, the `js` layer with no rule, naming-convention narrowed
+  to `default`, interface, type alias, enum and type parameter, and the new TS id
+  `@typescript-eslint/no-import-type-side-effects`; the levels and layer names exported once. **`opposite-pairs.mjs`**
+  gains the two spellings of `consistent-type-specifier-style` with `prefer-inline` against the new id.
+- **`kit-lint/settings.mjs`:** schema 2 is current and schema 1 still read; an exception takes an optional `fileKind`,
+  `js` or `ts`, at schema 2 only, part of its identity; **`kit-config.mjs`** narrows such an exception's files to that
+  layer's extensions.
+- **`kit-lint/json-document.mjs`** (new) holds the strict JSON checks `pins.mjs` held, and the refusal texts the pins
+  and settings readers share; `pins.mjs` exports the pinned package names once.
+
 ## 11.3.0 — the kit's lint config and plugin ship as two script families, placed with the other scripts (AD-246)
 
 **The memory scripts now carry the lint config and plugin that check the kit's JS and TS code rules.** Before, the

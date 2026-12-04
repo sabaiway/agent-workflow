@@ -20,9 +20,9 @@ const TREE = {
   'git-hooks': ['install-git-hooks.mjs', 'install-git-hooks.test.mjs', 'install-git-hooks-repo-exec.test.mjs'],
   gates: ['migrate-gates.mjs', 'kit-command-gates.mjs', 'migrate-gates.test.mjs', 'migrate-gates-branches.test.mjs', 'kit-command-gates.test.mjs'],
   shared: ['locations.mjs', 'markdown-blocks.mjs', 'project-root.mjs', 'verdict-block.mjs', 'index.mjs', 'locations.test.mjs', 'markdown-blocks.test.mjs', 'project-root.test.mjs', 'verdict-block.test.mjs'],
-  'test-support': ['_expect-shim.mjs', 'index.mjs'],
+  'test-support': ['_expect-shim.mjs', 'deep-frozen.mjs', 'fixture-files.mjs', 'index.mjs'],
   'test-reporter': ['reporter.mjs', 'reporter.test.mjs'],
-  'kit-lint': ['config.mjs', 'kit-config.mjs', 'rules-table.mjs', 'opposite-pairs.mjs', 'pins.json', 'pins.mjs', 'settings.mjs', 'ignores.mjs', 'index.mjs',
+  'kit-lint': ['config.mjs', 'kit-config.mjs', 'rules-table.mjs', 'opposite-pairs.mjs', 'pins.json', 'pins.mjs', 'json-document.mjs', 'settings.mjs', 'ignores.mjs', 'index.mjs',
     'rules-table.test.mjs', 'pins.test.mjs', 'settings.test.mjs', 'ignores.test.mjs', 'kit-run.test.mjs'],
   'lint-plugin': ['index.mjs', 'no-let.mjs', 'no-class.mjs', 'arrow-functions.mjs', 'env-in-entry-files.mjs', 'no-default-export.mjs', 'names-case.mjs', 'import-through-index.mjs',
     'no-let.test.mjs', 'no-class.test.mjs', 'arrow-functions.test.mjs', 'env-in-entry-files.test.mjs', 'no-default-export.test.mjs', 'names-case.test.mjs', 'import-through-index.test.mjs'],
@@ -30,7 +30,7 @@ const TREE = {
 const MODULES = Object.keys(TREE).filter(Boolean);
 const FILES = Object.entries(TREE).flatMap(([module, names]) => names.map((name) => (module ? `${module}/${name}` : name))).sort();
 const INDEXED = ['archives', 'docs-size', 'shared', 'spec-schema', 'test-support', 'kit-lint', 'lint-plugin'];
-const SUPPORT = ['archives/index.mjs', 'test-support/_expect-shim.mjs', 'test-support/index.mjs'];
+const SUPPORT = ['archives/index.mjs', 'test-support/_expect-shim.mjs', 'test-support/deep-frozen.mjs', 'test-support/fixture-files.mjs', 'test-support/index.mjs'];
 const SKILL_HOME = ['docs-size/index.mjs', 'family.mjs', 'gates/kit-command-gates.mjs', 'gates/migrate-gates.mjs', 'kit-lint/index.mjs', 'kit-lint/opposite-pairs.mjs'];
 const LINT_ENTRY = 'kit-lint/config.mjs';
 const LINT_MODULES = ['kit-lint', 'lint-plugin'];
@@ -58,9 +58,9 @@ const bijectionProblems = (files, paths) => [
 ];
 
 describe('spec:script-family/S1 the canon tree and the manifest are one bijection', () => {
-  it('the tree holds exactly the 77 files: five top-level and those of the ten modules, each file but family.json one manifest entry', async () => {
+  it('the tree holds exactly the 80 files: five top-level and those of the ten modules, each file but family.json one manifest entry', async () => {
     assert.deepEqual(walk(HERE), [...FILES, ...MODULES.map((module) => `${module}/`)].sort());
-    assert.equal(FILES.length, 77);
+    assert.equal(FILES.length, 80);
     const files = walk(HERE).filter((node) => !node.endsWith('/'));
     const paths = (await readFamily(HERE)).map((entry) => entry.path);
     assert.deepEqual(bijectionProblems(files, paths), []);

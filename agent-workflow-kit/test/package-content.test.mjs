@@ -960,7 +960,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 493 = 465 + the 29 files of tools/procedures/ and tools/procedures-canon/ - the former advisor file - story S1 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE.
     // 514 = 493 + the 22 files of tools/grounding/ - the former facts assembler file - story S2 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE.
     // 519 = 514 + the five files of tools/core-seeds/ - story S1 of PROMPTING-COMMAND-REACHES-THE-USER.
-    const EXPECTED_PACKED_COUNT = 519;
+    // 520 = 519 + references/scripts/kit-lint/json-document.mjs - story S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK.
+    const EXPECTED_PACKED_COUNT = 520;
     const coreSeedsFiles = ['apply.mjs', 'cli.mjs', 'index.mjs', 'plan.mjs', 'run.mjs'];
     const coreSeedsPrefix = 'tools/core-seeds/';
     assert.deepEqual(packed.filter((path) => path.startsWith(coreSeedsPrefix)).sort(), coreSeedsFiles.map((name) => `${coreSeedsPrefix}${name}`));

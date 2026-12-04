@@ -7,6 +7,22 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-04 — AD-251: one names check judges JS and TS alike, and a lint exception can name its file kind (kit 27.0.0 MAJOR, memory 12.0.0 MAJOR; the engine and the bridges unchanged)
+
+S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK. **`lint-plugin/names-case.mjs`** takes lint-plugin revision 2: V1's
+constant (UPPER_CASE only, and only for a constant), a PascalCase function only where its body holds JSX, at most one
+per file, classes PascalCase, no ambient exemption. **`kit-lint/rules-table.mjs`** moves names-case to layer `all`,
+narrows naming-convention to type-like selectors, adds `@typescript-eslint/no-import-type-side-effects` and exports
+`RULE_LEVELS`, `LAYER_NAMES` and the five rule ids other modules name, each its own constant, and `settings.mjs` the three list-option keys the config builder takes; **`opposite-pairs.mjs`** gains two pairs. **`settings.mjs`** reads schema 1 and 2, an
+exception's optional `fileKind` at 2, which **`kit-config.mjs`** narrows to the layer's extensions; the strict JSON
+checks move from **`pins.mjs`** to the new **`kit-lint/json-document.mjs`**; the suites' shared fixture writer and
+deep-freeze check join `test-support/` (script family 80 files). The kit's
+`code-rules-js-ts.md` template states the naming rule, the cycle edge, the new TS rule, an id's reach and the least
+exception; `rules-priors.mjs` appends its 24.6.0 body; `upgrade.md` re-reads the naming exceptions at schema 2 and
+runs the old-code-rules move after the lint step; `recommendations.md` carries the re-reading. The rules-table and
+kit-run suites take `makeFixtureGit` of the new `scripts/testing/fixture-git.mjs`. Specs `memory/lint-plugin` 2,
+`memory/kit-lint` 3, `kit/project-rules` 22, `kit/kit-lint-adopt` 3, `memory/script-family` 18.
+
 ## 2026-12-03 — AD-250: the kit's gate hook asks on no command (kit 26.0.0 MAJOR; memory, engine and the bridges unchanged)
 
 S3 of PROMPTING-COMMAND-REACHES-THE-USER. **`agent-workflow-kit/references/hooks/gate-approve.mjs`** loses the residual

@@ -4,6 +4,41 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 27.0.0 — one naming answer for JS and TS, a constant takes UPPER_CASE only, and the rules say what the checks see (AD-251)
+
+**One names check, one answer.** Before, the JS and TS rules theme stated one naming rule, but JS files were judged by
+the kit's `names-case` and TS files by `@typescript-eslint/naming-convention`, with different answers. Now `names-case`
+judges every JS and TS file and naming-convention only the names of types, interfaces, enums and type parameters. A
+constant always takes UPPER_CASE and UPPER_CASE is only for a constant; a PascalCase function is only a component, at
+most one per file. MAJOR: the kit's lint gate reports names it passed before.
+
+- **What a constant is** is written out in the theme: a module-level `const` bound to one name whose whole value is
+  written in place from literals, other UPPER_CASE names, spreads and arithmetic, bitwise, comparison, logical or
+  conditional operators, `Object.freeze` around such a value and, in TS files, `as const` and `satisfies`. So
+  `const MAX_BYTES = 1024 * 1024` is a constant and `const VALUE = new Set(['a'])` is not.
+- **Newly reported:** a constant not in UPPER_CASE (`const Value = 1`, `const value = 1`), a PascalCase function with no
+  JSX in its body, a second component in one file, a camelCase class, and on TS files a `$` or non-ASCII name and a
+  one-word all-caps class. Declaration files are judged like any other; a module-level `const` with no value may be
+  UPPER_CASE. On your next refresh each such name is recorded as an old violation, so no commit turns red on old code.
+- **The cycle rule says what is an edge:** an `import type` statement and an `import()` in a type position are none, and
+  the theme names the cycles the check does not see, which review judges. A new TS rule refuses an import whose every
+  name is marked `type` (`@typescript-eslint/no-import-type-side-effects`); where your own ESLint config asks for inline
+  type imports (`consistent-type-specifier-style` with `prefer-inline`), the gate's preview names the conflict for you
+  to decide.
+- **The head says what a check proves:** a green check is no proof that a rule is kept; review judges every rule whole.
+  A local rule that replaces a kit rule takes the least exception that lets it pass, in `docs/ai/kit-lint.json`.
+- **A lint exception can name its file kind:** an exception takes an optional `"fileKind": "js"` or `"ts"`, in a
+  settings file at `"schema": 2`; a schema 1 file is still read. When the refresh names both naming checks changed,
+  prints no install line and your settings file still says schema 1, the upgrade rewrites your naming exceptions so each keeps its reach: a names-case exception takes `"fileKind": "js"`,
+  and beside a naming-convention exception that answered a variable, function, parameter or class name it writes a
+  names-case `off` at `"fileKind": "ts"`, its `files` copied as they stand. Each entry is shown in the what-changed list.
+- **The old-code-rules move runs after the lint refresh** and, where the lint gate is declared, waits for a refresh that
+  answered `current` or `refreshed`, so its prune runs over a current suppressions file. An exception it writes may now be
+  `error` with the check's options, or a change of the file's `options`, where that says what the local rule allows.
+- **Your code-rules file refreshes with no question** where it is the unchanged 24.6.0 to 26.0.0 body (the prior catalog
+  gains it). A shared lint file changed, so every check's record moves once: the refresh records every check's
+  violations in the uncommitted files its preview names.
+
 ## 26.0.0 — the kit's guard asks on no command (AD-250)
 
 **No ask from the kit's guard.** Before, the gate hook still asked on a command that named the path of

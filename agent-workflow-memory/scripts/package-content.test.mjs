@@ -224,7 +224,8 @@ describe('memory package content — tarball guard (no own-test leak; deploy pay
     // 60 = 58 + references/scripts/archives/whole-write.mjs (the whole-file write, deployed) and references/scripts/archives/rotation-conservation.mjs (the changelog carry and the issues skip, deployed) — story S1 of ROTATION-RUN-LOSES-ENTRIES-ON-A-REFUSED-WRITE.
     // 61 = 60 + references/scripts/shared/locations.mjs (the definition of the project locations, deployed) — story S1 of EVERY-LOCATION-IS-NAMED-ONCE.
     // 78 = 61 + references/scripts/kit-lint/{config,kit-config,rules-table,opposite-pairs,pins,settings,ignores,index}.mjs, references/scripts/kit-lint/pins.json and references/scripts/lint-plugin/{index,no-let,no-class,arrow-functions,env-in-entry-files,no-default-export,names-case,import-through-index}.mjs — story S3 of CODE-RULES-ARE-THIN-AND-THEIR-MERGE-UNCHECKED.
-    assert.equal(packed.length, 78, `tarball file count drifted (${packed.length} ≠ 78)`);
+    // 79 = 78 + references/scripts/kit-lint/json-document.mjs (deployed) — story S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK.
+    assert.equal(packed.length, 79, `tarball file count drifted (${packed.length} ≠ 79)`);
     assert.ok(packed.includes('references/scripts/shared/locations.mjs'));
     assert.ok(!packed.includes('references/scripts/shared/locations.test.mjs'));
   });

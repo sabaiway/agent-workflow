@@ -120,11 +120,19 @@ const WRITTEN_OVER = 'written over by the next upgrade with no question and no c
 
 describe("spec:project-rules/S53 old code rules are merged on the upgrade's one yes, with no question per rule", () => {
   const RULES_FILE = 'docs/ai/agent_rules.md';
-  it('the paragraph after the project-rules paragraph merges old code rules on one yes, in order, with no question per rule', () => {
-    const lines = readUpgrade().split('\n').map((line) => line.trim());
-    const index = lines.indexOf(PROJECT_RULES_PARAGRAPH);
-    assert.ok(index >= 0, 'the project-rules paragraph is found');
-    const paragraph = lines.slice(index + 1).find(Boolean) ?? '';
+  it('the paragraph after the kit-lint rationale merges old code rules on one yes, in order, with no question per rule', () => {
+    const paragraphs = readUpgrade().split(/\n\s*\n/).map((paragraph) => paragraph.replace(/\s+/g, ' ').trim());
+    const index = paragraphs.findIndex((paragraph) => paragraph.startsWith('**`kit-lint` —'));
+    assert.ok(index >= 0, 'the kit-lint rationale paragraph is found');
+    const paragraph = paragraphs[index + 1] ?? '';
+    const opening = paragraph.split('. ').slice(0, 3).join('. ');
+    assert.match(opening, /after.*kit-lint.*whatever.*(?:outcome|answer)/i);
+    assert.match(opening, /`not adopted`/);
+    const wait = paragraph.match(/[^.!?]*kit.s lint gate is declared[^.!?]*kit-lint[^.!?]*answered neither[^.!?]*current[^.!?]*refreshed[^.!?]*[.!?]/i)?.[0] ?? '';
+    assert.match(wait, /waits.*lint refresh/i);
+    assert.match(wait, /list/);
+    assert.match(wait, /writes nothing|nothing.*written/i);
+    assert.match(wait, /upgrade.*goes on|upgrade.*continue/i);
     assertPhrases(paragraph, [
       RULES_FILE, 'Clean Code', 'Strict Compliance', 'item 4', 'requirement by requirement',
       'the effective files of every rules theme', 'whoever wrote it', 'no question per rule', 'silent on an exception or condition',
@@ -134,14 +142,14 @@ describe("spec:project-rules/S53 old code rules are merged on the upgrade's one 
       'is not written', 'none speaks to', 'whose files it governs', 'word for word or as its addition, is not written again', 'one list', 'one yes',
       'removals included', 'named as relaxing the kit rule it overrides', 'named beside the local rule it contradicts',
       "the prune where the kit's lint gate is declared", 'existing rules kept', 'change route',
-      `kit lint settings file \`${KIT_LINT_SETTINGS}\``, '"schema": 1', '`exceptions`', '`"setting": "off"`',
+      `kit lint settings file \`${KIT_LINT_SETTINGS}\``, '"schema": 2', '`files`, or `fileKind` where the file says `"schema": 2`', '`exceptions`', 'least exception', '`off`', '`error`', "all of the check's options", 'same change', '`options`', 'no exception', 'reason naming the local rule', 'every exception or options change', 'covered, written, or not written against a local rule in force',
       'written in this run or an earlier one', 'answers `pruned`', '`--only rules`', 'record command',
       'rules check', 'answers `current`', 'one removal condition', 'goes with its heading', 'keeps only `Follow §2 (Self-Review).`',
     ], 'the upgrade move paragraph');
     const positions = ['one list', 'answers `pruned`', '`--only rules`', 'answers `current`', 'goes with its heading']
       .map((phrase) => paragraph.indexOf(phrase));
     assert.ok(positions.every((position, positionIndex) => positionIndex === 0 || position > positions[positionIndex - 1]), 'the list, prune, ensure, check and removal occur in order');
-    assert.doesNotMatch(paragraph.replaceAll('answers `current`', '').replaceAll('answers `pruned`', ''), /\banswer\w*\b/i);
+    assert.doesNotMatch(paragraph.replace(wait, '').replaceAll('answers `current`', '').replaceAll('answers `pruned`', ''), /\banswer\w*\b/i);
     assert.doesNotMatch(paragraph.replaceAll('no question per rule', ''), /\bper rule\b/);
     assert.doesNotMatch(paragraph, /take the effective rule|\bkeep it\b/);
   });

@@ -1,4 +1,3 @@
-// The append-only catalog of the kit-file bodies earlier releases shipped, and its one question.
 // Contract: docs/ai/specs/kit/project-rules/rules-priors.md.
 
 import { digestOf } from './rules-check.mjs';
@@ -13,6 +12,7 @@ export const RULES_PRIORS = Object.freeze([
   Object.freeze({ theme: 'code-rules', release: '24.4.0', sha256: 'adf3d697cb3d79c23edd88a835d6aed2bc9939ca7ccde34b09f7361b02ec6058' }),
   Object.freeze({ theme: 'code-rules-js-ts', release: '24.4.0', sha256: 'b7cdf9ed354e9181eaf4be3d1acf0ca9faf6d2b0786e7555792c73d3f309f3a3' }),
   Object.freeze({ theme: 'lens', release: '24.0.0', sha256: '051a5b66ec9851f59f4ab47f4667602278e356ea343e17c6e009a78b727faa1e' }),
+  Object.freeze({ theme: 'code-rules-js-ts', release: '24.6.0', sha256: 'c4476695dd4c59c199e841b1cd9daf71d83c2f4c00bed4cb5851d5aa46d5824f' }),
 ]);
 
 export const isKnownPrior = ({ theme, bytes, catalog = RULES_PRIORS }) => {

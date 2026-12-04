@@ -232,10 +232,10 @@ describe("spec:kit-lint-adopt/S7 every run's argument list per mode through exec
     linkModules(root);
     const fixtures = {
       'src/one.js': 'var a = 1; let b = 2; b = 3;\n// eslint-disable-next-line no-var\nvar c = a + b;\nexport default c;',
-      'src/two.mjs': 'export const value = 1;',
+      'src/two.mjs': 'export const VALUE = 1;',
       'src/bad.js': 'const = ;',
       'src/in/three.ts': 'Promise.resolve(1);',
-      'src/four.ts': 'export const value = 1;',
+      'src/four.ts': 'export const VALUE = 1;',
       [TSCONFIG]: { compilerOptions: { strict: true, target: 'ES2022', module: 'NodeNext' }, include: ['src/in/**/*'] },
     };
     for (const [path, body] of Object.entries(fixtures)) write(root, { path, body });

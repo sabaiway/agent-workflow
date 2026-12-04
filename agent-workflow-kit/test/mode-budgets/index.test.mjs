@@ -1,4 +1,4 @@
-// 57344 → 59392 (58 KB): the core-seeds note is the one home of the reductions of the hook that never asks; measured 59090 B (router 12086 + recommendations.md 47004), 1746 B over the 57344 ceiling.
-export const recommendationsModeBudget = 59392;
-// 58368 → 59392 (58 KB): router + the largest mode file, now recommendations.md for the same reason; measured 59090 B, 722 B over the 58368 ceiling.
-export const routerPlusModeBudget = 59392;
+// 59392 → 60416 (59 KB): story S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK, the kit-lint note carries the re-reading of the naming exceptions; measured 60090 B (router 12086 + recommendations.md 48004), 698 B over the 59392 ceiling. History: 57344 → 59392 (58 KB): the core-seeds note is the one home of the reductions of the hook that never asks; measured 59090 B (router 12086 + recommendations.md 47004), 1746 B over the 57344 ceiling.
+export const recommendationsModeBudget = 60416;
+// 59392 → 60416 (59 KB): router + the largest mode file, recommendations.md for the same reason (upgrade.md, which gains the same sentence and the moved Old code rules paragraph, measures 59821 B); measured 60090 B, 698 B over the 59392 ceiling. History: 58368 → 59392 (58 KB): router + the largest mode file, now recommendations.md for the core-seeds note; measured 59090 B, 722 B over the 58368 ceiling.
+export const routerPlusModeBudget = 60416;

@@ -229,10 +229,10 @@ describe("spec:kit-lint-adopt/S6 fingerprintIds: a change of an id's entry, its 
     assert.deepEqual(differences(fingerprintIds(input), fingerprintIds({ ...input, deps: { ruleLayers } })), [ID]);
   });
 
-  it('moves the id whose single-id layer extensions changed', async () => {
+  it('moves the ids whose layer extensions changed', async () => {
     const { fingerprintIds } = await import('./state.mjs');
     const input = inputFor();
-    const layer = lint.RULE_LAYERS.find(({ name }) => name === 'js');
+    const layer = lint.RULE_LAYERS.find(({ name }) => name === 'ts');
     const ruleLayers = lint.RULE_LAYERS.map((entry) => entry === layer
       ? { ...entry, extensions: entry.extensions.slice(1) } : entry);
     assert.deepEqual(differences(fingerprintIds(input), fingerprintIds({ ...input, deps: { ruleLayers } })), Object.keys(layer.rules));

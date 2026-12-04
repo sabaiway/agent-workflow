@@ -449,7 +449,7 @@ describe('recommendations contract — the full-flow-profile capability (spec:ga
     const declarations = [...UPGRADE_DOC.matchAll(/^<!-- opt-in-capability: ([a-z-]+) -->$/gmu)].map((match) => match[1]);
     assert.deepEqual(declarations, ['family-freshness', 'spec-adoption', 'full-flow-profile']);
     const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '').replace(/^.*`core-seeds`.*\n/mu, '');
-    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [45538, '869472eaf9638ad3649bb3e8bdd7742406d4c1491756c270637bf0da32aa5fa6'], 'the bytes after AD-248 (the Old code rules paragraph merges on the upgrade\'s one yes)');
+    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [47330, '2d6ec9f6057ec0b95010152faf7dc0010c4589b6feb13d4d106e5e60363df144'], 'the bytes after story S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK (the Old code rules paragraph after the kit-lint step, the naming exceptions re-read)');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {
     assert.deepEqual(OPT_IN_CAPABILITIES.filter(({ id }) => id === 'full-flow-profile'), [{ id: 'full-flow-profile', mode: 'upgrade', advisorKey: 'profile-gap' }]);

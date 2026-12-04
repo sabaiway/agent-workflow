@@ -3,6 +3,31 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **SHARED-LINT-FAMILY-EDIT-MOVES-EVERY-ID** — invariant: a release moves the recorded state only of the checks whose
+  rules it changes. Origin: `agent-workflow-kit/tools/kit-lint-adopt/state.mjs:187,205` hashes the shared lint family
+  files into every id's fingerprint, so a change of `settings.mjs` or `kit-config.mjs` (S1 of
+  NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK) marks every id changed and the refresh records every id's violations in
+  the uncommitted files its preview names, though only three ids changed their rules. Narrow fix: none; the kit's
+  27.0.0 changelog and AD-251 say so. Direction: a fingerprint over what an id's rules read, never the whole family.
+  Residual not live: the refresh names those files before its yes, and a violation it records is the user's own,
+  already standing.
+- **ERROR-ALONE-PASSES-THE-SETTINGS-READER** — invariant: an exception's setting replaces a kit check's options with
+  options, or turns it off. Origin: `agent-workflow-memory/references/scripts/kit-lint/settings.mjs:68` admits any array
+  opening with `error`, so `["error"]` passes and replaces the kit's options with the check's defaults, which a reader
+  takes for no change (V11 of the NAME-AND-CYCLE design). Narrow fix: none; the theme and the upgrade text name `off`
+  or `error` followed by all of the check's options. Direction: the reader refuses an `error` with no option for a check
+  whose kit setting carries options. Residual not live: no kit text writes the form.
+- **FIND-README-ROW-MATCHES-BY-INCLUDES** — invariant: a suite's README row finder takes the row the command opens.
+  Origin: `agent-workflow-kit/test/recommendations-language-contract.test.mjs:51` finds a row by `includes`, where the
+  `agents` and `recipes` rows were anchored by `startsWith`, so a row that only mentions a command can be taken (codex,
+  the re-check of S3 of PROMPTING-COMMAND-REACHES-THE-USER). Narrow fix: none; the file was a dependent one in S1 of
+  NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK. Direction: anchor the match on the row's opening cell, with the next edit
+  of that suite. Residual not live: today each command's first matching row is its own.
+- **KIT-LINT-IGNORES-SUITE-KEEPS-A-THIRD-GIT-ENV** — invariant: a fixture git environment has one definition. Origin:
+  `agent-workflow-memory/references/scripts/kit-lint/ignores.test.mjs:21-25` builds its own hermetic git env and
+  checked run beside `makeFixtureGit` of `scripts/testing/fixture-git.mjs`, which S1 of
+  NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK gave the rules-table and kit-run suites; the suite was untouched there.
+  Direction: the suite takes `makeFixtureGit` with its next edit. Residual not live: a test helper, each copy hermetic.
 - **SPEC-STAGE-NAMES-NO-CONSULT-OR-EPIC-AS-ITS-NEXT** — invariant: a stage's next stages hold every stage its own rules lead to. Origin:
   `agent-workflow-kit/tools/stage-render/stages.json:31`, `spec-and-plan.next`: a measurement that meets its stop in a spec session
   leads to a design consult, then to an epic session, and neither is offered, so the slot was `pause`. Narrow fix: `design-consult` and
@@ -79,16 +104,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   (54272 from revision 2)", a history line patched rather than named. Direction: scenarios name the budget by its constant,
   never its number. Residual: not live; no test reads a copied number, so a stale one misleads only a reader of the
   contract.
-- **JS-TS-THEME-HEAD-POINTS-AT-AN-UNSHIPPED-SPEC-FOR-THE-SETTINGS-FILE** — invariant: a location an agent writes into
-  is found from what the kit ships. Origin: `agent-workflow-kit/references/rules/code-rules-js-ts.md:20` tells a local
-  rule replacing a rule with ids to record each id's exception "in the project's kit lint settings file (spec
-  kit-lint, part settings)", a spec that lives in this repository's excluded `docs/ai` and is never shipped; the path
-  and entry shape live only in `references/scripts/shared/locations.mjs:88` and `references/scripts/kit-lint/settings.mjs`.
-  Narrow fix (AD-248, its diff review fold F2): upgrade.md's Old code rules paragraph names
-  `docs/ai/kit-lint.json` and the entry form, its path drift-checked against `KIT_LINT_SETTINGS` by the S53 cell.
-  Direction: the theme head names the file through the same checked path, with its template's digest and catalog moved.
-  Residual: not live on the upgrade route; a local rule written later through the rules mode's change route reads only
-  the theme head.
 - **KIT-LINT-GATE-HAS-NO-CHANGED-LINES-CHECK** — invariant: a change cannot add a violation of a kit check that a fix
   in the same file offsets unseen. Origin: decision L5 of `docs/plans/CODE-RULES-design-decisions.md`; the kit's lint
   gate (`agent-workflow-kit/tools/kit-lint-adopt/gate.mjs`, `KIT_LINT_BODY`) counts violations per file and per check
@@ -149,13 +164,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   same change, with S8 cells for a bracketed path and a dot-folder file. Residual: none live; S3 ships no release and
   no project runs the kit's lint before story S4.
 
-- **KIT-LINT-NAMES-ITS-PACKAGES-AND-LEVELS-TWICE** — invariant: a setting lives once. Origin:
-  `agent-workflow-memory/references/scripts/kit-lint/kit-config.mjs:18-22` and `:195-196` retype the pinned package
-  names that `kit-lint/pins.mjs:8-14` holds, and the levels `'error'` and `'off'` stand in `rules-table.mjs:3`,
-  `kit-config.mjs:18-19` and `settings.mjs:47` (the lens, the diff review of CODE-RULES S3). Direction: `pins.mjs`
-  exports the names once and one module exports the levels; `kit-config.mjs` imports both. Residual: none live; a
-  renamed pin is refused by `readPins` until `pins.mjs` names it, and the kit-run suites fail on the load.
-
 - **ARROW-FUNCTIONS-MISSES-A-DEFAULT-EXPORTED-OVERLOAD-SET** — invariant: an overload set's implementation is never
   reported by `agent-workflow/arrow-functions`. Origin:
   `agent-workflow-memory/references/scripts/lint-plugin/arrow-functions.mjs:17-22` unwraps only
@@ -163,12 +171,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `no-default-export` option exempts, is reported (agy, the diff review of CODE-RULES S3). Direction: unwrap
   `ExportDefaultDeclaration` too, match a nameless declaration only beside nameless default overloads, with an S3
   cell. Residual: none live; S3 ships no release.
-
-- **KIT-LINT-S1-PINS-PART-OF-NAMING-CONVENTION** — invariant: S1 of spec kit-lint pins every option the rules-table
-  part states. Origin: `agent-workflow-memory/references/scripts/kit-lint/rules-table.test.mjs:35-45` checks only the
-  `default` and `typeLike` selectors of `@typescript-eslint/naming-convention` and substitutes the rest back, so an
-  extra format or selector S9 does not probe passes (agy, the diff review of CODE-RULES S3). Direction: deep-equal the
-  whole option array the part states. Residual: none live; S9's behaviour cases judge the selectors they probe.
 
 - **HOOK-LINE-SAYS-THE-HOOK-RUNS-EVERY-PLACED-FILE** — invariant: a placement report states only what the hook does.
   Origin: `agent-workflow-kit/tools/distribution-files/scripts.mjs:104` `hookLine` tells an upgrade that placed only
@@ -2094,6 +2096,27 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   on the scratch directory mid-run, or a hard link or a second spelling the user made.
 
 ## Closed
+
+- **KIT-LINT-S1-PINS-PART-OF-NAMING-CONVENTION** — invariant: S1 of spec kit-lint pins every option the rules-table
+  part states. Origin: `agent-workflow-memory/references/scripts/kit-lint/rules-table.test.mjs:35-45` checked only the
+  `default` and `typeLike` selectors of `@typescript-eslint/naming-convention` and substituted the rest back (agy, the
+  diff review of CODE-RULES S3).
+  Closed in S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK (2026-12-04): S1 deep-equals the whole option array. Proof:
+  the S1 cells of `rules-table.test.mjs`.
+
+- **JS-TS-THEME-HEAD-POINTS-AT-AN-UNSHIPPED-SPEC-FOR-THE-SETTINGS-FILE** — invariant: a location an agent writes into
+  is found from what the kit ships. Origin: `agent-workflow-kit/references/rules/code-rules-js-ts.md:20` named the
+  settings file only as "(spec kit-lint, part settings)", a spec never shipped.
+  Closed in S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK (2026-12-04): the head names `docs/ai/kit-lint.json` and the
+  entry form. Proof: the S49 cell of `agent-workflow-kit/tools/project-rules/themes.test.mjs`, the path equal to
+  `KIT_LINT_SETTINGS`.
+
+- **KIT-LINT-NAMES-ITS-PACKAGES-AND-LEVELS-TWICE** — invariant: a setting lives once. Origin: `kit-config.mjs` retyped
+  the pinned package names `pins.mjs` held and the levels stood in three files (the lens, the diff review of
+  CODE-RULES S3).
+  Closed in S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK (2026-12-04): `pins.mjs` exports `PACKAGE_NAMES`,
+  `rules-table.mjs` exports `RULE_LEVELS` and `LAYER_NAMES`, and `kit-config.mjs` and `settings.mjs` import them.
+  Proof: the kit-run suites load the config through those exports.
 
 - **GATE-APPROVE-HOOK-ASKS-ON-A-QUOTED-METACHARACTER** — invariant: a read-only search or a file write the agent has a
   no-prompt lane for reaches no human prompt. Origin: the hook asks on a seeded read-only command carrying a

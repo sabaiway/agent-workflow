@@ -433,7 +433,7 @@ describe('the extractors are non-vacuous', () => {
   });
 });
 
-describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after gates-migration with its command, its consent clause and its six outcome words, and upgrade.md's step 3 counts eight operations, carries its row and its rationale block saying a stopped answer is relayed and never halts the upgrade, and steps 4 and 8 name it with its words", () => {
+describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after gates-migration with its command, its consent clause and its six outcome words, and upgrade.md's step 3 counts eight operations, carries its row and its rationale block saying a stopped answer is relayed and never halts the upgrade and carrying the re-reading sentence of the naming exceptions (part refresh) with its condition on the preview, no install line and schema 1, its names-case off with fileKind ts beside the naming-convention exception, fileKind js on every existing names-case exception, its files copied unchanged, its schema 2 write and its yes or no question, the paragraph read being the one opening with the kit-lint anchor, and steps 4 and 8 name it with its words", () => {
   const entry = {
     id: 'kit-lint',
     command: `node ${SKILL_VAR}/tools/kit-lint-adopt/cli.mjs --refresh --cwd <project>`,
@@ -452,8 +452,17 @@ describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after
     assert.ok(row.line.includes(entry.command));
     assert.match(row.line, /consent/);
     for (const outcome of entry.outcomes) assert.ok(hasToken(row.line, outcome), outcome);
-    const rationale = blockOf(entry.id).replace(/\s+/g, ' ');
+    const rationale = blockOf(entry.id).split(/\n\s*\n/)[0].replace(/\s+/g, ' ');
     for (const pattern of [/relay.*preview/i, /diagnostics/i, /once.*changed|changed.*once/i, /yes.*apply/i, /uncommitted/i, /declined/i, /stale/i, /stopped/i, /cause/i, /user.s own step/i, /go on|continue|never halt/i]) assert.match(rationale, pattern);
+    const rereadingStart = rationale.search(/(?:Where|When) [^.]*preview[^.]*`agent-workflow\/names-case`/i);
+    assert.ok(rereadingStart >= 0, 'the naming exceptions re-reading condition is present');
+    const rereading = rationale.slice(rereadingStart);
+    for (const pattern of [/preview.*both.*`agent-workflow\/names-case`.*`@typescript-eslint\/naming-convention`.*changed ids/i,
+      /no install line.*or.*adopt.s.*and.*docs\/ai\/kit-lint\.json.*`"schema": 1`/i,
+      /beside.*naming-convention.*names-case.*`off`.*reason.*`files`.*`"fileKind": "ts"`/i,
+      /every existing names-case exception.*`"fileKind": "js"`.*`files`.*unchanged/i,
+      /write.*`"schema": 2`/i, /files.*copied (?:as they stand|unchanged)/i, /no pattern is rewritten/i,
+      /preview.*on that yes.*otherwise.*no question/i, /what-changed list/i]) assert.match(rereading, pattern);
     for (const number of [4, 8]) {
       const step = number === 8 ? UPGRADE.slice(UPGRADE.indexOf('\n8. ')) : between(UPGRADE, '\n4. ', '\n5. ', 'upgrade.md');
       const line = step.split('\n').find((text) => text.includes('`kit-lint`'));
