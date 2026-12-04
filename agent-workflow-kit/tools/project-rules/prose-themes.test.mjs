@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { before, describe, it } from 'node:test';
+import {
+  assertKitFrontmatter, assertNoPlaceholders, readLayoutFrontmatterKeys, COMMUNICATION_THEME_NAME, EMPTY_COUNT, KIT_PATH_PATTERN, MISSING_INDEX,
+  NEXT_LINE_OFFSET, PROJECT_LAYOUT_THEME_NAME, readLinesAfterTitle, readThemeTemplateText, readTitleLine, STORY_SESSIONS_THEME_NAME,
+} from './rules-harness.test.mjs';
+
+const layoutFrontmatterKeys = readLayoutFrontmatterKeys();
+
+const LAYOUT_SCENARIO = 'spec:project-rules/S2 the bundled project-layout template carries frontmatter and its title, then, after the precedence line S27 pins, plain prose sections with no key and no placeholder, stating each layout prescription of the themes part, and the prose of its sections The spec mirrors the module and Old code, their non-blank lines trimmed and joined by single spaces, are each exactly the sentence the themes part states';
+const SESSION_THEME_SCENARIO = 'spec:project-rules/S26 the kit templates references/rules/communication.md and references/rules/story-sessions.md each carry frontmatter with the keys and maxLines form of project-layout.md and a title, then, after the precedence line S27 pins, the body of the kit rules template\'s outgoing Communication or Story sessions section with its heading dropped and no number naming a section of another file, the communication body also carrying the question bullet of S39, and neither names a kit path; how each body ends is spec session-rules S1\'s';
+const QUESTION_SCENARIO = 'spec:project-rules/S39 the communication template\'s body carries the bullet led by A question is answered, not acted on exactly once, directly after the Lead with the result bullet and before the Two blocks for the user bullet, and it carries only asks for information or an opinion changes nothing, A request phrased as a question, work the user already approved run as before, undo it yourself in the same turn when it is your own and safely reversible and otherwise say plainly what was changed';
+const LAYOUT_CASE = 'the project-layout template has frontmatter, its title, keyless plain prose and every layout prescription, with the two exact section sentences';
+const SESSION_THEME_CASE = 'carries the frontmatter form, title and non-empty section body with no heading, section number or kit path';
+const QUESTION_CASE = 'the communication body carries exactly one question bullet directly after Lead with the result, before Two blocks for the user, with all five tokens';
+
+const LAYOUT_TITLE = '# Project layout';
+const SESSION_THEMES = Object.freeze([
+  Object.freeze({ name: COMMUNICATION_THEME_NAME, title: '# Communication' }),
+  Object.freeze({ name: STORY_SESSIONS_THEME_NAME, title: '# Story sessions' }),
+]);
+const SECTION_PREFIX = '## ';
+const MARKDOWN_SHAPE_PATTERN = Object.freeze(/^\s*(```|~~~|\||[-*+]\s|\d+[.)]\s)/);
+const KEY_LINE_PATTERN = Object.freeze(/^\s*(?:[-*+]\s+)?[^\s:=]+[:=]/);
+const HEADING_PATTERN = Object.freeze(/^\s*#/);
+const SECTION_NUMBER_PATTERN = Object.freeze(/§ ?[0-9]|\b[0-9]+\.[0-9]+\.\s/);
+const PROSE_NUMBER_PATTERN = Object.freeze(/\d/);
+const WORD_SEPARATOR = ' ';
+const FIRST_INDEX = 0;
+const MINIMUM_SECTIONS = 2;
+const SINGLE_QUESTION = 1;
+
+const PRESCRIPTIONS = Object.freeze([
+  'A module is a directory', 'code', 'tests', 'mocks', 'fixtures', 'command-line entry',
+  'Tests live inside the module', 'index file', 'exports only what is used', 'Nothing outside reaches past the index',
+  "No README repeats the module's spec", 'Modules nest by meaning', 'slice', 'shared layer', 'never nest by technical layer',
+  "A spec's path mirrors its module's path", 'Old code keeps its place as a recorded exception', 'New and touched code follows',
+]);
+const SECTION_SENTENCES = Object.freeze([
+  Object.freeze({ heading: '## The spec mirrors the module', sentence: "Specs live in docs/ai/specs. A spec's path mirrors its module's path, so the name of one gives the place of the other." }),
+  Object.freeze({ heading: '## Old code', sentence: 'Old code keeps its place as a recorded exception. New and touched code follows these rules and the code rules.' }),
+]);
+const QUESTION_LEAD = '- **A question is answered, not acted on.**';
+const RESULT_LEAD = '- **Lead with the result**';
+const CLOSING_LEAD = '- **Two blocks for the user.**';
+const QUESTION_TOKENS = Object.freeze([
+  'only asks for information or an opinion changes nothing',
+  'A request phrased as a question',
+  'work the user already approved run as before',
+  'undo it yourself in the same turn when it is your own and safely reversible',
+  'otherwise say plainly what was changed',
+]);
+
+const readProseLines = (templateText) => readLinesAfterTitle(templateText).slice(NEXT_LINE_OFFSET);
+const isSectionHeading = (line) => line.startsWith(SECTION_PREFIX);
+const joinProse = (lines) => lines.map((line) => line.trim()).join(WORD_SEPARATOR);
+const readSectionProse = (bodyLines, heading) => {
+  const sectionIndex = bodyLines.indexOf(heading);
+  assert.notEqual(sectionIndex, MISSING_INDEX, heading);
+  const sectionLines = bodyLines.slice(sectionIndex + NEXT_LINE_OFFSET);
+  const nextSectionIndex = sectionLines.findIndex(isSectionHeading);
+  return joinProse(sectionLines.slice(FIRST_INDEX, nextSectionIndex === MISSING_INDEX ? undefined : nextSectionIndex));
+};
+const findQuestionBullets = (bodyLines) => bodyLines.filter((line) => line.startsWith(QUESTION_LEAD));
+
+describe(LAYOUT_SCENARIO, () => {
+  it(LAYOUT_CASE, async () => {
+    const templateText = await readThemeTemplateText(PROJECT_LAYOUT_THEME_NAME);
+    assertKitFrontmatter(templateText, layoutFrontmatterKeys);
+    assert.equal(readTitleLine(templateText), LAYOUT_TITLE);
+    const bodyLines = readProseLines(templateText);
+    assert.ok(bodyLines.filter(isSectionHeading).length >= MINIMUM_SECTIONS);
+    assert.deepEqual(bodyLines.filter((line) => MARKDOWN_SHAPE_PATTERN.test(line)), []);
+    assert.deepEqual(bodyLines.filter((line) => KEY_LINE_PATTERN.test(line)), []);
+    const prose = joinProse(bodyLines);
+    assert.doesNotMatch(prose, PROSE_NUMBER_PATTERN);
+    assertNoPlaceholders(templateText);
+    assert.deepEqual(PRESCRIPTIONS.filter((phrase) => !prose.includes(phrase)), []);
+    for (const { heading, sentence } of SECTION_SENTENCES) assert.equal(readSectionProse(bodyLines, heading), sentence, heading);
+  });
+});
+
+describe(SESSION_THEME_SCENARIO, () => {
+  const templateReads = new Map();
+  before(async () => {
+    for (const { name } of SESSION_THEMES) templateReads.set(name, readThemeTemplateText(name));
+    // Each cell awaits its own read, so a missing registry fails the cells rather than the hook.
+    await Promise.allSettled(templateReads.values());
+  });
+
+  for (const { name, title } of SESSION_THEMES) {
+    it(`${name}: ${SESSION_THEME_CASE}`, async () => {
+      const templateText = await templateReads.get(name);
+      assertKitFrontmatter(templateText, layoutFrontmatterKeys);
+      assert.equal(readTitleLine(templateText), title);
+      const bodyLines = readProseLines(templateText);
+      assert.ok(bodyLines.length > EMPTY_COUNT);
+      assert.deepEqual(bodyLines.filter((line) => HEADING_PATTERN.test(line)), []);
+      assert.deepEqual(bodyLines.filter((line) => SECTION_NUMBER_PATTERN.test(line)), []);
+      assert.doesNotMatch(templateText, KIT_PATH_PATTERN);
+    });
+  }
+
+  describe(QUESTION_SCENARIO, () => {
+    it(QUESTION_CASE, async () => {
+      const templateText = await templateReads.get(COMMUNICATION_THEME_NAME);
+      const bodyLines = readProseLines(templateText);
+      const questionBullets = findQuestionBullets(bodyLines);
+      assert.equal(questionBullets.length, SINGLE_QUESTION);
+      const [questionBullet] = questionBullets;
+      const questionIndex = bodyLines.indexOf(questionBullet);
+      const resultBulletIndex = bodyLines.findIndex((line) => line.startsWith(RESULT_LEAD));
+      const closingBulletIndex = bodyLines.findIndex((line) => line.startsWith(CLOSING_LEAD));
+      assert.notEqual(resultBulletIndex, MISSING_INDEX, RESULT_LEAD);
+      assert.equal(questionIndex, resultBulletIndex + NEXT_LINE_OFFSET);
+      assert.ok(questionIndex < closingBulletIndex);
+      for (const token of QUESTION_TOKENS) assert.ok(questionBullet.includes(token), token);
+    });
+  });
+});

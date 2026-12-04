@@ -21,7 +21,7 @@ import { hermeticGitEnv } from './git-env.mjs';
 import { shellQuoteArg } from './repo-lex.mjs';
 import { homeRelative, mergeAllowWrite } from './bridge-state-dirs.mjs';
 import { SOURCE_SIZE_DEFAULTS } from './source-size-config.mjs';
-import { THEMES, themePaths } from './project-rules/index.mjs';
+import { ruleThemes, deriveThemePaths } from './project-rules/index.mjs';
 import { planGitHooks } from './git-hooks.mjs';
 import { INSTALLER_ENTRY as installerEntry, deployedWriteOrder, installerClosure, readGitHookBundle } from './git-hooks-harness.test.mjs';
 import { KIT_COMMANDS } from '../references/scripts/run.mjs';
@@ -1441,7 +1441,7 @@ describe('spec:init-project/S63 the danger check over hook-checks by proof', () 
     f.env = hermeticGitEnv({ ...f.env, PATH: `${f.env.PATH}:${dirname(findOnPath('git', { getenv: process.env }).path)}` }, f.home);
     delete f.env.NODE_TEST_CONTEXT;
     makeFixtureRepo((args) => assert.equal(spawnSync('git', args, { env: f.env }).status, 0), f.root, ['-q']);
-    const themed = theme ? { ...Object.fromEntries(THEMES.flatMap(({ name }) => [themePaths(name).kit, themePaths(name).effective]).map((path) => [path, RULE])), [themePaths(THEMES[0].name).record]: JSON.stringify({ schema: 1, themes: Object.fromEntries(THEMES.map(({ name }) => [name, { kit: sha(RULE), local: 'absent', effective: sha(RULE) }])) }) } : {};
+    const themed = theme ? { ...Object.fromEntries(ruleThemes.flatMap(({ name }) => [deriveThemePaths(name).kit, deriveThemePaths(name).effective]).map((path) => [path, RULE])), [deriveThemePaths(ruleThemes[0].name).record]: JSON.stringify({ schema: 1, themes: Object.fromEntries(ruleThemes.map(({ name }) => [name, { kit: sha(RULE), local: 'absent', effective: sha(RULE) }])) }) } : {};
     if (installer === bundled) deployGitHookFiles(f.root, installerClosure());
     else put(join(f.root, installerPath), installer);
     for (const [path, bytes] of Object.entries({ 'docs/ai/source-size.json': config, ...themed })) if (bytes !== undefined) put(join(f.root, path), bytes);

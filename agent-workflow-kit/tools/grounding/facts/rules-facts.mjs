@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fail } from '../../../references/scripts/shared/index.mjs';
-import { CODE_THEMES, themePaths } from '../../project-rules/index.mjs';
+import { CODE_THEMES, deriveThemePaths } from '../../project-rules/index.mjs';
 import { readRegularFileNoFollow } from '../../fs-read-nofollow.mjs';
 import { RULES_FLAG } from '../arguments.mjs';
 import { ABSENT_CODE, ABSENT_READING, FOREIGN_READING, OK_READING, describeCloseFailure, describeFailureCode, describeUnreadable, describeUnreadableReading, STOP } from '../failures.mjs';
@@ -37,7 +37,7 @@ const describeRule = ({ theme, path }, reading) => {
 export const readRulesFacts = (root, readNoFollow = readRegularFileNoFollow) => {
   const canonicalRoot = resolveRulesRoot(root);
   return CODE_THEMES.map((theme) => {
-    const path = themePaths(theme).effective;
+    const path = deriveThemePaths(theme).effective;
     const fullPath = join(root, path);
     assertRulesParent({ root, canonicalRoot, path, fullPath });
     return describeRule({ theme, path }, readNoFollow(fullPath));

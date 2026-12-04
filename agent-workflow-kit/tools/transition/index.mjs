@@ -11,12 +11,12 @@ import { writeContainedFileAtomic } from '../atomic-write.mjs';
 import { isDirectRun } from '../direct-run.mjs';
 import { probeRegularFileNoFollow, readRegularFileNoFollow } from '../fs-read-nofollow.mjs';
 import { findKitBlock, SKIP_PREFIX } from '../inject-methodology.mjs';
-import { themePaths } from '../project-rules/index.mjs';
+import { deriveThemePaths } from '../project-rules/index.mjs';
 import { escapeRegExp } from '../repo-lex.mjs';
 
 const LF = '\n';
 const BOM = '﻿';
-const LENS_REL = themePaths('lens').kit;
+const LENS_REL = deriveThemePaths('lens').kit;
 const USAGE = 'usage: transition/index.mjs --cwd <project>';
 const UPGRADE_AGAIN = 'run the upgrade again: its step 3 writes the kit block or names its malformed lines';
 const ENGINE_REFRESH = 'run npx @sabaiway/agent-workflow-engine@latest init, then run the upgrade again';

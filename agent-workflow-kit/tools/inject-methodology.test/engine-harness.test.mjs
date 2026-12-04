@@ -49,12 +49,12 @@ export const noteLine = (name) => `[inject-methodology] note: ${name} was not wr
 
 // expectedBlock({ omit, eol, texts }) → the block with imports and fallback; texts replaces a part's text by its id.
 export const expectedBlock = ({ omit = [], eol = LF, texts = {} } = {}) => {
-  const themePath = (theme) => rules.themePaths(theme.name).effective;
+  const themePath = (theme) => rules.deriveThemePaths(theme.name).effective;
   const shipped = (theme) => theme.home !== 'engine' || !omit.includes(theme.name);
   const table = ['| Rules theme | Read when |', '|---|---|',
-    ...rules.THEMES.filter(shipped).map((theme) => `| [\`${themePath(theme)}\`](./${themePath(theme)}) | ${theme.readWhen} |`)].join(LF);
-  const lacking = rules.THEMES.filter((theme) => !shipped(theme)).map((theme) => skipLine(`the ${theme.name} rules theme`));
-  const imports = [...inject.MEMORY_IMPORTS, ...rules.THEMES.filter(shipped).map(themePath)].map((path) => `@${path}`).join(LF);
+    ...rules.ruleThemes.filter(shipped).map((theme) => `| [\`${themePath(theme)}\`](./${themePath(theme)}) | ${theme.readWhen} |`)].join(LF);
+  const lacking = rules.ruleThemes.filter((theme) => !shipped(theme)).map((theme) => skipLine(`the ${theme.name} rules theme`));
+  const imports = [...inject.MEMORY_IMPORTS, ...rules.ruleThemes.filter(shipped).map(themePath)].map((path) => `@${path}`).join(LF);
   const parts = [inject.BLOCK_START, rules.PRECEDENCE_LINE, inject.READ_LINE,
     ...PARTS.map((part) => (omit.includes(part.id) ? skipLine(part.name) : (texts[part.id] ?? part.text))), table, ...lacking,
     imports, inject.FALLBACK_LINE, inject.BLOCK_END];

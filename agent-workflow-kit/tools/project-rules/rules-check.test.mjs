@@ -11,8 +11,8 @@ import { parseFrontmatter } from '../../references/scripts/docs-size/index.mjs';
 import { tokenizeMarkdown } from '../../references/scripts/shared/index.mjs';
 import { readFileBytesNoFollow } from '../fs-read-nofollow.mjs';
 import {
-  EFFECTIVE, KIT, KIT_TEXT, LOCAL, LOCAL_TEXT, MERGED_FATES, MERGED_TEXT, ONE_THEME, RECORD, UNKNOWN_THEMES, UPGRADE,
-  addUnknownThemes, copyProject, entryOf, legacyOf, load, makeProject, mergedProject, need, recordText, removeProject, sha, snapshot,
+  LAYOUT_EFFECTIVE_FILE, LAYOUT_KIT_FILE, KIT_TEXT, LAYOUT_LOCAL_FILE, LOCAL_TEXT, MERGED_FATES, MERGED_TEXT, ONE_THEME, RECORD_FILE, UNKNOWN_THEMES, UPGRADE_ADVICE,
+  addUnknownThemes, makeKitCopyProject, composeEntry, composeLegacyEntry, makeProject, makeMergedProject, requireExport, composeRecordText, removeProject, digestOf, snapshotTree,
 } from './rules-harness.test.mjs';
 
 const THEME = 'project-layout';
@@ -20,17 +20,17 @@ const NOTE = 'move your edit to local/, a rebuild drops it';
 const TEMPLATE = new URL('../../references/rules/project-layout.md', import.meta.url);
 
 const checkFn = async () => {
-  const checkRules = need(await load('./rules-check.mjs'), 'checkRules');
+  const checkRules = await requireExport('./rules-check.mjs', 'checkRules');
   return (root, deps = {}) => checkRules(root, { themes: ONE_THEME, ...deps });
 };
-const parseFn = async () => need(await load('./rules-check.mjs'), 'parseRecord');
+const parseFn = async () => requireExport('./rules-check.mjs', 'parseRecord');
 
 const put = (root, rel, text) => {
   mkdirSync(dirname(join(root, rel)), { recursive: true });
   writeFileSync(join(root, rel), text);
 };
 const drop = (root, rel) => rmSync(join(root, rel), { recursive: true, force: true });
-const recordOf = (entry) => recordText({ [THEME]: entry });
+const recordOf = (entry) => composeRecordText({ [THEME]: entry });
 
 // withTree(build, fn) → fn(root) over a fresh tree, the tree removed afterwards.
 const withTree = async (build, fn) => {
@@ -51,7 +51,7 @@ const only = (verdicts) => {
 
 const assertDrift = (verdict, roles) => {
   assert.equal(verdict.verdict, 'drift');
-  const paths = { kit: KIT, local: LOCAL, effective: EFFECTIVE };
+  const paths = { kit: LAYOUT_KIT_FILE, local: LAYOUT_LOCAL_FILE, effective: LAYOUT_EFFECTIVE_FILE };
   assert.deepEqual(verdict.moved.map(({ role, file }) => ({ role, file })), roles.map((role) => ({ role, file: paths[role] })));
   for (const moved of verdict.moved) {
     if (moved.role === 'effective') assert.equal(moved.note, NOTE);
@@ -59,7 +59,7 @@ const assertDrift = (verdict, roles) => {
     assert.ok(verdict.line.includes(moved.file), `line names ${moved.file}`);
   }
   assert.ok(verdict.line.startsWith(`${THEME}: drift`));
-  assert.ok(verdict.line.includes(UPGRADE));
+  assert.ok(verdict.line.includes(UPGRADE_ADVICE));
   assert.equal(verdict.line.split(NOTE).length - 1, roles.includes('effective') ? 1 : 0);
 };
 
@@ -67,73 +67,73 @@ const assertRecord = (verdict, state) => {
   assert.equal(verdict.verdict, 'record');
   assert.equal(verdict.state, state);
   assert.ok(verdict.line.startsWith(`${THEME}: record (${state}) — `), verdict.line);
-  assert.ok(verdict.line.endsWith(` — ${UPGRADE}`), verdict.line);
+  assert.ok(verdict.line.endsWith(` — ${UPGRADE_ADVICE}`), verdict.line);
 };
 
 // Every record state a real tree can hold, as a builder of that tree.
 const RECORD_TREES = [
   ['a garbage record', 'unreadable-record', () => {
-    const root = copyProject();
-    put(root, RECORD, 'not json {');
+    const root = makeKitCopyProject();
+    put(root, RECORD_FILE, 'not json {');
     return root;
   }],
   ['the record path a directory', 'unreadable-record', () => {
-    const root = makeProject({ [KIT]: KIT_TEXT, [EFFECTIVE]: KIT_TEXT });
-    mkdirSync(join(root, RECORD), { recursive: true });
+    const root = makeProject({ [LAYOUT_KIT_FILE]: KIT_TEXT, [LAYOUT_EFFECTIVE_FILE]: KIT_TEXT });
+    mkdirSync(join(root, RECORD_FILE), { recursive: true });
     return root;
   }],
   ['the kit a directory', 'unreadable-file', () => {
-    const root = copyProject();
-    drop(root, KIT);
-    mkdirSync(join(root, KIT));
+    const root = makeKitCopyProject();
+    drop(root, LAYOUT_KIT_FILE);
+    mkdirSync(join(root, LAYOUT_KIT_FILE));
     return root;
   }],
   ['the effective a symlink to a regular file', 'unreadable-file', () => {
-    const root = copyProject();
-    renameSync(join(root, EFFECTIVE), join(root, `${EFFECTIVE}.real`));
-    symlinkSync('project-layout.md.real', join(root, EFFECTIVE));
+    const root = makeKitCopyProject();
+    renameSync(join(root, LAYOUT_EFFECTIVE_FILE), join(root, `${LAYOUT_EFFECTIVE_FILE}.real`));
+    symlinkSync('project-layout.md.real', join(root, LAYOUT_EFFECTIVE_FILE));
     return root;
   }],
-  ['no record file while the kit exists', 'no-entry', () => makeProject({ [KIT]: KIT_TEXT })],
+  ['no record file while the kit exists', 'no-entry', () => makeProject({ [LAYOUT_KIT_FILE]: KIT_TEXT })],
   ['a readable record with no entry while only the effective exists', 'no-entry',
-    () => makeProject({ [EFFECTIVE]: KIT_TEXT, [RECORD]: recordText({}) })],
-  ['only a local file', 'no-entry', () => makeProject({ [LOCAL]: LOCAL_TEXT })],
+    () => makeProject({ [LAYOUT_EFFECTIVE_FILE]: KIT_TEXT, [RECORD_FILE]: composeRecordText({}) })],
+  ['only a local file', 'no-entry', () => makeProject({ [LAYOUT_LOCAL_FILE]: LOCAL_TEXT })],
   ['an entry with the kit missing', 'missing-file', () => {
-    const root = copyProject();
-    drop(root, KIT);
+    const root = makeKitCopyProject();
+    drop(root, LAYOUT_KIT_FILE);
     return root;
   }],
   ['an entry with the effective missing', 'missing-file', () => {
-    const root = copyProject();
-    drop(root, EFFECTIVE);
+    const root = makeKitCopyProject();
+    drop(root, LAYOUT_EFFECTIVE_FILE);
     return root;
   }],
   ['docs/ai/rules a symlink to a real directory holding a current copy', 'unreadable-record', () => {
-    const root = copyProject();
+    const root = makeKitCopyProject();
     renameSync(join(root, 'docs/ai/rules'), join(root, 'real-rules'));
     symlinkSync(join(root, 'real-rules'), join(root, 'docs/ai/rules'));
     return root;
   }],
   ['docs/ai/rules/local a symlink to a real directory holding the recorded local', 'unreadable-file', () => {
-    const root = mergedProject();
-    renameSync(join(root, dirname(LOCAL)), join(root, 'real-local'));
-    symlinkSync(join(root, 'real-local'), join(root, dirname(LOCAL)));
+    const root = makeMergedProject();
+    renameSync(join(root, dirname(LAYOUT_LOCAL_FILE)), join(root, 'real-local'));
+    symlinkSync(join(root, 'real-local'), join(root, dirname(LAYOUT_LOCAL_FILE)));
     return root;
   }],
   ['matching digests, no local, kit and effective bytes unequal', 'kit-effective-differ', () => makeProject({
-    [KIT]: KIT_TEXT,
-    [EFFECTIVE]: MERGED_TEXT,
-    [RECORD]: recordOf(entryOf({ kit: KIT_TEXT, effective: MERGED_TEXT })),
+    [LAYOUT_KIT_FILE]: KIT_TEXT,
+    [LAYOUT_EFFECTIVE_FILE]: MERGED_TEXT,
+    [RECORD_FILE]: recordOf(composeEntry({ kit: KIT_TEXT, effective: MERGED_TEXT })),
   })],
 ];
 
 describe('spec:project-rules/S5 an unknown theme entry is skipped and a malformed known one is unreadable', () => {
-  const proved = entryOf({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: MERGED_TEXT, fates: MERGED_FATES });
-  const entry = legacyOf(proved);
+  const proved = composeEntry({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: MERGED_TEXT, fates: MERGED_FATES });
+  const entry = composeLegacyEntry(proved);
   const noLocal = { kit: entry.kit, effective: entry.effective };
   const unreadable = [
-    ...[3, '2', null].map((schema) => [`schema ${JSON.stringify(schema)}`, recordText({ [THEME]: entry }, schema)]),
-    ['an entry with fates under schema 1', recordText({ [THEME]: proved }, 1)],
+    ...[3, '2', null].map((schema) => [`schema ${JSON.stringify(schema)}`, composeRecordText({ [THEME]: entry }, schema)]),
+    ['an entry with fates under schema 1', composeRecordText({ [THEME]: proved }, 1)],
     ['an entry with an unknown key under schema 2', recordOf({ ...proved, extra: true })],
     ['an entry missing local under schema 2', recordOf(noLocal)],
     ['an entry with a non-string fate', recordOf({ ...proved, fates: [null] })],
@@ -167,37 +167,37 @@ describe('spec:project-rules/S5 an unknown theme entry is skipped and a malforme
     ['a proved entry', 2, { [THEME]: proved }],
     ['a legacy entry', 2, { [THEME]: entry }],
     ['a schema 1 legacy entry', 1, { [THEME]: entry }],
-    ['a proved copy with local absent', 2, { [THEME]: entryOf({ kit: KIT_TEXT, effective: KIT_TEXT }) }],
+    ['a proved copy with local absent', 2, { [THEME]: composeEntry({ kit: KIT_TEXT, effective: KIT_TEXT }) }],
     ['empty themes in schema 2', 2, {}],
     ['empty themes in schema 1', 1, {}],
   ]) {
     it(`is readable for ${name}`, async () => {
-      const result = (await parseFn())(recordText(themes, schema));
+      const result = (await parseFn())(composeRecordText(themes, schema));
       assert.equal(result.ok, true);
       assert.deepEqual(result.record, { schema, themes });
     });
   }
   it('makes checkRules answer record (unreadable-record) for a schema 3 record', async () => {
     const checkRules = await checkFn();
-    await withTree(copyProject, (root) => {
-      put(root, RECORD, recordText({ [THEME]: entryOf({ kit: KIT_TEXT, effective: KIT_TEXT }) }, 3));
+    await withTree(makeKitCopyProject, (root) => {
+      put(root, RECORD_FILE, composeRecordText({ [THEME]: composeEntry({ kit: KIT_TEXT, effective: KIT_TEXT }) }, 3));
       assertRecord(only(checkRules(root)), 'unreadable-record');
     });
   });
   for (const [schema, known] of [[2, proved], [1, entry]]) {
     it(`skips both unknown themes under schema ${schema} but rejects a known entry with an unknown key`, async () => {
       const parseRecord = await parseFn();
-      const malformed = parseRecord(recordText({ ...UNKNOWN_THEMES, [THEME]: { ...known, extra: true } }, schema));
+      const malformed = parseRecord(composeRecordText({ ...UNKNOWN_THEMES, [THEME]: { ...known, extra: true } }, schema));
       assert.equal(malformed.ok, false);
       assert.equal(typeof malformed.reason, 'string');
-      const result = parseRecord(recordText({ ...UNKNOWN_THEMES, [THEME]: known }, schema));
+      const result = parseRecord(composeRecordText({ ...UNKNOWN_THEMES, [THEME]: known }, schema));
       assert.equal(result.ok, true);
       assert.deepEqual(result.record.themes[THEME], known);
     });
   }
   it('makes checkRules answer current for a recorded copy beside both unknown themes', async () => {
     const checkRules = await checkFn();
-    await withTree(copyProject, (root) => {
+    await withTree(makeKitCopyProject, (root) => {
       addUnknownThemes(root);
       assert.equal(only(checkRules(root)).verdict, 'current');
     });
@@ -207,7 +207,7 @@ describe('spec:project-rules/S5 an unknown theme entry is skipped and a malforme
 describe('spec:project-rules/S6 with no local file the check is current only on equal bytes and a matching entry', () => {
   it('is current for a recorded kit copy', async () => {
     const checkRules = await checkFn();
-    await withTree(copyProject, (root) => {
+    await withTree(makeKitCopyProject, (root) => {
       const verdict = only(checkRules(root));
       assert.equal(verdict.verdict, 'current');
       assert.equal(verdict.line, `${THEME}: current`);
@@ -215,15 +215,15 @@ describe('spec:project-rules/S6 with no local file the check is current only on 
   });
   it('is drift naming exactly the local when the entry records a local the tree lacks', async () => {
     const checkRules = await checkFn();
-    await withTree(copyProject, (root) => {
-      put(root, RECORD, recordOf(entryOf({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: KIT_TEXT })));
+    await withTree(makeKitCopyProject, (root) => {
+      put(root, RECORD_FILE, recordOf(composeEntry({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: KIT_TEXT })));
       assertDrift(only(checkRules(root)), ['local']);
     });
   });
   it('is drift naming exactly the kit, with no note, when entry.kit is wrong while the bytes are equal', async () => {
     const checkRules = await checkFn();
-    await withTree(copyProject, (root) => {
-      put(root, RECORD, recordOf({ ...entryOf({ kit: KIT_TEXT, effective: KIT_TEXT }), kit: sha('another kit') }));
+    await withTree(makeKitCopyProject, (root) => {
+      put(root, RECORD_FILE, recordOf({ ...composeEntry({ kit: KIT_TEXT, effective: KIT_TEXT }), kit: digestOf('another kit') }));
       assertDrift(only(checkRules(root)), ['kit']);
     });
   });
@@ -232,7 +232,7 @@ describe('spec:project-rules/S6 with no local file the check is current only on 
 describe('spec:project-rules/S7 with a local file a proved or legacy merge is current, every differing file is drift, the note only on the effective', () => {
   it('is current for a proved merge', async () => {
     const checkRules = await checkFn();
-    await withTree(mergedProject, (root) => {
+    await withTree(makeMergedProject, (root) => {
       const verdict = only(checkRules(root));
       assert.equal(verdict.verdict, 'current');
       assert.equal(verdict.line, `${THEME}: current`);
@@ -241,27 +241,27 @@ describe('spec:project-rules/S7 with a local file a proved or legacy merge is cu
   for (const schema of [1, 2]) {
     it(`is current by its digests alone for a legacy merge in schema ${schema}`, async () => {
       const checkRules = await checkFn();
-      await withTree(mergedProject, (root) => {
-        put(root, RECORD, recordText({ [THEME]: legacyOf(entryOf({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: MERGED_TEXT })) }, schema));
+      await withTree(makeMergedProject, (root) => {
+        put(root, RECORD_FILE, composeRecordText({ [THEME]: composeLegacyEntry(composeEntry({ kit: KIT_TEXT, local: LOCAL_TEXT, effective: MERGED_TEXT })) }, schema));
         assert.equal(only(checkRules(root)).line, `${THEME}: current`);
       });
     });
   }
   const edits = [
-    ['the kit edited', ['kit'], (root) => put(root, KIT, `${KIT_TEXT}edited\n`)],
-    ['the local edited', ['local'], (root) => put(root, LOCAL, `${LOCAL_TEXT}edited\n`)],
-    ['the effective edited', ['effective'], (root) => put(root, EFFECTIVE, `${MERGED_TEXT}edited\n`)],
+    ['the kit edited', ['kit'], (root) => put(root, LAYOUT_KIT_FILE, `${KIT_TEXT}edited\n`)],
+    ['the local edited', ['local'], (root) => put(root, LAYOUT_LOCAL_FILE, `${LOCAL_TEXT}edited\n`)],
+    ['the effective edited', ['effective'], (root) => put(root, LAYOUT_EFFECTIVE_FILE, `${MERGED_TEXT}edited\n`)],
     ['all three edited', ['kit', 'local', 'effective'], (root) => {
-      put(root, KIT, `${KIT_TEXT}edited\n`);
-      put(root, LOCAL, `${LOCAL_TEXT}edited\n`);
-      put(root, EFFECTIVE, `${MERGED_TEXT}edited\n`);
+      put(root, LAYOUT_KIT_FILE, `${KIT_TEXT}edited\n`);
+      put(root, LAYOUT_LOCAL_FILE, `${LOCAL_TEXT}edited\n`);
+      put(root, LAYOUT_EFFECTIVE_FILE, `${MERGED_TEXT}edited\n`);
     }],
-    ['the local removed under a recorded local', ['local'], (root) => drop(root, LOCAL)],
+    ['the local removed under a recorded local', ['local'], (root) => drop(root, LAYOUT_LOCAL_FILE)],
   ];
   for (const [name, roles, edit] of edits) {
     it(`is drift naming ${roles.join(', ')} for ${name}`, async () => {
       const checkRules = await checkFn();
-      await withTree(mergedProject, (root) => {
+      await withTree(makeMergedProject, (root) => {
         edit(root);
         assertDrift(only(checkRules(root)), roles);
       });
@@ -269,8 +269,8 @@ describe('spec:project-rules/S7 with a local file a proved or legacy merge is cu
   }
   it('is drift naming exactly the local for a local added to a recorded copy', async () => {
     const checkRules = await checkFn();
-    await withTree(copyProject, (root) => {
-      put(root, LOCAL, LOCAL_TEXT);
+    await withTree(makeKitCopyProject, (root) => {
+      put(root, LAYOUT_LOCAL_FILE, LOCAL_TEXT);
       assertDrift(only(checkRules(root)), ['local']);
     });
   });
@@ -288,12 +288,12 @@ describe('spec:project-rules/S8 every other state is record with its state and t
     const lstat = () => {
       throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
     };
-    await withTree(copyProject, (root) => assertRecord(only(checkRules(root, { lstat })), 'unreadable-record'));
+    await withTree(makeKitCopyProject, (root) => assertRecord(only(checkRules(root, { lstat })), 'unreadable-record'));
   });
   it('is record (unreadable-file) when the local read is an error outcome', async () => {
     const checkRules = await checkFn();
-    await withTree(copyProject, (root) => {
-      const read = (path) => (path === join(root, LOCAL) ? { outcome: 'error', code: 'EIO' } : readFileBytesNoFollow(path));
+    await withTree(makeKitCopyProject, (root) => {
+      const read = (path) => (path === join(root, LAYOUT_LOCAL_FILE) ? { outcome: 'error', code: 'EIO' } : readFileBytesNoFollow(path));
       assertRecord(only(checkRules(root, { read })), 'unreadable-file');
     });
   });
@@ -303,14 +303,14 @@ describe('spec:project-rules/S9 the check judges the kit file only against the r
   it('is current for a kit file unlike the template and reads only the four project paths', async () => {
     const checkRules = await checkFn();
     assert.notEqual(readFileSync(TEMPLATE, 'utf8'), KIT_TEXT);
-    await withTree(copyProject, (root) => {
+    await withTree(makeKitCopyProject, (root) => {
       const reads = [];
       const read = (path) => {
         reads.push(path);
         return readFileBytesNoFollow(path);
       };
       assert.equal(only(checkRules(root, { read })).verdict, 'current');
-      assert.deepEqual([...reads].sort(), [RECORD, KIT, LOCAL, EFFECTIVE].map((rel) => join(root, rel)).sort());
+      assert.deepEqual([...reads].sort(), [RECORD_FILE, LAYOUT_KIT_FILE, LAYOUT_LOCAL_FILE, LAYOUT_EFFECTIVE_FILE].map((rel) => join(root, rel)).sort());
       for (const path of reads) assert.equal(path.includes('references/'), false, path);
     });
   });
@@ -321,8 +321,8 @@ describe('spec:project-rules/S10 a theme with no file and no entry is absent for
   const trees = [
     ['a project with only docs/ai', () => makeProject()],
     ['a bare directory with no docs at all', () => mkdtempSync(join(tmpdir(), 'project-rules-'))],
-    ['an empty schema 1 record and no rule file', () => makeProject({ [RECORD]: recordText({}, 1) })],
-    ['an empty schema 2 record and no rule file', () => makeProject({ [RECORD]: recordText({}) })],
+    ['an empty schema 1 record and no rule file', () => makeProject({ [RECORD_FILE]: composeRecordText({}, 1) })],
+    ['an empty schema 2 record and no rule file', () => makeProject({ [RECORD_FILE]: composeRecordText({}) })],
   ];
   for (const [name, build] of trees) {
     it(`is absent for engine and not-laid for kit over ${name}`, async () => {
@@ -342,8 +342,8 @@ describe('spec:project-rules/S10 a theme with no file and no entry is absent for
 describe('spec:project-rules/S11 a stopping check changes no byte of the tree', () => {
   const trees = [
     ['a drift project', 'drift', () => {
-      const root = mergedProject();
-      put(root, EFFECTIVE, `${MERGED_TEXT}edited\n`);
+      const root = makeMergedProject();
+      put(root, LAYOUT_EFFECTIVE_FILE, `${MERGED_TEXT}edited\n`);
       return root;
     }],
     ...RECORD_TREES.map(([name, state, build]) => [name, `record (${state})`, build]),
@@ -352,10 +352,10 @@ describe('spec:project-rules/S11 a stopping check changes no byte of the tree', 
     it(`leaves the tree byte-identical for ${name}`, async () => {
       const checkRules = await checkFn();
       await withTree(build, (root) => {
-        const before = snapshot(root);
+        const before = snapshotTree(root);
         const verdict = only(checkRules(root));
         assert.ok(verdict.line.startsWith(`${THEME}: ${stop}`), verdict.line);
-        assert.deepEqual(snapshot(root), before);
+        assert.deepEqual(snapshotTree(root), before);
       });
     });
   }
@@ -379,7 +379,7 @@ describe('spec:project-rules/S41 the unit reader preserves rule bytes, lines and
   ];
   for (const [name, body, expected] of cells) {
     it(name, async () => {
-      const readRuleUnits = need(await load('./rules-check.mjs'), 'readRuleUnits');
+      const readRuleUnits = await requireExport('./rules-check.mjs', 'readRuleUnits');
       const result = readRuleUnits(body, 'K');
       assert.equal(result.ok, true);
       assert.deepEqual(result.units, expected.map(([line, text], i) => ({ label: 'K' + (i + 1), line, text })));
@@ -387,7 +387,7 @@ describe('spec:project-rules/S41 the unit reader preserves rule bytes, lines and
   }
   for (const label of ['K', 'L', 'E']) {
     it('numbers units and headings for ' + label, async () => {
-      const readRuleUnits = need(await load('./rules-check.mjs'), 'readRuleUnits');
+      const readRuleUnits = await requireExport('./rules-check.mjs', 'readRuleUnits');
       assert.deepEqual(readRuleUnits('# Title\nOne\n## Section  \nTwo\n### Nested\nThree', label), {
         ok: true,
         units: ['One', 'Two', 'Three'].map((text, i) => ({ label: label + (i + 1), line: 2 * i + 2, text })),
@@ -400,7 +400,7 @@ describe('spec:project-rules/S41 the unit reader preserves rule bytes, lines and
     ['an ambiguous leading block', '---\n# Heading\n---\nBody\n', 'E'],
   ]) {
     it('refuses ' + name, async () => {
-      const readRuleUnits = need(await load('./rules-check.mjs'), 'readRuleUnits');
+      const readRuleUnits = await requireExport('./rules-check.mjs', 'readRuleUnits');
       const result = readRuleUnits(body, label);
       assert.deepEqual([result.ok, result.label], [false, label]);
       assert.ok(typeof result.reason === 'string' && result.reason.trim());
@@ -421,7 +421,7 @@ describe('spec:project-rules/S42 the three fate forms normalize and every other 
     ['folded-into', { ...merge, local: KIT_TEXT, effective: KIT_TEXT }, ['L1 folded-into E1']],
   ]) {
     it('normalizes ' + name, async () => {
-      const proveMerge = need(await load('./rules-check.mjs'), 'proveMerge');
+      const proveMerge = await requireExport('./rules-check.mjs', 'proveMerge');
       const result = proveMerge({ ...input, fates: fates.map((fate) => ' \t' + fate.replaceAll(' ', ' \t  ') + '  ') });
       assert.equal(result.ok, true);
       assert.deepEqual(result.fates, fates);
@@ -429,7 +429,7 @@ describe('spec:project-rules/S42 the three fate forms normalize and every other 
   }
   for (const fate of ['KH1 replaced-by L1', 'k1 replaced-by L1', 'K01 replaced-by L1', 'K0 replaced-by L1', 'K1 deleted-by L1', 'K1 replaced-by', 'K1 replaced-by L1 extra', '']) {
     it('refuses form ' + JSON.stringify(fate), async () => {
-      const proveMerge = need(await load('./rules-check.mjs'), 'proveMerge');
+      const proveMerge = await requireExport('./rules-check.mjs', 'proveMerge');
       const result = proveMerge({ ...merge, fates: [fate] });
       assert.equal(result.ok, false);
       assert.ok(result.failures.some((entry) => entry.row === 'form' && entry.subject === fate));
@@ -461,7 +461,7 @@ const refusedProof = async (proveMerge, input, row, subject) => {
     assert.ok(result.lines[i].startsWith(failure.row + ': ') && result.lines[i].includes(failure.subject), result.lines[i]);
   }
   const listing = result.lines.slice(result.failures.length);
-  const readRuleUnits = need(await load('./rules-check.mjs'), 'readRuleUnits');
+  const readRuleUnits = await requireExport('./rules-check.mjs', 'readRuleUnits');
   for (const [role, label] of [['kit', 'K'], ['local', 'L'], ['effective', 'E']]) {
     const read = readRuleUnits(input[role], label);
     if (!read.ok) continue;
@@ -497,7 +497,7 @@ describe('spec:project-rules/S43 the proof holds precisely over the state table'
     ['no fates, every rule standing', { ...merge, effective: KIT_TEXT + '\nTests live in test/.\n', fates: [] }],
   ]) {
     it('holds for ' + name, async () => {
-      const proveMerge = need(await load('./rules-check.mjs'), 'proveMerge');
+      const proveMerge = await requireExport('./rules-check.mjs', 'proveMerge');
       const result = proveMerge(input);
       assert.equal(result.ok, true);
       assert.deepEqual(result.fates, input.fates);
@@ -550,7 +550,7 @@ describe('spec:project-rules/S43 the proof holds precisely over the state table'
         assert.deepEqual(parseFrontmatter(input.effective), { type: 'rules' });
         assert.equal(tokenizeMarkdown(input.effective).frontmatter, '---\ntype: rules\n---prefix\nmaxLines: 80\n---\n');
       }
-      const proveMerge = need(await load('./rules-check.mjs'), 'proveMerge');
+      const proveMerge = await requireExport('./rules-check.mjs', 'proveMerge');
       const result = await refusedProof(proveMerge, input, row, subject);
       if (row === 'one fate') {
         const line = result.lines[result.failures.findIndex((failure) => failure.row === row)];
@@ -570,8 +570,8 @@ describe('spec:project-rules/S44 matching proved digests need proof and frontmat
     ['a copy without frontmatter', noFrame, undefined, noFrame, []],
   ];
   for (const [name, kit, local, effective, labels, fates = []] of cells) {
-    const entry = entryOf({ kit, local, effective, fates });
-    const tree = (record) => makeProject({ [KIT]: kit, ...(local === undefined ? {} : { [LOCAL]: local }), [EFFECTIVE]: effective, [RECORD]: record });
+    const entry = composeEntry({ kit, local, effective, fates });
+    const tree = (record) => makeProject({ [LAYOUT_KIT_FILE]: kit, ...(local === undefined ? {} : { [LAYOUT_LOCAL_FILE]: local }), [LAYOUT_EFFECTIVE_FILE]: effective, [RECORD_FILE]: record });
     it('is unproved-merge for ' + name, async () => {
       const checkRules = await checkFn();
       await withTree(() => tree(recordOf(entry)), (root) => {
@@ -583,7 +583,7 @@ describe('spec:project-rules/S44 matching proved digests need proof and frontmat
     for (const schema of [1, 2]) {
       it('is current for legacy schema ' + schema + ' over ' + name, async () => {
         const checkRules = await checkFn();
-        await withTree(() => tree(recordText({ [THEME]: legacyOf(entry) }, schema)), (root) => {
+        await withTree(() => tree(composeRecordText({ [THEME]: composeLegacyEntry(entry) }, schema)), (root) => {
           assert.equal(only(checkRules(root)).line, THEME + ': current');
         });
       });

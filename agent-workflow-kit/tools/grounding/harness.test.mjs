@@ -8,7 +8,7 @@ import { replacePathsWithTokens } from '../../../scripts/testing/path-tokens.mjs
 import { hermeticGitEnv, withGitPath } from '../git-env.mjs';
 import { AUTONOMY_REL } from '../autonomy-config.mjs';
 import { PLAN_HEADINGS } from '../plan-shape.mjs';
-import { CODE_THEMES, themePaths } from '../project-rules/index.mjs';
+import { CODE_THEMES, deriveThemePaths } from '../project-rules/index.mjs';
 import { AGENTS_FILE, GIT_DIR, GITIGNORE } from '../../references/scripts/shared/index.mjs';
 
 export const SUCCESS = 0;
@@ -85,7 +85,7 @@ export const POLICY_TEXT = '{ "plan-authoring": { "autonomy": "sandbox" }, "plan
 export const SEED_POLICY_TEXT = '{ "_README": "fixture" }\n';
 export const MALFORMED_POLICY_TEXT = '{ nope';
 export const INVALID_POLICY_TEXT = '{ "redlines": { "commit": "maybe" } }\n';
-export const rulePaths = Object.freeze(CODE_THEMES.map((theme) => themePaths(theme).effective));
+export const rulePaths = Object.freeze(CODE_THEMES.map((theme) => deriveThemePaths(theme).effective));
 export const ruleTexts = Object.freeze(['# Core rules\n\n  exact core text\n', '# JS and TS rules\n\nexact JS text\n\n']);
 export const expectedRules = Object.freeze(rulePaths.map((path, index) => ({ path, text: `${path}\n${ruleTexts[index]}` })));
 export const rulesText = expectedRules.map((rule) => rule.text).join(LINE_END);

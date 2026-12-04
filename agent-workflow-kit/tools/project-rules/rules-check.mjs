@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { parseFrontmatter } from '../../references/scripts/docs-size/index.mjs';
 import { tokenizeMarkdown } from '../../references/scripts/shared/index.mjs';
 import { readFileBytesNoFollow } from '../fs-read-nofollow.mjs';
-import { RECORD_PATH, THEMES, themePaths } from './themes.mjs';
+import { RECORD_PATH, ruleThemes, deriveThemePaths } from './themes.mjs';
 
 const UPGRADE = 'run /agent-workflow-kit upgrade';
 const EDIT_NOTE = 'move your edit to local/, a rebuild drops it';
@@ -268,7 +268,7 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 const sameKeys = (value, keys) => JSON.stringify(Object.keys(value).sort()) === JSON.stringify([...keys].sort());
 
 // parseRecord(text, themes?) → { ok: true, record } | { ok: false, reason }: the record's one schema reader.
-export const parseRecord = (text, themes = THEMES) => {
+export const parseRecord = (text, themes = ruleThemes) => {
   const bad = (reason) => ({ ok: false, reason });
   let record;
   try {
@@ -295,7 +295,7 @@ export const parseRecord = (text, themes = THEMES) => {
 };
 
 // readRecord(outcome, themes) → { ok: true, themes } | { ok: false, reason }: an absent record holds no entry.
-export const readRecord = (outcome, themes = THEMES) => {
+export const readRecord = (outcome, themes = ruleThemes) => {
   if (outcome.outcome === 'absent') return { ok: true, themes: {}, unknown: [] };
   if (outcome.outcome !== 'ok') return { ok: false, reason: 'it is not a regular file this check can read' };
   const parsed = parseRecord(outcome.bytes.toString('utf8'), themes);
@@ -348,10 +348,10 @@ const judgeTheme = ({ name: theme, home }, paths, files, record) => {
 
 // checkRules(root, deps?) → [{ theme, verdict, line, moved?, state? }] in registry order; writes nothing.
 export const checkRules = (root, deps = {}) => {
-  const themes = deps.themes ?? THEMES;
+  const themes = deps.themes ?? ruleThemes;
   const record = readRecord(readUnder(root, RECORD_PATH, deps), themes);
   const verdicts = themes.map((theme) => {
-    const paths = themePaths(theme.name);
+    const paths = deriveThemePaths(theme.name);
     const files = Object.fromEntries(ROLES.map((role) => [role, readUnder(root, paths[role], deps)]));
     return judgeTheme(theme, paths, files, record);
   });

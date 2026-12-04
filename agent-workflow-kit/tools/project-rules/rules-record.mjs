@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { writeDocsAiFileAtomic } from '../atomic-write.mjs';
 import { parseFrontmatter } from '../../references/scripts/docs-size/index.mjs';
 import { digestOf, proveMerge, readRecord, readUnder, RECORD_SCHEMA } from './rules-check.mjs';
-import { RECORD_PATH, THEMES, themePaths } from './themes.mjs';
+import { RECORD_PATH, ruleThemes, deriveThemePaths } from './themes.mjs';
 
 const ROLES = ['kit', 'local', 'effective'];
 
@@ -32,7 +32,7 @@ const wrongNode = (root, lstat) => {
 
 // The conditions in the order they are judged; each returns null when it holds, else the refusal.
 const judge = (root, theme, passed, deps) => {
-  const themes = deps.themes ?? THEMES;
+  const themes = deps.themes ?? ruleThemes;
   const fail = (condition, message) => ({ ok: false, condition, message });
   if (!themes.some(({ name }) => name === theme)) return fail('theme', `${theme} is not a registry theme`);
   const node = wrongNode(root, deps.lstat ?? lstatSync);
@@ -41,7 +41,7 @@ const judge = (root, theme, passed, deps) => {
   if (!['ok', 'absent'].includes(recordRead.outcome)) return fail('record-path', `${RECORD_PATH} is not a regular file`);
   const record = readRecord(recordRead, themes);
   const kept = record.ok ? record.themes : {};
-  const paths = themePaths(theme);
+  const paths = deriveThemePaths(theme);
   const files = Object.fromEntries(ROLES.map((role) => [role, readUnder(root, paths[role], deps)]));
   const unreadable = ROLES.find((role) => !['ok', 'absent'].includes(files[role].outcome));
   if (unreadable) return fail('unreadable-file', `${paths[unreadable]} is not a regular file this writer can read`);

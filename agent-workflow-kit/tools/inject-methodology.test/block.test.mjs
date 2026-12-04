@@ -48,12 +48,12 @@ describe('spec:entry-pointers/S2 the composed block over an engine fixture', () 
     const writtenBlock = result.after.slice(0, block.length);
     const lines = writtenBlock.split(LF);
     assert.deepEqual([lines[0], lines[2], lines[4]], [START, rules.PRECEDENCE_LINE, READ_LINE]);
-    assert.equal(lines.filter((line) => line.startsWith('| [`docs/ai/rules/effective/')).length, rules.THEMES.length);
+    assert.equal(lines.filter((line) => line.startsWith('| [`docs/ai/rules/effective/')).length, rules.ruleThemes.length);
     assert.ok(lines.slice(1, -1).every((line) => ![START, END].includes(line.trim())), 'no body line equals a marker');
     const parts = writtenBlock.split(LF + LF);
     const tableIndex = parts.findIndex((part) => part.startsWith('| Rules theme | Read when |'));
     assert.notEqual(tableIndex, -1);
-    const imports = [...MEMORY_PATHS, ...rules.THEMES.map((theme) => rules.themePaths(theme.name).effective)]
+    const imports = [...MEMORY_PATHS, ...rules.ruleThemes.map((theme) => rules.deriveThemePaths(theme.name).effective)]
       .map((path) => `@${path}`).join(LF);
     assert.deepEqual(parts.slice(tableIndex + 1), [imports, FALLBACK_LINE, END]);
   });
@@ -73,13 +73,13 @@ describe('spec:entry-pointers/S13 the one list, pure', () => {
 
   for (const lacking of [[], ['lens']]) {
     it(`composeKitBlock imports the literal memory paths then each table row path, lacking ${lacking.join(', ') || 'nothing'}`, () => {
-      const block = inject.composeKitBlock({ fragments, themes: rules.THEMES, lacking });
+      const block = inject.composeKitBlock({ fragments, themes: rules.ruleThemes, lacking });
       const tablePaths = [...block.matchAll(/^\| \[`([^`]+)`\]/gmu)].map((match) => match[1]);
       const importLines = block.split(LF).filter((line) => line.startsWith('@'));
       assert.deepEqual(importLines, [...MEMORY_PATHS, ...tablePaths].map((path) => `@${path}`));
       for (const line of importLines) assert.doesNotMatch(line, /[*?\[|>`]/u);
-      assert.deepEqual(tablePaths, rules.THEMES.filter((theme) => !lacking.includes(theme.name))
-        .map((theme) => rules.themePaths(theme.name).effective));
+      assert.deepEqual(tablePaths, rules.ruleThemes.filter((theme) => !lacking.includes(theme.name))
+        .map((theme) => rules.deriveThemePaths(theme.name).effective));
     });
   }
 

@@ -12,7 +12,7 @@ import { shellQuoteArg } from '../repo-lex.mjs';
 import { digestOf, proveMerge, readRecord, readUnder } from './rules-check.mjs';
 import { writeRecord } from './rules-record.mjs';
 import { RULES_PRIORS, isKnownPrior } from './rules-priors.mjs';
-import { RECORD_PATH, THEMES, themePaths } from './themes.mjs';
+import { RECORD_PATH, ruleThemes, deriveThemePaths } from './themes.mjs';
 
 const OP = 'rules';
 const ENGINE_INSTALL = 'npx @sabaiway/agent-workflow-engine@latest init';
@@ -57,7 +57,7 @@ const unreadable = (rel, read) => {
 const survey = ({ themes, cwd, kitRoot, readFile, deps }) => {
   const surveyed = [];
   for (const theme of themes) {
-    const paths = themePaths(theme.name);
+    const paths = deriveThemePaths(theme.name);
     const fromEngine = theme.home === 'engine';
     const template = fromEngine ? readEngineTemplate(theme.template, deps) : readTemplate(readFile, join(kitRoot, theme.template));
     if (template.error !== undefined) {
@@ -220,7 +220,7 @@ const runWrites = ({ plans, cwd, deps, fates, notes }) => {
 
 // ensureRules({ cwd, kitRoot, dryRun?, deps? }) → one outcome of the closed vocabulary for every theme.
 export const ensureRules = ({ cwd, kitRoot, dryRun = false, deps = {} }) => {
-  const themes = deps.themes ?? THEMES;
+  const themes = deps.themes ?? ruleThemes;
   const surveyed = survey({ themes, cwd, kitRoot, readFile: deps.readFile ?? readFileSync, deps });
   if (surveyed.failure) return surveyed.failure;
   const priors = deps.priors ?? RULES_PRIORS;

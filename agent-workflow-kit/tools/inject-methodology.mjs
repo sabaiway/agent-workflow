@@ -11,7 +11,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { AGENT_RULES, CLAUDE_FILE, HANDOVER } from '../references/scripts/shared/index.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { normalizeCanonical } from './orchestration-config.mjs';
-import { PRECEDENCE_LINE, THEMES, themePaths } from './project-rules/index.mjs';
+import { PRECEDENCE_LINE, ruleThemes, deriveThemePaths } from './project-rules/index.mjs';
 import {
   AUTONOMY_FRAGMENT_REL, ENGINE_FRAGMENT_REL, ORCHESTRATION_FRAGMENT_REL, detectEngine, readEngineFragment, resolveEngineDir,
 } from './engine-source.mjs';
@@ -88,7 +88,7 @@ export const findKitBlock = (text) => {
 // ── the composer and the judgement (pure) ────────────────────────────────────────────────────────
 
 const skipLine = (name) => `${SKIP_PREFIX} ${name} — refresh it with ${INSTALL}`;
-const effectiveOf = (theme) => themePaths(theme.name).effective;
+const effectiveOf = (theme) => deriveThemePaths(theme.name).effective;
 
 // composeKitParts({ fragments, themes, lacking? }) → the block's parts in order; a fragment that is not a
 // string, and a theme named in lacking, each leave a skip line, and a lacking theme has no row and no import line.
@@ -175,7 +175,7 @@ const readEngineParts = ({ env, home, logError }) => {
   for (const { id, rel, name } of FRAGMENTS) {
     if (name === undefined || detectEngine(dir, { source, rel }).ok) fragments[id] = read(rel);
   }
-  const lacking = THEMES.filter((theme) => theme.home === 'engine' && !detectEngine(dir, { source, rel: theme.template }).ok)
+  const lacking = ruleThemes.filter((theme) => theme.home === 'engine' && !detectEngine(dir, { source, rel: theme.template }).ok)
     .map((theme) => theme.name);
   return { fragments, lacking };
 };
@@ -239,7 +239,7 @@ export const runCli = async (argv, deps = {}) => {
   try {
     const text = await readFile(target, 'utf8');
     const { fragments, lacking } = readEngineParts({ env, home, logError });
-    const parts = composeKitParts({ fragments, themes: THEMES, lacking });
+    const parts = composeKitParts({ fragments, themes: ruleThemes, lacking });
     const block = parts.join(LF + LF);
     const judged = reconcileKitBlock(text, block);
     if (judged.status === 'refused') {

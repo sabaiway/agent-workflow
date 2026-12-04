@@ -1,60 +1,94 @@
-// The one door of the project-rules module: the index re-exports exactly THEMES, themePaths, PRECEDENCE_LINE,
-// checkRules and ensureRules, and no other kit module reaches a file of this directory past it. Contract: docs/ai/specs/kit/project-rules/index.md.
-
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { basename, dirname, extname, join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { load, need } from './rules-harness.test.mjs';
+import { EXTENSIONS } from '../../references/scripts/kit-lint/index.mjs';
+import { NODE_MODULES } from '../../references/scripts/shared/index.mjs';
+import {
+  ENSURE_MODULE, kitRoot, listFilesUnder, loadModule, requireExport, TEXT_ENCODING, THEMES_MODULE,
+} from './rules-harness.test.mjs';
 
-const HERE = fileURLToPath(new URL('.', import.meta.url));
-const KIT_ROOT = join(HERE, '..', '..');
-const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)(['"`])([^'"`\n]+)\1/g;
+const SCENARIO = 'spec:project-rules/S15 the index exports exactly ruleThemes, deriveThemePaths, PRECEDENCE_LINE, checkRules, ensureRules and CODE_THEMES, each the very export of its file, no kit module imports past the index, and no file named memory-map-row.mjs remains in the directory';
+const EXACT_EXPORTS_TITLE = 're-exports exactly the six public names, each the very export of its file';
+const RETIRED_FILE_TITLE = 'the memory-map-row.mjs leaf is gone';
+const ONE_DOOR_TITLE = 'no kit module imports past the index';
+const SPECIFIER_READER_TITLE = 'reads static imports, re-exports, literal dynamic imports and require calls, distinguishing the index';
 
-// The specifiers of a source text that name a file of project-rules/ other than its index.
-const pastTheDoor = (text) => [...text.matchAll(SPECIFIER)].map((m) => m[2])
-  .filter((spec) => spec.includes('project-rules/') && spec.split('project-rules/').pop() !== 'index.mjs');
+const INDEX_MODULE = './index.mjs';
+const EXPORT_FILES = Object.freeze({
+  ruleThemes: THEMES_MODULE,
+  deriveThemePaths: THEMES_MODULE,
+  PRECEDENCE_LINE: THEMES_MODULE,
+  checkRules: './rules-check.mjs',
+  ensureRules: ENSURE_MODULE,
+  CODE_THEMES: THEMES_MODULE,
+});
+const RETIRED_FILE = 'memory-map-row.mjs';
+const EMPTY_WALK_MESSAGE = 'the walk found no kit module';
+const SPECIFIER_PATTERN = Object.freeze(/\b(?:from|import)\s*(?<staticQuote>['"])(?<staticSpecifier>[^'"\r\n]+)\k<staticQuote>|\b(?:import|require)\s*\(\s*(?<callQuote>['"`])(?<callSpecifier>[^'"`\r\n]+)\k<callQuote>(?=\s*[,)])/g);
+const PAST_INDEX_PATTERN = Object.freeze(/(?:^|\/)project-rules\/(?!index\.mjs$).+/);
+const TEMPLATE_QUOTE = '`';
+const INTERPOLATION_START = '${';
 
-// Every .mjs file of the kit outside tools/project-rules/, node_modules skipped.
-const kitModules = () => {
-  const own = join(KIT_ROOT, 'tools', 'project-rules');
-  const files = [];
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && path !== own) walk(path);
-      } else if (entry.isFile() && entry.name.endsWith('.mjs')) files.push(path);
+const THEMES_SPECIFIER = '../project-rules/themes.mjs';
+const INDEX_SPECIFIER = '../project-rules/index.mjs';
+const INTERPOLATED_SOURCE = 'import(`../project-rules/${themeFile}`);';
+const SPECIFIER_CASES = Object.freeze([
+  Object.freeze({ sourceText: `import { ruleThemes } from '${THEMES_SPECIFIER}';`, specifiers: Object.freeze([THEMES_SPECIFIER]), pastIndexSpecifiers: Object.freeze([THEMES_SPECIFIER]) }),
+  Object.freeze({ sourceText: `export * from "${THEMES_SPECIFIER}";`, specifiers: Object.freeze([THEMES_SPECIFIER]), pastIndexSpecifiers: Object.freeze([THEMES_SPECIFIER]) }),
+  Object.freeze({ sourceText: `import('${THEMES_SPECIFIER}');`, specifiers: Object.freeze([THEMES_SPECIFIER]), pastIndexSpecifiers: Object.freeze([THEMES_SPECIFIER]) }),
+  Object.freeze({ sourceText: `import(\`${THEMES_SPECIFIER}\`);`, specifiers: Object.freeze([THEMES_SPECIFIER]), pastIndexSpecifiers: Object.freeze([THEMES_SPECIFIER]) }),
+  Object.freeze({ sourceText: `require("${THEMES_SPECIFIER}");`, specifiers: Object.freeze([THEMES_SPECIFIER]), pastIndexSpecifiers: Object.freeze([THEMES_SPECIFIER]) }),
+  Object.freeze({ sourceText: `export * from '${INDEX_SPECIFIER}';`, specifiers: Object.freeze([INDEX_SPECIFIER]), pastIndexSpecifiers: Object.freeze([]) }),
+  Object.freeze({ sourceText: INTERPOLATED_SOURCE, specifiers: Object.freeze([]), pastIndexSpecifiers: Object.freeze([]) }),
+]);
+
+const projectRulesDirectory = dirname(fileURLToPath(import.meta.url));
+
+const readSpecifiers = (sourceText) => [...sourceText.matchAll(SPECIFIER_PATTERN)].flatMap(({ groups }) => {
+  const { staticSpecifier, callQuote, callSpecifier } = groups;
+  if (staticSpecifier !== undefined) return [staticSpecifier];
+  if (callQuote === TEMPLATE_QUOTE && callSpecifier.includes(INTERPOLATION_START)) return [];
+  return [callSpecifier];
+});
+
+const readPastIndexSpecifiers = (sourceText) => readSpecifiers(sourceText)
+  .filter((specifier) => PAST_INDEX_PATTERN.test(specifier));
+
+const isPrunedDirectory = (directoryPath) => basename(directoryPath) === NODE_MODULES || directoryPath === projectRulesDirectory;
+
+const isModuleFile = (filePath) => EXTENSIONS.includes(extname(filePath));
+
+const readIndexViolations = (filePath) => readPastIndexSpecifiers(readFileSync(filePath, TEXT_ENCODING))
+  .map((specifier) => `${relative(kitRoot, filePath)}: ${specifier}`);
+
+describe(SCENARIO, () => {
+  it(EXACT_EXPORTS_TITLE, async () => {
+    const indexModule = await loadModule(INDEX_MODULE);
+    for (const [exportName, moduleFile] of Object.entries(EXPORT_FILES)) {
+      const fileExport = await requireExport(moduleFile, exportName);
+      assert.equal(indexModule[exportName], fileExport, exportName);
     }
-  };
-  walk(KIT_ROOT);
-  return files;
-};
+    assert.deepEqual(Object.keys(indexModule).sort(), Object.keys(EXPORT_FILES).sort());
+  });
 
-describe('spec:project-rules/S15 the index exports exactly THEMES, themePaths, PRECEDENCE_LINE, checkRules, ensureRules and CODE_THEMES, each the very export of its file, no kit module imports past the index, and no file named memory-map-row.mjs remains in the directory', () => {
-  it('re-exports the very export of each file, no kit module imports past the index, and the row leaf is gone', async () => {
-    const themes = await load('./themes.mjs');
-    const own = {
-      THEMES: need(themes, 'THEMES'),
-      CODE_THEMES: need(themes, 'CODE_THEMES'),
-      themePaths: need(themes, 'themePaths'),
-      PRECEDENCE_LINE: need(themes, 'PRECEDENCE_LINE'),
-      checkRules: need(await load('./rules-check.mjs'), 'checkRules'),
-      ensureRules: need(await load('./rules-ensure.mjs'), 'ensureRules'),
-    };
-    const index = await load('./index.mjs');
-    assert.deepEqual(Object.keys(index).sort(), Object.keys(own).sort());
-    for (const [name, value] of Object.entries(own)) assert.equal(index[name], value, name);
-    assert.equal(existsSync(join(HERE, 'memory-map-row.mjs')), false, 'memory-map-row.mjs remains');
+  it(RETIRED_FILE_TITLE, () => {
+    const filePath = join(projectRulesDirectory, RETIRED_FILE);
+    assert.equal(lstatSync(filePath, { throwIfNoEntry: false }), undefined, filePath);
+  });
 
-    assert.deepEqual(pastTheDoor("import { x } from '../project-rules/themes.mjs';\nexport * from \"./project-rules/index.mjs\";"),
-      ['../project-rules/themes.mjs']);
-    const files = kitModules();
-    assert.ok(files.length > 0, 'the walk found no kit module');
-    const reached = files.flatMap((file) => pastTheDoor(readFileSync(file, 'utf8'))
-      .map((spec) => `${relative(KIT_ROOT, file).split(sep).join('/')}: ${spec}`));
-    assert.deepEqual(reached, []);
+  it(ONE_DOOR_TITLE, () => {
+    const moduleFiles = listFilesUnder(kitRoot, isPrunedDirectory).filter(isModuleFile);
+    assert.ok(moduleFiles.length, EMPTY_WALK_MESSAGE);
+    assert.deepEqual(moduleFiles.flatMap(readIndexViolations), []);
+  });
+
+  it(SPECIFIER_READER_TITLE, () => {
+    for (const { sourceText, specifiers, pastIndexSpecifiers } of SPECIFIER_CASES) {
+      assert.deepEqual(readSpecifiers(sourceText), specifiers, sourceText);
+      assert.deepEqual(readPastIndexSpecifiers(sourceText), pastIndexSpecifiers, sourceText);
+    }
   });
 });

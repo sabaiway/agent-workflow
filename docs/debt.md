@@ -1612,15 +1612,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   review (lens, round 2).
 - **PROJECT-RULES-DOOR-DRAGS-THE-WRITER-GRAPH** — invariant: a read-only consumer of the project-rules registry or
   check imports no writer. Origin: `agent-workflow-kit/tools/project-rules/index.mjs` re-exports `ensureRules` beside
-  `THEMES` and `checkRules` (project-rules revision 2), so a read-only tool importing the door would breach
+  `ruleThemes` and `checkRules` (project-rules revision 2), so a read-only tool importing the door would breach
   `agent-workflow-kit/test/read-graph-purity.test.mjs:79-82`; no read-only consumer exists before story S5. Narrow fix
   in S5: a read door beside the op entry. Raised by the S2 spec review (lens).
-- **RULES-TEMPLATE-EDIT-WITHOUT-ITS-PRIOR-UNPINNED** — invariant: a release that changes a theme template appends the
-  outgoing body to the prior catalog. Origin: nothing reds when `agent-workflow-kit/references/rules/project-layout.md`
-  changes without a catalog entry, so the upgrade of every deployment of the previous release would print the
-  replaced line for an unknown body, naming the local file as the route for a rule nobody wrote. Narrow fix: the
-  priors suite pins the current template's sha256; it lands before any change of a theme template. Raised by the S2
-  spec review (lens).
 - **BOOTSTRAP-RULES-FAILED-LINE-UNSTATED** — invariant: every command a deploy step runs says what its failure means
   for the next step. Origin: bootstrap's step 10 runs the rules op (project-rules revision 2) and relays its line, but
   does not say whether a `rules: failed` line stops the stamp (`agent-workflow-kit/references/modes/bootstrap.md:37-49`).
@@ -2097,6 +2091,16 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 ## Closed
 
+- **RULES-TEMPLATE-EDIT-WITHOUT-ITS-PRIOR-UNPINNED** — invariant: a release that changes a theme template appends the
+  outgoing body to the prior catalog. Origin: nothing redded when `agent-workflow-kit/references/rules/project-layout.md`
+  changed without a catalog entry, so the upgrade of every deployment of the previous release would print the
+  replaced line for an unknown body, naming the local file as the route for a rule nobody wrote (the S2 spec review,
+  lens).
+  Closed in S3 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE (2026-12-04): S24 pins, per theme, the catalog's
+  digests followed by the current template's digest, so a changed template goes red until the suite's digest list is
+  edited; an edit that swaps the template's digest instead of appending it after a new prior is the diff review's to
+  read. Proof: the S24 cells of `agent-workflow-kit/tools/project-rules/rules-priors.test.mjs`.
+
 - **KIT-LINT-S1-PINS-PART-OF-NAMING-CONVENTION** — invariant: S1 of spec kit-lint pins every option the rules-table
   part states. Origin: `agent-workflow-memory/references/scripts/kit-lint/rules-table.test.mjs:35-45` checked only the
   `default` and `typeLike` selectors of `@typescript-eslint/naming-convention` and substituted the rest back (agy, the
@@ -2108,7 +2112,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   is found from what the kit ships. Origin: `agent-workflow-kit/references/rules/code-rules-js-ts.md:20` named the
   settings file only as "(spec kit-lint, part settings)", a spec never shipped.
   Closed in S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK (2026-12-04): the head names `docs/ai/kit-lint.json` and the
-  entry form. Proof: the S49 cell of `agent-workflow-kit/tools/project-rules/themes.test.mjs`, the path equal to
+  entry form. Proof: the S49 cell of `agent-workflow-kit/tools/project-rules/code-themes.test.mjs`, the path equal to
   `KIT_LINT_SETTINGS`.
 
 - **KIT-LINT-NAMES-ITS-PACKAGES-AND-LEVELS-TWICE** — invariant: a setting lives once. Origin: `kit-config.mjs` retyped

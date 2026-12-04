@@ -14,7 +14,7 @@ import { writeProjectFileCreateOnly } from './atomic-write.mjs';
 import { INSTALLER_ENTRY, deployedWriteOrder, installerClosure } from './git-hooks-harness.test.mjs';
 import { hermeticGitEnv } from './git-env.mjs';
 import { shellQuoteArg } from './repo-lex.mjs';
-import { THEMES, themePaths } from './project-rules/index.mjs';
+import { ruleThemes, deriveThemePaths } from './project-rules/index.mjs';
 import { KIT_COMMANDS } from '../references/scripts/run.mjs';
 import * as shared from '../references/scripts/shared/index.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
@@ -527,7 +527,7 @@ const BOTH = ['--rules-check', RULES_CLI, '--layout-check', SIZE_CLI], COMMAND =
 const roleLine = (path, role) => `node "${path}" --check # ${role}-check`;
 const [RULES_ON, LAYOUT_ON, RULES_ELSEWHERE, LAYOUT_ELSEWHERE] = [[RULES_CLI, 'rules'], [SIZE_CLI, 'layout'], ['/elsewhere/rules-cli.mjs', 'rules'], ['/elsewhere/source-size-check.mjs', 'layout']].map((pair) => roleLine(...pair));
 const managed = (...lines) => ['#!/bin/sh', '# fixture:install-git-hooks.mjs', ...lines, ''].join('\n');
-const THEME_FILES = ((body) => ({ ...Object.fromEntries(THEMES.flatMap(({ name }) => [themePaths(name).kit, themePaths(name).effective]).map((rel) => [rel, body])), [themePaths(THEMES[0].name).record]: JSON.stringify({ schema: 1, themes: Object.fromEntries(THEMES.map(({ name }) => [name, { kit: sha(body), local: 'absent', effective: sha(body) }])) }) }))('# A rules theme\n');
+const THEME_FILES = ((body) => ({ ...Object.fromEntries(ruleThemes.flatMap(({ name }) => [deriveThemePaths(name).kit, deriveThemePaths(name).effective]).map((rel) => [rel, body])), [deriveThemePaths(ruleThemes[0].name).record]: JSON.stringify({ schema: 1, themes: Object.fromEntries(ruleThemes.map(({ name }) => [name, { kit: sha(body), local: 'absent', effective: sha(body) }])) }) }))('# A rules theme\n');
 const deploy = (t, { installer = PRIOR, rules = true, hook } = {}) => {
   const { root, io } = makeProject(t);
   for (const [rel, bytes] of Object.entries(rules ? THEME_FILES : { 'docs/ai/README.md': '' })) put(root, rel, bytes);
@@ -544,7 +544,7 @@ describe('spec:init-project/S60 the --hook-checks dry run by proof on a temp git
     ['a custom installer', { installer: FOREIGN }, 0, BOTH],
     ['an armed rules line and a layout line on another path', { installer: BUNDLED, hook: managed(COMMAND, RULES_ON, LAYOUT_ELSEWHERE) }, 0, BOTH.slice(2)],
     ['a rules line on another path and an armed layout line', { installer: BUNDLED, hook: managed(COMMAND, RULES_ELSEWHERE, LAYOUT_ON) }, 0, BOTH.slice(0, 2)],
-    ['no rules theme and an armed layout line', { installer: BUNDLED, rules: false, hook: managed(LAYOUT_ON) }, 3, () => [`nothing to plan — the rules-check line: not armable (${THEMES.map(({ name, home }) => `${name}: ${home === 'kit' ? 'record' : 'absent'}`).join(', ')}); the layout-check line: armed`]],
+    ['no rules theme and an armed layout line', { installer: BUNDLED, rules: false, hook: managed(LAYOUT_ON) }, 3, () => [`nothing to plan — the rules-check line: not armable (${ruleThemes.map(({ name, home }) => `${name}: ${home === 'kit' ? 'record' : 'absent'}`).join(', ')}); the layout-check line: armed`]],
     ['both lines armed', { installer: BUNDLED, hook: managed(RULES_ON, LAYOUT_ON) }, 3, () => ['nothing to plan — the rules-check line: armed; the layout-check line: armed']],
     ['an absent installer', { installer: null }, 3, (root) => [`${join(root, KIT_INSTALLER)} is absent — nothing here places the hook installer`]],
     ['an installer that is a directory', { installer: 'dir' }, 3, (root) => [`${join(root, KIT_INSTALLER)} is not a regular file`]],
