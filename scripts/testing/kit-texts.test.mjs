@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PRIOR_FILES } from '../../agent-workflow-kit/tools/script-priors.mjs';
+import { PRIOR_FILES } from '../../agent-workflow-kit/tools/script-priors/index.mjs';
 import { readFamily } from '../../agent-workflow-kit/references/scripts/family.mjs';
 
 const { KIT_COMMANDS, UNIT_TESTS_NAME } = await import('../../agent-workflow-kit/references/scripts/run.mjs');

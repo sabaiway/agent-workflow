@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PRIOR_FILES } from '../script-priors.mjs';
+import { PRIOR_FILES } from '../script-priors/index.mjs';
 
 const scripts = await import('./scripts.mjs').catch(() => ({})), { ensureScripts, SCRIPT_CHANNEL } = scripts;
 const { readLastFlatBody } = await import('../../../scripts/testing/flat-release.mjs').catch(() => ({}));

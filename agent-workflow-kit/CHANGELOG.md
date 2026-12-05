@@ -4,6 +4,23 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 27.1.0 — the upgrade knows the bodies it shipped into scripts/agent-workflow/ and no longer calls them edited (AD-252)
+
+**An unchanged kit file reads as unchanged.** Before, every file of the kit folder `scripts/agent-workflow/` that held
+an earlier release's body, other than the bundled one, read `differs from every body this kit knows it shipped` on
+upgrade and named a place for a lasting edit, as if you had edited it. Now such a file reads `matches a body an
+earlier release shipped — refreshed to the bundled one`. What the upgrade writes is unchanged: either way the file gets
+the bundled body and the run's outcome is the same; only the line is now true. A file holding the bundled body still
+reads as current.
+
+- **Which bodies count:** every body a kit or memory release from kit 21.0.0 and memory 10.0.0 on shipped at that very
+  path of the kit folder. A body that no release shipped at that path (one shipped only under another path or an old
+  flat name included) still reads edited.
+- **Stated limit:** a visible deployment checked out with CRLF line ends (`core.autocrlf`) still reads edited over a
+  shipped body; the write is the same.
+- Inside the kit, the file `tools/script-priors.mjs` is now the module folder `tools/script-priors/`; nothing you run
+  changes.
+
 ## 27.0.0 — one naming answer for JS and TS, a constant takes UPPER_CASE only, and the rules say what the checks see (AD-251)
 
 **One names check, one answer.** Before, the JS and TS rules theme stated one naming rule, but JS files were judged by

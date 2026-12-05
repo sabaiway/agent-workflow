@@ -3,8 +3,8 @@
 // place, an absent file placed, the store root seeded create-only) in the write order the pairs' imports,
 // reader pair, checker pair, the test reporter, run.mjs, store root, with the part's lines and the one hook-run line; the single run token
 // by precedence; and every fail-closed arm writing nothing (or saying exactly what it had already written).
-// Real temp projects in the kit folder; a prior body is built through the deps.priors seam, since the catalog
-// names no file there.
+// Real temp projects in the kit folder; a prior body is built through the deps.priors seam, since no release
+// shipped the bodies these cells write.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { WRITE_TOKENS } from './ensure-vocabulary.mjs';
 
-const { PRIOR_FILES, READER_PAIR, CHECKER_PAIR, SCRIPT_PRIORS } = await import('./script-priors.mjs');
+const { PRIOR_FILES, READER_PAIR, CHECKER_PAIR, KIT_FOLDER_PRIORS } = await import('./script-priors/index.mjs');
 const { ensureSpecs } = await import('./ensure-specs.mjs').catch(() => ({}));
 const { SCRIPT_CHANNEL, fileLine, hookLine } = await import('./distribution-files/index.mjs').catch(() => ({}));
 
@@ -161,7 +161,7 @@ const kitPairs = async () => {
 const relK = (p) => `${KF}/${p}`;
 const OLDK = (p) => `// an earlier ${p}\n`;
 // The catalog seam: OLDK(path) catalogued under its manifest path as a body a release shipped.
-const priorsK = (...paths) => [...SCRIPT_PRIORS, ...paths.map((file) => ({ file, digest: createHash('sha256').update(OLDK(file)).digest('hex') }))];
+const priorsK = (...paths) => [...KIT_FOLDER_PRIORS, ...paths.map((path) => ({ path, sha256: createHash('sha256').update(OLDK(path)).digest('hex') }))];
 // One cell in the kit folder: each file of `K.order` current unless `states` names it prior | custom | absent.
 const withKit = (K, states, fn, { store = 'absent' } = {}) => withProject({ store }, (dir) => {
   for (const p of K.order) {
@@ -416,7 +416,7 @@ describe('the state table — the writes and the run token', () => {
     });
   }
 
-  it("the spec-layer pairs are script-priors.mjs's READER_PAIR and CHECKER_PAIR: the catalog domain but the scripts family", () => {
+  it("the spec-layer pairs are the script-priors door's READER_PAIR and CHECKER_PAIR: the catalog domain but the scripts family", () => {
     const family = 'install-git-hooks.mjs install-git-hooks.test.mjs install-git-hooks-repo-exec.test.mjs _expect-shim.mjs archive-caps.mjs archive-caps.test.mjs archive-changelog.mjs archive-changelog.test.mjs archive-conservation.test.mjs archive-decisions.mjs archive-decisions.test.mjs archive-issues.mjs archive-issues.test.mjs archiver-structure.test.mjs check-docs-size-cli.test.mjs check-docs-size-ensure.test.mjs markdown-blocks.mjs markdown-blocks.test.mjs migrate-gates-branches.test.mjs migrate-gates.mjs migrate-gates.test.mjs'.split(' ');
     assert.deepEqual([READER_PAIR, CHECKER_PAIR], [['spec-schema.mjs', 'spec-schema.test.mjs'], ['check-docs-size.mjs', 'check-docs-size.test.mjs']]);
     assert.deepEqual([...READER_PAIR, ...CHECKER_PAIR].sort(), PRIOR_FILES.filter((file) => !family.includes(file)).sort());

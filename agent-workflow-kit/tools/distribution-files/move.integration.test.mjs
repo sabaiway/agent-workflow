@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { hermeticGitEnv } from '../git-env.mjs';
-import { PRIOR_FILES, SCRIPT_PRIORS, digestOf } from '../script-priors.mjs';
+import { PRIOR_FILES, SCRIPT_PRIORS, digestOf } from '../script-priors/index.mjs';
 import { readDeployedScripts } from '../node-evidence.mjs';
 import { UPGRADE_RUNLIST } from '../upgrade-runlist.mjs';
 import { KIT_COMMANDS } from '../../references/scripts/run.mjs';

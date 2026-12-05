@@ -11,7 +11,7 @@ import { bundledImportsOf, DRY_RUN_TOKENS, ENSURE_OPS, RELAYED_ENSURE_TOKENS, WR
 import { KIT_OWN_PATHS } from './known-footprint.mjs';
 import { readDeployedScripts } from './node-evidence.mjs';
 import { CONFIG_REL } from './orchestration-config.mjs';
-import { READER_PAIR, CHECKER_PAIR } from './script-priors.mjs';
+import { READER_PAIR, CHECKER_PAIR } from './script-priors/index.mjs';
 const { readLastFlatBody } = await import('../../scripts/testing/flat-release.mjs').catch(() => ({}));
 
 const withProject = (fn, { deploy = true, node = true } = {}) => {

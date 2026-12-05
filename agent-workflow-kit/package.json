@@ -1,6 +1,6 @@
 {
   "name": "@sabaiway/agent-workflow-kit",
-  "version": "27.0.0",
+  "version": "27.1.0",
   "description": "Portable, cross-agent memory & workflow for AI coding agents — Claude Code, Codex, Cursor, Devin Desktop. One command deploys an AGENTS.md entry point + docs/ai context with cap/archive/index enforcement into any repo.",
   "keywords": [
     "ai-agents",
@@ -56,6 +56,7 @@
     "!tools/manifest/fixtures/**",
     "!tools/project-rules/fixtures/**",
     "!tools/checker-verdict/**",
+    "!tools/script-priors/release-check/**",
     "!references/scripts/**/*.test.mjs",
     "!references/scripts/archives/index.mjs",
     "!references/scripts/test-support/**"

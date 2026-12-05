@@ -20,7 +20,7 @@ import { join, posix } from 'node:path';
 import { lstatNoFollow, writeContainedFileAtomic, writeProjectFileCreateOnly } from '../atomic-write.mjs';
 import { bundledImportsOf, composeFailure, composeOutcome, dependenciesFirst, nodeEvidenceRefusal, probeSeedTarget, tmpNote } from '../ensure-ops.mjs';
 import { readDeployedScripts, INSTALLER_REL, KIT_SCRIPTS_DIR, SCRIPTS_DIR } from '../node-evidence.mjs';
-import { SCRIPT_PRIORS, classifyDeployedScript } from '../script-priors.mjs';
+import { classifyDeployedScript } from '../script-priors/index.mjs';
 import { VEHICLES_REL } from '../vehicle-settings.mjs';
 import { retireScripts } from './retired.mjs';
 
@@ -33,7 +33,7 @@ export const AGENT_CHANNEL = '.claude/agents/<name>.local.md with a name: of its
 export const HOOK_CHANNEL = '.claude/hooks/<name>.local.mjs';
 const ROTATOR = 'archives/archive-decisions.mjs';
 // The family: every deployed entry outside the specs op's files (its three modules and the command), in manifest order.
-const SPECS_MODULES = ['spec-schema', 'docs-size', 'test-reporter'];
+export const SPECS_MODULES = ['spec-schema', 'docs-size', 'test-reporter'];
 
 const causeOf = (err) => String((err && err.message) || err);
 const kindOfDir = (st) => (st.isSymbolicLink() ? 'a symlink' : st.isFile() ? 'a regular file' : 'not a directory');
@@ -77,7 +77,7 @@ const survey = ({ cwd, kitRoot, deps, read, lstat }) => {
   }
   const files = inWriteOrder([...byPath.values()]).filter((f) => accepted || seedNames.includes(f.path)).map(({ path, rel, bundle, probe }) => {
     const bytes = probe.present ? read(join(cwd, rel)) : undefined;
-    return { path, rel, bundle, state: probe.present ? classifyDeployedScript(bytes, path, bundle, deps.priors ?? SCRIPT_PRIORS) : 'absent' };
+    return { path, rel, bundle, state: probe.present ? classifyDeployedScript({ deployedBytes: bytes, path, bundleBytes: bundle, catalog: deps.priors }) : 'absent' };
   });
   return { files, accepted };
 };
@@ -125,7 +125,7 @@ const writeAll = ({ cwd, files, deps, read }) => {
     }
     notes.push(...tmpNote(f.rel, result.tmpLeftBehind));
     if (f.state === 'absent' && !result.created) {
-      if (classifyDeployedScript(read(join(cwd, f.rel)), f.path, f.bundle) !== 'current') {
+      if (classifyDeployedScript({ deployedBytes: read(join(cwd, f.rel)), path: f.path, bundleBytes: f.bundle }) !== 'current') {
         fates.set(f.rel, 'refused');
         return { fates, notes, failure: ['race-unresolved', `${f.rel}: appeared while this run was placing it and does not carry the bundled body — nothing further written, re-run when the tree is settled`] };
       }

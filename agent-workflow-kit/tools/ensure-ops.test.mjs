@@ -134,8 +134,8 @@ const assertPutBackFailure = (r) => {
 };
 
 describe('spec:docs-navigator/S7 a hook module that is not the bundled one puts the navigator under the project\'s checker', () => {
-  // No prior variant here: a flat-era checker body cannot load in the kit folder (its reader is not beside
-  // it), so a prior checker the kept probe accepts has no instance there; the prior is judged below.
+  // No prior variant here: the kept judgement tells the bundled module from every other body only, so a
+  // prior checker takes the same path as any other body; the prior is judged below.
   it('a navigator the kept probe accepts is already-current, with no write and no bundled launch', () => {
     for (const variant of ['reader', 'accepting', 'tab']) {
       withKept((dir) => {

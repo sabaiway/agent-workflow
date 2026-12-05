@@ -7,6 +7,22 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-05 — AD-252: the upgrade knows the kit-folder bodies a release shipped (kit 27.1.0 MINOR; memory, the engine and the bridges unchanged)
+
+**`agent-workflow-kit/tools/script-priors.mjs`** and its suite become the module **`agent-workflow-kit/tools/script-priors/`**:
+the door `index.mjs` (seven names), `flat-catalog.mjs` (the 47 flat rows unchanged, read by the flat move alone),
+`classify.mjs` (`digestOf` and `classifyDeployedScript({ deployedBytes, path, bundleBytes, catalog })`, a prior only
+at its own manifest path) and `kit-folder-catalog.mjs` (`KIT_FOLDER_PRIORS`, 56 `{ path, sha256 }` rows, the
+default). The folder `release-check/` (`derive.mjs`, `judge.mjs`, `git-history.mjs`), left out of the package, derives
+the set from the first-parent release commits since `2292ebe`, plus the working tree's bodies of each package whose
+version there differs from HEAD's; the catalog's suite judges the copy both ways against this repository. The scripts,
+specs and index ops pass one object to the classifier; `direct-run.mjs` drops its `script-priors.mjs` key;
+`upgrade.md` names the module folder. CI's kit list and the kit's and memory's publish runs take the module's suites;
+`scripts/testing/flat-release.mjs` holds a shared definition of the flat fixtures (version, folder, path shape,
+readers) that the suites import.
+Specs `kit/script-priors` new, `kit/install/distribution-files` 36, `kit/install/init-project` 43,
+`memory/docs-navigator` 9, `memory/standalone-scripts` 8.
+
 ## 2026-12-04 — AD-251: one names check judges JS and TS alike, and a lint exception can name its file kind (kit 27.0.0 MAJOR, memory 12.0.0 MAJOR; the engine and the bridges unchanged)
 
 S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK. **`lint-plugin/names-case.mjs`** takes lint-plugin revision 2: V1's

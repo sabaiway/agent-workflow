@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { main } from '../ensure-configs.mjs';
 import { hermeticGitEnv } from '../git-env.mjs';
-import { SCRIPT_PRIORS } from '../script-priors.mjs';
+import { KIT_FOLDER_PRIORS } from '../script-priors/index.mjs';
 
 const { ensureScripts } = await import('./scripts.mjs').catch(() => ({}));
 
@@ -82,7 +82,7 @@ const withKit = (F, bodies, fn, opts = {}) => withTree(bodies, fn, { ...opts, la
 const gitKit = (F, bodies, store, fn) => withKit(F, bodies, fn, { setup: (dir) => { makeFixtureRepo((args) => { const g = sh(dir, 'git', ...args); assert.equal(g.status, 0, `${g.stdout}${g.stderr}`); }, dir, ['-q']); store(dir); } });
 const holdsK = (dir, want) => { for (const [p, body] of Object.entries(want)) { const at = join(dir, KF, p); assert.equal(existsSync(at) && sha(readFileSync(at)), sha(body), `${p} holds the expected body`); } };
 // The catalog seam: OLD(path) catalogued under its manifest path as a body a release shipped.
-const priorsK = (...paths) => [...SCRIPT_PRIORS, ...paths.map((file) => ({ file, digest: sha(OLD(file)) }))];
+const priorsK = (...paths) => [...KIT_FOLDER_PRIORS, ...paths.map((path) => ({ path, sha256: sha(OLD(path)) }))];
 const relK = (p) => `${KF}/${p}`;
 const LK = {
   refreshed: (p) => `${relK(p)}: ${SHIPPED} — refreshed to the bundled one`,
@@ -244,7 +244,7 @@ describe('spec:distribution-files/S27 the store moved by real rotator runs', () 
 });
 
 describe('spec:distribution-files/S28 a rotator that does not bring the store current fails the op', () => {
-  // A prior installer, built through the deps.priors seam (the catalog names no file in the kit folder), refreshed before the store run.
+  // A prior installer, built through the deps.priors seam (no release shipped the body it holds), refreshed before the store run.
   const failed = (F, how, tail) => ({ op: 'scripts', token: 'failed', failed: true, lines: [FAIL_K(how), LK.refreshed(INSTALLER), LK.count(F.family.length - 1), HOOK, ...tail] });
   it('a real monolith with no decisions.md: failed, exited with code 1, the op lines, the rotator stderr line prefixed, the prior written stays', { timeout: 120_000 }, async () => {
     const F = await kitFamily();

@@ -8,8 +8,8 @@
 // current) refreshes and the store then seeds, a legacy ADR layout is moved by the scripts ensure and
 // still seeds (D-G; the deployment's git init and installer and the op's spawns GIT_-stripped, so a
 // hook's GIT_DIR never takes the snapshot), a custom checker is replaced by the bundled body on the
-// same plain run, the store root seeded behind it. The catalog names no file in the kit folder, so
-// every earlier body is catalogued through the ops' deps.priors seam, keyed by manifest path.
+// same plain run, the store root seeded behind it. No release shipped these earlier bodies in the kit
+// folder, so each is catalogued through the ops' deps.priors seam, keyed by manifest path.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import { stripGitLocationEnv } from '../tools/git-env.mjs';
 import { readDeployedScripts, INSTALLER_REL } from '../tools/node-evidence.mjs';
-import { SCRIPT_PRIORS, digestOf } from '../tools/script-priors.mjs';
+import { KIT_FOLDER_PRIORS, digestOf } from '../tools/script-priors/index.mjs';
 
 const { main } = await import('../tools/ensure-configs.mjs').catch(() => ({}));
 
@@ -50,7 +50,7 @@ const EARLIER = {
   'spec-schema/index.mjs': '// an earlier spec-schema/index.mjs\n',
 };
 const READER_8_0_0 = fixture('8.0.0', 'spec-schema.mjs');
-const PRIORS_SEAM = [...SCRIPT_PRIORS, ...[...Object.entries(EARLIER), [READER_BODY, READER_8_0_0]].map(([file, body]) => ({ file, digest: digestOf(body) }))];
+const PRIORS_SEAM = [...KIT_FOLDER_PRIORS, ...[...Object.entries(EARLIER), [READER_BODY, READER_8_0_0]].map(([path, body]) => ({ path, sha256: digestOf(body) }))];
 const earlier = (path) => {
   assert.ok(path in EARLIER, `${path}: an earlier body is catalogued`);
   return EARLIER[path];

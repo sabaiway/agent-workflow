@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { hideFootprint, excludePath, main, START_MARKER, START_MARKER as S, END_MARKER as E } from './hide-footprint.mjs';
 import { MASKS_FENCE_START as MS, MASKS_FENCE_END as ME } from './sandbox-masks.mjs';
 import { readDeployedScripts, KIT_SCRIPTS_DIR } from './node-evidence.mjs';
-import { PRIOR_FILES } from './script-priors.mjs';
+import { PRIOR_FILES } from './script-priors/index.mjs';
 import { hermeticGitEnv, stripGitLocationEnv } from './git-env.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 const inheritedEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'NODE_TEST_CONTEXT'));

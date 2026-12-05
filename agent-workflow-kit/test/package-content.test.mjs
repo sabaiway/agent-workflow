@@ -269,10 +269,9 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       'tools/ensure-vocabulary.mjs',
       // and the executor vehicle's settings readers — by NAME because ensure-ops imports this leaf
       'tools/vehicle-settings.mjs',
-      // the spec-layer delivery (1b, widened in 2a): the append-only catalog of shipped reader and
-      // checker bodies the specs ensure classifies a deployed script through — by NAME, a drop would
-      // turn every shipped prior into "custom" and silently stop the refresh
-      'tools/script-priors.mjs',
+      // the door of the catalogs and the classifier the scripts and specs ensures classify a deployed
+      // script through — by NAME, a drop would break both ensures at load
+      'tools/script-priors/index.mjs',
       // and the sixth and eighth ensures: the ops the CLI table composes — by NAME, a drop would break
       // ensure-configs at load and every upgrade with it
       'tools/ensure-specs.mjs',
@@ -961,7 +960,11 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 514 = 493 + the 22 files of tools/grounding/ - the former facts assembler file - story S2 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE.
     // 519 = 514 + the five files of tools/core-seeds/ - story S1 of PROMPTING-COMMAND-REACHES-THE-USER.
     // 520 = 519 + references/scripts/kit-lint/json-document.mjs - story S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK.
-    const EXPECTED_PACKED_COUNT = 520;
+    // 523 = 520 - tools/script-priors.mjs + the four code files of tools/script-priors/ (spec kit/script-priors), its release-check/ left out.
+    const EXPECTED_PACKED_COUNT = 523;
+    const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
+    const scriptPriorsPrefix = 'tools/script-priors/';
+    assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));
     const coreSeedsFiles = ['apply.mjs', 'cli.mjs', 'index.mjs', 'plan.mjs', 'run.mjs'];
     const coreSeedsPrefix = 'tools/core-seeds/';
     assert.deepEqual(packed.filter((path) => path.startsWith(coreSeedsPrefix)).sort(), coreSeedsFiles.map((name) => `${coreSeedsPrefix}${name}`));

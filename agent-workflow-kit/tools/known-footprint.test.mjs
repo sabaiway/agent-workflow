@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readDeployedScripts, KIT_SCRIPTS_DIR } from './node-evidence.mjs';
-import { PRIOR_FILES } from './script-priors.mjs';
+import { PRIOR_FILES } from './script-priors/index.mjs';
 import {
   KIT_OWN_PATHS,
   KNOWN_FOOTPRINT,

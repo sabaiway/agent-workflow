@@ -4,7 +4,7 @@ import { join, posix } from 'node:path';
 import { lstatNoFollow } from '../atomic-write.mjs';
 import { stripGitLocationEnv } from '../git-env.mjs';
 import { readDeployedScripts, KIT_SCRIPTS_DIR, SCRIPTS_DIR } from '../node-evidence.mjs';
-import { PRIOR_FILES, SCRIPT_PRIORS, digestOf } from '../script-priors.mjs';
+import { PRIOR_FILES, SCRIPT_PRIORS, digestOf } from '../script-priors/index.mjs';
 
 const readDeployedByName = () => new Map(readDeployedScripts().map((entry) => [posix.basename(entry.path), entry]));
 const readCommand = () => readDeployedScripts().find((entry) => !entry.module);

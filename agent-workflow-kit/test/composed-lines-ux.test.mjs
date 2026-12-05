@@ -20,7 +20,7 @@ const { ensureScripts } = await import('../tools/distribution-files/index.mjs').
 const { readLastFlatBody } = await import('../../scripts/testing/flat-release.mjs').catch(() => ({}));
 import { readFamily } from '../references/scripts/family.mjs';
 import { readDeployedScripts } from '../tools/node-evidence.mjs';
-import { SCRIPT_PRIORS } from '../tools/script-priors.mjs';
+import { KIT_FOLDER_PRIORS } from '../tools/script-priors/index.mjs';
 import { CONFIG_REL, KNOWN_PRIOR_README } from '../tools/orchestration-config.mjs';
 import { PARITY, parityVerdict, unverifiableParity } from '../tools/refresh-parity.mjs';
 import { REFRESH_LINES, SKIPPED_READONLY, driftSummary, refreshPlacedBridges } from '../tools/setup-backends.mjs';
@@ -266,7 +266,7 @@ const KIT_FX = (() => {
   const reached = new Set([...R, ...C]);
   for (const p of reached) for (const d of importsOf(p, all)) reached.add(d);
   const CL = order([...reached].filter((p) => !R.includes(p) && !C.includes(p)));
-  const OLD = (p) => `// an earlier ${p}\n`, priors = { priors: [...SCRIPT_PRIORS, ...[INST, MD, PR, R[0], C[0], CL[1]].map((file) => ({ file, digest: createHash('sha256').update(OLD(file)).digest('hex') }))] };
+  const OLD = (p) => `// an earlier ${p}\n`, priors = { priors: [...KIT_FOLDER_PRIORS, ...[INST, MD, PR, R[0], C[0], CL[1]].map((path) => ({ path, sha256: createHash('sha256').update(OLD(path)).digest('hex') }))] };
   const lay = (dir, paths, over) => { for (const p of new Set([...paths, ...Object.keys(over)])) if (over[p] !== null) { mkdirSync(join(dir, KF, posix.dirname(p)), { recursive: true }); writeFileSync(join(dir, KF, p), over[p] ?? kb(p)); } return dir; };
   const kitTree = (over = {}) => lay(project(), own, over);
   const specsKit = (over = {}, store = true, dir = lay(project(), [...CL, ...R, ...C, 'test-reporter/reporter.mjs', 'run.mjs'], over)) => { if (store) { mkdirSync(join(dir, 'docs', 'ai', 'specs')); writeFileSync(join(dir, SPEC_STORE), '---\nkind: index\n---\n'); } return dir; };

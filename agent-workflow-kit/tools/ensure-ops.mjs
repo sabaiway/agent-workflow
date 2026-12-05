@@ -37,7 +37,7 @@ import { AUTONOMY_REL } from './autonomy-config.mjs';
 import { VEHICLES_REL } from './vehicle-settings.mjs';
 import { ENSURE_TOKENS, FAILURE_CAUSES } from './ensure-vocabulary.mjs';
 import { readDeployedScripts, NODE_EVIDENCE, describeNodeProbes, probeNodeEvidence } from './node-evidence.mjs';
-import { classifyDeployedScript } from './script-priors.mjs';
+import { classifyDeployedScript } from './script-priors/index.mjs';
 import { INDEX } from '../references/scripts/shared/index.mjs';
 import { parseFrontmatter } from '../references/scripts/docs-size/index.mjs';
 
@@ -305,7 +305,7 @@ const surveyHook = (cwd, kitRoot, read, lstat) => {
     if (!probe.present) return { rel, state: 'absent' };
     const deployed = read(pathIn(cwd, entry.deployed));
     const { bytes, error } = bundleOf(entry);
-    return error === undefined ? { rel, state: classifyDeployedScript(deployed, entry.path, bytes) } : { rel, state: 'bundle-unreadable', error };
+    return error === undefined ? { rel, state: classifyDeployedScript({ deployedBytes: deployed, path: entry.path, bundleBytes: bytes }) } : { rel, state: 'bundle-unreadable', error };
   });
 };
 

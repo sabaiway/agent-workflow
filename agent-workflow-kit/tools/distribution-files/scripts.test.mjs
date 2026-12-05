@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { main } from '../ensure-configs.mjs';
 import { hermeticGitEnv } from '../git-env.mjs';
-import { SCRIPT_PRIORS, PRIOR_FILES } from '../script-priors.mjs';
+import { KIT_FOLDER_PRIORS, PRIOR_FILES } from '../script-priors/index.mjs';
 
 const { ensureScripts, SCRIPT_CHANNEL, LOCAL_HOOK_CHANNEL } = await import('./scripts.mjs').catch(() => ({}));
 
@@ -27,7 +27,7 @@ const shaOf = (bytes) => (bytes === null ? null : sha(bytes));
 const EDIT = (n) => Buffer.from(`// mine: ${n}\n`);
 const OLD = (n) => Buffer.from(`// an earlier ${n}\n`);
 // The catalog seam: OLD(name) catalogued as a body a release shipped, for names with no row of their own.
-const priorsWith = (...names) => [...SCRIPT_PRIORS, ...names.map((n) => ({ file: SRC.get(n) ?? n, digest: sha(OLD(n)) }))];
+const priorsWith = (...names) => [...KIT_FOLDER_PRIORS, ...names.map((n) => ({ path: SRC.get(n) ?? n, sha256: sha(OLD(n)) }))];
 const rel = (n) => `scripts/${n}`;
 const channelOf = (n) => (INSTALLERS.has(n) ? LOCAL_HOOK_CHANNEL : SCRIPT_CHANNEL);
 // The kit folder, read from the mirror's manifest and node-evidence: each family import before its importer,

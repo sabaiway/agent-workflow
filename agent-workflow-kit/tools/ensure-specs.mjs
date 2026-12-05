@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { SPEC_STORE_INDEX } from '../references/scripts/shared/index.mjs';
 import { lstatNoFollow, writeContainedFileAtomic, writeProjectFileCreateOnly } from './atomic-write.mjs';
 import { readDeployedScripts } from './node-evidence.mjs';
-import { SCRIPT_PRIORS, classifyDeployedScript } from './script-priors.mjs';
+import { classifyDeployedScript } from './script-priors/index.mjs';
 import { bundledImportsOf, composeFailure, composeOutcome, dependenciesFirst, nodeEvidenceRefusal, probeSeedTarget, tmpNote } from './ensure-ops.mjs';
 import { fileLine, hookLine } from './distribution-files/index.mjs';
 
@@ -83,7 +83,7 @@ const surveyScript = (cwd, f, deps, read, lstat) => {
   const probe = probeSeedTarget(join(cwd, f.rel), lstat);
   if (probe.wrongKind) return { ...f, state: 'wrong-kind', wrongKind: probe.wrongKind };
   if (!probe.present) return { ...f, state: 'absent' };
-  return { ...f, state: classifyDeployedScript(read(join(cwd, f.rel)), f.path, f.bundle, deps.priors ?? SCRIPT_PRIORS) };
+  return { ...f, state: classifyDeployedScript({ deployedBytes: read(join(cwd, f.rel)), path: f.path, bundleBytes: f.bundle, catalog: deps.priors }) };
 };
 
 const surveyStoreRoot = (cwd, lstat) => {
@@ -140,7 +140,7 @@ const writeAll = ({ cwd, due, storeBody, deps, read }) => {
     }
     notes.push(...tmpNote(f.rel, result.tmpLeftBehind));
     const stood = f.state === 'absent' && !result.created;
-    if (stood && !isStore && classifyDeployedScript(read(join(cwd, f.rel)), f.path, f.bundle) !== 'current') {
+    if (stood && !isStore && classifyDeployedScript({ deployedBytes: read(join(cwd, f.rel)), path: f.path, bundleBytes: f.bundle }) !== 'current') {
       fates.set(f.rel, 'refused');
       return { fates, notes, failure: ['race-unresolved', `${f.rel}: appeared while this run was placing it and does not carry the bundled body — nothing further written, re-run when the tree is settled`] };
     }

@@ -356,7 +356,7 @@ describe('spec:distribution-files/S4 the shipped text of the spec layer states t
     'ensure-configs.mjs specs row': configsHeader.slice(configsHeader.search(/^ {2}specs /m), configsHeader.search(/^ {2}rules /m)),
     'ensure-configs.mjs --help': clausesOf(main(['--help']).stdout).filter((clause) => /spec[- ]layer/i.test(clause)).join(';'),
     'ensure-vocabulary.mjs specs comments': clausesOf(commentsOf(tool('ensure-vocabulary.mjs'))).filter((clause) => /`specs`|spec[- ]layer/i.test(clause)).join(';'),
-    'script-priors.mjs header': headerOf(tool('script-priors.mjs')),
+    'script-priors door header': headerOf(tool('script-priors/index.mjs')),
   };
   it('upgrade.md: the specs token arm names seeded, refreshed, already-present and skipped-no-node-evidence and not customized-preserved', () => {
     assert.deepEqual([['`seeded`', '`refreshed`', '`already-present`', '`skipped-no-node-evidence`'].filter((token) => !parts.arm.includes(token)), parts.arm.includes('customized-preserved')], [[], false], parts.arm);

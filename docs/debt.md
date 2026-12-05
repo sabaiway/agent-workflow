@@ -3,6 +3,57 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **LOAD-SENSITIVE-BRIDGE-AND-SPAWN-CELLS** — invariant: a suite's verdict does not depend on the host's load. Origin:
+  under a host load of about 11-16 the unit-tests gate went red on cells of untouched suites, each green when run
+  alone at a quiet host: `antigravity-cli-bridge/bin/agy-review.test.mjs:929,968,1000,1024` (a fed run exits 1),
+  `codex-cli-bridge/bin/codex-exec.test.mjs:2114`, `codex-cli-bridge/bin/codex-review.test.mjs:1180-1245` and
+  `scripts/release/shipped-change.test.mjs:153` (`spawnSync` ETIMEDOUT); measured at the S3 landing of
+  NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE (2026-12-04, with the `fixture-scopes` cells) and again at the kit
+  27.1.0 `--final` (2026-12-05). Beside Issue-039 (`scripts/release/git-process.test.mjs`). Narrow fix: none; the
+  release runs `--final` at a quiet host. Direction: find each cell's fixed timeout or race and make it load-free.
+  Residual not live: a red verdict stops a commit; it never passes a defect.
+- **DIGEST-HELPER-HAS-FOUR-COPIES** — invariant: the kit's sha256-of-bytes helper has one definition every reader
+  imports. Origin: `agent-workflow-kit/tools/script-priors/classify.mjs:10` defines `digestOf`, and copies stand at
+  `agent-workflow-kit/tools/project-rules/rules-check.mjs:243`, `agent-workflow-kit/tools/jev-facts.mjs:112` and
+  `agent-workflow-kit/tools/jev-skill.mjs:58`, files the kit 27.1.0 change did not touch (its plan's named undone
+  part). Narrow fix: none; the four bodies compute the same sha256 hex digest. Direction: one shared helper, each copy
+  replaced by its import with the next edit of its file. Residual not live: every copy computes the same digest.
+- **HISTORY-READER-TAKES-ANY-PATH-STRING** — invariant: a manifest path the release-check reader takes is in the family
+  grammar. Origin: `agent-workflow-kit/tools/script-priors/release-check/git-history.mjs:82` checks only that a path is
+  a string, so a path such as `./run.mjs` passes and drops out where today's manifest lacks it, while the grammar
+  lives unexported in `agent-workflow-kit/references/scripts/family.mjs:21-22,28` (codex, the kit 27.1.0 diff review).
+  Narrow fix: none; exporting the check changes a deployed body (new catalog rows, a memory release). Direction:
+  `family.mjs` exports its path check with its next body change, the reader takes it and S9 of spec `kit/script-priors`
+  gains its cells. Residual not live: `readFamily` refuses such a path, and the family suites, older than the start
+  commit `2292ebe`, run it in every commit's gates and CI, so no release commit holds one.
+- **FLAT-FIXTURE-PATHS-BUILT-BY-HAND** — invariant: the flat fixtures' folder and path shape have one definition every
+  suite imports. Origin: `scripts/testing/flat-release.mjs:10,17` holds them, yet suites still build the path by hand:
+  `agent-workflow-kit/test/upgrade-spec-layer.integration.test.mjs:31,45`, `agent-workflow-kit/tools/ensure-ops.test.mjs:115`,
+  `agent-workflow-kit/tools/git-hooks.test.mjs:524,576`, `agent-workflow-kit/tools/apply-danger-check.test.mjs:1437,1477`,
+  `agent-workflow-kit/tools/recommendations.test.mjs:3173`, `agent-workflow-kit/tools/family-registry.test.mjs:404`
+  (the lens, the kit 27.1.0 diff review; those files were dependent or untouched there). Narrow fix: none. Direction:
+  each site takes `fixtureRoot` and `readPriorBody` with its next first-level edit. Residual not live: the fixtures do
+  not move, so every hand-built path still resolves.
+- **KIT-FOLDER-CRLF-COPY-READS-EDITED** — invariant: a kit-folder file holding a shipped body reads "matches a body an
+  earlier release shipped" whatever line ends its checkout gave it. Origin:
+  `agent-workflow-kit/tools/script-priors/classify.mjs:12-16` digests raw bytes, so a visible deployment checked out
+  under `core.autocrlf` holding a shipped body with CRLF line ends reads `custom` (spec `kit/script-priors`, its stated
+  limit). Narrow fix: none; the write and the token equal a prior's, only the line's head differs. Direction: decide
+  with a design consult whether the classifier reads a CRLF copy, as the flat move does (`retired.mjs:11`). Residual not
+  live as a wrong write: the file is refreshed to the bundled body either way.
+- **DISTRIBUTION-FILES-SUITES-NOT-IN-CI** — invariant: CI and the publish job run every kit suite the gate matrix runs.
+  Origin: `.github/workflows/ci.yml:88` and `.github/workflows/_publish-one.yml:189` list no
+  `tools/distribution-files/*.test.mjs`, a gap that predates kit 27.1.0, while the gate matrix runs them before every
+  commit (`docs/ai/gates.json`). Narrow fix: none in kit 27.1.0 (the lists were dependent edits there). Direction: both lists take the folder, and the package-seal pins follow. Residual not live: no
+  commit lands without the gate matrix's run.
+- **PACKAGE-FILES-PINNED-BY-HAND-IN-MOUNT-MASKS** — invariant: what the package ships is proven from the packed list in
+  one suite; no suite pins a copy of `package.json` `files`. Origin: `agent-workflow-kit/tools/mount-masks.test.mjs:144`
+  (S15 of spec `kit/review-domain/sandbox-masks`) pins the exact `!tools/` negations, a third hand copy of the files
+  fact (earlier: `docs/ai/history/2026-10.md:724`, `docs/ai/history/recent.md:4369`); the kit 27.1.0 plan's readers
+  sweep missed it and its plan was amended for it. Narrow fix shipped in kit 27.1.0: the pin and the title take `!tools/script-priors/release-check/**`. Proof: S15 red before the fix on the staged
+  `package.json`, green after; `package-content.test.mjs:963` counts the packed list without the leaf. Direction: a
+  sandbox-masks revision of S15 moves its "the package ships it" clause to the packed list, the cell removed, the suite
+  then first-level. Residual not live: the next `!tools/` exclusion turns the cell red again, before any commit.
 - **SHARED-LINT-FAMILY-EDIT-MOVES-EVERY-ID** — invariant: a release moves the recorded state only of the checks whose
   rules it changes. Origin: `agent-workflow-kit/tools/kit-lint-adopt/state.mjs:187,205` hashes the shared lint family
   files into every id's fingerprint, so a change of `settings.mjs` or `kit-config.mjs` (S1 of
@@ -971,14 +1022,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Node-evidence probe unnamed (`docs/ai/specs/kit/node-evidence.md:26-27`), and the migration, which has no
   Node-evidence probe, cannot tell none from a kit folder not yet placed. Narrow fix: the guard judges the kit folder
   without following a link (as kit-command's proof (a) does) and names the probe's answer where one is read.
-- **KIT-FOLDER-FILES-HAVE-NO-SHIPPED-PRIORS** — invariant: a kit-folder file holding a body a released kit shipped
-  reads "matches a body an earlier release shipped". Origin: `agent-workflow-kit/tools/script-priors.mjs:19-21`
-  catalogs the 25 flat names only, so `agent-workflow-kit/tools/ensure-specs.mjs:85` classifies kit 21.0.0's
-  `scripts/agent-workflow/run.mjs` `custom`, and the upgrade to kit 22.0.0 prints "differs from every body this kit
-  knows it shipped" over it. Narrow fix: catalog the kit folder's deployed entries by manifest path and append kit
-  21.0.0's `run.mjs` row with its fixture. Proof: a classify cell over the 21.0.0 bytes reads `prior`. Residual,
-  declared not live as a wrong write: the write and its token equal a prior's; only the line's head reads "differs".
-  Raised by the S2 diff review (agy, lens).
 - **BRIDGE-TIER-FLAGLESS-READS-NO-MANIFEST-UNPINNED** — invariant: a flagless or `--kit-tools` velocity run reads no
   bridge manifest. Origin: spec velocity-profile S4 pins the manifest STOP only on `--bridge-tier`; the advisor's
   core plan has no catch (`agent-workflow-kit/tools/recommendations.mjs:446-449`), so a manifest read on every mode
@@ -1101,8 +1144,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Proof: that cell. Residual exposure, not live: a later edit of another field (Epic, Spec, Plan) drifting from
   flow-steps; the S1 cell checks field labels only. Raised by the review lens and codex (2026-10-04).
 - **BRIDGE-SETTINGS-COMMENT-NAMES-THE-RETIRED-LENS-POSTURE** — invariant: no comment names a posture or module the
-  kit has retired. Origin: `agent-workflow-kit/tools/bridge-settings.mjs:150` likens a preserved settings key to "the
-  lens-region custom-edit posture", and `agent-workflow-kit/tools/script-priors.mjs:6` names "the lens-region idiom";
+  kit has retired. Origin: `agent-workflow-kit/tools/bridge-settings.mjs:134` likens a preserved settings key to "the
+  lens-region custom-edit posture" (the second site, `tools/script-priors.mjs:6`, left with that file in kit 27.1.0);
   the posture retired with story S7 of DISTRIBUTION-FILES-STAY-CURRENT and the module `lens-region.mjs` with kit
   20.0.0 (AD-216). Comment-only, no run-time effect. Narrow fix: drop the parenthetical and name the idiom by what it
   does. Raised by the S7 spec review; restated at the KIT-TEXT release.
@@ -2090,6 +2133,16 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   on the scratch directory mid-run, or a hard link or a second spelling the user made.
 
 ## Closed
+
+- **KIT-FOLDER-FILES-HAVE-NO-SHIPPED-PRIORS** — invariant: a kit-folder file holding a body a released kit shipped
+  reads "matches a body an earlier release shipped". Origin: `agent-workflow-kit/tools/script-priors.mjs:19-21`
+  cataloged the 25 flat names only, so `agent-workflow-kit/tools/ensure-specs.mjs:85` classified kit 21.0.0's
+  `scripts/agent-workflow/run.mjs` `custom` and the upgrade printed "differs from every body this kit knows it shipped"
+  over it (the S2 diff review, agy, lens).
+  Closed in kit 27.1.0 (2026-12-05): the module
+  `agent-workflow-kit/tools/script-priors/` classifies by manifest path over `KIT_FOLDER_PRIORS`, a copy of the set
+  derived from the release commits' history and checked both ways on every run. Proof: S7 and S8 of
+  `agent-workflow-kit/tools/script-priors/kit-folder-catalog.test.mjs`.
 
 - **RULES-TEMPLATE-EDIT-WITHOUT-ITS-PRIOR-UNPINNED** — invariant: a release that changes a theme template appends the
   outgoing body to the prior catalog. Origin: nothing redded when `agent-workflow-kit/references/rules/project-layout.md`

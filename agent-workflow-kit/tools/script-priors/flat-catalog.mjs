@@ -1,0 +1,65 @@
+export const PRIOR_FILES = Object.freeze([
+  '_expect-shim.mjs', 'archive-caps.mjs', 'archive-caps.test.mjs', 'archive-changelog.mjs', 'archive-changelog.test.mjs',
+  'archive-conservation.test.mjs', 'archive-decisions.mjs', 'archive-decisions.test.mjs', 'archive-issues.mjs',
+  'archive-issues.test.mjs', 'archiver-structure.test.mjs', 'check-docs-size-cli.test.mjs', 'check-docs-size-ensure.test.mjs',
+  'check-docs-size.mjs', 'check-docs-size.test.mjs', 'install-git-hooks-repo-exec.test.mjs', 'install-git-hooks.mjs',
+  'install-git-hooks.test.mjs', 'markdown-blocks.mjs', 'markdown-blocks.test.mjs', 'migrate-gates-branches.test.mjs',
+  'migrate-gates.mjs', 'migrate-gates.test.mjs', 'spec-schema.mjs', 'spec-schema.test.mjs',
+]);
+
+export const READER_PAIR = Object.freeze(['spec-schema.mjs', 'spec-schema.test.mjs']);
+export const CHECKER_PAIR = Object.freeze(['check-docs-size.mjs', 'check-docs-size.test.mjs']);
+
+export const INSTALLER_SET = Object.freeze(['install-git-hooks.mjs', 'install-git-hooks.test.mjs', 'install-git-hooks-repo-exec.test.mjs']);
+
+// The inclusive release ranges use memory package versions.
+export const SCRIPT_PRIORS = Object.freeze([
+  Object.freeze({ file: 'check-docs-size.mjs', firstShipped: '4.0.0', lastShipped: '4.3.0', digest: '84fb3673b034d4b2ba5bedf4a3e47899f98da3971c17902d1f2a548d07dc53bf' }),
+  Object.freeze({ file: 'check-docs-size.mjs', firstShipped: '4.4.0', lastShipped: '4.5.0', digest: '7a5cd7f98571c3248d0378623172e9c60073b8d8761bce7a95c263f99bfb3a42' }),
+  Object.freeze({ file: 'check-docs-size.mjs', firstShipped: '4.5.1', lastShipped: '4.5.4', digest: 'fef3555b14a5ade46071bac18bd6dfc87daec39dd63ce1f7965864c3e51558d9' }),
+  Object.freeze({ file: 'check-docs-size.test.mjs', firstShipped: '4.0.0', lastShipped: '4.5.4', digest: '88fbb3d7f097d74771b7c5d9ad99fcd58b274ae33f391e1ff01f4b138b9236cd' }),
+  Object.freeze({ file: 'spec-schema.mjs', firstShipped: '4.6.0', lastShipped: '4.6.1', digest: 'f8ee23d81e90fd4225ca4ece288cba41982c4430290bc6d033f5ca18d2d283f4' }),
+  Object.freeze({ file: 'spec-schema.test.mjs', firstShipped: '4.6.0', lastShipped: '4.6.1', digest: 'a12d6d3f5d32c6dabdee7e15af7d2ab15a0ced37515d1844fe0951f60cddbc99' }),
+  Object.freeze({ file: 'spec-schema.mjs', firstShipped: '4.7.0', lastShipped: '4.7.0', digest: '40b5b038d5ec5ed53c327c6d269d22fe5fa2bed99ae711fbf84306ad047be452' }),
+  Object.freeze({ file: 'spec-schema.test.mjs', firstShipped: '4.7.0', lastShipped: '4.7.0', digest: 'fde896419924223e54cfcabfdb1ef5807df5386fac700ed7c1463b6e7f81501b' }),
+  Object.freeze({ file: 'check-docs-size.mjs', firstShipped: '4.6.0', lastShipped: '6.0.0', digest: '22d020c3668cdbfb4cbc1f67a8a85b2baa2d0c4956808a50626d37409e81ab38' }),
+  Object.freeze({ file: 'spec-schema.mjs', firstShipped: '5.0.0', lastShipped: '7.2.1', digest: '6a7d1e836c158baab5a412a1ad76d34891934dc28c88486c264a4b5d46f5892a' }),
+  Object.freeze({ file: 'spec-schema.test.mjs', firstShipped: '5.0.0', lastShipped: '7.2.1', digest: '698564d7283281be1826019d214df475bb876687915de086818d8f5ece0e0336' }),
+  Object.freeze({ file: 'check-docs-size.mjs', firstShipped: '7.0.0', lastShipped: '8.1.5', digest: '0cf90ae2cbfc809847574a8c71a6b1322c783359740b08e0ff179f0d9d04dffc' }),
+  Object.freeze({ file: 'install-git-hooks.mjs', firstShipped: '4.0.0', lastShipped: '8.2.1', digest: '4c4010153cd3a9ca556f34d567d9985cff5c6e1b5ec3087ed7805e5c98f6f918' }),
+  Object.freeze({ file: 'install-git-hooks.test.mjs', firstShipped: '4.0.0', lastShipped: '7.1.2', digest: '9603c4dec823d4de8b7b603563d98acb836c0f430565ef8b56c31db4aea4829b' }),
+  Object.freeze({ file: 'install-git-hooks.test.mjs', firstShipped: '7.2.0', lastShipped: '8.2.1', digest: 'b57d6b2004ef1967034d9ad8d1f1db0a3b4972c6284bb8c79dea6900dcec0b69' }),
+  Object.freeze({ file: 'install-git-hooks-repo-exec.test.mjs', firstShipped: '4.0.0', lastShipped: '8.2.1', digest: 'f12584b062cfa337f09f21b8d4d096549eaecc08242ee264e6f0b98226605464' }),
+  Object.freeze({ file: 'install-git-hooks.mjs', firstShipped: '8.3.0', lastShipped: '8.3.0', digest: 'aa21b3dcbfc48ea1db7a33ed5a5c8cf30d911b266386b67159288cd12d28bc38' }),
+  Object.freeze({ file: 'install-git-hooks.test.mjs', firstShipped: '8.3.0', lastShipped: '8.3.0', digest: '058ac6de4dd5f83c4f09c8afd72ef2bfda365a9aea55bddd0089ce89a4e941e2' }),
+  Object.freeze({ file: 'install-git-hooks-repo-exec.test.mjs', firstShipped: '8.3.0', lastShipped: '8.3.0', digest: 'd5a3253fa0cd088733b927f2a7187c6484298f11dec48f6f63953e380b071c9a' }),
+  Object.freeze({ file: 'archive-decisions.mjs', firstShipped: '8.1.3', lastShipped: '8.4.0', digest: '2e1c378fe8a395440dc17a712643a549487e87f958f9d6ec5922dced876421ad' }),
+  Object.freeze({ file: 'spec-schema.mjs', firstShipped: '8.0.0', lastShipped: '8.6.3', digest: '238e9a0ab3839f56b9f488b8c3232e8289c90d9808c772864dd5a95405b8488c' }),
+  Object.freeze({ file: 'spec-schema.test.mjs', firstShipped: '8.0.0', lastShipped: '8.6.3', digest: '192661dd459c130004b2639d506676ee023fb24e862aad09656adc8c1418af04' }),
+  // The last flat release (memory 9.0.0).
+  Object.freeze({ file: '_expect-shim.mjs', firstShipped: '1.0.0', lastShipped: '9.0.0', digest: 'f6aa541f4fae226e8fd56420400649e9f0a308a2a9c69de1b9040e7745209b30' }),
+  Object.freeze({ file: 'archive-caps.mjs', firstShipped: '6.0.0', lastShipped: '9.0.0', digest: '0792ad611b566ad15f2230c3bd68b534e51f184b45619bf8925dc441bed71665' }),
+  Object.freeze({ file: 'archive-caps.test.mjs', firstShipped: '6.0.0', lastShipped: '9.0.0', digest: '38652af64cab83c754a00c957dda8b3032e32004f7f419182a9f35edbf3cea0d' }),
+  Object.freeze({ file: 'archive-changelog.mjs', firstShipped: '6.0.0', lastShipped: '9.0.0', digest: 'ab1e1124edd5c2da37056dee5278a442008045a3d1b08acf7a5a6d617e47c41a' }),
+  Object.freeze({ file: 'archive-changelog.test.mjs', firstShipped: '6.0.0', lastShipped: '9.0.0', digest: '58785635406a1ad2006ab2c18d00644a1db3efd060395d72516473a5c812d9c3' }),
+  Object.freeze({ file: 'archive-conservation.test.mjs', firstShipped: '4.0.0', lastShipped: '9.0.0', digest: '9da44e089caf6b55942ae77c6a5ae4644ead8cdb013b44a1bd9d0e2c5f7a9077' }),
+  Object.freeze({ file: 'archive-decisions.mjs', firstShipped: '8.5.0', lastShipped: '9.0.0', digest: '4425aa899b32ada19e5859b8b438de37edbff2d9d925571beb866ca460e9a868' }),
+  Object.freeze({ file: 'archive-decisions.test.mjs', firstShipped: '8.1.3', lastShipped: '9.0.0', digest: '52a5170077acd1e7b3568a6387ff0f320efdd452396d4df6c4dd1f95ab2efdcb' }),
+  Object.freeze({ file: 'archive-issues.mjs', firstShipped: '4.5.1', lastShipped: '9.0.0', digest: 'd1d1a82c158aac9a0ab4b6b89c837f0ee7aa9598ddb55fa70374aec6fcf16588' }),
+  Object.freeze({ file: 'archive-issues.test.mjs', firstShipped: '4.0.0', lastShipped: '9.0.0', digest: '96eef36bd83259dfc7df6fd1858b60c4afe0fe5b324aa76cb760f0591237f045' }),
+  Object.freeze({ file: 'archiver-structure.test.mjs', firstShipped: '7.2.0', lastShipped: '9.0.0', digest: '0f0e096579916ec917d393092e3ea8b66904cf78017fab550b4e839c4e578531' }),
+  Object.freeze({ file: 'check-docs-size-cli.test.mjs', firstShipped: '8.2.0', lastShipped: '9.0.0', digest: '6e43e1e8141697ecbe310fa9328cd2107ad71e140f317d25cc627cd14661ad92' }),
+  Object.freeze({ file: 'check-docs-size-ensure.test.mjs', firstShipped: '8.2.0', lastShipped: '9.0.0', digest: '3ba3c565a32b9371c59ea7f1ccffd9cbe40b5a3d214ee7d09ab1eafb7502add8' }),
+  Object.freeze({ file: 'check-docs-size.mjs', firstShipped: '8.2.0', lastShipped: '9.0.0', digest: '22d902c277cd123327c65b2753a319532a934308ebc6188d882490e1dc43272c' }),
+  Object.freeze({ file: 'check-docs-size.test.mjs', firstShipped: '4.6.0', lastShipped: '9.0.0', digest: '547290e3cbb8da1da7ded60f1ca060eaaeaf444f0e4f196103b892a1b6b93ad5' }),
+  Object.freeze({ file: 'install-git-hooks-repo-exec.test.mjs', firstShipped: '8.4.0', lastShipped: '9.0.0', digest: 'a1e00887d9ebd4f5ee3c8066ba04a557cdfad1c462b1805f54da61fe51bfed9e' }),
+  Object.freeze({ file: 'install-git-hooks.mjs', firstShipped: '8.4.0', lastShipped: '9.0.0', digest: '0c4d1eb6bdd6dec492c7be8f3d92751f330b53786bf0e07936b0fe7cf6118395' }),
+  Object.freeze({ file: 'install-git-hooks.test.mjs', firstShipped: '8.4.0', lastShipped: '9.0.0', digest: '9d9475be5bcef99ba5b233d9d676d78203cff3be834a8525adc8b14d4210247e' }),
+  Object.freeze({ file: 'markdown-blocks.test.mjs', firstShipped: '4.0.0', lastShipped: '9.0.0', digest: 'd2289da8783ce6df8260e83eb52d62f8dfc1233555b074087997e94117047ffd' }),
+  Object.freeze({ file: 'migrate-gates-branches.test.mjs', firstShipped: '4.3.0', lastShipped: '9.0.0', digest: '59734b15ddf98762c6db0c048edf374f949f7b92c53ea4fd986d72b7f44e283f' }),
+  Object.freeze({ file: 'migrate-gates.mjs', firstShipped: '8.1.5', lastShipped: '9.0.0', digest: 'd9c3f9da27397dd94ad866c3cbac72e529ad2e6311ffa15de7478a960800cdfa' }),
+  Object.freeze({ file: 'migrate-gates.test.mjs', firstShipped: '8.1.5', lastShipped: '9.0.0', digest: '8f99a2f65f1f3db0eb3464a0382c208ca5076388b6df0596cf099d53ab2a1f86' }),
+  Object.freeze({ file: 'spec-schema.test.mjs', firstShipped: '8.7.0', lastShipped: '9.0.0', digest: '6a602a93e9f9f21f0bc10c50e356de693936d3e204987efbab1a1d7674030498' }),
+  Object.freeze({ file: 'markdown-blocks.mjs', firstShipped: '4.0.0', lastShipped: '9.0.0', digest: '5a9fb45d4248c53dee9694b2d95c1cf98fe08a55c41429cf72826aa218f0ad2d' }),
+  Object.freeze({ file: 'spec-schema.mjs', firstShipped: '8.7.0', lastShipped: '9.0.0', digest: 'ddc14a4c79498913977d6494f84e4b48348d0d2d7a415d84bb24334e24d3538f' }),
+]);

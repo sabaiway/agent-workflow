@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeFixtureRepo } from './fixture-repo.mjs';
 import { GIT_MAX_BUFFER, hermeticGitEnv } from '../../agent-workflow-kit/tools/git-env.mjs';
-import { PRIOR_FILES, SCRIPT_PRIORS, digestOf } from '../../agent-workflow-kit/tools/script-priors.mjs';
+import { PRIOR_FILES, SCRIPT_PRIORS, digestOf } from '../../agent-workflow-kit/tools/script-priors/index.mjs';
 import { readNodeEvidenceProbes } from '../../agent-workflow-kit/tools/node-evidence.mjs';
 import { readFamily } from '../../agent-workflow-memory/references/scripts/family.mjs';
 
