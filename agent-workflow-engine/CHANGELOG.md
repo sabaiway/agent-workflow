@@ -4,6 +4,42 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.0.0 — the canon judges a first-level file whole, and the package ships no test (AD-253)
+
+The planning and procedures canon and the lens rule now say what kit 28.0.0's rules say: a file a change edits for
+its own work meets every rule whole, and a break of a project rule in it is a review major, never sent to debt.
+MAJOR: the rules a plan must meet grow.
+
+- `references/rules/lens.md`: the Finding scope bar counts a break of a project rule in a first-level file; two new
+  bullets, "No half-measure without a reason" (three reason forms) and "A project-rule break in a first-level file is
+  a major".
+- `references/procedures.md`: every review brief, the self-review and the re-check read every first-level file whole;
+  such a break is folded unless it carries a reason; a split's brief lists its tests from the base of its diff, and a
+  red run is owed only by a test that adds or tightens an assertion.
+- `references/planning.md`: a split carries the fixes of its moved files that change no contract, case or printed
+  text, and a fix in code no test covers makes the work a story; a broken rule in a first-level file is fixed along its
+  seam, and only a named fact that blocks it takes a recorded raise with its debt row, a dependent file pushed past a
+  limit by its unavoidable edit taking that route too; the Cleanup check is `find docs/plans` and `git grep` over the tracked and staged
+  trees, which can pass.
+- **The package ships no test**, and an install from a checkout copies none. The installer stops before any write,
+  naming `package.json` and the cause, when its own `package.json` cannot be read or holds no plain `X.Y.Z`
+  version; it refuses a `--dir` given twice or with no path after it, and on a failed copy it returns only after every
+  copy it started has finished.
+- **The never-downgrade gate reads the installed version from the installed `capability.json`**, never from
+  `SKILL.md`'s frontmatter, so no formatting of `SKILL.md` can hide it. Any installed `capability.json` it cannot
+  use stops the install before any write, `--allow-downgrade` or not, and who owns the file is settled before its
+  version. One that names the engine but holds no plain `X.Y.Z` version names the way out: remove it, then run
+  `npx @sabaiway/agent-workflow-engine@latest init --dir '<target>'`. One that names another package, whatever its
+  version, says the folder holds that package's install and points to the engine's own folder, never advising its
+  removal. One whose owner cannot be told (not a regular file, unreadable, unparseable, naming no package) gives
+  both ways, each under its condition. Every refusal that prints a command, the downgrade refusal included, prints it
+  with the install's own target, quoted for the shell, so an install chosen by `--dir` or
+  `AGENT_WORKFLOW_ENGINE_DIR` is fixed in place. With no `capability.json` the install goes ahead and prints
+  "installed", also over an old install whose `SKILL.md` carries a version. The package's own `capability.json` must
+  be a regular file naming the engine and holding the version of its `package.json`, or the install stops before any
+  write; it is written first and alone, through a file beside it renamed over the old one, so a failed write keeps the
+  previous manifest whole and changes no other installed file.
+
 ## 7.2.0 — the one-plain-pipeline rule covers only commands an allow rule approves (AD-249)
 
 Kit 25.0.0 seeds no read-only allow rule and its gate hook asks on none of those reads, so the canon no longer asks

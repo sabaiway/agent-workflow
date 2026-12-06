@@ -12,6 +12,11 @@ import {
 const REDIRECTED_CAUSE = 'non-local or redirected parent directory';
 const NOT_LAID = 'not laid in this project';
 const UPGRADE = '/agent-workflow-kit upgrade';
+const EFFECTIVE_PATHS = [
+  'docs/ai/rules/effective/project-layout.md',
+  'docs/ai/rules/effective/code-rules.md',
+  'docs/ai/rules/effective/code-rules-js-ts.md',
+];
 
 const layRedirectedRules = (project, base) => {
   redirectRules(project, base);
@@ -29,12 +34,14 @@ const refusalCases = [
   ['parent redirected outside', (project) => layRedirectedRules(project, project.temporaryDirectory), REDIRECTED_CAUSE],
 ];
 
-describe("spec:review-roster/S19 grounding --rules appends, for each CODE_THEMES name in its order, one line naming its effective file's project path and then that file's bytes verbatim, after the autonomy block and before the plan sections; an absent effective file is the not-laid line naming /agent-workflow-kit upgrade and the run goes on; a non-regular or unreadable one, and one whose resolved parent differs from its expected canonical location, inside the work tree or outside it, is exit 1 naming it; for each no-follow reader outcome carrying closeFailure (absent, foreign, error) the read is exit 1 naming the file, the original failure and the close failure, and an otherwise successful read whose close fails is exit 1 naming the file and the close failure; " +
+describe("spec:review-roster/S19 grounding --rules appends, for each TOUCHED_FILE_THEMES name in its order (project-layout, code-rules, code-rules-js-ts), one line naming its effective file's project path and then that file's bytes verbatim, after the autonomy block and before the plan sections; an absent effective file is the not-laid line naming /agent-workflow-kit upgrade and the run goes on; a non-regular or unreadable one, and one whose resolved parent differs from its expected canonical location, inside the work tree or outside it, is exit 1 naming it; for each no-follow reader outcome carrying closeFailure (absent, foreign, error) the read is exit 1 naming the file, the original failure and the close failure, and an otherwise successful read whose close fails is exit 1 naming the file and the close failure; " +
   "a root that is gone is exit 1 naming the flag and the path; a payload the rules do not fit is exit 1 naming the rules file, never a trimmed brief, checked on the assembled payload agy is dispatched with; --rules alone is accepted; the help names the flag", () => {
   it('reads each rule in theme order with its verbatim bytes', async (testContext) => {
     const project = buildProject(testContext);
     const { readRulesFacts } = await import('./rules-facts.mjs');
-    assert.deepEqual(readRulesFacts(project.workingDirectory), expectedRules);
+    const facts = readRulesFacts(project.workingDirectory);
+    assert.deepEqual(facts.map((fact) => fact.path), EFFECTIVE_PATHS);
+    assert.deepEqual(facts, expectedRules);
   });
 
   it('--rules alone reads the work tree top even from a subdirectory', async (testContext) => {
@@ -57,13 +64,13 @@ describe("spec:review-roster/S19 grounding --rules appends, for each CODE_THEMES
     assert.ok(rulesPosition + rulesText.length <= planPosition, answer.stdout);
   });
 
-  it('an absent rule names the upgrade and the remaining rule is emitted', async (testContext) => {
-    const project = buildProject(testContext, { rules: [undefined, ruleTexts[1]] });
+  it('an absent rule names the upgrade and the remaining rules are emitted', async (testContext) => {
+    const project = buildProject(testContext, { rules: [undefined, ...ruleTexts.slice(1)] });
     const answer = await run([RULES_FLAG], buildContext(project));
     assert.equal(answer.code, SUCCESS, answer.stderr);
     const [absentLine, ...remainingLines] = answer.stdout.split(LINE_END);
     for (const subject of [rulePaths[0], NOT_LAID, UPGRADE]) assert.ok(absentLine.includes(subject), absentLine);
-    assert.equal(remainingLines.join(LINE_END), expectedRules[1].text);
+    assert.equal(remainingLines.join(LINE_END), expectedRules.slice(1).map((rule) => rule.text).join(LINE_END));
   });
 
   for (const [name, prepare, cause] of refusalCases) {
@@ -94,13 +101,13 @@ describe("spec:review-roster/S19 grounding --rules appends, for each CODE_THEMES
     const project = buildProject(testContext);
     const planAnswer = await run([PLAN_FLAG, PLAN_PATH], buildContext(project));
     assert.equal(planAnswer.code, SUCCESS, planAnswer.stderr);
-    const budget = Math.max(Buffer.byteLength(rulesText), Buffer.byteLength([expectedRules[0].text, planAnswer.stdout].join(LINE_END)));
+    const budget = Math.max(Buffer.byteLength(rulesText), Buffer.byteLength([...expectedRules.slice(0, -1).map((rule) => rule.text), planAnswer.stdout].join(LINE_END)));
     const budgetContext = setBudget(buildContext(project), budget);
     const alone = await run([RULES_FLAG], budgetContext);
     assert.equal(alone.code, SUCCESS, alone.stderr);
     assert.equal(alone.stdout, rulesText);
     const answer = await run([RULES_FLAG, PLAN_FLAG, PLAN_PATH], budgetContext);
-    assertFactsStop(answer, [RULES_FLAG, rulePaths[1], causes.rulesOverBudget]);
+    assertFactsStop(answer, [RULES_FLAG, rulePaths.at(-1), causes.rulesOverBudget]);
   });
 
   it('help names the flag', async () => {

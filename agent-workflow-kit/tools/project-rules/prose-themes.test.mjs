@@ -34,11 +34,11 @@ const PRESCRIPTIONS = Object.freeze([
   'A module is a directory', 'code', 'tests', 'mocks', 'fixtures', 'command-line entry',
   'Tests live inside the module', 'index file', 'exports only what is used', 'Nothing outside reaches past the index',
   "No README repeats the module's spec", 'Modules nest by meaning', 'slice', 'shared layer', 'never nest by technical layer',
-  "A spec's path mirrors its module's path", 'Old code keeps its place as a recorded exception', 'New and touched code follows',
+  "A spec's path mirrors its module's path", 'Old code keeps its place as a recorded exception', 'and new code follows',
 ]);
 const SECTION_SENTENCES = Object.freeze([
   Object.freeze({ heading: '## The spec mirrors the module', sentence: "Specs live in docs/ai/specs. A spec's path mirrors its module's path, so the name of one gives the place of the other." }),
-  Object.freeze({ heading: '## Old code', sentence: 'Old code keeps its place as a recorded exception. New and touched code follows these rules and the code rules.' }),
+  Object.freeze({ heading: '## Old code', sentence: 'Old code keeps its place as a recorded exception, and new code follows these rules and the code rules. A file whose bytes or path change in a change is touched. A first-level file is one the change edits for its own work (its text, its behaviour, its layout, or its own whole-file cleanup): the whole file then meets every rule of this theme and of the code rules that applies to it, its layout included. A dependent file is one edited only because a first-level file changed a contract it reads (an import name or path, a command path, a pinned text): it takes exactly those unavoidable edits and nothing else, and its other old breaks keep their place.' }),
 ]);
 const QUESTION_LEAD = '- **A question is answered, not acted on.**';
 const RESULT_LEAD = '- **Lead with the result**';

@@ -4,29 +4,24 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { LINE_FEED, ORCHESTRATION_FILE, UTF8, normalize, referencesRoot } from '../canon-text.test.mjs';
 
-const referencesRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'references');
 const themePath = join(referencesRoot, 'rules', 'lens.md');
-const orchestrationPath = join(referencesRoot, 'orchestration.md');
-const UTF8 = 'utf8';
-const LINE_FEED = '\n';
+const orchestrationPath = join(referencesRoot, ORCHESTRATION_FILE);
 const CARRIAGE_LINE_FEED = '\r\n';
-const SPACE = ' ';
 const EMPTY = '';
 const SINGLE_OCCURRENCE = 1;
 const FRONTMATTER_FENCE = '---';
 const BULLET_LEAD = '- ';
+const BOLD_MARK = '**';
 const KIT_NAME = 'agent-workflow-kit';
 const TITLE = '# Planning, review and process-fidelity invariants';
 const PRECEDENCE_LINE = "The kit block of AGENTS.md is the kit's and is rewritten on every upgrade; it and docs/ai/rules/effective/ govern over any copy of kit text elsewhere in this project's files; text of your own goes outside the block, and a change to a kit rule goes in its theme's file under docs/ai/rules/local/.";
-const maxLinesPattern = /^maxLines:\s*(\d+)\s*$/u;
-const planReviewPattern = /plan[- ]review|reviews? (a|the) plan/iu;
-const specReviewPattern = /spec review/iu;
-const neverReviewedPattern = /\bnever reviewed\b/iu;
-const whitespacePattern = /\s+/gu;
-const finalLineFeedPattern = /\n$/u;
+const MAX_LINES_PATTERN = /^maxLines:\s*(\d+)\s*$/u;
+const PLAN_REVIEW_PATTERN = /plan[- ]review|reviews? (a|the) plan/iu;
+const NEVER_REVIEWED_PATTERN = /\bnever reviewed\b/iu;
+const FINAL_LINE_FEED_PATTERN = /\n$/u;
 const ONE_DEFINITION_LINE = "- **One definition per setting and location.** A setting or a location lives once, in its one definition or config, and every reader takes it from there; a check reads a location only where a rule needs it. Every review applies this to the contracts, the plan's ledger and the staged diff alike: a hard-coded or duplicated setting or location is a finding.";
 const HEAVY_REVIEW_LEAD = '- **Heavy review';
 const CONVERGENCE_LEAD = '- **Convergence bar.**';
@@ -36,9 +31,19 @@ const EXIT_PLAN_MODE_LEAD = '- **ExitPlanMode';
 const CARRIER_CLAUSE = 'a task that needs to run commands keeps a full-tool subagent; an authoring slice rides the no-shell author vehicle';
 const SHELL_FORM_CLAUSE = 'a command an allow rule approves is issued as ONE plain pipeline per call (a `;`/`&&` chain or env-prefixed invocation never matches a prefix allow rule)';
 const RETIRED_SHELL_FORM = 'own shell form';
-const reviewLeads = Object.freeze(['- **Finding scope', '- **Spec-first.**', '- **Fold minimally', HEAVY_REVIEW_LEAD]);
+const FINDING_SCOPE_LEAD = '- **Finding scope';
+const REVIEW_CLAUSES = [
+  { lead: FINDING_SCOPE_LEAD, clause: "During EXECUTION only — a spec and its plan under authoring have no shipped behaviour to call a live defect in, so the spec review carries none of this." },
+  { lead: '- **Spec-first.**', clause: "A NEW feature's draft spec exists AT the spec review (a `create` row); a change to a governed contract rides the plan as its proposed revision (a `modify` row); approval confirms plan and contract atomically, and the revision lands with the code." },
+  { lead: '- **Fold minimally', clause: "A spec under the spec review, like the ephemeral plan beside it, is prose with no executable checker; fold **minimally, in ONE place** and run a **self-consistency** read across the spec before every re-review" },
+  { lead: HEAVY_REVIEW_LEAD, clause: "The spec review settles the contract and reads the plan's ledger in the same rounds (≤2 rounds, stop at the pre-existing→fold-induced crossover); the plan has no rounds of its own and is checked by its shape gate, that reading and the approval;" },
+];
 
-const disciplineTokens = Object.freeze([
+const FINDING_BAR = "a finding counts only if it changes a **WRITE/REMOVE decision**, is a false statement in shipped text, or is a break of a project rule in a first-level file;";
+const REASON_LINE = "- **No half-measure without a reason.** No plan, fold or proposal leaves a part of a first-level file (project-layout, Old code) undone without a named reason in one of three forms: the rule does not apply, and why; a named fact blocks it; the user decided it, which is the plan approval's yes over that named part. More work, the stage's shape or a workaround that keeps a checker quiet is never a reason. A planned undone part lives in the plan's goal and boundary, work left in a debt row, a lint-checked break left in a settings exception with its files and reason, and an ignore only for a file the lint cannot read; a reason covers one change, so an exception standing on a first-level file, a global one included, is named again in that change's plan or removed. The spec review and the diff review judge each reason, and one outside the forms is a major.";
+const MAJOR_LINE = "- **A project-rule break in a first-level file is a major.** Every review brief, for every recipe, solo and degraded included, asks to read every first-level file whole against the effective rules files, and so does the self-review at the end of the tests and the code sessions; a model read is not a gate. A break of a project rule in a first-level file counts as a major whatever a member's own severity scale, section, verdict or receipt says, is folded unless it carries a reason, and is never sent to debt or below the bar; a round is not clean while one stands neither fixed nor reasoned, and in the diff review its fix moves the staged tree, so the old receipts go stale. A dependent file is judged only on its unavoidable edit. This overrides the Finding scope bar and any rule that sends a real minor to debt, for these breaks.";
+
+const DISCIPLINE_TOKENS = Object.freeze([
   'fold by code', 'file:line', 'right altitude', '0 blockers + 0 majors', 'test-as-spec', 'no code-mechanics',
   'at the diff', 'characterize-first', '≤2 rounds', 'crossover', 'backend divergence', 'diff-review',
   'self-consistency', 'checked syntax', 'logic-bearing',
@@ -52,18 +57,13 @@ const disciplineTokens = Object.freeze([
   'one definition or config', 'hard-coded or duplicated',
 ]);
 
-const orchestrationKept = Object.freeze([
+const ORCHESTRATION_KEPT = Object.freeze([
   'a command an allow rule approves is issued as one plain pipeline per call',
   'never matches a prefix allow rule',
 ]);
-const orchestrationGone = Object.freeze([RETIRED_SHELL_FORM, 'each such call is a prompt']);
+const ORCHESTRATION_GONE = Object.freeze([RETIRED_SHELL_FORM, 'each such call is a prompt']);
 
-const heavyReviewClauses = Object.freeze([
-  { label: "has the spec review read the plan's ledger", pattern: /\bplan's ledger\b/u },
-  { label: "reads the plan's ledger in the spec review's rounds", pattern: /\bsame rounds\b/u },
-]);
-
-const authoringClauses = Object.freeze([
+const AUTHORING_CLAUSES = Object.freeze([
   {
     label: 'Test-as-spec names the authoring fold scenario and the tests session',
     lead: TEST_AS_SPEC_LEAD,
@@ -87,7 +87,7 @@ const authoringClauses = Object.freeze([
 // A Windows checkout may hold CRLF.
 const readNormalized = (path) => readFileSync(path, UTF8).replaceAll(CARRIAGE_LINE_FEED, LINE_FEED);
 const readTheme = () => readNormalized(themePath);
-const foldWhitespace = (text) => text.toLowerCase().replace(whitespacePattern, SPACE);
+const foldWhitespace = (text) => normalize(text).toLowerCase();
 const countOccurrences = (text, part) => text.split(part).length - 1;
 
 const parseTheme = (text) => {
@@ -105,8 +105,8 @@ describe('the lens rules theme references/rules/lens.md', () => {
   it('fits its maxLines and opens with the title and the precedence line', () => {
     const text = readTheme();
     const { frontmatter, title, precedence } = parseTheme(text);
-    const maxLines = frontmatter.map((line) => maxLinesPattern.exec(line)?.[1]).find((limit) => limit !== undefined);
-    const lineCount = text.replace(finalLineFeedPattern, EMPTY).split(LINE_FEED).length;
+    const maxLines = frontmatter.map((line) => MAX_LINES_PATTERN.exec(line)?.[1]).find((limit) => limit !== undefined);
+    const lineCount = text.replace(FINAL_LINE_FEED_PATTERN, EMPTY).split(LINE_FEED).length;
     assert.ok(lineCount <= Number(maxLines), `${lineCount} lines against maxLines ${maxLines}`);
     assert.deepEqual([title, precedence], [TITLE, PRECEDENCE_LINE]);
   });
@@ -119,7 +119,7 @@ describe('the lens rules theme references/rules/lens.md', () => {
 
   it('carries every discipline token', () => {
     const theme = readTheme().toLowerCase();
-    assert.deepEqual(disciplineTokens.filter((token) => !theme.includes(token)), []);
+    assert.deepEqual(DISCIPLINE_TOKENS.filter((token) => !theme.includes(token)), []);
   });
 
   it('keeps full tools for commands and the no-shell author vehicle for authoring in the cost lanes', () => {
@@ -150,41 +150,48 @@ describe('spec:project-rules/S54 the shell form is the form of a command an allo
   it('the orchestration canon says the same and no longer calls each such call a prompt', () => {
     const orchestration = foldWhitespace(readNormalized(orchestrationPath));
     assert.deepEqual({
-      missing: orchestrationKept.filter((phrase) => !orchestration.includes(phrase)),
-      standing: orchestrationGone.filter((phrase) => orchestration.includes(phrase)),
+      missing: ORCHESTRATION_KEPT.filter((phrase) => !orchestration.includes(phrase)),
+      standing: ORCHESTRATION_GONE.filter((phrase) => orchestration.includes(phrase)),
     }, { missing: [], standing: [] });
   });
 });
 
 describe('spec:story-flow/S4 the spec review reads the plan and the plan has no review of its own', () => {
-  for (const lead of reviewLeads) {
-    it(`the ${lead}** bullet stands once and names the spec review`, () => {
+  for (const { lead, clause } of REVIEW_CLAUSES) {
+    it('the ' + lead + ' bullet stands once and carries its spec-review rule', () => {
       const bullets = readBody().filter((line) => line.startsWith(lead));
       assert.equal(bullets.length, SINGLE_OCCURRENCE);
-      assert.match(bullets[0], specReviewPattern);
-    });
-  }
-
-  for (const { label, pattern } of heavyReviewClauses) {
-    it(`the heavy-review bullet ${label}`, () => {
-      assert.match(findBullet(HEAVY_REVIEW_LEAD), pattern);
+      assert.ok(foldWhitespace(bullets[0]).includes(foldWhitespace(clause)), 'missing spec-review clause: ' + clause);
     });
   }
 
   it('the heavy-review bullet does not keep the plan out of the spec review', () => {
-    assert.doesNotMatch(findBullet(HEAVY_REVIEW_LEAD), neverReviewedPattern);
+    assert.doesNotMatch(findBullet(HEAVY_REVIEW_LEAD), NEVER_REVIEWED_PATTERN);
   });
 
   it('no bullet gives the plan a review of its own', () => {
-    assert.deepEqual(readBody().filter((line) => planReviewPattern.test(line)), []);
+    assert.deepEqual(readBody().filter((line) => PLAN_REVIEW_PATTERN.test(line)), []);
   });
 });
 
 describe('spec:stage-render/S9 authoring folds name scenarios and execution waits for the approval record and next-session line', () => {
-  for (const { label, lead, patterns } of authoringClauses) {
+  for (const { label, lead, patterns } of AUTHORING_CLAUSES) {
     it(label, () => {
       const bullet = findBullet(lead);
       assert.deepEqual(patterns.filter((pattern) => !pattern.test(bullet)), []);
     });
   }
+});
+
+it('spec:project-rules/S55 the finding bar and final two bullets pin the first-level rules', () => {
+  const body = readBody();
+  assert.equal(countOccurrences(body.join(LINE_FEED), FINDING_BAR), SINGLE_OCCURRENCE, 'the first-level finding bar stands once');
+  assert.ok(findBullet(FINDING_SCOPE_LEAD).includes(FINDING_BAR));
+  const expectedLines = [REASON_LINE, MAJOR_LINE];
+  for (const line of expectedLines) {
+    const lead = line.split(BOLD_MARK, 2).join(BOLD_MARK);
+    assert.deepEqual(body.filter((bullet) => bullet.startsWith(lead)), [line]);
+  }
+  assert.deepEqual(body.slice(-2), expectedLines);
+  assert.ok(body.at(-3)?.startsWith(COST_LANES_LEAD));
 });

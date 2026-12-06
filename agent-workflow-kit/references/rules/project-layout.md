@@ -1,6 +1,6 @@
 ---
 type: rules
-lastUpdated: 2026-10-18
+lastUpdated: 2026-12-05
 scope: permanent
 staleAfter: never
 owner: kit
@@ -40,4 +40,4 @@ Specs live in docs/ai/specs. A spec's path mirrors its module's path, so the nam
 
 ## Old code
 
-Old code keeps its place as a recorded exception. New and touched code follows these rules and the code rules.
+Old code keeps its place as a recorded exception, and new code follows these rules and the code rules. A file whose bytes or path change in a change is touched. A first-level file is one the change edits for its own work (its text, its behaviour, its layout, or its own whole-file cleanup): the whole file then meets every rule of this theme and of the code rules that applies to it, its layout included. A dependent file is one edited only because a first-level file changed a contract it reads (an import name or path, a command path, a pinned text): it takes exactly those unavoidable edits and nothing else, and its other old breaks keep their place.

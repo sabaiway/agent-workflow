@@ -73,7 +73,7 @@
     },
     "split-modules": {
       "title": "Split modules session",
-      "goal": "Write the split's module list as a plan with no code.",
+      "goal": "Write the split's module list as a plan with no code, naming for each moved file its recorded violations and the rule breaks the read-only lens finds.",
       "steps": [{ "activity": "plan-execution", "part": "Split", "from": 1, "to": 2 }],
       "doNot": ["Write code.", "Write a test.", "Copy the tree.", "Run a trial suite.", "Move a file before the approval."],
       "output": "The module list plan and, on the yes, its approval record.",
@@ -83,9 +83,9 @@
     },
     "split-edits": {
       "title": "Split edits session",
-      "goal": "Move the existing code and its cases into the modules the approved list names, then review, release and clean up.",
+      "goal": "Move the existing code and its cases into the modules the approved list names, carrying the moved files' fixes that change no contract, case or printed text, then review, release and clean up.",
       "steps": [{ "activity": "plan-execution", "part": "Split", "from": 3, "to": 4 }],
-      "doNot": ["Add new logic.", "Add a new case.", "Move a file the approved list does not name."],
+      "doNot": ["Add new logic.", "Add a new case.", "Make a fix that changes a contract, a case or a printed text.", "Move a file the approved list does not name."],
       "output": "The moved modules with their tests beside them, the reviewed commit and the Cleanup.",
       "done": "The commit has landed and the Cleanup has run.",
       "next": ["split-edits", "spec-and-plan", "epic", "pause", "empty-queue"],

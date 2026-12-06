@@ -5,43 +5,45 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { CONFIG_REL } from '../orchestration-config.mjs';
 import { READY, NEEDS_SKILL } from '../detect-backends.mjs';
-import { AGY_REVIEW, AUTHORING, CODEX_EXEC, CODEX_REVIEW, EPIC, EXECUTE_SLOT, EXECUTION, JSON_FLAG, LINE_END, MISSING, OVERRIDE, PLACED, REVIEW_SLOT, ROUTINE, SUCCESS, buildProject, councilOverride, delegatedOverride, listModuleSources, run, surveyAuthor } from './harness.test.mjs';
+import { kitToolPaths } from './tool-paths.mjs';
+import { AGY_REVIEW, AUTHORING, CODEX_EXEC, CODEX_REVIEW, EPIC, EXECUTE_SLOT, EXECUTION, FEEDBACK_TRIAGE, JSON_FLAG, LINE_END, MISSING, OVERRIDE, PLACED, REVIEW_SLOT, ROUTINE, SUCCESS, buildProject, councilOverride, delegatedOverride, listModuleSources, run, surveyAuthor } from './harness.test.mjs';
 
 const ACTIVITY = 'sentinel-activity';
 const SECTION = 'sentinel-section';
 const CONFIG_SOURCE = 'sentinel-config-source';
-const header = `resolved recipes for "${ACTIVITY}" (read-only — the orchestrator runs the recipe via the bridge skills, the executor vehicle for carry or the author vehicle for author, and owns any commit; every other carrier never commits):`;
+const HEADER = `resolved recipes for "${ACTIVITY}" (read-only — the orchestrator runs the recipe via the bridge skills, the executor vehicle for carry or the author vehicle for author, and owns any commit; every other carrier never commits):`;
 const COST_LANES = 'costLanes';
-const blockNames = ['reviewLoop', 'readersSweep', 'groundingPreStep', 'feedbackTriage', COST_LANES, 'foldScope', 'specCheck', 'robustnessBrief', 'foldLane', 'autonomy', 'declaredPractice'];
-const humanOrder = ['flowHalves', 'autonomy', 'readersSweep', 'groundingPreStep', 'reviewLoop', 'foldScope', 'specCheck', 'robustnessBrief', COST_LANES, 'declaredPractice'];
-const warnings = ['sentinel-warning-one', 'sentinel-warning-two'];
+const RULES_BRIEF = 'rulesBrief';
+const BLOCK_NAMES = [RULES_BRIEF, 'reviewLoop', 'readersSweep', 'groundingPreStep', 'feedbackTriage', COST_LANES, 'foldScope', 'specCheck', 'robustnessBrief', 'foldLane', 'autonomy', 'declaredPractice'];
+const HUMAN_ORDER = ['flowHalves', 'autonomy', 'readersSweep', 'groundingPreStep', RULES_BRIEF, 'reviewLoop', 'foldScope', 'specCheck', 'robustnessBrief', COST_LANES, 'declaredPractice'];
+const WARNINGS = ['sentinel-warning-one', 'sentinel-warning-two'];
 const FULL = true;
 const EMPTY = false;
 const renderPath = join(import.meta.dirname, 'render.mjs');
-const composeCall = /\bcompose\w*\s*\(/;
+const COMPOSE_CALL = /\bcompose\w*\s*\(/;
 const INDENT = '      ';
 const DISPATCH_LINE_COUNT = 5;
 const JSON_INDENT = 2;
 
 const buildRecord = (populated) => {
-  const blocks = Object.fromEntries(blockNames.map((name) => [name, populated || name === COST_LANES ? [`sentinel-${name}-one`, `sentinel-${name}-two`] : []]));
+  const blocks = Object.fromEntries(BLOCK_NAMES.map((name) => [name, populated || name === COST_LANES ? [`sentinel-${name}-one`, `sentinel-${name}-two`] : []]));
   if (populated) blocks.flowHalves = ['sentinel-flow-one', 'sentinel-flow-two'];
   const slots = [
     { name: 'author-slot', lines: ['sentinel-author', 'sentinel-author-reason', 'sentinel-author-dispatch'], fields: { recipe: 'sentinel-author-recipe', dispatchForm: ['sentinel-author-json-dispatch'] } },
     { name: 'review-slot', lines: ['sentinel-review', ...blocks.feedbackTriage, 'sentinel-driving-contract'], fields: { recipe: 'sentinel-review-recipe', contracts: ['sentinel-json-contract'] } },
     { name: 'execute-slot', lines: ['sentinel-execute', ...(populated ? ['', ...blocks.foldLane] : [])], fields: { recipe: 'sentinel-execute-recipe' } },
   ];
-  return { activity: ACTIVITY, section: SECTION, configSource: CONFIG_SOURCE, slots, blocks, warnings: populated ? warnings : [] };
+  return { activity: ACTIVITY, section: SECTION, configSource: CONFIG_SOURCE, slots, blocks, warnings: populated ? WARNINGS : [] };
 };
 const renderExpectedHuman = (record) => [
-  SECTION, '', header, ...record.slots.flatMap((slot) => slot.lines),
-  ...humanOrder.flatMap((name) => record.blocks[name]?.length || name === COST_LANES ? ['', ...record.blocks[name]] : []),
+  SECTION, '', HEADER, ...record.slots.flatMap((slot) => slot.lines),
+  ...HUMAN_ORDER.flatMap((name) => record.blocks[name]?.length || name === COST_LANES ? ['', ...record.blocks[name]] : []),
   ...(record.warnings.length ? ['', 'warnings:', ...record.warnings.map((warning) => `  ⚠ ${warning}`)] : []),
 ].join(LINE_END);
 const renderExpectedJson = (record) => JSON.stringify({
   activity: ACTIVITY, section: SECTION,
   slots: Object.fromEntries(record.slots.map((slot) => [slot.name, slot.fields])),
-  ...Object.fromEntries(blockNames.map((name) => [name, record.blocks[name]])),
+  ...Object.fromEntries(BLOCK_NAMES.map((name) => [name, record.blocks[name]])),
   ...(Object.hasOwn(record.blocks, 'flowHalves') ? { flowHalves: record.blocks.flowHalves } : {}),
   configSource: CONFIG_SOURCE, warnings: record.warnings,
 }, null, JSON_INDENT);
@@ -67,24 +69,25 @@ it('spec:procedures/S7 — a single composition feeds both exact renders', async
     const callPattern = new RegExp(`\\b${composer}\\s*\\(`, 'g');
     assert.equal([...source.matchAll(callPattern)].length, 1, composer);
   }
-  for (const render of [renderHuman, renderJson]) assert.doesNotMatch(render.toString(), composeCall);
+  for (const render of [renderHuman, renderJson]) assert.doesNotMatch(render.toString(), COMPOSE_CALL);
 });
 
+const NO_COMMIT = 'the subagent is never told to commit, never a review backend, never a bridge substitute';
 const EXECUTE_SLICE = 'a slice is a set of file-disjoint ledger rows; wording is copied verbatim where wording is a red line';
-const executorForm = [EXECUTE_SLICE, 'dispatch: the executor vehicle (.claude/agents/executor.md — placed), in the background', 'the orchestrator verifies every returned slice by running its suites itself', 'the subagent is never told to commit, never a review backend, never a bridge substitute', 'honest limit: a Claude Code lane — on a host that cannot dispatch the vehicle, follow this form by hand and say so'].map((line) => `${INDENT}${line}`);
+const executorForm = [EXECUTE_SLICE, 'dispatch: the executor vehicle (.claude/agents/executor.md — placed), in the background', 'the orchestrator verifies every returned slice by running its suites itself', NO_COMMIT, 'honest limit: a Claude Code lane — on a host that cannot dispatch the vehicle, follow this form by hand and say so'].map((line) => `${INDENT}${line}`);
 const buildAuthorForm = (slice) => [slice,
   'dispatch: the author vehicle (.claude/agents/author.md — placed), in the background',
   'the orchestrator reviews every returned draft as its own',
-  'the subagent is never told to commit, never a review backend, never a bridge substitute',
+  NO_COMMIT,
   "honest limit: a Claude Code lane loaded at session start — dispatch only when this session's agent list shows author with exactly Read, Grep, Glob, Write and Edit; otherwise, a file placed or written during this session included, carry the slice solo and say so; never another subagent",
 ];
-const authorSlices = [
+const AUTHOR_SLICES = [
   [AUTHORING, 'author', 'a slice is a brief naming the goal, the governing spec(s) and the ledger constraints; the subagent drafts the plan or the contract from it, and the orchestrator reviews the draft as its own'],
   [AUTHORING, 'fold', "a slice is the round's findings with their dispositions; the subagent edits the plan or the contract in place and returns; the orchestrator runs the self-consistency read itself"],
   [EPIC, 'author', 'a slice is a brief naming the intent, the value, the non-goals and the stories in order; the subagent drafts the epic file from it, and the orchestrator runs the shape check on the draft as its own'],
 ];
-const authorStates = [PLACED, MISSING, 'stale', 'widened', 'unusable'];
-const authorCases = authorSlices.flatMap(([activity, slot, slice]) => authorStates.flatMap((author) => [false, true].map((override) => ({ activity, slot, slice, author, override }))));
+const AUTHOR_STATES = [PLACED, MISSING, 'stale', 'widened', 'unusable'];
+const authorCases = AUTHOR_SLICES.flatMap(([activity, slot, slice]) => AUTHOR_STATES.flatMap((author) => [false, true].map((override) => ({ activity, slot, slice, author, override }))));
 const splitLines = (answer) => answer.stdout.split(LINE_END);
 const runCarried = (project, { activity, slot, executor = PLACED }) => {
   project.writeConfig(JSON.stringify({ [activity]: { [slot]: 'subagent' } }));
@@ -186,7 +189,8 @@ it('emits activity, section, per-slot resolution, configSource, warnings', async
   const answer = await run([EXECUTION, JSON_FLAG], { workingDirectory, codex: READY, agy: NEEDS_SKILL });
   assert.equal(answer.code, SUCCESS, answer.stderr);
   const envelope = JSON.parse(answer.stdout);
-  assert.deepEqual(Object.keys(envelope).sort(), ['activity', 'autonomy', 'configSource', COST_LANES, 'declaredPractice', 'feedbackTriage', 'foldLane', 'foldScope', 'groundingPreStep', 'readersSweep', 'reviewLoop', 'robustnessBrief', 'section', 'slots', 'specCheck', 'warnings'].sort());
+  assert.deepEqual(Object.keys(envelope).sort(), ['activity', 'autonomy', 'configSource', COST_LANES, 'declaredPractice', 'feedbackTriage', 'foldLane', 'foldScope', 'groundingPreStep', 'readersSweep', RULES_BRIEF, 'reviewLoop', 'robustnessBrief', 'section', 'slots', 'specCheck', 'warnings'].sort());
+  assert.equal(Object.keys(envelope)[Object.keys(envelope).indexOf(RULES_BRIEF) + 1], 'reviewLoop');
   assert.equal(envelope.activity, EXECUTION);
   assert.match(envelope.section, /## plan-execution/);
   for (const slot of [EXECUTE_SLOT, REVIEW_SLOT]) {
@@ -235,4 +239,44 @@ it('a council degraded to reviewed prints only the surviving wrapper (set follow
   assert.equal(envelope.slots.review.recipe, 'reviewed', 'council degraded to reviewed (only codex ready)');
   assert.deepEqual(envelope.slots.review.backends, [CODEX_REVIEW], 'the set reflects the dispatched, effective recipe');
 });
+
+const RULES_RENDER_CASES = [
+  [AUTHORING, 'council', true], [AUTHORING, 'solo', true],
+  [EXECUTION, 'council', true], [EXECUTION, 'solo', true],
+  [EPIC, 'solo', false], [FEEDBACK_TRIAGE, 'solo', false],
+];
+const BLOCK_GAP = LINE_END + LINE_END;
+const assertRulesPosition = (human, envelope) => {
+  const before = [envelope.groundingPreStep, envelope.readersSweep, envelope.autonomy].find((lines) => lines.length);
+  const following = [envelope.reviewLoop, envelope.foldScope, envelope.costLanes].find((lines) => lines.length);
+  const contiguous = [before, envelope.rulesBrief, following].map((lines) => lines.join(LINE_END)).join(BLOCK_GAP);
+  assert.ok(human.includes(contiguous), 'rules brief occupies the review-loop block\'s preceding place');
+};
+
+for (const [activity, recipe, expected] of RULES_RENDER_CASES) {
+  it(`${activity} ${recipe}: human and JSON rules brief at its own place`, async (testContext) => {
+    const project = buildProject(testContext);
+    project.writeConfig({ [activity]: { review: recipe } });
+    const inputs = { workingDirectory: project.workingDirectory, codex: READY, agy: READY };
+    const human = await run([activity], inputs);
+    const structured = await run([activity, JSON_FLAG], inputs);
+    assert.equal(human.code, SUCCESS, human.stderr);
+    assert.equal(structured.code, SUCCESS, structured.stderr);
+    const envelope = JSON.parse(structured.stdout);
+    const keys = Object.keys(envelope);
+    assert.ok(keys.includes(RULES_BRIEF), 'JSON carries rulesBrief');
+    assert.equal(keys[keys.indexOf(RULES_BRIEF) + 1], 'reviewLoop');
+    const { composeRulesBrief } = await import('./review/index.mjs');
+    if (expected) {
+      assert.ok(envelope.rulesBrief.length > 0);
+      assert.deepEqual(envelope.rulesBrief, composeRulesBrief({ activity, toolPaths: kitToolPaths }));
+      assert.equal(envelope.reviewLoop.length > 0, recipe === 'council');
+      assertRulesPosition(human.stdout, envelope);
+    } else {
+      assert.deepEqual(envelope.rulesBrief, []);
+      const [heading] = composeRulesBrief({ activity: AUTHORING, toolPaths: kitToolPaths });
+      assert.ok(!human.stdout.includes(heading));
+    }
+  });
+}
 

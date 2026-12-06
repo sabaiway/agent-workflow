@@ -961,7 +961,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 519 = 514 + the five files of tools/core-seeds/ - story S1 of PROMPTING-COMMAND-REACHES-THE-USER.
     // 520 = 519 + references/scripts/kit-lint/json-document.mjs - story S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK.
     // 523 = 520 - tools/script-priors.mjs + the four code files of tools/script-priors/ (spec kit/script-priors), its release-check/ left out.
-    const EXPECTED_PACKED_COUNT = 523;
+    // 524 = 523 + tools/procedures/review/rules-brief.mjs - story S4 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE.
+    const EXPECTED_PACKED_COUNT = 524;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));
@@ -977,7 +978,7 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     const proceduresCanonFiles = ['index.mjs'];
     const proceduresCanonPrefix = 'tools/procedures-canon/';
     assert.deepEqual(packed.filter((path) => path.startsWith(proceduresCanonPrefix)).sort(), proceduresCanonFiles.map((name) => `${proceduresCanonPrefix}${name}`));
-    const proceduresFiles = ['activities.mjs', 'arguments.mjs', 'cli.mjs', 'dispatch/contract-lines.mjs', 'dispatch/index.mjs', 'dispatch/slots.mjs', 'execution/finding-scope.mjs', 'execution/fold-lane.mjs', 'execution/index.mjs', 'execution/robustness-brief.mjs', 'execution/spec-check.mjs', 'failures.mjs', 'help.mjs', 'index.mjs', 'main.mjs', 'plans.mjs', 'render.mjs', 'review/feedback-triage.mjs', 'review/grounding-step.mjs', 'review/index.mjs', 'review/readers-sweep.mjs', 'review/review-loop.mjs', 'session/autonomy.mjs', 'session/cost-lanes.mjs', 'session/declared-practice.mjs', 'session/flow-halves.mjs', 'session/index.mjs', 'tool-paths.mjs'];
+    const proceduresFiles = ['activities.mjs', 'arguments.mjs', 'cli.mjs', 'dispatch/contract-lines.mjs', 'dispatch/index.mjs', 'dispatch/slots.mjs', 'execution/finding-scope.mjs', 'execution/fold-lane.mjs', 'execution/index.mjs', 'execution/robustness-brief.mjs', 'execution/spec-check.mjs', 'failures.mjs', 'help.mjs', 'index.mjs', 'main.mjs', 'plans.mjs', 'render.mjs', 'review/feedback-triage.mjs', 'review/grounding-step.mjs', 'review/index.mjs', 'review/readers-sweep.mjs', 'review/review-loop.mjs', 'review/rules-brief.mjs', 'session/autonomy.mjs', 'session/cost-lanes.mjs', 'session/declared-practice.mjs', 'session/flow-halves.mjs', 'session/index.mjs', 'tool-paths.mjs'];
     const groundingFiles = ['arguments.mjs', 'cli.mjs', 'context.mjs', 'destination/index.mjs', 'destination/output.mjs', 'destination/scratch-destination.mjs', 'facts/autonomy-facts.mjs', 'facts/extras.mjs', 'facts/index.mjs', 'facts/rules-facts.mjs', 'facts/sources.mjs', 'failures.mjs', 'help.mjs', 'index.mjs', 'location/containment.mjs', 'location/index.mjs', 'location/temporary-roots.mjs', 'location/work-tree.mjs', 'main.mjs', 'payload/budget.mjs', 'payload/index.mjs', 'payload/sections.mjs'];
     const groundingPrefix = 'tools/grounding/';
     assert.deepEqual(packed.filter((path) => path.startsWith(groundingPrefix)).sort(), groundingFiles.map((name) => `${groundingPrefix}${name}`));

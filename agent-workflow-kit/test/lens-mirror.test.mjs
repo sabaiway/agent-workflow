@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 // engine's lens rules theme (LENS_THEME_REL of engine-source.mjs), which the kit's rules op lays
 // down as docs/ai/rules/lens.md; no kit or memory file the packages ship carries a copy of a
 // lens bullet, so an engine-only wording release never needs a mirror edit. Token presence is
-// pinned once, in the engine's own lens-fragment.test.mjs.
+// pinned once, in the engine's own references/rules/lens.test.mjs.
 //
 // Reads the full monorepo checkout (sibling packages present) — the same cross-package precedent
 // as lineage-head-drift.test.mjs / bridges-mirror.test.mjs. Lives under test/ (never ships).

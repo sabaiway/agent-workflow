@@ -304,7 +304,7 @@ describe('source-size — a stop renders as ONE line whatever the project put in
   });
 
   it('every-finding-kind-names-its-own-escaped-target: every branch, stop or warning, each with its own hostile name', async () => {
-    const { checkStopBlock, warningLines } = await import('./source-size-report.mjs');
+    const { checkStopBlock, formatWarningLines } = await import('./source-size-report.mjs');
     assert.equal(typeof checkStopBlock, 'function');
     const KINDS = [
       ['over-default', 'stop', 'rel', { dimension: 'lines', actual: 441, allowed: 400, ceiling: 440 }],
@@ -332,8 +332,8 @@ describe('source-size — a stop renders as ONE line whatever the project put in
     const projected = new Map(KINDS.filter(([, , field]) => field === 'rel').map(([kind]) => [targetFor(kind), { lines: 441 }]));
     const verdict = { findings, scope: { files: [], emptyRoots: [] }, projected };
 
-    const block = checkStopBlock({ cwd: join(TMP, 'synthetic'), verdict, absent: false });
-    const warnings = warningLines(findings.filter((finding) => finding.severity === 'warning'));
+    const block = checkStopBlock({ projectDirectory: join(TMP, 'synthetic'), verdict, absent: false });
+    const warnings = formatWarningLines(findings.filter((finding) => finding.severity === 'warning'));
     const lines = [...block.findings.map(({ place, text }) => `${place}: ${text}`), ...warnings];
     for (const [kind, severity] of KINDS) {
       const expected = oracleEscape(targetFor(kind));

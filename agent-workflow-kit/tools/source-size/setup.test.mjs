@@ -88,14 +88,14 @@ describe('spec:source-size/S39 checkTargetOf states what a check judges and runC
         const { state } = expected;
         const reason = 'initial adoption';
         assert.ok(run.block.remedies[0].endsWith(`--reason "${reason}"`), `${what}: the remedy carries ${reason}`);
-        assert.deepEqual([run.code, run.block], [1, unmintedStopBlock(cwd, { state, config, reason })]);
+        assert.deepEqual([run.code, run.block], [1, unmintedStopBlock(cwd, { state, configuration: config, reason })]);
       }
       if (expected.stop !== null) return;
       const verdict = judgeTree(cwd, config, DEPS, expected.judged);
       assert.deepEqual(run.judged, expected.judged);
       if (stopsOf(verdict.findings).length > 0) {
-        assert.deepEqual([run.code, run.block], [1, checkStopBlock({ cwd, verdict, absent: expected.judged.absent })]);
-      } else assert.deepEqual([run.code, run.lines], [0, checkReportLines({ cwd, config, verdict, absent: expected.judged.absent })]);
+        assert.deepEqual([run.code, run.block], [1, checkStopBlock({ projectDirectory: cwd, verdict, absent: expected.judged.absent })]);
+      } else assert.deepEqual([run.code, run.lines], [0, checkReportLines({ projectDirectory: cwd, configuration: config, verdict, absent: expected.judged.absent })]);
     });
   }
 });

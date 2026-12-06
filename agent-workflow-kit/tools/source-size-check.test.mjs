@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { main } from './source-size-check.mjs';
-import { authoringTemplate } from './source-size-report.mjs';
+import { composeAuthoringTemplate } from './source-size-report.mjs';
 import {
   countBytes, validateSourceSizeConfig, matchesSourceSizeGate,
 } from './source-size-core.mjs';
@@ -366,7 +366,7 @@ describe('source-size — thresholds (D-1)', () => {
 
 describe('spec:source-size/S24 — the authoring template is schema 3 with no defaults key', () => {
   it('the printed authoring template is INERT — its placeholders are refused until replaced', () => {
-    const template = JSON.parse(authoringTemplate());
+    const template = JSON.parse(composeAuthoringTemplate());
     assert.match(template._README, /Authored keys: schema, roots, exclude, extensions, limits\b.*Machine keys: baseline, layout\b/);
     assert.equal(template.schema, 3, 'the template is schema 3');
     assert.ok(!Object.hasOwn(template, 'defaults'), 'the template carries no defaults key');
@@ -376,7 +376,7 @@ describe('spec:source-size/S24 — the authoring template is schema 3 with no de
     for (const result of [main(['--override', 'lines-per-file', '--value', '300', '--reason', 'r', '--cwd', cwd]), main(['--adopt', '--cwd', cwd])]) {
       assert.equal(result.code, 1);
       assert.match(result.stdout, /source-size\.json is absent/);
-      assert.ok(result.stdout.includes(authoringTemplate()), 'the absent refusal prints the template');
+      assert.ok(result.stdout.includes(composeAuthoringTemplate()), 'the absent refusal prints the template');
       assert.doesNotMatch(out(result), /default root list|ONE manual step/, out(result));
     }
   });

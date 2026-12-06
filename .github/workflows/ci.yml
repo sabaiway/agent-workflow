@@ -90,6 +90,8 @@ jobs:
             agent-workflow-kit/tools/*.test/*.test.mjs \
             agent-workflow-kit/test/*.test.mjs \
             agent-workflow-engine/test/*.test.mjs \
+            'agent-workflow-engine/references/**/*.test.mjs' \
+            agent-workflow-engine/bin/*.test.mjs \
             antigravity-cli-bridge/bin/*.test.mjs \
             codex-cli-bridge/bin/*.test.mjs \
             typesafe-jev-bridge/bin/*.test.mjs \

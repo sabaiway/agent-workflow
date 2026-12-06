@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import { main } from './source-size-check.mjs';
 import { SOURCE_SIZE_WHY, practiceFacts, validateSourceSizeConfig } from './source-size-core.mjs';
-import { GROWTH_REASON_PLACEHOLDER, unmintedRefusalLines } from './source-size-report.mjs';
+import { GROWTH_REASON_PLACEHOLDER, formatUnmintedRefusalLines } from './source-size-report.mjs';
 import { CODE_RULE_QUESTION_LINES, HAND_RECORD_REMEDY_LINES, REVISION_13_README as CANONICAL_README } from './source-size/cli-harness.test.mjs';
 
 const TMP = mkdtempSync(join(tmpdir(), 'aw-source-size-practice-'));
@@ -142,7 +142,7 @@ describe('spec:source-size/S20 — every run that resolves a config states the l
   it('--check and --write-baseline under the kit limits open with the five kit lines, files-per-root none recorded or each root recorded', () => {
     const cwd = project({ files: { 'src/ok.mjs': lines(10) } });
     const stopped = check(cwd);
-    const previous = unmintedRefusalLines(cwd, { state: 'authored' });
+    const previous = formatUnmintedRefusalLines(cwd, { state: 'authored' });
     assert.deepEqual(stopped.stdout.split('\n'), [
       `source-size: FAIL — ${previous[0].slice('source-size: REFUSED — '.length, -1)}`,
       `docs/ai/source-size.json: ${previous[1].slice(0, -1)}`,

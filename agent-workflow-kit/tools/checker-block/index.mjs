@@ -1,2 +1,2 @@
-export { composeCheckerBlock } from './place.mjs';
+export { composeCheckerBlock, escapeLineText, placeFinding } from './place.mjs';
 export { runCheckerTail } from './tail.mjs';

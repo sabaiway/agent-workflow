@@ -72,7 +72,8 @@ Slots: author, fold, review
    carry it in the brief. If it prints none, drop the earlier note. The review brief of EVERY member (bridge
    focus, agy `--facts`, the lens brief) carries the walk-around lens: for every check bullet of each
    governing spec, name the invariant it proves and one state that walks around it; a named state
-   rewrites the spec BEFORE code, as a `modify` row of the plan.
+   rewrites the spec BEFORE code, as a `modify` row of the plan. Every member's brief, for every
+   recipe, asks to read every first-level file whole against the effective rules files.
 5. **Fold + loop** — after a round, write every fold you propose and **ASK** each member that raised a
    finding (a finding raised by a **review member**) in ONE ask per round, carrying all of that
    member's findings with their proposed folds, whether each fold solves its finding and adds no new
@@ -80,13 +81,17 @@ Slots: author, fold, review
    carrier. Forms: `agy-review --continue --decided @f` for agy, a fresh `codex-review plan
    <consult-brief>` for codex, or a fresh re-dispatch of the same lens vehicle for a lens member; write
    the findings and folds before the tree changes. Self-review findings, or findings with no review
-   member, are folded directly before a remaining round; a real minor goes to the debt queue, and a
-   declined finding enters the decided register with its reason. Solo: orchestrator edits. Subagent:
+   member, are folded directly before a remaining round; a real minor goes to the debt queue, never
+   a break of a project rule in a first-level file. Such a rule break is folded unless it carries a
+   reason. A declined finding enters the decided register with its reason. Solo: orchestrator edits. Subagent:
    the round's findings with their dispositions are the slice; dispatch the author vehicle under
    `orchestration.md` §4's condition; it edits the plan or contract and
    returns; orchestrator runs the self-consistency read.
    CLEAN is **0 blockers + 0 majors** from each named backend, each verdict ship-class on the artifact
-   as it stands; folding ≠ convergence. Fold code findings **test-as-spec**, with **no code-mechanics**
+   as it stands; folding ≠ convergence. A break of a project rule in a first-level file counts as a
+   major whatever severity, section, verdict or receipt its member gave it. A round holding one
+   neither fixed nor reasoned is not clean. A re-read holding such a break is not ship-class.
+   Fold code findings **test-as-spec**, with **no code-mechanics**
    in the plan: only **checked syntax** its Verification runs; un-run, **logic-bearing** syntax never
    enters prose (*Un-run syntax never ships in prose*). Council runs every named backend **every
    round** (recipe fidelity, `orchestration.md` §4). Cap architecture review at **≤2 rounds**, with no
@@ -98,8 +103,8 @@ Slots: author, fold, review
    or whose re-read is not ship-class, goes to the maintainer, who cuts the clause or rules.
    **Backend divergence** (one ships, one keeps revising mechanics) IS the **crossover**: resolving the
    major at altitude is a fold like any other, never a close of its own or the exhausting of that
-   backend. After the last round nothing is folded unread: a new real minor goes to the debt queue, a
-   new blocker or major to the maintainer.
+   backend. After the last round nothing is folded unread: a new real minor goes to the debt queue,
+   never a break of a project rule in a first-level file; a new blocker or major goes to the maintainer.
    A **self-consistency** read precedes each re-review; all-mechanics or prose-only takes a thin plan
    + **diff-review** (*The plan must read cold*). Each round MUST emit
    **{round N · finding-origin tally · per-backend verdict}**: the verdicts read from the round's
@@ -153,27 +158,38 @@ staged diff, so no row commits before the diff review.
 4. **Self-review** — the change against its [`planning.md`](planning.md) ledger row and the plan's
    Verification, under the project's reuse and clean-code rules; fold by code (cite the
    `file:line`); **characterize-first**: pin uncovered code's behaviour in a green test before
-   editing it; fold each finding test-as-spec (red→green); atomic, reversible edits.
+   editing it; fold each finding test-as-spec (red→green); atomic, reversible edits. At the end of
+   the tests and code sessions, the read-only lens reads every first-level file whole, per module
+   directory, against the effective rules files, in parallel where restricted-tool vehicles exist,
+   else the orchestrator reads them. Record findings by file and line; a model read is not a gate.
 5. **review {recipe}** — the **heavy review at the diff** (*The plan must read cold*), once, on the
    story's staged diff (from the tree the previous story's diff review judged when stories of one
    release are staged together, else from HEAD), every committable output staged before it: real code
-   + full suite. Authoring loop applies unchanged: every named backend every round, at most two rounds;
+   + full suite. Every member's brief, for every recipe, asks to read every first-level file whole
+   against the effective rules files. Authoring loop applies unchanged: every named backend every round,
+   at most two rounds;
    a finding raised by a **review member**: **ASK**, **WAIT**, **READ** in the fold ask, ONE ask per
    member per round, fold only as accepted or corrected, code red first (its test run failing before
    the fix, the run named in the session record); a self-review finding is folded directly (forms: its
    step 5). CLEAN: **0 blockers + 0 majors**; the
    **{round N · finding-origin tally · per-backend verdict}** emission; a blocker or major open after
    round two is folded once and a fold of the last round is re-read by its raiser inside the re-check;
-   one not accepted or not ship-class goes to the maintainer. The brief lists every test path shown by
-   `git diff --cached --name-only <recorded tree>` (the tree the tests session recorded), and every test
-   a fold added or changed, each with its text before and after, its scenario line and its red run; a
-   re-check's brief lists the red run of each test its move adds or changes. Before each diff-review
-   or re-check brief is sent, `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief
+   one not accepted or not ship-class goes to the maintainer. A break of a project rule in a
+   first-level file counts as a major whatever severity, section, verdict or receipt its member gave
+   it; its fix moves the staged tree and makes the old receipts stale. The brief lists every test
+   path shown by `git diff --cached --name-only <base>` (the tree the tests session recorded, or for a
+   split the base of the diff), and every test a fold added or changed, each with its text before and
+   after, its scenario line and, for each that adds or tightens an assertion, its red run; a
+   re-check's brief lists the red run of each test its move adds or changes so that it adds or tightens
+   an assertion. Before each diff-review or re-check brief is sent,
+   `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief
    lists every amendment entry it prints; when that list changes after a brief was sent, the brief is
    refreshed and the members read the change before their verdicts are relied on.
    **The re-check** — when the staged tree moves after a member's last ship-class verdict (a fold of
    the last round, a tracked record edited, a version bumped), every member, the lens included, reads
-   only the move with the decided register, one fresh grounded code-mode run per bridge; a re-check
+   the move, the diff from the tree it judged, and every first-level file the move changes, whole,
+   with the decided register, one fresh grounded code-mode run per bridge. A re-check holding a
+   first-level rule break neither fixed nor reasoned is not ship-class. A re-check
    that is not ship-class is never folded and re-checked again: the fold's finding goes to the
    maintainer, any other move is undone or put to the maintainer. A move confined to paths no review
    reads needs none; the session record names the tree each last round and re-check judged.
@@ -188,13 +204,15 @@ staged diff, so no row commits before the diff review.
    `run-gates --final` mints the ONE receipt `commit-guard --check` gates the commit against.
 
    **Finding scope** — every finding NAMES the invariant its fix enforces, BEFORE the edit, every
-   round. Already an acceptance criterion (*Verification*'s `- ` bullets) → **fold here**. It would
+   round. A project-rule break in a first-level file is never queued without a reason: fold it, or
+   name its reason, and only the work that reason leaves goes to a debt row. Already an acceptance criterion (*Verification*'s `- ` bullets) → **fold here**. It would
    have to be ADDED → the **narrow fix** for the found site ships now (red first) and ONLY the
    generalization is queued, as a row carrying five fields: the invariant, the origin `file:line`,
    the narrow fix, its proof, and a residual exposure declared NOT live. No correct narrow fix →
    **blocking** — the phase does not close, and it is never queued. Two bars, before each round: a
-   finding counts only if it changes a WRITE/REMOVE decision or is a false statement in shipped
-   text; a repeat finding in one subarea routes to SUBTRACTION, not a fourth patch.
+   finding counts only if it changes a WRITE/REMOVE decision, is a false statement in shipped text,
+   or is a break of a project rule in a first-level file; a repeat finding in one subarea routes to
+   SUBTRACTION, not a fourth patch.
    When the repeat finding named by bar 2 is a second case against the same check bullet, the fold
    proposes the REPLACEMENT invariant — the closing clause — never an added case, and its consult asks for it.
 6. **Gates** — run the ledger check in *Verification* before the story's final gates, then run the
@@ -211,12 +229,16 @@ staged diff, so no row commits before the diff review.
 
 1. **Module list** — a plan under the plans directory accepted by plan-shape's structure check
    (`node <kit>/tools/plan-structure/cli.mjs <plan>`): its Goal and boundary names the governing spec
-   or adoption state, one ledger row per moved file names where it lands with its tests beside it,
-   and the plan carries Verification. No code, no test, no copy of the tree and no trial suite.
+   or adoption state and, per moved file, its recorded violations and the read-only lens's rule
+   breaks; one ledger row per moved file names where it lands with its tests beside it, and the plan
+   carries Verification. No code, no test, no copy of the tree and no trial suite.
 2. **Approval** — show its essence and on the yes write its record as plan-authoring step 6 states;
    that one yes covers both parts.
 3. **Split** — move existing code and its cases only, after
-   `node <kit>/tools/plan-approval/cli.mjs check <plan>` exits 0; no new logic and no new case.
+   `node <kit>/tools/plan-approval/cli.mjs check <plan>` exits 0; no new logic and no new case. The
+   split carries the moved files' fixes that change no contract, case or printed text; any other
+   break makes the work a story, and a fix in code no test covers needs a characterizing case first,
+   which makes the work a story.
 4. **Diff review, release and Cleanup** — as steps 5 to 8 above.
 
 ## routine

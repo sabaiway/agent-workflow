@@ -10,6 +10,7 @@ export const LENS_THEME_NAME = 'lens';
 export const CORE_RULES_THEME_NAME = 'code-rules';
 export const JAVASCRIPT_TYPESCRIPT_RULES_THEME_NAME = 'code-rules-js-ts';
 export const CODE_THEMES = Object.freeze([CORE_RULES_THEME_NAME, JAVASCRIPT_TYPESCRIPT_RULES_THEME_NAME]);
+export const TOUCHED_FILE_THEMES = Object.freeze([PROJECT_LAYOUT_THEME_NAME, ...CODE_THEMES]);
 
 const KIT_HOME = 'kit';
 const ENGINE_HOME = 'engine';

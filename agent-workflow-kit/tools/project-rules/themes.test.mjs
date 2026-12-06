@@ -5,14 +5,16 @@ import { describe, it } from 'node:test';
 import {
   CODE_THEME_NAMES, DERIVED_PATHS, EMPTY_TEXT, ENGINE_HOME, engineRoot, kitRoot, LENS_THEME_NAME, LINE_SEPARATOR, loadDeriveThemePaths,
   loadModule, loadPrecedenceLine, loadRuleThemes, MISSING_INDEX, NEXT_LINE_OFFSET, readLinesAfterTitle, readThemeTemplateText, RECORD_FILE,
-  requireExport, requireThemesExport, THEME_ENTRIES, THEME_NAMES,
+  PROJECT_LAYOUT_THEME_NAME, requireExport, requireThemesExport, THEME_ENTRIES, THEME_NAMES,
 } from './rules-harness.test.mjs';
 
-const REGISTRY_SCENARIO = "spec:project-rules/S1 ruleThemes holds exactly project-layout, communication, story-sessions, lens, code-rules and code-rules-js-ts in that order, each with its name, its home (engine for lens, kit for the other five), its template path references/rules/<name>.md and its read-when, Start of every session in bold for project-layout and Before any code change in bold for the other five, deriveThemePaths derives each theme's kit, local, effective and record paths, and CODE_THEMES holds exactly code-rules and code-rules-js-ts, frozen, each a ruleThemes name";
+const REGISTRY_SCENARIO = "spec:project-rules/S1 ruleThemes holds exactly project-layout, communication, story-sessions, lens, code-rules and code-rules-js-ts in that order, each with its name, its home (engine for lens, kit for the other five), its template path references/rules/<name>.md and its read-when, Start of every session in bold for project-layout and Before any code change in bold for the other five, deriveThemePaths derives each theme's kit, local, effective and record paths, and CODE_THEMES holds exactly code-rules and code-rules-js-ts, frozen, and TOUCHED_FILE_THEMES holds exactly project-layout, code-rules and code-rules-js-ts in that order, frozen, each name of both a ruleThemes name";
 const PRECEDENCE_SCENARIO = "spec:project-rules/S27 the precedence drift: the first non-blank line after the title of every theme template, the five kit templates and the engine's references/rules/lens.md, and the first body line of the kit block composeKitBlock composes, one table, each equals PRECEDENCE_LINE, which is one line naming no workflow:kit marker";
 const LENS_SCENARIO = 'spec:project-rules/S36 the lens template lives only in the engine: the kit ships no references/rules/lens.md, engine-source.mjs exports the theme path constant LENS_THEME_REL and no LENS_FRAGMENT_REL or LENS_PRIORS_REL, and the engine ships no references/agent-rules-lens.md or references/agent-rules-lens-priors.md';
 const REGISTRY_CASE = 'ruleThemes is exactly the six frozen oracle entries';
-const CODE_THEMES_CASE = 'CODE_THEMES is the frozen list of the two code theme names, each a ruleThemes name';
+const THEME_LIST_CASE = 'is the frozen list of expected theme names, each a ruleThemes name';
+const TOUCHED_THEME_NAMES = Object.freeze([PROJECT_LAYOUT_THEME_NAME, ...CODE_THEME_NAMES]);
+const TOUCHED_THEMES_EXPORT = 'TOUCHED_FILE_THEMES';
 const TEMPLATE_FILES_CASE = 'each oracle template is a regular file under its home root';
 const DERIVED_PATHS_CASE = 'deriveThemePaths returns the oracle paths';
 const OPENING_LINE_CASE = 'opens with PRECEDENCE_LINE';
@@ -74,13 +76,19 @@ describe(REGISTRY_SCENARIO, () => {
     assert.deepEqual(ruleThemes, THEME_ENTRIES);
   });
 
-  it(CODE_THEMES_CASE, async () => {
-    const codeThemeNames = await requireThemesExport(CODE_THEMES_EXPORT);
-    assert.ok(Object.isFrozen(codeThemeNames));
-    assert.deepEqual(codeThemeNames, CODE_THEME_NAMES);
-    const ruleThemes = await loadRuleThemes();
-    assert.ok(codeThemeNames.every((name) => ruleThemes.some((entry) => entry.name === name)));
-  });
+  const themeListCases = [
+    { name: CODE_THEMES_EXPORT, expectedNames: CODE_THEME_NAMES },
+    { name: TOUCHED_THEMES_EXPORT, expectedNames: TOUCHED_THEME_NAMES },
+  ];
+  for (const { name, expectedNames } of themeListCases) {
+    it(`${name}: ${THEME_LIST_CASE}`, async () => {
+      const themeNames = await requireThemesExport(name);
+      assert.ok(Object.isFrozen(themeNames));
+      assert.deepEqual(themeNames, expectedNames);
+      const ruleThemes = await loadRuleThemes();
+      assert.ok(themeNames.every((themeName) => ruleThemes.some((entry) => entry.name === themeName)));
+    });
+  }
 
   it(TEMPLATE_FILES_CASE, () => {
     for (const { home, template } of THEME_ENTRIES) {

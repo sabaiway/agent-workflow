@@ -3,6 +3,41 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **SIZE-REPORT-EXPORTED-NAMES-BREAK-THE-NAMES-RULE** — invariant: every name of a first-level file meets the names
+  rule (a function's name starts with a verb). Origin: `agent-workflow-kit/tools/source-size-report.mjs` keeps five
+  noun-named exports, `schema1StopBlock`, `unmintedStopBlock`, `schemaMovedLines`, `checkStopBlock` and
+  `checkReportLines`, which specs `kit/source-size/judge.md:60`, `index.md:73` (S39) and `record.md:25` name. Kit
+  28.0.0 renamed the file's other exports and keys; the maintainer decided on 2026-12-05 that these five stay until a
+  task of their own revises the three specs (the third reason form). Narrow fix: none. Direction: a story revises the
+  three specs and renames the five with their readers. Residual not live: the names read wrong, every output is
+  unchanged.
+- **ORCHESTRATION-CANON-HAS-TWO-SUITES** — invariant: a text's tests live beside it, in one suite. Origin:
+  `agent-workflow-engine/test/orchestration-canon.test.mjs` pins `references/orchestration.md` from `test/`, while kit
+  28.0.0 moved one cell of the procedures suite to `agent-workflow-engine/references/orchestration.test.mjs` beside
+  the text. Narrow fix: none (the old suite is no file of that story). Direction: the next edit of either suite moves
+  the old one's cells beside the text and deletes it. Residual not live: both suites run in CI and the gates.
+- **KIT-PACKAGE-CONTENT-SUITE-HOLDS-EVERY-PACKAGE-PIN** — invariant: a file holds one concern and a module's tests
+  live beside it. Origin: `agent-workflow-kit/test/package-content.test.mjs` (1013 lines, a recorded size in
+  `docs/ai/source-size.json`) pins the packed files of every kit module from `test/`; kit 28.0.0 edited it only as a
+  dependent file (the tarball names `tools/procedures/review/rules-brief.mjs` and its count line), one line past its
+  record. Narrow fix: none (a dependent file keeps its other old breaks). Direction: each module's pins move beside
+  the module. Residual not live: the suite runs in CI and the gates, and every pin holds.
+- **LENS-READS-WORKTREE-BYTES-NOT-THE-STAGED-TREE** — invariant: every council member judges the staged tree a
+  receipt binds. Origin: spec `kit/review-roster/renders.md:23-26`: the read-only review lens reads files from the
+  working tree, while the bridges' receipts and the commit guard bind the staged tree, so an unstaged edit can stand
+  between what the lens read and what commits (the S4 spec review, codex, declined there as a contract S4 does not
+  change). Narrow fix: none. Direction: the lens brief names the staged tree and the orchestrator states that the
+  work tree holds no unstaged change before it dispatches. Residual not live: `run-gates --final` and the commit
+  guard bind the staged tree, and the stage templates stage every output before the review.
+- **PLAN-GATE-CANNOT-MOVE-A-PIN-SUITE** — invariant: a plan can move a suite the plan gate finds by name. Origin:
+  `agent-workflow-kit/tools/plan-shape.mjs:305-310` and `agent-workflow-kit/tools/plan-shape-facts.mjs:217-221` ask a
+  `modify` row on the package pin suite at its current path, while a move puts a `delete` row there, which no
+  `modify` row may share, and judge the created test paths as shipped from today's `files`. So kit 28.0.0 left
+  `agent-workflow-engine/test/package-content.test.mjs` in `test/` (its plan's named blocking fact). Narrow fix:
+  none. Direction: the gate takes the pin suite at its new path from a `create` row and judges `files` from the
+  plan's post-state; the suite moves with that fix. Residual not live: the suite runs at its old path in CI and the
+  gates.
+
 - **LOAD-SENSITIVE-BRIDGE-AND-SPAWN-CELLS** — invariant: a suite's verdict does not depend on the host's load. Origin:
   under a host load of about 11-16 the unit-tests gate went red on cells of untouched suites, each green when run
   alone at a quiet host: `antigravity-cli-bridge/bin/agy-review.test.mjs:929,968,1000,1024` (a fed run exits 1),
@@ -34,6 +69,25 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   (the lens, the kit 27.1.0 diff review; those files were dependent or untouched there). Narrow fix: none. Direction:
   each site takes `fixtureRoot` and `readPriorBody` with its next first-level edit. Residual not live: the fixtures do
   not move, so every hand-built path still resolves.
+- **METADATA-VERSION-HAND-WALK-HIDES-THE-VERSION** — invariant: no formatting of a member's `SKILL.md` hides the
+  installed version a never-downgrade gate or a version reader decides on. Origin: `agent-workflow-kit/bin/install.mjs:98`
+  and `agent-workflow-memory/bin/install.mjs:114` walk the frontmatter by hand and read a blank line or a column-0
+  comment after `metadata:` as no version, so the gate lets an older runner overwrite a newer install;
+  `agent-workflow-kit/tools/manifest/validate.mjs:110-127` (the kit's `status` reads an installed member's version
+  through it) and `scripts/release/version-sync.mjs:100-116` skip blank lines but end the block at a column-0 comment
+  and read no flow-style or quoted-key `metadata` (codex C15, C16, C20 and the consult, the kit 28.0.0 diff review). Narrow fix: the engine's installer reads its
+  installed `capability.json` (`agent-workflow-engine/bin/install.mjs`, `readInstalledVersion`; cells "reads the
+  installed version from capability.json" in `bin/install.test.mjs`). Direction: the kit and memory installers read
+  their installed `capability.json` the same way; the validator and version-sync stop walking YAML by hand. Residual
+  not live: the packages write their own `SKILL.md` with neither a blank line nor a comment there, so only a hand edit
+  reaches it.
+- **ENGINE-HELP-SYMLINK-PROMISE-IS-WIDER-THAN-ITS-CHECK** — invariant: the installer's help and README promise only
+  what its symlink guard checks. Origin: `agent-workflow-engine/bin/install.mjs:207` (help) and
+  `agent-workflow-engine/README.md` say init "never writes through a symlink", while `assertContainedRealPath` checks
+  the target folder and what lies below it, never the target's parent folders (codex C27, the kit 28.0.0 diff review,
+  minor; the sentence predates this story). Narrow fix: none here (README is not a file of this story). Direction:
+  both texts say "never writes through a symlink at or below the target folder". Residual not live: a parent folder
+  that is a symlink is the user's own layout, and the write lands where that layout points.
 - **KIT-FOLDER-CRLF-COPY-READS-EDITED** — invariant: a kit-folder file holding a shipped body reads "matches a body an
   earlier release shipped" whatever line ends its checkout gave it. Origin:
   `agent-workflow-kit/tools/script-priors/classify.mjs:12-16` digests raw bytes, so a visible deployment checked out
@@ -425,18 +479,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   project root itself, and its value equals the definition's. Raised by codex's re-read of the last round of that
   story's spec review (2026-11-22).
 
-- **CANON-CLEANUP-GREP-CAN-NEVER-BE-EMPTY** — invariant: a plan's Cleanup check proves the plan and its scratch files
-  left the tree and passes while the kept session records name them. Origin:
-  `agent-workflow-engine/references/planning.md:183` asks `grep -rn "<slug>" . --exclude-dir=.git` to be empty,
-  yet the changelog and the handover under `docs/ai`, records the canon keeps, name a plan's scratch files (the
-  changelog entry of 2026-11-20 on EVERY-LOCATION-IS-NAMED-ONCE S1's spec session names its revision home), so the
-  grep never empties; plans state their own check instead (story S1 of that epic: `find docs/plans`, then `git grep`
-  over the tracked and the staged tree). Narrow fix: the canon's sentence names that check, the session records
-  keeping their references, pinned by the engine's planning text suite. Proof: the suite's cell reads the new
-  sentence. Residual exposure, not live: a plan that states its own check passes it; a plan copying the canon's
-  grep stops at its Cleanup, after its commit, with nothing shipped false. Raised by the plan of
-  EVERY-LOCATION-IS-NAMED-ONCE S1 (2026-11-21).
-
 - **PLAN-AUTHORING-HAS-NO-CHECK-FOR-CODE-IN-ANOTHER-WORK-TREE** — invariant: before a plan's approval no registered
   work tree other than the main tree and the tree the check runs in holds a change to a path the plan claims.
   Origin: `agent-workflow-kit/tools/plan-shape-cli.mjs:33-41` (`runExplicit`) judges its own tree only, and spec
@@ -573,14 +615,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **SIZE-CHECK-S61-CELL-THROWS-BEFORE-THE-MODE** — invariant: each mode of the size check is invoked with valid
   arguments and a deployed cwd, and an injected error with no exit code inside its run reaches `guardChecker`. Origin:
-  `agent-workflow-kit/tools/source-size/red-block.test.mjs:186-199`; its `ctx.cwd = 42` throws at
-  `source-size-check.mjs:68` before the mode is read (`:72-75`), so the four modes run one line, and a bare
-  `--override` stops as a usage refusal before any run (`:76`, through `takeOption` `:29`). Narrow fix: run `--check`,
+  `agent-workflow-kit/tools/source-size/red-block.test.mjs:289-299`; its `ctx.cwd = 42` throws at
+  `source-size-check.mjs:69` before the mode is read (`:73-76`), so the four modes run one line, and a bare
+  `--override` stops as a usage refusal before any run (`:77`, through `takeOption` `:27`). Narrow fix: run `--check`,
   `--write-baseline`, `--adopt` and `--override depth --value 6 --reason fixture` on a deployed fixture with
   `deps: { get readFile() { throw new Error('x') } }`, read at `source-size-config.mjs:273`. Proof: a run that catches
   such an error and returns exit 1 turns the cell red. Residual exposure, not live: the injected getter error escapes
   all four runs today; `--adopt`'s gate declaration failures keep their partial-report contract, exit 1
-  (`source-size-runs.mjs:213-220`, `:229-236`). Raised by the KIT-CHECKER S5 diff review (2026-11-12).
+  (`source-size-runs.mjs:218-225`, `:234-241`). Raised by the KIT-CHECKER S5 diff review (2026-11-12).
 
 - **CHANGED-SURFACE-CALLS-A-LINKED-SOURCE-FAIL-CLOSED** — invariant: a comment of the changed surface states what the
   checker does with a linked or non-regular changed source. Origin: `agent-workflow-kit/tools/changed-surface.mjs:137`,
@@ -1152,46 +1194,35 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **STORY-FLOW-S5-DOCS-PATH-SELF-CHECK** — `agent-workflow-kit/test/template-region-parity.test.mjs:180` proves
   "reads nothing under docs/ai" only by its own source lacking the literal `docs/ai`; a path built from segments
   passes. Narrow fix: refuse any quoted `docs` path segment in the source. Raised by the review lens (2026-10-04).
-- **PLAN-AUTHORING-STEP2-SUBAGENT-DRAFTS-THE-PLAN** — `agent-workflow-engine/references/procedures.md:31-33`: the
+- **PLAN-AUTHORING-STEP2-SUBAGENT-DRAFTS-THE-PLAN** — `agent-workflow-engine/references/procedures.md:55-58`: the
   Subagent author carrier "drafts the plan and any create / modify spec row", while `planning.md`'s Plan step
   names the orchestrator as the plan's maker. Narrow fix: the carrier drafts the contracts, the orchestrator the
-  plan beside them; `procedures-canon.test.mjs:393` follows. Raised by the review lens (2026-10-04).
+  plan beside them; `agent-workflow-engine/references/procedures.test.mjs:434` follows. Raised by the review lens (2026-10-04).
 - **STORY-FLOW-CANON-TOKEN-CHECKS** — `agent-workflow-engine/test/story-flow-canon.test.mjs` checks S1-S3 by
   tokens: a second `Check:`, an eighth step bullet, "at least two" rounds or a plan review worded outside
   `/plan[- ]review/` (the lens suite's wider `PLAN_REVIEW_RE`) still pass. Narrow fix: compare normalized step
-  blocks with literals, count the bullets, share the wider regex. Raised by codex and agy (2026-10-04). The same
-  holds in `procedures-canon.test.mjs` S11 (`:433`, only the word maintainer: "a fold not accepted closes the
-  review" passes), S12 (`:440`, "every member, the lens excluded" still matches), S15 (`:459`, a plan-mode bridge
-  worded otherwise passes) and `lens-fragment.test.mjs` S4 (`:120`); invariant: each cell pins its normative
-  clause as a normalized literal (the S5 method), never an added case. Raised by codex and the review lens at the
-  S1-S3 diff review (2026-10-04).
+  blocks with literals, count the bullets, share the wider regex. Raised by codex and agy (2026-10-04).
+  Narrowed in kit 28.0.0 (2026-12-05): the cells of the procedures canon (S11, S12, S15) and of the lens fragment
+  (S4) it also named were rewritten whole when they moved to `agent-workflow-engine/references/procedures.test.mjs`
+  and `agent-workflow-engine/references/rules/lens.test.mjs`; only the story-flow canon suite's cells stay.
 - **STORY-FLOW-S3-CANON-RESIDUALS** — invariant: `procedures.md` names only steps the flow runs and every
   disposition the story-flow review-loop part gives. Origins and narrow fixes: (1) `agent-workflow-engine/references/
-  procedures.md:101` step 2 still says "before `flow-writer adoption` on an armed flow" — drop the clause, keep the
-  robustness-brief sentence; (2) `procedures.md:123-125` gives no route for a maintainer ruling that keeps a vetoed
-  change — add the contract's sentence: the change commits only after a fresh grounded code-mode run of each
-  vetoing bridge, the ruling in its decided register, returns ship-class; (3) `procedures.md:78-79` step 6 runs the
+  procedures.md:146` step 2 still says "before `flow-writer adoption` on an armed flow" — drop the clause, keep the
+  robustness-brief sentence; (2) plan-execution step 5 (`procedures.md:165`) gives no route for a maintainer ruling
+  that keeps a vetoed change — add the contract's sentence: the change commits only after a fresh grounded code-mode run of each
+  vetoing bridge, the ruling in its decided register, returns ship-class; (3) `procedures.md:112-113` step 6 runs the
   readers sweep after the last round — the sweep runs over every name a fold changes before that fold's ask, and
-  step 6 only checks the shape. Proof: one `procedures-canon.test.mjs` cell per item. Residual exposure, not live:
+  step 6 only checks the shape. Proof: one `agent-workflow-engine/references/procedures.test.mjs` cell per item. Residual exposure, not live:
   (1) the conditional names a verb the flow never runs, the contract's stated flow-writer residual; (2)
   `commit-guard` refuses the veto receipt, so nothing commits unreviewed; (3) a row step 6 adds reaches the
   maintainer's approval and its code the diff review. Raised by the review lens at the S1-S3 diff review
   (2026-10-04).
-- **STORY-FLOW-SPLIT-BRIEF-BASE** — invariant: every changed test path is listed, and a red run is owed only by a test
-  whose change adds or tightens an assertion. Origin: `agent-workflow-engine/references/procedures.md:125-128` and
-  the brief sentence of the contract part `review-loop.md` list tests from `git diff --cached --name-only <recorded
-  tree>`, each with its red run, while a split (`planning.md:54-56`) records no tests-session tree. Narrow fix, canon
-  and contract together: "...every test path shown by `git diff --cached --name-only <base>` (the tree the tests
-  session recorded; for a split, the base of the diff) ..., each with its text before and after and its scenario
-  line, and each that adds or tightens an assertion with its red run; ...". Proof: the procedures-canon S12 cell at
-  `:440`, its two C1 patterns replaced by the new base and the red-run-on-an-added-or-tightened-assertion clause.
-  Residual exposure, not live: a split adds no case, so its moved tests have nothing to prove red. Raised by the
-  review lens at the S1-S3 diff review round 2 (2026-10-04).
 - **STORY-FLOW-S2-CANON-TEST-PATTERNS** — `agent-workflow-engine/test/task-wave-canon.test.mjs`: the S11 pattern
   `/\brestore <oid> --nonce\b/` misses a nonced restore without the `<oid>` literal; `RETIRED_COMMANDS` refuses
-  `dispatch open|return` but not a bare `dispatch` verb; `planning-canon.test.mjs` S7's ordered loop advances by
-  the match start, not its end. Narrow fix: widen to `/\brestore\b.*?--nonce\b/`, add
-  `/\bdispatch\s+(?!contract\b)/i`, advance past the match. Raised by agy at the S2 diff review (2026-10-04).
+  `dispatch open|return` but not a bare `dispatch` verb. Narrow fix: widen to `/\brestore\b.*?--nonce\b/`, add
+  `/\bdispatch\s+(?!contract\b)/i`. Raised by agy at the S2 diff review (2026-10-04). Narrowed in kit 28.0.0
+  (2026-12-05): the planning canon's S7 loop, moved to `agent-workflow-engine/references/planning.test.mjs:86-98`,
+  now advances past each match's end.
 - **STORY-FLOW-S8-PROMPT-AND-ACCEPTANCE-CLAUSES** — `agent-workflow-engine/test/task-wave-canon.test.mjs:44-45,65`:
   the S8 prompt tokens (`prompt`, `one … row`, `file`) match anywhere in The task, so "one prompt file for the rows
   of a hand-out" passes; the acceptance pin matches "was interrupted or returned no edit" alone, so "is accepted:"
@@ -1799,15 +1830,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   every `*.test.mjs` no entry reaches. Residual exposure, live: the transition, distribution-files and rules-ensure
   engine-theme suites ship run only locally. Raised at the KIT-TEXT release; widened at round 2 of the S6 spec review
   (2026-11-13), the rules-ensure folder kept at the re-read of codex and of the lens.
-- **SIZE-CHECK-KEEPS-ITS-OWN-COPY-OF-THE-FINDING-PLACE-RULE** — invariant: the rule that decides whether a path is a
-  finding's place has one home in the kit. Origin: `findingPart` in `agent-workflow-kit/tools/source-size-report.mjs:213-220`
-  judges a place by its own facts, while story S6 of KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE adds the kit's
-  helper `agent-workflow-kit/tools/checker-block/place.mjs`. Narrow fix: none in S6, since a story of the
-  size-practice epic carried that file while S6 was specified; the fix has the size check's report hand its findings
-  to the helper. Proof: the size check's stop-rendering suite green over the helper, and one cell per fact the two
-  rules judge differently. Residual exposure, not live: both rules place a path that is no place at `.`; they differ
-  only in which paths they call no place, and no run printed a block outside the form. Raised at the S6 spec review
-  (2026-11-13).
 - **BRIDGE-REVIEWS-CANNOT-CARRY-A-LARGE-RELEASE-DIFF** — invariant: a council code review of a release's staged diff
   runs with no host change. Origin: the KIT-TEXT diff (139 files, 1.09 M characters) passed codex's 1 048 576-character
   input only through the host setting `CODEX_REVIEW_MAX_TOTAL_BYTES` (a file the sandbox cannot write, set with the
@@ -1820,21 +1842,21 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **KIT-FOLDER-GONE-RECORD-BRINGS-THE-SPLIT-FOCUS** — invariant: a review-focus line asking to confirm a decomposition
   prints only where one happened. Origin: spec source-size S54 (revision 8, KIT-SCRIPTS S1): a `baseline` or
   `layout.directories` record keyed under `scripts/agent-workflow` reads gone (`entry-gone`, `dir-gone`), a lowered kind
-  (`agent-workflow-kit/tools/source-size-judge.mjs:37`), so a check that stops nothing adds `SPLIT_QUALITY_FOCUS`
-  (`agent-workflow-kit/tools/source-size-report.mjs:213-215`) as S43 already spares the store record. Fix direction: the
+  (`agent-workflow-kit/tools/source-size-judge.mjs:40`), so a check that stops nothing adds `SPLIT_QUALITY_FOCUS`
+  (`agent-workflow-kit/tools/source-size-report.mjs:228`, `:255`) as S43 already spares the store record. Fix direction: the
   gone records under the kit folder join the store record's no-focus arm. Residual exposure, live from kit 21.0.0
   (Issue-037): an upgraded deployment holds the folder. Raised at the KIT-SCRIPTS S1 spec review (lens, round 1).
 
 - **KIT-FOLDER-SPEC-R8-WORDING-MINORS** — invariant: every sentence of spec source-size revision 8 is true of the code
   and pins one order. Origin: the lens, round 2 of the KIT-SCRIPTS S1 spec review, four minors: (1) S55 and the judge
-  part count "tracked matches" before the kind filter (`agent-workflow-kit/tools/source-size-scope.mjs:101`, `:103`,
-  `:112`), so a root with kit-folder files plus a symlinked `.mjs` outside it falls under neither note; state it as "a
+  part count "tracked matches" before the kind filter (`agent-workflow-kit/tools/source-size-scope.mjs:146-147`, `:156`,
+  `:168`), so a root with kit-folder files plus a symlinked `.mjs` outside it falls under neither note; state it as "a
   scope that judges no file only because the folder is taken away" and "a root that judges no file yet would judge one
   inside the folder"; (2) S52 and the judge part leave the kit-folder line's place against the empty-root notes open —
-  the code prints it before them (`source-size-check.mjs:363-364`, `source-size-report.mjs:207-208`): add "and before any
+  the code prints it before them (`source-size-check.mjs:100-101`, `source-size-report.mjs:56-61` before `:250`): add "and before any
   empty-root note"; (3) the Contract bullet's "every run that judges the tree" covers `--adopt`, which prints no note
-  (`source-size-check.mjs:286`): name the three modes; (4) the judge part's "a usage, config, enumeration or scope error
-  judge nothing" is false for the `--override` equality stop (`:159`, `:165`): "they and a usage … error print none".
+  (`source-size-check.mjs:23`, `:98`): name the three modes; (4) the judge part's "a usage, config, enumeration or scope error
+  judge nothing" is false for the `--override` equality stop (`source-size-runs.mjs:179-180`): "they and a usage … error print none".
   Fix direction: the four text replacements, in the spec's next revision. Residual exposure, NOT live: specs only.
 
 - **KIT-COMMAND-MIGRATE-GATES-MINORS** — invariant: the migration's reading of a matched customized gate is pinned,
@@ -1894,17 +1916,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   reason line for an epic, through a spec of the epic gate and its review. Proof owed: an epic past 60 lines with the
   line passes and prints a note, one without it refuses asking the plan question. Residual exposure, NOT live: no open
   epic stands past 60 lines. Written by S2 of A-PLAN-CARRIES-NO-LINE-COUNTS (2026-11-24).
-
-- **RAISE-FOCUS-CALLS-EVERY-RAISED-ENTRY-A-FILE** — invariant: the raise review-focus line names the raised entry,
-  a root's files count or a directory's entries or depth as well as a file. Origin: the S2 diff review of
-  A-PLAN-CARRIES-NO-LINE-COUNTS: `agent-workflow-kit/tools/source-size-report.mjs:103` (`RAISE_FOCUS_END`, "for that
-  file"), shared by the write's line and the stop's hand-record variant, quoted verbatim at
-  `docs/ai/specs/kit/source-size/record.md:59` and `:61`. Narrow fix: "for that file" becomes "for that entry" in
-  the one constant, `record.md:59` and `:61` revised and the hand-record expectation at
-  `agent-workflow-kit/tools/source-size/red-block.test.mjs:33` and the writer's `RAISE_REVIEW_FOCUS` updated. Proof
-  owed: the existing S73 cell whose write raises only a root's record asserts the entry wording. Residual exposure:
-  a review handed a root or directory raise reads it as a file's; the line still names the raise and asks for each
-  reason. Written by S2 of A-PLAN-CARRIES-NO-LINE-COUNTS (2026-11-24).
 
 - **WORKFLOW-CHECKOUT-CELL-MISSES-A-NAMED-STEP** — invariant: every checkout step of a workflow that runs the kit
   suites fetches the whole history. Origin: the lens, the KIT-SCRIPTS S10 publish fix review:
@@ -2063,19 +2074,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   whose finding names its read error, and the version-pin finding also names the move into a test fixture or
   changelog entry, which clears every pin.
 
-- **PROCEDURES-CANON-S9-PINS-WORDS-NOT-THE-RULE** — invariant: the plan-structure S9 cell refuses a canon text that
-  drops one of its rules: step 5 runs the structure command, which exits 0, before each diff-review and re-check
-  brief; the brief lists every entry it prints; an entry takes no new approval. Origin:
-  `agent-workflow-engine/test/procedures-canon.test.mjs:192` can match the command's `exits 0` in a later sentence
-  that places the command after the brief was sent; `:193` also matches `never lists every amendment entry it
-  prints`; `:201` accepts `no new approval` even when another sentence requires approval for an entry. Narrow fix:
-  the cell asserts each clause in its required position and polarity. Proof: three independent mutations make S9
-  fail: run the command after sending the brief, omit one printed entry from the brief, or require new approval for
-  an entry. Residual exposure, not live: the shipped texts state all three clauses today
-  (`agent-workflow-engine/references/procedures.md:129-131`, `agent-workflow-engine/references/planning.md:131-141`);
-  only a later edit could drop one unseen, held by that edit's diff review. Raised in the diff review of
-  A-SPEC-SESSION-CAN-WRITE-CODE-BEFORE-ITS-PLAN S2, round 1 (2026-11-21).
-
 - **STRUCTURE-COMMAND-PRINTS-NO-PIN-SKIP-FOR-A-CREATE-ENTRY** — invariant: when the structure command cannot judge
   `package-pin` for a `create` entry, it prints the SKIP line `--check` prints for the same row. Origin:
   `agent-workflow-kit/tools/plan-shape.mjs:295` returns `skips: []` in the `entriesOnly` branch, while the ordinary
@@ -2133,6 +2131,43 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   on the scratch directory mid-run, or a hard link or a second spelling the user made.
 
 ## Closed
+
+- **RAISE-FOCUS-CALLS-EVERY-RAISED-ENTRY-A-FILE** — invariant: the raise review-focus line names the raised entry, a
+  root's files count or a directory's entries or depth as well as a file. Origin: `RAISE_FOCUS_END` in
+  `agent-workflow-kit/tools/source-size-report.mjs` said "for that file".
+  Closed in kit 28.0.0 (2026-12-05): the constant says "for that entry" and holds a raise only for a size the rules
+  justify or a broken rule whose fix a named fact blocks; spec `kit/source-size/record.md` quotes it. Proof: the
+  focus pins of `agent-workflow-kit/tools/source-size/red-block.test.mjs` and
+  `agent-workflow-kit/tools/source-size-writer.test.mjs`.
+
+- **SIZE-CHECK-KEEPS-ITS-OWN-COPY-OF-THE-FINDING-PLACE-RULE** — invariant: the rule that decides whether a path is a
+  finding's place has one home in the kit. Origin: `findingPart` in `agent-workflow-kit/tools/source-size-report.mjs`
+  judged a place by its own facts beside `agent-workflow-kit/tools/checker-block/place.mjs`.
+  Closed in kit 28.0.0 (2026-12-05): the report places every finding through the checker-block door's `placeFinding`
+  and escapes through its `escapeLineText`; `findingPart` is gone. Proof: S58 of
+  `agent-workflow-kit/tools/source-size/red-block.test.mjs` and S5 of
+  `agent-workflow-kit/tools/checker-block/tail.test.mjs`.
+
+- **CANON-CLEANUP-GREP-CAN-NEVER-BE-EMPTY** — invariant: a plan's Cleanup check proves the plan and its scratch files
+  left the tree and passes while the kept session records name them. Origin: `agent-workflow-engine/references/planning.md`
+  asked `grep -rn "<slug>" . --exclude-dir=.git` to be empty, which the kept records never let pass.
+  Closed in engine 8.0.0 (2026-12-05): the canon checks with `find docs/plans` and `git grep` over the tracked and
+  staged trees, kept git-excluded records allowed to name the plan. Proof: the Cleanup cell of
+  `agent-workflow-engine/references/planning.test.mjs`.
+
+- **STORY-FLOW-SPLIT-BRIEF-BASE** — invariant: every changed test path is listed, and a red run is owed only by a test
+  whose change adds or tightens an assertion. Origin: `agent-workflow-engine/references/procedures.md` listed tests
+  from the recorded tests-session tree, which a split never records.
+  Closed in engine 8.0.0 (2026-12-05): the brief lists tests from the recorded tree, for a split the base of its
+  diff, and owes a red run only for a test that adds or tightens an assertion. Proof: S12 of
+  `agent-workflow-engine/references/procedures.test.mjs`.
+
+- **PROCEDURES-CANON-S9-PINS-WORDS-NOT-THE-RULE** — invariant: the plan-structure S9 cell refuses a canon text that
+  drops one of its rules (the structure command exits 0 before each brief; the brief lists every entry; an entry
+  takes no new approval). Origin: the S9 cell of the old `agent-workflow-engine/test/procedures-canon.test.mjs`
+  matched loose words.
+  Closed in engine 8.0.0 (2026-12-05): the moved cell pins each clause as a normalized literal and refuses the
+  after-the-brief order. Proof: S9 of `agent-workflow-engine/references/procedures.test.mjs:211-233`.
 
 - **KIT-FOLDER-FILES-HAVE-NO-SHIPPED-PRIORS** — invariant: a kit-folder file holding a body a released kit shipped
   reads "matches a body an earlier release shipped". Origin: `agent-workflow-kit/tools/script-priors.mjs:19-21`
@@ -2701,7 +2736,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   command as the user's to check. Residual exposure, NOT live: unreleased, and memory's installer writes a regular hook.
 - **ENGINE-INSTALLER-HOME-DOES-NOT-CONVERGE** — invariant: every family installer converges its skill home to its
   package. Origin: the KIT-SCRIPTS S8 author (2026-10-30): the engine's copy is additive
-  (`agent-workflow-engine/bin/install.mjs:146`, its help "init is additive" at `:184`), so a file the engine package no
+  (`agent-workflow-engine/bin/install.mjs:147`, its help "init is additive" at `:200`), so a file the engine package no
   longer carries stays in its home. Narrow fix: the engine installer takes the prune canon story S8 places in memory,
   by a generated copy as the kit does. Residual exposure, live but inert: no engine release has dropped a file a reader
   resolves by glob.

@@ -19,7 +19,7 @@ export const CODE_RULE_QUESTION_LINES = [
   `for each place above, ask first whether the project's code rules were kept; consult ${AGENT_RULES} and ${RULES_EFFECTIVE} where present`,
   'a broken rule: fix the code along its own seam; the rules kept and the size justified: record it as an exception with its reason, written by whoever runs the write, never asked of the user',
   'never split or compress a file for the number',
-  "an old file grown in work about something else, its rules not kept: write a debt row and record the raise with a reason that names the row, never reworking the file outside that work's scope",
+  "a broken rule whose fix a named fact blocks: write a debt row and record the raise with a reason that names the fact and the row; more work is never such a fact",
 ];
 export const HAND_RECORD_REMEDY_LINES = [
   'record each raised file by hand under "baseline", with that file\'s own reason: the entries below',

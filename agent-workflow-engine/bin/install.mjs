@@ -1,187 +1,243 @@
 #!/usr/bin/env node
-// One-shot installer for @sabaiway/agent-workflow-engine.
-//
-//   npx @sabaiway/agent-workflow-engine@latest init
-//
-// Copies the methodology canon into the canonical skill home
-// (~/.claude/skills/agent-workflow-engine, override with --dir or
-// AGENT_WORKFLOW_ENGINE_DIR). Re-running refreshes the canon to this package's
-// version — that is how you update the installed canon:
-//
-//   npx @sabaiway/agent-workflow-engine@latest init
-//
-// The engine is the methodology canon the family kit builds on; it is content,
-// not a project deploy and not a model-invoked skill — there is nothing to "run"
-// inside an agent.
-//
-// No telemetry, no phone-home. Dependency-free, Node >= 22.
-
-import { readFile, mkdir, readdir, copyFile, lstat, readlink, symlink } from 'node:fs/promises';
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { readFile, mkdir, readdir, copyFile, lstat, readlink, symlink, rename } from 'node:fs/promises';
+import { constants, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve, relative, sep, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const PKG_ROOT = resolve(__dirname, '..');
-
-// The deployable skill = everything except the npm wrapper (package.json, bin/).
-// Enumerated explicitly (mirrors package.json "files") so a missing payload entry
-// is a loud failure, not a silent partial install.
+const ENGINE_NAME = 'agent-workflow-engine';
+const PACKAGE_NAME = '@sabaiway/' + ENGINE_NAME;
+const PREFIX = '[' + ENGINE_NAME + ']';
+const PACKAGE_FILE = 'package.json';
+const SKILL_FILE = 'SKILL.md';
+const CAPABILITY_FILE = 'capability.json';
+const UTF8 = 'utf8';
+const DEFAULT_TARGET = '.claude/skills/' + ENGINE_NAME;
+const TARGET_ENVIRONMENT_KEY = 'AGENT_WORKFLOW_ENGINE_DIR';
+const TEST_SUFFIX = '.test.mjs';
+const DIRECTORY_FLAG = '--dir';
+const HELP_FLAGS = ['--help', '-h'];
+const VERSION_FLAGS = ['--version', '-v'];
+const DOWNGRADE_FLAG = '--allow-downgrade';
+const MISSING_PATH = 'ENOENT';
+const PARENT_SEGMENT = '..';
+const HOME_ALIAS = '~';
+const SUCCESS = 0;
+const FAILURE = 1;
+const VERSION_RELATION = { older: -1, same: 0, newer: 1 };
 const PAYLOAD = [
-  'SKILL.md',
+  SKILL_FILE,
   'README.md',
   'CHANGELOG.md',
   'LICENSE',
-  'capability.json',
+  CAPABILITY_FILE,
   'references',
 ];
+const UPDATE_COMMAND = 'npx ' + PACKAGE_NAME + '@latest init';
+const PARTIAL_SUFFIX = '.partial';
+const OWN_FOLDER_ADVICE = `install the engine into its own folder: the default ~/${DEFAULT_TARGET}, or another ${DIRECTORY_FLAG} <path>.`;
+const OTHER_PACKAGE_CONSEQUENCE = `: this folder holds another package's install, so nothing was written; ${OWN_FOLDER_ADVICE}`;
+const SINGLE_QUOTE = "'";
+const STRING_TYPE = 'string';
+const ESCAPED_SINGLE_QUOTE = "'\\''";
+const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const FLAG_MARK = '-';
+const REJECTED = 'rejected';
+const LINE_FEED = '\n';
+const NOT_FOUND = -1;
 
-// Collapse only a LEADING homedir() to "~" — anchored at the string start (boundary-checked with
-// `sep`), never a mid-path occurrence. A naive `path.replace(homedir(), '~')` would rewrite the
-// first match anywhere in the path (Issue-004). Exported so the regression can pin it in-process.
-export const tildify = (path) =>
-  path === homedir() ? '~' : path.startsWith(homedir() + sep) ? `~${path.slice(homedir().length)}` : path;
+export const tildify = (path, homeDirectory) => {
+  if (path === homeDirectory) return HOME_ALIAS;
+  if (path.startsWith(homeDirectory + sep)) return HOME_ALIAS + path.slice(homeDirectory.length);
+  return path;
+};
 
-const readVersion = async () => {
+const parseSemver = (version) => {
+  const match = typeof version === STRING_TYPE ?version.match(VERSION_PATTERN) : undefined;
+  return match ? match.slice(1).map(BigInt) : undefined;
+};
+
+const readManifestObject = async (path) => {
+  const manifestText = await readFile(path, UTF8).catch((error) => {
+    throw new Error(`${PREFIX} cannot read ${path}: ${error.message}`);
+  });
   try {
-    const pkg = JSON.parse(await readFile(resolve(PKG_ROOT, 'package.json'), 'utf8'));
-    return pkg.version ?? 'unknown';
-  } catch {
-    return 'unknown';
+    return JSON.parse(manifestText);
+  } catch (error) {
+    throw new Error(`${PREFIX} cannot parse ${path}: ${error.message}`);
   }
 };
 
-// Never-downgrade gate helpers (D3 / AD-012) — cloned from the kit installer so a bare `npx … init`
-// serving an OLDER cached build cannot overwrite a NEWER installed canon. Dependency-free semver:
-// parse the leading x.y.z (prerelease/build ignored). compareSemver → -1 | 0 | 1, or null when
-// either side is unparseable (a legacy install predating any stamp → no gate).
-const parseSemver = (str) => {
-  const m = typeof str === 'string' ? str.trim().match(/^(\d+)\.(\d+)\.(\d+)/) : null;
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+const parseManifestVersion = (manifest, path) => {
+  const version = manifest?.version;
+  const versionParts = parseSemver(version);
+  if (!versionParts) {
+    throw new Error(`${PREFIX} invalid version in ${path}: expected semver, got ${JSON.stringify(version)}`);
+  }
+  return { name: manifest.name, version, versionParts };
 };
 
-const compareSemver = (a, b) => {
-  const pa = parseSemver(a);
-  const pb = parseSemver(b);
-  if (!pa || !pb) return null;
-  const firstDiff = [0, 1, 2].map((i) => (pa[i] === pb[i] ? 0 : pa[i] < pb[i] ? -1 : 1)).find((c) => c !== 0);
-  return firstDiff ?? 0;
+const readManifest = async (path) => parseManifestVersion(await readManifestObject(path), path);
+
+const readVersion = (packageRoot) => readManifest(resolve(packageRoot, PACKAGE_FILE));
+
+const assertEngineManifest = ({ name }, { path, consequence = '' }) => {
+  if (name !== ENGINE_NAME) throw new Error(`${PREFIX} ${path} names ${JSON.stringify(name)}, not ${ENGINE_NAME}${consequence}`);
 };
 
-// Extract the version that is a DIRECT child of the top-level `metadata:` key — never a top-level or
-// deeper-nested decoy `version:` (mirrors the manifest validator + the kit installer). Pure walk.
-const metadataVersion = (frontmatter) => {
-  const lines = frontmatter.split(/\r?\n/);
-  const metaIdx = lines.findIndex((l) => /^metadata:[ \t]*$/.test(l));
-  if (metaIdx === -1) return null;
-  const after = lines.slice(metaIdx + 1);
-  const dedent = after.findIndex((l) => /^[^ \t]/.test(l)); // a column-0 line closes the metadata block
-  const block = dedent === -1 ? after : after.slice(0, dedent);
-  const baseIndent = block.length ? (block[0].match(/^[ \t]*/)?.[0] ?? '') : '';
-  const verLine = block.find((l) => l.startsWith(`${baseIndent}version:`));
-  return verLine?.match(/version:[ \t]*['"]?(\d+\.\d+\.\d+)['"]?/)?.[1] ?? null;
+const compareSemver = (installedParts, runnerParts) => {
+  if (!installedParts) return undefined;
+  const differingIndex = installedParts.findIndex((part, index) => part !== runnerParts[index]);
+  if (differingIndex === NOT_FOUND) return VERSION_RELATION.same;
+  return installedParts[differingIndex] < runnerParts[differingIndex]
+    ? VERSION_RELATION.older : VERSION_RELATION.newer;
 };
 
-// The installed version is read from the target's SKILL.md frontmatter metadata.version (the engine's
-// detect.installed.file). Returns the semver string, or null when ABSENT / unstamped (legacy → no
-// gate). A SKILL.md that EXISTS but cannot be read is NOT swallowed as "legacy": fail closed (throw)
-// so the gate can never be silently bypassed (AGENTS.md: no silent failures).
-const readInstalledVersion = async (target) => {
-  const skill = resolve(target, 'SKILL.md');
-  if (!existsSync(skill)) return null; // absent → new/legacy install, nothing to compare
-  const text = await readFile(skill, 'utf8').catch((err) => {
-    throw new Error(
-      `[agent-workflow-engine] cannot read the installed SKILL.md (${tildify(skill)}): ${err.message}. ` +
-        `Refusing to install over an unreadable canon — fix permissions/contents or remove it, then re-run.`,
-    );
-  });
-  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  return fm ? metadataVersion(fm[1]) : null;
-};
-
-// lstat without following symlinks; null when the path does not exist. Using lstat (not
-// existsSync, which FOLLOWS symlinks and so reports a *dangling* symlink as absent) is what
-// makes the guard below catch a dangling destination symlink too.
-const lstatNoFollow = (path) => {
+// lstat detects dangling symlinks, unlike existsSync.
+const inspectPath = (path) => {
   try {
     return lstatSync(path);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return null;
-    throw err; // EACCES/EIO etc. must NOT fail open (be read as "not a symlink")
+  } catch (error) {
+    if (error.code === MISSING_PATH) return undefined;
+    throw error;
   }
 };
 
-// Symlink-traversal guard: refuse to write *through* any symlink at or above `dest`
-// within `root`. Walks `root` plus each existing path component down to `dest`; if the
-// root, an intermediate dir, or the leaf is a symlink (including a dangling one), a copy
-// could escape the target — STOP rather than follow it. Also refuses a dest outside `root`.
-export const assertContainedRealPath = (root, dest) => {
-  const rel = relative(root, dest);
-  // A true escape is `..` exactly or a `..`-prefixed PATH SEGMENT (`../x`) — NOT any string starting
-  // with the two chars "..": a legitimately-contained child literally named `..foo` has rel `..foo`,
-  // which the old `rel.startsWith('..')` wrongly rejected (Issue-004).
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    throw new Error(`[agent-workflow-engine] refusing to write outside the target dir: ${dest}`);
+const assertRegularFile = (entry, path) => {
+  if (entry?.isFile() !== true) throw new Error(`${PREFIX} ${path} is not a regular file`);
+};
+
+const readRegularManifest = async (path) => {
+  assertRegularFile(inspectPath(path), path);
+  return readManifest(path);
+};
+
+// No manifest reads as a pre-manifest install, so no gate; any other unproven state refuses before a write.
+const readInstalledObject = async (path) => {
+  const entry = inspectPath(path);
+  if (!entry) return undefined;
+  assertRegularFile(entry, path);
+  return readManifestObject(path);
+};
+
+const quoteForShell = (text) => SINGLE_QUOTE + text.replaceAll(SINGLE_QUOTE, ESCAPED_SINGLE_QUOTE) + SINGLE_QUOTE;
+
+// A command printed for a target keeps it, so a target chosen by --dir or the environment is never left behind.
+const composeTargetCommand = (target) => `${UPDATE_COMMAND} ${DIRECTORY_FLAG} ${quoteForShell(target)}`;
+
+const composeRefusal = (error, advice) => new Error(`${error.message}\n  Refusing to install over it, nothing was written${advice}`);
+
+const parseInstalledVersion = (manifest, { path, target }) => {
+  try {
+    return parseManifestVersion(manifest, path);
+  } catch (error) {
+    throw composeRefusal(error, `: remove it, then run:  ${composeTargetCommand(target)}`);
   }
-  if (lstatNoFollow(root)?.isSymbolicLink()) {
-    throw new Error(`[agent-workflow-engine] refusing to install into a symlinked target dir: ${root}`);
+};
+
+// Ownership is settled before the version: only a manifest proven the engine's own is advised for removal.
+const readInstalledVersion = async (target) => {
+  const path = resolve(target, CAPABILITY_FILE);
+  const unknownOwnerAdvice = `. If it is the engine's own, remove it, then run:  ${composeTargetCommand(target)}\n` +
+    `  If it is another package's, ${OWN_FOLDER_ADVICE}`;
+  const manifest = await readInstalledObject(path).catch((error) => {
+    throw composeRefusal(error, unknownOwnerAdvice);
+  });
+  if (manifest === undefined) return undefined;
+  if (typeof manifest?.name !== STRING_TYPE || !manifest.name) throw composeRefusal(new Error(`${PREFIX} ${path} names no package`), unknownOwnerAdvice);
+  assertEngineManifest(manifest, { path, consequence: OTHER_PACKAGE_CONSEQUENCE });
+  return parseInstalledVersion(manifest, { path, target });
+};
+
+const assertPackageManifest = async (packageRoot, version) => {
+  const path = resolve(packageRoot, CAPABILITY_FILE);
+  const manifest = await readRegularManifest(path);
+  assertEngineManifest(manifest, { path });
+  if (manifest.version !== version) {
+    throw new Error(`${PREFIX} ${path} holds v${manifest.version}, but ${PACKAGE_FILE} holds v${version}`);
   }
-  const walk = (acc, part) => {
-    const cur = join(acc, part);
-    if (lstatNoFollow(cur)?.isSymbolicLink()) {
-      throw new Error(
-        `[agent-workflow-engine] refusing to write through a symlink at ${cur} (would escape ${root}).`,
-      );
+};
+
+export const assertContainedRealPath = (root, destination) => {
+  const relativePath = relative(root, destination);
+  if (relativePath === PARENT_SEGMENT || relativePath.startsWith(PARENT_SEGMENT + sep) || isAbsolute(relativePath)) {
+    throw new Error(`${PREFIX} refusing to write outside the target dir: ${destination}`);
+  }
+  if (inspectPath(root)?.isSymbolicLink()) {
+    throw new Error(`${PREFIX} refusing to install into a symlinked target dir: ${root}`);
+  }
+  const walk = (parent, part) => {
+    const current = join(parent, part);
+    if (inspectPath(current)?.isSymbolicLink()) {
+      throw new Error(`${PREFIX} refusing to write through a symlink at ${current} (would escape ${root}).`);
     }
-    return cur;
+    return current;
   };
-  rel.split(sep).filter(Boolean).reduce(walk, root);
+  relativePath.split(sep).filter(Boolean).reduce(walk, root);
 };
 
-const copyRecursive = async (src, dest, root) => {
-  assertContainedRealPath(root, dest); // never write through a dest symlink (root/intermediate/leaf)
-  const stat = await lstat(src);
-  if (stat.isSymbolicLink()) {
-    if (existsSync(dest)) return; // additive: never delete/replace an existing entry
-    const linkTarget = await readlink(src);
-    await symlink(linkTarget, dest);
-  } else if (stat.isDirectory()) {
-    await mkdir(dest, { recursive: true });
-    const entries = await readdir(src);
-    await Promise.all(entries.map((entry) => copyRecursive(join(src, entry), join(dest, entry), root)));
-  } else {
-    await mkdir(dirname(dest), { recursive: true });
-    await copyFile(src, dest);
+const settleAll = async (operations) => {
+  const outcomes = await Promise.allSettled(operations);
+  const failures = outcomes.filter((outcome) => outcome.status === REJECTED).map((outcome) => outcome.reason);
+  if (failures.length === 0) return;
+  throw failures.length === 1 ? failures[0] : new Error(failures.map((failure) => failure.message).join(LINE_FEED));
+};
+
+const copyRecursive = async ({ source, destination }, root) => {
+  if (source.endsWith(TEST_SUFFIX)) return;
+  assertContainedRealPath(root, destination);
+  const status = await lstat(source);
+  if (status.isSymbolicLink()) {
+    if (existsSync(destination)) return;
+    await symlink(await readlink(source), destination);
+    return;
   }
+  if (status.isDirectory()) {
+    await mkdir(destination, { recursive: true });
+    const entries = await readdir(source);
+    await settleAll(entries.map((entry) => copyRecursive({
+      source: join(source, entry), destination: join(destination, entry),
+    }, root)));
+    return;
+  }
+  await mkdir(dirname(destination), { recursive: true });
+  await copyFile(source, destination);
 };
 
-const parseArgs = (argv) => {
-  const dirFlag = argv.indexOf('--dir');
-  return {
-    help: argv.includes('--help') || argv.includes('-h'),
-    version: argv.includes('--version') || argv.includes('-v'),
-    allowDowngrade: argv.includes('--allow-downgrade'),
-    dir: dirFlag >= 0 ? argv[dirFlag + 1] : undefined,
-  };
+const readDirectoryArgument = (commandArguments) => {
+  const flagIndexes = commandArguments.flatMap((argument, index) => (argument === DIRECTORY_FLAG ? [index] : []));
+  if (flagIndexes.length === 0) return undefined;
+  if (flagIndexes.length > 1) throw new Error(`${PREFIX} ${DIRECTORY_FLAG} is given ${flagIndexes.length} times; give it once.`);
+  const directory = commandArguments[flagIndexes[0] + 1];
+  if (!directory || directory.startsWith(FLAG_MARK)) {
+    throw new Error(`${PREFIX} ${DIRECTORY_FLAG} needs a path after it, got ${JSON.stringify(directory ?? '')}.`);
+  }
+  return directory;
 };
 
-const resolveTarget = (dirArg) => {
-  if (dirArg) return resolve(dirArg);
-  if (process.env.AGENT_WORKFLOW_ENGINE_DIR) return resolve(process.env.AGENT_WORKFLOW_ENGINE_DIR);
-  return resolve(homedir(), '.claude/skills/agent-workflow-engine');
+const parseArguments = (commandArguments) => ({
+  help: HELP_FLAGS.some((flag) => commandArguments.includes(flag)),
+  version: VERSION_FLAGS.some((flag) => commandArguments.includes(flag)),
+  allowDowngrade: commandArguments.includes(DOWNGRADE_FLAG),
+  directory: readDirectoryArgument(commandArguments),
+});
+
+const resolveTarget = (directory, { environment, homeDirectory }) => {
+  if (directory) return resolve(directory);
+  if (environment[TARGET_ENVIRONMENT_KEY]) return resolve(environment[TARGET_ENVIRONMENT_KEY]);
+  return resolve(homeDirectory, DEFAULT_TARGET);
 };
 
-const printHelp = (version) => {
-  console.log(`agent-workflow-engine ${version}
+const composeHelp = (version) => `${ENGINE_NAME} ${version}
 
 Usage:
-  npx @sabaiway/agent-workflow-engine@latest init [--dir <path>] [--allow-downgrade]
-  npx @sabaiway/agent-workflow-engine --version
-  npx @sabaiway/agent-workflow-engine --help
+  ${UPDATE_COMMAND} [--dir <path>] [--allow-downgrade]
+  npx ${PACKAGE_NAME} --version
+  npx ${PACKAGE_NAME} --help
 
-Installs/refreshes the methodology canon at ~/.claude/skills/agent-workflow-engine
-  (override with --dir <path> or AGENT_WORKFLOW_ENGINE_DIR). init is additive —
+Installs/refreshes the methodology canon at ~/${DEFAULT_TARGET}
+  (override with --dir <path> or ${TARGET_ENVIRONMENT_KEY}). init is additive —
   it never deletes your files and never writes through a symlink. If the installed
   canon is newer than the version you ran, init refuses (no network — it compares the
   version on disk) and points you at @latest; --allow-downgrade overrides that refusal.
@@ -189,104 +245,118 @@ Installs/refreshes the methodology canon at ~/.claude/skills/agent-workflow-engi
 The engine is the methodology canon the family kit builds on — it is content, not a
 project deploy and not a model-invoked skill, so there is nothing to run inside an agent.
 Re-run this command to update the installed canon:
-  npx @sabaiway/agent-workflow-engine@latest init`);
+  ${UPDATE_COMMAND}`;
+
+const assertPayload = (packageRoot) => {
+  const missingEntries = PAYLOAD.filter((entry) => !existsSync(resolve(packageRoot, entry)));
+  if (missingEntries.includes(SKILL_FILE)) {
+    throw new Error(`${PREFIX} package payload missing in ${packageRoot} (no SKILL.md) — corrupt install?`);
+  }
+  if (missingEntries.length > 0) {
+    throw new Error(`${PREFIX} package payload incomplete in ${packageRoot} — missing: ${missingEntries.join(', ')}`);
+  }
 };
 
-const main = async () => {
-  const version = await readVersion();
-  const args = parseArgs(process.argv.slice(2));
-
-  if (args.help) return printHelp(version);
-  if (args.version) return console.log(version);
-
-  const missing = PAYLOAD.filter((entry) => !existsSync(resolve(PKG_ROOT, entry)));
-  if (missing.includes('SKILL.md')) {
-    console.error('[agent-workflow-engine] package payload missing (no SKILL.md) — corrupt install?');
-    process.exit(1);
-  }
-  if (missing.length > 0) {
-    console.error(`[agent-workflow-engine] package payload incomplete — missing: ${missing.join(', ')}`);
-    process.exit(1);
-  }
-
-  const target = resolveTarget(args.dir);
-  const wasPresent = existsSync(resolve(target, 'SKILL.md'));
-  // If the target dir itself is a symlink (incl. dangling), refuse before writing through it.
-  // (copyRecursive re-checks per entry; this fails fast with a clear message.)
-  if (lstatNoFollow(target)?.isSymbolicLink()) {
-    console.error(`[agent-workflow-engine] target dir is a symlink — refusing to write through it: ${tildify(target)}`);
-    process.exit(1);
-  }
-
-  // Stale-cache defenses (no network — version already on disk vs this runner). Read BEFORE any write
-  // so a refusal touches nothing. cmp is null on a legacy/unparseable install → no gate.
-  const installedVersion = wasPresent ? await readInstalledVersion(target) : null;
-  const cmp = installedVersion ? compareSemver(installedVersion, version) : null;
-
-  // Never-downgrade gate (D3 / AD-012): a bare `npx … init` can run an OLDER cached build, which
-  // would overwrite a NEWER installed canon with old text. Refuse loudly (nonzero) unless
-  // --allow-downgrade — surfacing the cache trap instead of silently regressing (no silent failures).
-  if (cmp === 1 && !args.allowDowngrade) {
-    console.error(
-      `[agent-workflow-engine] refusing to downgrade: the installed canon is v${installedVersion}, but ` +
+const assertUpgradeAllowed = ({ installedVersion, version, comparison, target }, allowDowngrade) => {
+  if (comparison === VERSION_RELATION.newer && !allowDowngrade) {
+    throw new Error(
+      `${PREFIX} refusing to downgrade: the installed canon is v${installedVersion}, but ` +
         `this runner is the OLDER v${version}.\n` +
-        `  This is the classic npx cache serving a stale build. To get the newest canon, bypass the cache:\n` +
-        `    npx @sabaiway/agent-workflow-engine@latest init\n` +
+        '  The cause is most often the npx cache serving a stale build. To get the newest canon, bypass the cache:\n' +
+        `    ${composeTargetCommand(target)}\n` +
         `  (or pass --allow-downgrade to overwrite the newer install with v${version} anyway).`,
     );
-    process.exit(1);
   }
-
-  await mkdir(target, { recursive: true });
-  await Promise.all(
-    PAYLOAD.map((entry) => copyRecursive(resolve(PKG_ROOT, entry), resolve(target, entry), target)),
-  );
-  // Verb keyed on the OBSERVED version relation (cmp), never on mere presence: null (fresh install,
-  // or a legacy/unstamped one whose prior version is unknowable) → "installed"; -1 → a real update;
-  // 0 → already current (the copy still ran — see the note below); 1 is reachable only under
-  // --allow-downgrade (the gate above refused otherwise) and says so plainly.
-  const verb =
-    cmp === 0 ? 'refreshed the already-current canon'
-    : cmp === 1 ? 'downgraded the canon to'
-    : cmp === -1 ? 'updated the canon to'
-    : 'installed';
-  console.log(`[agent-workflow-engine] ${verb} v${version} -> ${tildify(target)}`);
-
-  // Same-version re-run: state observable facts only. The copy DID run (repair-on-rerun is a feature —
-  // it restores locally modified/deleted files), and whether npx served a cached build is NOT
-  // observable here (no network), so the note never claims it; the @latest hint is conditional.
-  if (cmp === 0) {
-    console.log(
-      `[agent-workflow-engine] note: the canon was already v${version} — the copy still ran, restoring ` +
-        `any locally modified or deleted canon file to this version's packaged contents. If you ` +
-        `expected a NEWER version, invoke the @latest tag explicitly:\n` +
-        `    npx @sabaiway/agent-workflow-engine@latest init`,
-    );
-  }
-
-  console.log(`
-This installed the methodology canon at ${tildify(target)}. The engine is content the
-family kit builds on — there is nothing to run inside an agent.
-To update it later, re-run:  npx @sabaiway/agent-workflow-engine@latest init`);
 };
 
-// Run main() only when executed directly (npx / node bin/install.mjs), never on import — so tests can
-// import this module to unit-test its exported helpers with no side effects. Compare by REAL path:
-// npx invokes the bin through a node_modules/.bin symlink, so process.argv[1] is that symlink while
-// import.meta.url is the resolved real file — a raw string compare reads them as different and main()
-// never runs. realpathSync collapses the symlink so both sides match. (Same idiom as the kit.)
-const isDirectRun = (() => {
-  const invoked = process.argv[1];
-  if (!invoked) return false;
-  try {
-    return realpathSync(invoked) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
+const chooseInstallVerb = (comparison) => {
+  if (comparison === VERSION_RELATION.same) return 'refreshed the already-current canon';
+  if (comparison === VERSION_RELATION.newer) return 'downgraded the canon to';
+  if (comparison === VERSION_RELATION.older) return 'updated the canon to';
+  return 'installed';
+};
+
+const composeInstallOutput = ({ version, comparison, displayTarget }) => {
+  const heading = `${PREFIX} ${chooseInstallVerb(comparison)} v${version} -> ${displayTarget}\n`;
+  const note = comparison === VERSION_RELATION.same
+    ? `${PREFIX} note: the canon was already v${version} — the copy still ran, restoring ` +
+        'any locally modified or deleted canon file to this version\'s packaged contents. If you ' +
+        'expected a NEWER version, invoke the @latest tag explicitly:\n' +
+        `    ${UPDATE_COMMAND}\n`
+    : '';
+  return heading + note + `
+This installed the methodology canon at ${displayTarget}. The engine is content the
+family kit builds on — there is nothing to run inside an agent.
+To update it later, re-run:  ${UPDATE_COMMAND}\n`;
+};
+
+const copyEntry = (packageRoot, target) => (entry) => copyRecursive({
+  source: resolve(packageRoot, entry), destination: resolve(target, entry),
+}, target);
+
+// A new uniquely named copy beside it, then a rename: a failed write leaves the previous manifest whole, never
+// truncated or removed; a failed rename leaves that copy in place, named by the rename's own error.
+const replaceManifest = async (packageRoot, target) => {
+  const destination = resolve(target, CAPABILITY_FILE);
+  const temporary = `${destination}.${randomUUID()}${PARTIAL_SUFFIX}`;
+  assertContainedRealPath(target, temporary);
+  assertContainedRealPath(target, destination);
+  await copyFile(resolve(packageRoot, CAPABILITY_FILE), temporary, constants.COPYFILE_EXCL);
+  await rename(temporary, destination);
+};
+
+// The manifest goes first and alone: a failed write of it must leave no newer canon behind an older version.
+const installPayload = async (packageRoot, target) => {
+  await mkdir(target, { recursive: true });
+  await replaceManifest(packageRoot, target);
+  await settleAll(PAYLOAD.filter((entry) => entry !== CAPABILITY_FILE).map(copyEntry(packageRoot, target)));
+};
+
+const installCanon = async ({ parsedArguments, version, versionParts }, context) => {
+  const { packageRoot, homeDirectory } = context;
+  assertPayload(packageRoot);
+  await assertPackageManifest(packageRoot, version);
+  const target = resolveTarget(parsedArguments.directory, context);
+  const displayTarget = tildify(target, homeDirectory);
+  if (inspectPath(target)?.isSymbolicLink()) {
+    throw new Error(`${PREFIX} target dir is a symlink — refusing to write through it: ${displayTarget}`);
   }
-})();
-if (isDirectRun) {
-  main().catch((err) => {
-    console.error(err);
-    process.exit(1);
+  const installed = await readInstalledVersion(target);
+  const comparison = compareSemver(installed?.versionParts, versionParts);
+  assertUpgradeAllowed({ installedVersion: installed?.version, version, comparison, target }, parsedArguments.allowDowngrade);
+  await installPayload(packageRoot, target);
+  return composeInstallOutput({ version, comparison, displayTarget });
+};
+
+const executeInstaller = async (commandArguments, context) => {
+  const { version, versionParts } = await readVersion(context.packageRoot);
+  const parsedArguments = parseArguments(commandArguments);
+  if (parsedArguments.help) return composeHelp(version) + LINE_FEED;
+  if (parsedArguments.version) return version + LINE_FEED;
+  return installCanon({ parsedArguments, version, versionParts }, context);
+};
+
+export const runInstaller = async (commandArguments, context) => {
+  try {
+    const stdout = await executeInstaller(commandArguments, context);
+    return { code: SUCCESS, stdout, stderr: '' };
+  } catch (error) {
+    return { code: FAILURE, stdout: '', stderr: error.message + LINE_FEED };
+  }
+};
+
+// npx invokes the bin through a symlink; compare real paths.
+const isDirectRun = (invokedPath) => {
+  if (!invokedPath || !inspectPath(invokedPath)) return false;
+  return realpathSync(invokedPath) === realpathSync(fileURLToPath(import.meta.url));
+};
+
+if (isDirectRun(process.argv[1])) {
+  const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), PARENT_SEGMENT);
+  const { code, stdout, stderr } = await runInstaller(process.argv.slice(2), {
+    packageRoot, environment: process.env, homeDirectory: homedir(),
   });
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  process.exitCode = code;
 }

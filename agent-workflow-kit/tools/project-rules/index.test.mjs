@@ -10,7 +10,7 @@ import {
   ENSURE_MODULE, kitRoot, listFilesUnder, loadModule, requireExport, TEXT_ENCODING, THEMES_MODULE,
 } from './rules-harness.test.mjs';
 
-const SCENARIO = 'spec:project-rules/S15 the index exports exactly ruleThemes, deriveThemePaths, PRECEDENCE_LINE, checkRules, ensureRules and CODE_THEMES, each the very export of its file, no kit module imports past the index, and no file named memory-map-row.mjs remains in the directory';
+const SCENARIO = 'spec:project-rules/S15 the index exports exactly ruleThemes, deriveThemePaths, PRECEDENCE_LINE, checkRules, ensureRules and TOUCHED_FILE_THEMES, each the very export of its file, no kit module imports past the index, and no file named memory-map-row.mjs remains in the directory';
 const EXACT_EXPORTS_TITLE = 're-exports exactly the six public names, each the very export of its file';
 const RETIRED_FILE_TITLE = 'the memory-map-row.mjs leaf is gone';
 const ONE_DOOR_TITLE = 'no kit module imports past the index';
@@ -23,7 +23,7 @@ const EXPORT_FILES = Object.freeze({
   PRECEDENCE_LINE: THEMES_MODULE,
   checkRules: './rules-check.mjs',
   ensureRules: ENSURE_MODULE,
-  CODE_THEMES: THEMES_MODULE,
+  TOUCHED_FILE_THEMES: THEMES_MODULE,
 });
 const RETIRED_FILE = 'memory-map-row.mjs';
 const EMPTY_WALK_MESSAGE = 'the walk found no kit module';

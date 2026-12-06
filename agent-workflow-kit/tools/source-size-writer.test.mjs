@@ -17,7 +17,7 @@ after(() => rmSync(TMP, { recursive: true, force: true }));
 const { NODE_TEST_CONTEXT, ...TEST_ENV } = stripGitLocationEnv(process.env);
 
 const TOOL = fileURLToPath(new URL('./source-size-check.mjs', import.meta.url));
-const RAISE_REVIEW_FOCUS = "source-size: REVIEW FOCUS — this write RAISED a recorded size: read each raised entry's reason and judge whether the project's code rules were kept for that file; a reason naming a debt row holds an old file grown outside its story's scope (paste this line into the review dispatch focus).";
+const RAISE_REVIEW_FOCUS = "source-size: REVIEW FOCUS — this write RAISED a recorded size: read each raised entry's reason and judge whether the project's code rules were kept for that entry; a raise holds only a size the rules justify, or a broken rule whose fix a named fact blocks, its reason naming the fact and its debt row (paste this line into the review dispatch focus).";
 const REVISION_12_README = "Source-size practice: declared scope + the recorded ratchet; the limits are the kit's, kept in its code. Authored keys: schema, roots, exclude, extensions, limits (a project's reasoned overrides of a kit limit). Machine keys: baseline, layout — each recorded entry carries a reason, and a recorded size is debt, not permission. Strict JSON — unknown keys refused.";
 
 const git = (cwd, args) => {

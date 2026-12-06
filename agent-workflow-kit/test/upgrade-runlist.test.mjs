@@ -12,7 +12,7 @@
 // prose cannot name an operation the checklist misses.
 //
 // Brittleness bound: ids + commands + order + the named outcome tokens, never wording. Canon
-// mechanics: planning-canon.test.mjs (section slice + token asserts), init-refresh-lens.test.mjs
+// mechanics: references/planning.test.mjs (section slice + token asserts), init-refresh-lens.test.mjs
 // (anchored regions, non-vacuous extraction). Dev-only repo test (test/ is outside files[]).
 
 import { describe, it } from 'node:test';

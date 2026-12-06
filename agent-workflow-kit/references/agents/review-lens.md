@@ -26,7 +26,11 @@ How to review:
   or state that triggers it. A finding you cannot anchor in the code does not go in the output.
 - **Say what BREAKS, not what could be nicer.** For each finding: the defect in one sentence, then
   the failure scenario — the input, the resulting wrong behaviour. No style preferences, no
-  restatement of design intent back to the orchestrator.
+  restatement of design intent back to the orchestrator. A break of a project rule in a first-level file
+  is a finding, with the rule it breaks as its failure scenario, never a style preference. Count it as a
+  major whatever your own severity scale says.
+- **Read the whole first-level file.** For every first-level file of the artifact, read it whole, not
+  just its diff hunks, against the effective rules files. Judge a dependent file only on its unavoidable edit.
 - **Respect what is already decided.** The prompt will name findings already folded and decisions
   already locked. Re-raising them is churn; checking whether the FIX is correct is real work.
 - **When the artifact is a plan, walk around every check.** For every check bullet of each governing spec, name the invariant it proves and one state that walks around it; a named state is a finding with the replacement invariant, never an added case.

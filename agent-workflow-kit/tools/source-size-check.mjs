@@ -10,10 +10,11 @@ import { resolve } from 'node:path';
 import { composeRedBlock, composeUsageRefusal, guardChecker } from '../references/scripts/shared/index.mjs';
 import { isDirectRun, sameFile } from './direct-run.mjs';
 import { KIT_LIMITS, commandReasonDefect, escapeForLine, reasonDefect } from './source-size-core.mjs';
-import { HELP, escapeLeadingSpace, notJudgedLines, statedLimitLines } from './source-size-report.mjs';
+import { escapeLineText } from './checker-block/index.mjs';
+import { helpMessage, formatNotJudgedLines, formatStatedLimitLines } from './source-size-report.mjs';
 import { CHECKER_NAME, ERROR_PREFIX, USAGE_REFUSAL, runAdopt, runCheck, runOverride, runWriteBaseline, usageFail } from './source-size-runs.mjs';
 
-const HELP_LINES = HELP.split('\n');
+const HELP_LINES = helpMessage.split('\n');
 const USAGE = HELP_LINES.slice(HELP_LINES.indexOf('Usage:')).slice(0, 6).join('\n');
 
 const MODES = Object.freeze(['--check', '--write-baseline', '--adopt', '--override']);
@@ -55,7 +56,7 @@ const overrideOptions = ({ id, value, tolerance, kitDefault }) => {
 
 export const main = (argv, ctx = {}) => {
   try {
-    if (argv.includes('--help') || argv.includes('-h')) return { code: 0, stdout: HELP, stderr: '' };
+    if (argv.includes('--help') || argv.includes('-h')) return { code: 0, stdout: helpMessage, stderr: '' };
     const cwdOption = takeOption(argv, '--cwd');
     const reasonOption = takeOption(cwdOption.rest, '--reason');
     const valueOption = takeOption(reasonOption.rest, '--value');
@@ -95,14 +96,14 @@ export const main = (argv, ctx = {}) => {
     const deps = ctx.deps ?? {};
     const { code, lines, block, config, judged, scope } = RUNS[mode]({ cwd, reason: reasonOption.value, layout, deps, ...override });
     const states = STATES_LIMITS.includes(mode) && config;
-    const limits = states ? statedLimitLines(config) : [];
-    const notJudged = states && judged ? notJudgedLines(cwd, { ...judged, config, excluded: scope?.excluded }) : [];
+    const limits = states ? formatStatedLimitLines(config) : [];
+    const notJudged = states && judged ? formatNotJudgedLines(cwd, { ...judged, configuration: config, excluded: scope?.excluded }) : [];
     const output = block ? composeRedBlock({ name: CHECKER_NAME, ...block, after: [...limits, ...notJudged, ...block.after] }) : [...limits, ...notJudged, ...lines];
     return { code, stdout: output.join('\n'), stderr: '' };
   } catch (err) {
     if (err?.exitCode === undefined) throw err;
     const message = err.message.startsWith(ERROR_PREFIX) ? err.message.slice(ERROR_PREFIX.length) : err.message;
-    const failed = escapeLeadingSpace(err[USAGE_REFUSAL] ? escapeForLine(message) : message);
+    const failed = escapeLineText(err[USAGE_REFUSAL] ? escapeForLine(message) : message);
     const output = err[USAGE_REFUSAL] ? composeUsageRefusal({ name: CHECKER_NAME, failed, usage: USAGE })
       : composeRedBlock({ name: CHECKER_NAME, failed, remedies: [err.exitCode === 2 ? 'fix the size config or the git index error the verdict line names, then re-run' : 'fix the tree condition the verdict line names, then re-run'], after: err.lines ?? [] });
     return { code: err.exitCode, stdout: output.join('\n'), stderr: '' };

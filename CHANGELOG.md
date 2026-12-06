@@ -7,6 +7,26 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-05 — AD-253: touched code keeps every rule, in two levels (kit 28.0.0 MAJOR, engine 8.0.0 MAJOR; memory and the bridges unchanged)
+
+S4 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE. The templates **`project-layout.md`** (Old code in two
+levels) and **`story-sessions.md`** (the split carries its fixes), the engine's **`rules/lens.md`**, **`planning.md`**
+and **`procedures.md`**, the bundled **`review-lens.md`** and the split stages of **`stage-render/stages.json`** say a
+first-level file meets every rule whole and a break in it is a review major. **`project-rules/themes.mjs`** exports
+`TOUCHED_FILE_THEMES` (layout, core, JS/TS), the index re-exports it in place of `CODE_THEMES`, and
+**`rules-priors.mjs`** appends the outgoing three bodies with their fixtures. The new
+**`procedures/review/rules-brief.mjs`** composes the rules brief `render.mjs` prints before the review loop;
+**`grounding/facts/rules-facts.mjs`** reads `TOUCHED_FILE_THEMES`. **`source-size-report.mjs`** is cleaned whole: its
+raise advice changes, it places findings through the **`checker-block`** door, which now re-exports `placeFinding` and
+`escapeLineText`, and its functions of more than two parameters take one object. The engine's canon suites move beside their texts
+(`references/planning.test.mjs`, `procedures.test.mjs`, `methodology-slot.test.mjs`, `rules/lens.test.mjs`), the
+installer's suite to `bin/install.test.mjs` over the exported `runInstaller`, and the installer's never-downgrade
+gate reads the installed version from the installed `capability.json` (a damaged one stops the install before any
+write, naming its way out), no longer from a hand walk of `SKILL.md`'s frontmatter; the engine's `files` excludes every test;
+CI, the publish run, the seal suite and the gate list run the new paths. Specs `kit/project-rules` 24, `kit/procedures`
+4, `kit/grounding` 2, `kit/source-size` 15, `kit/checker-block` 2, and the review-roster, plan-review-loop,
+stage-render and story-flow parts.
+
 ## 2026-12-05 — AD-252: the upgrade knows the kit-folder bodies a release shipped (kit 27.1.0 MINOR; memory, the engine and the bridges unchanged)
 
 **`agent-workflow-kit/tools/script-priors.mjs`** and its suite become the module **`agent-workflow-kit/tools/script-priors/`**:

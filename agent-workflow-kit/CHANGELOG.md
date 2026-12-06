@@ -4,6 +4,34 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.0.0 — a file a change edits for its own work meets every rule whole, and every review reads it whole (AD-253)
+
+**Touched code keeps every rule, in two levels.** Before, the layout rule said only "new and touched code follows
+these rules", so a review could pass a file that a change edited for its own work while its old breaks stood, and a
+grown old file was sent to a debt row. Now the rule defines touched once: a **first-level** file, one the change edits
+for its own work, meets every layout and code rule whole; a **dependent** file, edited only because a first-level file
+changed a name or path it reads, takes exactly that edit. No part of a first-level file is left undone without a
+reason in one of three forms: the rule does not apply, a named fact blocks it, or you decided it at the plan's
+approval. MAJOR: the rules your plans must meet grow.
+
+- **Reviews read first-level files whole.** A break of a project rule in a first-level file is a review major, folded
+  unless it carries a reason and never sent to debt, whatever severity a reviewer gives it. The bundled review lens
+  says so and reads every first-level file whole; so do the self-review and the re-check of a moved tree.
+- **`procedures` prints a rules brief** for plan-authoring and plan-execution under every recipe, solo and degraded
+  included, right before the review loop; `--json` carries it as `rulesBrief`.
+- **`grounding --rules` hands the layout theme too**, before the two code themes, so a reviewer with no file access
+  gets every rule a touched file meets.
+- **The size report no longer advises a debt row for a broken old file**: a raise holds only a size the rules justify,
+  or a broken rule whose fix a named fact blocks; its raise line says "for that entry", since a raise can be a root's
+  or a directory's.
+- **A split carries its moved files' fixes** that change no contract, case or printed text; its module list names
+  each moved file's recorded violations and rule breaks.
+- **The upgrade tells you what an earlier plan owes.** Where it refreshes or merges a rules theme, its report says a
+  plan approved before the upgrade brings each first-level file whole to every rule, or names each part left undone
+  with a reason, which asks its approval again.
+- Every rules body an earlier release shipped (layout 24.4.0, story-sessions 24.0.0, lens 25.0.0 included) still
+  refreshes on upgrade.
+
 ## 27.1.0 — the upgrade knows the bodies it shipped into scripts/agent-workflow/ and no longer calls them edited (AD-252)
 
 **An unchanged kit file reads as unchanged.** Before, every file of the kit folder `scripts/agent-workflow/` that held

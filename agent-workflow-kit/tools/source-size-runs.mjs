@@ -55,30 +55,31 @@ import { bandWarningsOf, judgeTree, standingWarningsOf, stopsOf } from './source
 import { GATES_REL, loadDeclaration } from './gates-declaration.mjs';
 import { applyFill } from './gates-init.mjs';
 import {
+  CHECKER_NAME,
   EARLIER_TEMPLATE_READMES,
   TEMPLATE_README,
   TEMPLATE_READMES,
-  absentRefusalLines,
-  adoptAbsentRefusalLines,
+  formatAbsentRefusalLines,
+  formatAdoptAbsentRefusalLines,
   checkReportLines, checkStopBlock,
-  gateAlreadyDeclaredLines,
-  gateDeclaredLines,
-  gateRefusedLines,
-  kitSentenceRefusedLines,
-  overrideOutgrownLines,
-  overrideUnchangedLines,
-  overrideWrittenLines,
-  reasonRequiredLines,
-  recordNoLongerHoldsLines,
-  recordRecognizedLines,
+  formatGateAlreadyDeclaredLines,
+  formatGateDeclaredLines,
+  formatGateRefusedLines,
+  formatKitSentenceRefusedLines,
+  formatOverrideOutgrownLines,
+  formatOverrideUnchangedLines,
+  formatOverrideWrittenLines,
+  formatReasonRequiredLines,
+  formatRecordNoLongerHoldsLines,
+  formatRecordRecognizedLines,
   schema1StopBlock, schemaMovedLines,
-  unmintedRefusalLines, unmintedStopBlock,
-  warningLines,
-  writtenLines,
+  formatUnmintedRefusalLines, unmintedStopBlock,
+  formatWarningLines,
+  formatWrittenLines,
 } from './source-size-report.mjs';
 
 export const ERROR_PREFIX = '[agent-workflow-kit] ';
-export const CHECKER_NAME = 'source-size';
+export { CHECKER_NAME };
 export const USAGE_REFUSAL = Symbol('usage refusal');
 export const usageFail = (message) => Object.assign(new Error(`${ERROR_PREFIX}${message}`), { exitCode: 2, [USAGE_REFUSAL]: true });
 const RECORD_NOUN = 'the source-size record';
@@ -93,9 +94,9 @@ export const runCheck = ({ cwd, deps = {} }) => {
   const target = checkTargetOf({ loaded: loadSourceSizeConfig(cwd, deps), absentConfig: validateSourceSizeConfig(ABSENT) });
   const { config, judged } = target;
   if (target.stop === 'schema-1') return { code: 1, block: schema1StopBlock(cwd), config };
-  if (target.stop === 'unminted') return { code: 1, block: unmintedStopBlock(cwd, { config }), config };
+  if (target.stop === 'unminted') return { code: 1, block: unmintedStopBlock(cwd, { configuration: config }), config };
   const verdict = judgeTree(cwd, config, deps, judged);
-  const report = { cwd, config, verdict, absent: judged.absent };
+  const report = { projectDirectory: cwd, configuration: config, verdict, absent: judged.absent };
   return stopsOf(verdict.findings).length > 0 ? { code: 1, block: checkStopBlock(report), config, judged, scope: verdict.scope }
     : { code: 0, lines: checkReportLines(report), config, judged, scope: verdict.scope };
 };
@@ -109,8 +110,8 @@ const schema2Of = (parsed) => (parsed.schema === 1 ? migrateSchema1(parsed, TEMP
 // What a regeneration writes: the current schema, an earlier template `_README` replaced by today's.
 const currentOf = (parsed) => atSchema(schema2Of(parsed), SOURCE_SIZE_SCHEMA, { earlier: EARLIER_TEMPLATE_READMES, current: TEMPLATE_README });
 
-// What a write says of the schema it left, read off the file as loaded (null where none was) and the schema written.
-const movedLines = (cwd, from, to = SOURCE_SIZE_SCHEMA) => (from === to ? [] : schemaMovedLines(cwd, from, to));
+// What a write says of the schema it left, read off the file as loaded (undefined where none was) and the schema written.
+const movedLines = (cwd, from, to = SOURCE_SIZE_SCHEMA) => (from === to ? [] : schemaMovedLines({ projectDirectory: cwd, from, to }));
 
 const writeRecord = (cwd, body, deps) =>
   writeDocsAiFileAtomic(cwd, SOURCE_SIZE_CONFIG_REL, body, deps, { stop: scopeFail, noun: RECORD_NOUN });
@@ -120,15 +121,15 @@ const writeRecord = (cwd, body, deps) =>
 const judgeForWrite = (cwd, config, deps, judged) => {
   const verdict = judgeTree(cwd, config, deps, judged);
   const { findings } = verdict;
-  return { verdict, plan: planRecord({ config, verdict }), bandWarnings: warningLines(bandWarningsOf(findings)), warnings: warningLines(standingWarningsOf(findings)) };
+  return { verdict, plan: planRecord({ config, verdict }), bandWarnings: formatWarningLines(bandWarningsOf(findings)), warnings: formatWarningLines(standingWarningsOf(findings)) };
 };
 
 const writeRefusalOf = ({ cwd, plan, reason, config, minted, starts }) => {
   const plain = starts && minted ? plan.deltas.filter((delta) => !plan.layout.deltas.includes(delta)) : [];
-  if (plain.some(isRaise)) return [LAYOUT_GROWTH_LEAD, ...reasonRequiredLines(cwd, plain)];
-  if (plan.raises.length > 0 && reason === undefined) return reasonRequiredLines(cwd, plan.deltas, { layout: starts });
+  if (plain.some(isRaise)) return [LAYOUT_GROWTH_LEAD, ...formatReasonRequiredLines({ projectDirectory: cwd, deltas: plain })];
+  if (plan.raises.length > 0 && reason === undefined) return formatReasonRequiredLines({ projectDirectory: cwd, deltas: plan.deltas, layout: starts });
   const refused = refusedRaises({ plan, config, reason });
-  return refused.length > 0 ? kitSentenceRefusedLines(cwd, plan.deltas, refused.length, { layout: starts }) : null;
+  return refused.length > 0 ? formatKitSentenceRefusedLines({ projectDirectory: cwd, deltas: plan.deltas, refusedCount: refused.length, layout: starts }) : null;
 };
 
 // Layout is regenerated wherever it is judged; --layout starts it on a present config with none, and
@@ -156,8 +157,8 @@ export const runWriteBaseline = ({ cwd, reason, layout = false, deps = {} }) => 
   // changes the file while raising nothing at all.
   const changed = body !== loaded.text;
   if (changed) writeRecord(cwd, body, deps);
-  const written = writtenLines({ cwd, deltas: plan.deltas, reason: plan.raises.length > 0 ? reason : undefined, changed });
-  return { code: 0, lines: [...warnings, ...movedLines(cwd, absent ? null : parsed.schema), ...written], config, judged, scope };
+  const written = formatWrittenLines({ projectDirectory: cwd, deltas: plan.deltas, reason: plan.raises.length > 0 ? reason : undefined, changed });
+  return { code: 0, lines: [...warnings, ...movedLines(cwd, absent ? undefined : parsed.schema), ...written], config, judged, scope };
 };
 
 // --override: the projection under the CURRENT limits comes first, so an override's reason never
@@ -166,12 +167,12 @@ export const runWriteBaseline = ({ cwd, reason, layout = false, deps = {} }) => 
 export const runOverride = ({ cwd, id, value, tolerance, kitDefault, reason, deps = {} }) => {
   assertDocsAiDeployment(cwd, deps, { stop: scopeFail, rel: SOURCE_SIZE_CONFIG_REL, noun: RECORD_NOUN });
   const { state, config, parsed, text } = loadSourceSizeConfig(cwd, deps);
-  if (state === 'absent') return { code: 1, lines: absentRefusalLines(cwd) };
-  if (state !== 'minted') return { code: 1, lines: unmintedRefusalLines(cwd, { config }), config };
+  if (state === 'absent') return { code: 1, lines: formatAbsentRefusalLines(cwd) };
+  if (state !== 'minted') return { code: 1, lines: formatUnmintedRefusalLines(cwd, { configuration: config }), config };
   const judged = { absent: false, layout: config.layout !== null };
   const current = judgeForWrite(cwd, config, deps, judged);
   const scope = current.verdict.scope;
-  if (current.plan.raises.length > 0) return { code: 1, lines: [...current.bandWarnings, ...overrideOutgrownLines(cwd, current.plan.deltas)], config, judged, scope };
+  if (current.plan.raises.length > 0) return { code: 1, lines: [...current.bandWarnings, ...formatOverrideOutgrownLines(cwd, current.plan.deltas)], config, judged, scope };
   const resolved = config.limits[id];
   const filled = kitDefault ? null : { value: value ?? resolved.value, tolerance: tolerance ?? resolved.tolerance, reason };
   const kit = KIT_LIMITS[id];
@@ -182,7 +183,7 @@ export const runOverride = ({ cwd, id, value, tolerance, kitDefault, reason, dep
   const nextConfig = validateSourceSizeConfig(next);
   const { plan, warnings } = judgeForWrite(cwd, nextConfig, deps, judged);
   const body = serialize(next, materialize(plan, reason));
-  if (body === text) return { code: 0, lines: [...warnings, ...overrideUnchangedLines(cwd, id)], config: nextConfig, judged, scope };
+  if (body === text) return { code: 0, lines: [...warnings, ...formatOverrideUnchangedLines(cwd, id)], config: nextConfig, judged, scope };
   writeRecord(cwd, body, deps);
   return {
     code: 0,
@@ -190,9 +191,9 @@ export const runOverride = ({ cwd, id, value, tolerance, kitDefault, reason, dep
     scope,
     lines: [
       ...warnings,
-      ...overrideWrittenLines({ cwd, id, removed: kitDefault, reason }),
+      ...formatOverrideWrittenLines({ projectDirectory: cwd, identifier: id, removed: kitDefault, reason }),
       ...movedLines(cwd, parsed.schema),
-      ...(plan.deltas.length === 0 ? [] : writtenLines({ cwd, deltas: plan.deltas, reason: plan.raises.length > 0 ? reason : undefined, changed: true })),
+      ...(plan.deltas.length === 0 ? [] : formatWrittenLines({ projectDirectory: cwd, deltas: plan.deltas, reason: plan.raises.length > 0 ? reason : undefined, changed: true })),
     ],
     config: nextConfig,
   };
@@ -217,9 +218,9 @@ export const runOverride = ({ cwd, id, value, tolerance, kitDefault, reason, dep
 const declareGate = (cwd, deps) => {
   try {
     applyFill({ cwd, onlyIds: [SOURCE_SIZE_GATE_ID] }, deps);
-    return { code: 0, lines: gateDeclaredLines(GATES_REL, SOURCE_SIZE_GATE_ID) };
+    return { code: 0, lines: formatGateDeclaredLines(GATES_REL, SOURCE_SIZE_GATE_ID) };
   } catch (err) {
-    return { code: 1, lines: gateRefusedLines(GATES_REL, err?.message ?? String(err)) };
+    return { code: 1, lines: formatGateRefusedLines(GATES_REL, err?.message ?? String(err)) };
   }
 };
 
@@ -248,8 +249,8 @@ const gateIsDeclared = (cwd, deps) => {
 // certain to red the matrix is what the offer rules refuse everywhere else.
 const recognizeRecord = ({ cwd, deps }) => {
   const verdict = runCheck({ cwd, deps });
-  if (verdict.code !== 0) return { code: verdict.code, lines: [...composeRedBlock({ name: CHECKER_NAME, ...verdict.block }), ...recordNoLongerHoldsLines(GATES_REL)] };
-  return { code: 0, lines: recordRecognizedLines(cwd) };
+  if (verdict.code !== 0) return { code: verdict.code, lines: [...composeRedBlock({ name: CHECKER_NAME, ...verdict.block }), ...formatRecordNoLongerHoldsLines(GATES_REL)] };
+  return { code: 0, lines: formatRecordRecognizedLines(cwd) };
 };
 
 // A MINTED schema-1 config is moved in its own write before adoption reads it: the
@@ -277,7 +278,7 @@ const reportingMove = (moved, run) => {
 // the record is what makes the declaration offerable at all.
 export const runAdopt = ({ cwd, reason, deps = {} }) => {
   const { state, config, parsed } = loadSourceSizeConfig(cwd, deps);
-  if (state === 'absent') return { code: 1, lines: adoptAbsentRefusalLines(cwd) };
+  if (state === 'absent') return { code: 1, lines: formatAdoptAbsentRefusalLines(cwd) };
   const moved = state === 'minted' && config.schema === 1 ? moveMinted(cwd, parsed, deps) : [];
   // ADOPTED is asked FIRST, and it is a question about the GATE alone. Idempotence cannot be made
   // conditional on the record still holding: a declared gate reports its own staleness on every run,
@@ -285,13 +286,13 @@ export const runAdopt = ({ cwd, reason, deps = {} }) => {
   // plainly is — which is exactly what re-running the advisor's one-liner on a drifted tree does.
   // Once the gate is there and the record is minted, nothing is left to adopt.
   const declared = gateIsDeclared(cwd, deps);
-  if (declared && state === 'minted') return { code: 0, lines: [...moved, ...gateAlreadyDeclaredLines(GATES_REL)] };
+  if (declared && state === 'minted') return { code: 0, lines: [...moved, ...formatGateAlreadyDeclaredLines(GATES_REL)] };
   // Either half carries its OWN self-servable refusals (a raise with no reason, a project with no
   // docs/ai, a record the tree outgrew). They are returned unchanged: re-wording them here would be
   // the second practice this module exists to avoid, and each already names the step that clears it.
   const record = state === 'minted' ? reportingMove(moved, () => recognizeRecord({ cwd, deps })) : runWriteBaseline({ cwd, reason, deps });
   if (record.code !== 0) return { code: record.code, lines: [...moved, ...record.lines] };
-  if (declared) return { code: 0, lines: [...moved, ...record.lines, ...gateAlreadyDeclaredLines(GATES_REL)] };
+  if (declared) return { code: 0, lines: [...moved, ...record.lines, ...formatGateAlreadyDeclaredLines(GATES_REL)] };
   const gate = declareGate(cwd, deps);
   return { code: gate.code, lines: [...moved, ...record.lines, ...gate.lines] };
 };

@@ -20,6 +20,8 @@ const CI_ARGUMENTS = [
   'agent-workflow-kit/tools/*.test/*.test.mjs',
   'agent-workflow-kit/test/*.test.mjs',
   'agent-workflow-engine/test/*.test.mjs',
+  "'agent-workflow-engine/references/**/*.test.mjs'",
+  'agent-workflow-engine/bin/*.test.mjs',
   'antigravity-cli-bridge/bin/*.test.mjs',
   'codex-cli-bridge/bin/*.test.mjs',
   'typesafe-jev-bridge/bin/*.test.mjs',
@@ -34,7 +36,7 @@ const PUBLISH_RUN = `set -euo pipefail
 if [ "\${{ inputs.dir }}" = "agent-workflow-kit" ]; then
   node --test tools/*.test.mjs tools/manifest/*.test.mjs tools/services/*.test.mjs tools/project-rules/*.test.mjs tools/source-size/*.test.mjs tools/checker-verdict/*.test.mjs tools/coverage-declared/*.test.mjs tools/checker-block/*.test.mjs tools/coverage-check/*.test.mjs tools/release-scan/*.test.mjs tools/doc-parity/*.test.mjs tools/advisor-skip/*.test.mjs tools/plan-structure/*.test.mjs tools/plan-approval/*.test.mjs tools/stage-render/*.test.mjs tools/stage-write-guard/*.test.mjs tools/hook-writer/*.test.mjs tools/kit-lint-adopt/*.test.mjs tools/script-gate/*.test.mjs tools/procedures/*.test.mjs tools/procedures/dispatch/*.test.mjs tools/procedures/review/*.test.mjs tools/procedures/execution/*.test.mjs tools/procedures/session/*.test.mjs tools/procedures-canon/*.test.mjs tools/grounding/*.test.mjs tools/grounding/payload/*.test.mjs tools/grounding/facts/*.test.mjs tools/grounding/location/*.test.mjs tools/grounding/destination/*.test.mjs tools/core-seeds/*.test.mjs tools/script-priors/*.test.mjs tools/script-priors/release-check/*.test.mjs tools/*.test/*.test.mjs 'references/scripts/**/*.test.mjs' bin/*.test.mjs test/*.test.mjs bridges/*/bin/*.test.mjs
 elif [ "\${{ inputs.dir }}" = "agent-workflow-engine" ]; then
-  node --test test/*.test.mjs
+  node --test test/*.test.mjs 'references/**/*.test.mjs' bin/*.test.mjs
 else
   node --test scripts/*.test.mjs bin/*.test.mjs 'references/scripts/**/*.test.mjs' ../agent-workflow-kit/tools/script-priors/*.test.mjs ../agent-workflow-kit/tools/script-priors/release-check/*.test.mjs
 fi

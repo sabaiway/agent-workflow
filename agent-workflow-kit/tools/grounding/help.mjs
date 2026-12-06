@@ -5,7 +5,7 @@ import { CONSTRAINTS_FLAG, AUTONOMY_FLAG, RULES_FLAG, PLAN_FLAG, EXTRA_FLAG, OUT
 import { BUDGET_VARIABLE, DEFAULT_MAX_PROMPT_BYTES, slicedPlanHeadings } from './payload/index.mjs';
 
 const [goalHeading, ledgerHeading, verificationHeading] = slicedPlanHeadings;
-const lastGap = / (?=\S+$)/;
+const LAST_GAP = / (?=\S+$)/;
 const WRAP = '\n                       ';
 
 export const composeHelp = () => `grounding — grounded-review facts assembler for the agent-workflow family (AD-038).
@@ -21,9 +21,10 @@ Usage:
                        stated source line; absent file → the computed defaults ARE the policy
                        (exit 0); malformed/unreadable → fail-closed STOP (exit 1); informational —
                        enforcement stays the sandbox + the orchestrator
-  ${RULES_FLAG}             append the effective code themes from the git top, verbatim; missing
-                       themes name the upgrade, unreadable or over-budget rules STOP
-  ${PLAN_FLAG} <path>        extract the plan's three canon sections verbatim + whole: "${goalHeading.replace(lastGap, WRAP)}", "${ledgerHeading}", "${verificationHeading}" (each REQUIRED — a
+  ${RULES_FLAG}             append the effective themes a touched file meets (the layout theme, then
+                       the code themes) from the git top, verbatim; missing themes name the upgrade,
+                       unreadable or over-budget rules STOP
+  ${PLAN_FLAG} <path>        extract the plan's three canon sections verbatim + whole: "${goalHeading.replace(LAST_GAP, WRAP)}", "${ledgerHeading}", "${verificationHeading}" (each REQUIRED — a
                        missing or duplicate heading is a STOP)
   ${EXTRA_FLAG} <text|@file> append orchestrator-supplied extra facts byte-verbatim AFTER the
                        mechanical sections (repeatable, argv order; the agy-review --facts

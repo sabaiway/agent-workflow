@@ -53,8 +53,11 @@ council), so a council round costs two bridge runs.
 The steps run as four sessions per story, after the epic: spec and plan, tests, code, then diff review,
 release and record. Tests and code never share a session, and a storyless plan runs the same four. A
 split (code and its existing cases moved into modules, no new logic, no new case) is one session in
-two parts: its Module list is a plan approved and recorded before the first edit, then the split,
-the diff review, the release, Cleanup. One yes covers both parts.
+two parts: its Module list is a plan approved and recorded before the first edit, naming per moved
+file its recorded violations and the rule breaks a read-only review finds, with no code and no test;
+then the split, which carries the fixes of its moved files that change no contract, case or printed
+text (any other break makes the work a story; a fix in code no test covers needs a characterizing case
+first, which makes the work a story), the diff review, the release, Cleanup. One yes covers both parts.
 
 ## Shape
 
@@ -91,10 +94,10 @@ independently verifiable boundaries, never to fit the count. The 200-byte cap on
 - **Verification** (20 lines) — the acceptance check, plus one command that validates the whole ledger.
 - **Phase: Cleanup** and **Next steps** (human-actionable only) share the 10 reserved lines.
 
-When a size limit fires at the diff, ask whether the project's code rules were kept. Fix a broken
-rule along its own seam. When the rules were kept and the size is justified, record the exception with
-its reason. Never split or compress code for the number. If an old file grew during unrelated work
-and its rules were broken, write a debt row and record the raise with a reason naming that row.
+When a size limit fires at the diff, ask whether the project's code rules were kept. When the rules
+were kept and the size is justified, record the exception with its reason. Never split or compress
+code for the number. A broken rule in a first-level file is fixed along its seam; only a named fact that blocks the fix takes a recorded raise with its debt row.
+A dependent file that its unavoidable edit pushes past a limit takes that route: its dependent status is the named fact, and its other old breaks keep their place.
 
 ## Module ledger
 
@@ -202,10 +205,10 @@ plan file, and plan paths inside committed docs, are forbidden.
 **Every plan ends with `## Phase: Cleanup`.** Cleanup runs `node <kit>/tools/plan-shape-cli.mjs --verify <plan>`
 FIRST, before anything is migrated or deleted, then migrates outputs to the durable docs, updates
 `docs/plans/queue.md` for a series, deletes the plan file and its revision home
-`docs/plans/<plan stem>.specs/`, and verifies that `grep -rn "<slug>" . --exclude-dir=.git`
-is empty (review receipts under the git dir carry the plan path, so the plain grep never clears a reviewed plan)
-and the docs cap-validator is green. An aborted plan still runs Cleanup — partial outputs land in
-`known_issues.md`.
+`docs/plans/<plan stem>.specs/`, and checks with `find docs/plans -name "*<plan stem>*"` that no files of the plan remain,
+then with `git grep "<plan stem>"` and `git grep --cached "<plan stem>"` over the tracked and staged trees that
+no plan references remain there (kept git-excluded session records may name the plan). The docs cap-validator
+must be green. An aborted plan still runs Cleanup — partial outputs land in `known_issues.md`.
 
 **Cleanup writes no tracked text after the review.** Where `docs/ai`, the queue or the debt queue is
 tracked, the plan's durable outputs (the decision record, the changelog entry, the epic row's state, the
