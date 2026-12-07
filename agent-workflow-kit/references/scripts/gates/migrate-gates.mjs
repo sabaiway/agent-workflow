@@ -60,7 +60,7 @@ export const LEGACY_FORMS = Object.freeze([
 // Edit both copies, then sync the mirror.
 //
 // The ONE producer form the kit writes: the stable kit command's unit-tests name (spec kit-command) —
-// the Node test runner with the lcov reporter under AW_GIT_DIR and the kit test reporter on stdout.
+// the Node test runner with the kit test reporter on stdout, and the lcov reporter in the final run only.
 export const COVERAGE_PRODUCER_BODY = `node ${KIT_COMMAND} ${UNIT_TESTS_NAME}`;
 
 // The reporter flag sets earlier kits wrote after `node --test`, newest first, byte for byte: a MOVE
@@ -418,7 +418,7 @@ export const buildMigrationPlan = (gates, kitToolsDir, projectDir, { addChecker 
         const entry = { ...gate, cmd: `${move.prefix}${COVERAGE_PRODUCER_BODY}${move.tail ? ` ${move.tail}` : ''}` };
         plan.push(retired !== null
           ? { action: 'switch', entry, reason: `was: ${gate.cmd} — the unit tests run through the stable kit command`, claim: coverageClaim }
-          : { action: 'extend', entry, reason: `was: ${gate.cmd} — the unit-tests cmd runs through the stable kit command, which adds the lcov reporter (the D3(d) coverage source)`, claim: coverageClaim });
+          : { action: 'extend', entry, reason: `was: ${gate.cmd} — the unit-tests cmd runs through the stable kit command, which adds the lcov reporter in the final run (the D3(d) coverage source)`, claim: coverageClaim });
         unitTestsExtended ||= retired === null;
         continue;
       }

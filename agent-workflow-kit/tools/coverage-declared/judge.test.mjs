@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { hermeticGitEnv, resolveGitLocation, stripGitLocationEnv } from '../git-env.mjs';
-import { main } from '../coverage-check.mjs';
+const { runCommandLine } = await import('../coverage-check.mjs').catch(() => ({}));
 import { isLineUnsafe } from '../source-size-refusal.mjs';
 import { judgeBlock } from '../checker-verdict/index.mjs';
 
@@ -96,7 +96,7 @@ const writeLcov = (root, hits, file = 'lib.mjs') => {
   writeFileSync(join(gitDirectory, 'agent-workflow-lcov.info'), `SF:${join(root, file)}\n${records}\nend_of_record\n`);
 };
 const changeSource = (root) => writeFileSync(join(root, 'lib.mjs'), SOURCE.replaceAll(' = ', ' = 10 + '));
-const runChecker = (root) => main(['--check', '--cwd', root], { env: fixtureEnv(root) });
+const runChecker = (root) => runCommandLine(['--check', '--cwd', root], { environment: { ...fixtureEnv(root), AW_LCOV_FILE: join(root, '.git/agent-workflow-lcov.info') } });
 const spawnGit = (root, observe = () => {}) => (command, args, options) => {
   assert.equal(command, 'git');
   assert.equal(options.cwd, root);

@@ -4,6 +4,34 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.1.0 — the unit-tests run takes its bounds from one file you fill, and coverage is read only in the final run (AD-254)
+
+**A unit-tests run now caps each test process's heap and ends a run that outlives its guard.** Before, the `unit-tests` run had no memory cap and no time
+limit, so a runaway test file could exhaust the host's memory, and every run collected coverage. Now the kit asks you
+two values once and writes them to `docs/ai/test-bounds.json` (schema 1, `heapMiB`, `hangGuardSeconds`; proposed 1024
+MiB and 1800 seconds): each test process's heap is capped, a run that outlives the guard is ended with all its
+processes, and the number of files run at once is lowered to what free memory holds. Without the file a run is
+unbounded, as before; no gate's cmd is edited. MINOR.
+
+- **The bounds offer.** The init fill and the upgrade's `gates-migration` step offer the file while it is absent, the
+  gate runs the kit command and the deployed command is this kit's (`references/modes/gates.md`, `upgrade.md`); a
+  value out of range is named with its range and asked again; a no writes nothing, and the upgrade report says which.
+- **Coverage only in `run-gates --final`.** The `unit-tests` lcov reporter rides only the final run, which exports
+  `AW_LCOV_FILE`; `coverage-check` reads no lcov without it and says so in one note line, so a stale lcov another
+  tree left yields no finding. Inside the gate matrix the run's full report, every file's time included, goes to
+  `<git dir>/agent-workflow-test-report.txt`.
+- **`coverage-check` fails a git query that could not run** (exit 1) instead of passing it as "not a git work tree";
+  only git's own not-a-repository answer stays green. Its coverage arm, attestation handshake and red-proof arm live
+  in the module `tools/coverage-check/` beside their suites; the module's door names the attestation variables in full
+  words (`ATTESTATION_VARIABLES`, `composeCommitment`, `removeAttestationVariables`, `judgeAttestation`).
+- **`coverage-check` names what it could not read.** A changed file whose real path cannot be read for a reason other
+  than a vanished file now ends as the unexpected error, never as a skipped file. An unmet red-proof obligation names
+  an unreadable bound test file as unreadable (never deleted, never a hash mismatch), and names runs that timed out,
+  did not start, met a process error after starting, failed before any test or ended by a signal for what they are,
+  never as a red fix.
+- The kit's copies of memory's scripts follow memory 12.1.0: the command's bounds, guard and admission, and the
+  reporter's slowest files and tail after the last file.
+
 ## 28.0.0 — a file a change edits for its own work meets every rule whole, and every review reads it whole (AD-253)
 
 **Touched code keeps every rule, in two levels.** Before, the layout rule said only "new and touched code follows

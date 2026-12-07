@@ -8,7 +8,7 @@ import {
   LEGACY_AGY_MODEL_CONSTANT,
 } from './agy-facts.mjs';
 import {
-  CHECK_FLAG, DRIFTED_FACTS, FACTS_FILE, FIXTURE_MODEL, GATE_HOOK_LISTS_FAMILY, KIT_BRIDGES, LINE_BREAK, NO_PERMISSIONS,
+  CHECK_FLAG, DRIFTED_FACTS, FACTS_FILE, FIXTURE_MODEL, GATE_HOOK_LISTS_FAMILY, KIT_BRIDGES, LINE_BREAK, NO_PERMISSIONS, ROOT_READS_TEXT, ROOT_USER_ID,
   POSTURE_BEGIN, POSTURE_DEFAULTS_FAMILY, POSTURE_END, SERVICE_FACTS_FAMILY, STAGE_GUARD_LOCATIONS_FAMILY, TEXT_ENCODING,
   composeMarkerRefusals, composePostureRegionLines, describeRun, freezeTable, makeRoot, run, seedFamily, snapshotFiles,
 } from './fixture.mjs';
@@ -18,7 +18,6 @@ import * as postureDefaults from './posture-defaults.mjs';
 
 const NEXT_MODEL = 'Fixture Borealis (Low)';
 const HOSTILE_MODEL = 'Fixture $ " \\ $( : > "$MARKER" ) `: > "$MARKER"`';
-const ROOT_UID = 0;
 const UNREADABLE = 'unreadable wrapper';
 const BASH = 'bash';
 const editManifest = (root, edit) => {
@@ -102,7 +101,7 @@ const refusalCells = freezeTable([
 describe('spec:bridge-model/S20 posture defaults refuse every inadmissible state before any write', () => {
   for (const [name, path, edit] of refusalCells) {
     it(`refuses ${name} naming ${path} in both modes`, (testContext) => {
-      if (name === UNREADABLE && process.getuid?.() === ROOT_UID) return testContext.skip('root can read a mode-000 file');
+      if (name === UNREADABLE && process.getuid?.() === ROOT_USER_ID) return testContext.skip(ROOT_READS_TEXT);
       const root = makeRoot(testContext);
       seedFamily(root);
       writeFileSync(join(root, BRIDGE_DIRS[0], FACTS_FILE), DRIFTED_FACTS);

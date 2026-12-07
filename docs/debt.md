@@ -3,6 +3,53 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **PROBE-LOOP-HAS-TWO-COPIES** — invariant: a helper a second place needs has one definition every user imports.
+  Origin: `agent-workflow-kit/tools/coverage-check/red-proof.mjs` (`runBoundProbes`, `classifyProbeRun`,
+  `resolveBoundFile`) copies the probe loop of `agent-workflow-kit/tools/core-evidence-red-proof.mjs:98-125`
+  (`probeBound`), which the facade does not export; the live spec `kit/review-domain/core-evidence.md` forbids new
+  facade exports (Out of scope, :61), and a revision of it belongs to a spec-and-plan session, so TEST-SUITE S1 fixed
+  only the coverage arm's copy. Narrow fix: the coverage arm reads a missing bound file by its lstat code, an
+  unreadable one as unreadable, and names a timed-out, unstarted or failed run for what it is, a file that fails
+  before any test included (its suite
+  `coverage-check/red-proof.test.mjs`). Direction: revision 3 of core-evidence exports one probe loop answering tagged
+  outcomes, a resolver that tells a missing file by its code (the leaf reads every lstat failure as "does not exist",
+  :69-70), a spawn failure kept with its cause (:116 parses it as test output) and a selected test's failure told
+  apart from a non-zero exit after it passed (`parseProbeOutput`, :29-47, answers only `baselineGreen`, so both read
+  as red in either arm); the coverage arm then imports it. Residual not live: `core-evidence red-proof` prints the
+  leaf's old texts, unchanged from before S1, and a run whose selected test passed before a non-zero exit is refused
+  as red where it should be refused as failed: the gate refuses either way, only its reason reads wrong.
+- **MIRROR-WRITE-FOLLOWS-A-LINKED-PARENT-FOLDER** — invariant: a mirror write lands only inside the repository's
+  own real folders. Origin: `scripts/sync-mirrors/mirror-trees.mjs` `readTargetStatus` does not follow a link at a
+  target's last part, but the system follows a link among the folders above it, and no walk reads the folders above
+  a listed target (`planTemplatesSync`, `planFileSync`) or above a mirror root, so `mirrors.mjs` writes, and under a
+  linked mirror root deletes (`isPresent` and `walkFiles` follow the root, `rmSync` deletes through it), through such
+  a link in a folder outside the repository. Narrow fix (TEST-SUITE S1): a target that is a link, or stands under a
+  path that is no folder, is refused by name before any write, and `walkFiles` refuses every entry of a tree that is
+  neither a folder nor a regular file, a link included, on the canon and the mirror side, a stray mirror link with
+  no canon file included (suites
+  `mirror-trees.test.mjs`, `kit-command-locations.test.mjs`). Direction: the mirror families check every
+  folder of a target's path the way `generated-region.mjs` `readRegularFile` does, one reader both import.
+  Residual not live: the repository tracks no link at all (`git ls-files -s` shows no mode 120000), so no folder
+  at or above any mirror target is a link in a checkout.
+- **REGEXP-ESCAPE-HAS-THREE-COPIES** — invariant: a helper a second place needs has one definition every user imports.
+  Origin: `escapeRegExp` stands in `agent-workflow-kit/tools/repo-lex.mjs:25`, in memory's
+  `kit-lint/ignores.mjs:64` and, from TEST-SUITE-FITS-FIVE-MINUTES S1, in memory's
+  `test-reporter/reporter.test.mjs:9-11`. A named fact blocks the one definition here: memory may not import the kit
+  (`agent-workflow-memory/scripts/package-content.test.mjs:60`), so the one place all three can import is a new
+  deployed seed file of memory's shared layer, which moves spec script-family (the tree and its seeds) and spec
+  distribution-files (S19's write order, the seed set), and the approved plan of S1 keeps script-family unmoved; so
+  the copy stays. Narrow fix:
+  none. Direction: a story adds `shared/regexp.mjs` with its suite, the two specs' revisions and the three imports,
+  bringing `ignores.mjs` (its environment read at :247) and `repo-lex.mjs` to every rule. Residual not live: the three
+  copies escape the same characters but `/`, which only `repo-lex.mjs` escapes, harmless in a `RegExp` source.
+- **REPORTER-FATAL-LINE-PAST-THE-KEPT-STDERR-HEAD** — invariant: a heap overflow names itself first in the report.
+  Origin: `agent-workflow-memory/references/scripts/test-reporter/reporter.mjs:26,220` keeps the first 4096
+  characters of a file's stderr (spec test-reporter:67) and `:171` looks for the `FATAL ERROR: ` line only there, so a
+  file that writes more than 4096 characters to stderr before its heap overflow shows its first error head, never the
+  fatal line. Narrow fix: none (the spec's head cap is the promise kept). Direction: the reporter keeps the first
+  `FATAL ERROR: ` line it meets apart from the capped head. Residual not live: the file still fails and its exit and
+  head print; only the cause line is missing.
+
 - **SIZE-REPORT-EXPORTED-NAMES-BREAK-THE-NAMES-RULE** — invariant: every name of a first-level file meets the names
   rule (a function's name starts with a verb). Origin: `agent-workflow-kit/tools/source-size-report.mjs` keeps five
   noun-named exports, `schema1StopBlock`, `unmintedStopBlock`, `schemaMovedLines`, `checkStopBlock` and
@@ -762,16 +809,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   exposure, declared not live: the shipped code removes the note on both sides; only a later change to the skip could
   regress unseen. Raised by the lens, round 2 of the diff review of that story (2026-11-12).
 
-- **COVERAGE-CHECK-READS-A-FAILED-GIT-QUERY-AS-NO-WORK-TREE** — invariant: the coverage check passes outside a git
-  work tree only when git itself answers so; a git query that could not run fails the run. Origin:
-  `agent-workflow-kit/tools/coverage-check.mjs:51-55` returns null for a failed start and for any non-zero status
-  alike, and `:240-241` reads null as "not a git work tree — nothing to check", exit 0. Narrow fix: the query tells a
-  failed start from git's own not-a-repository answer, as `resolveGitLocation` of `git-env.mjs` does for review-state;
-  a failed start exits 1. Proof: one cell of the checker's suite with an injected failing start. Residual exposure,
-  not live: found by reading at the S2 spec session of KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE (2026-11-10); a
-  final gate run computes the tree's fingerprint through git before it starts the checker, and the census's `spawn`
-  fault throws instead of returning an error, so no measured run passed this way.
-
 - **PLAN-LISTING-READS-EVERY-FAILURE-AS-NO-PLANS-FOR-ITS-OTHER-CALLERS** — invariant: a caller that decides on the
   plans in flight tells an absent `docs/plans` from one it could not read. Origin:
   `agent-workflow-kit/tools/plan-files.mjs:36-42` answers an empty list for every listing failure; S2 of
@@ -850,14 +887,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   fails with EACCES. Residual exposure, not live: raised by the lens at the S2 spec review of
   KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE (2026-11-10) by reading, no run observed; S2 fixes the lcov status
   and the plan listing only.
-
-- **KIT-COMMAND-LAUNCHER-ERROR-PRINTS-A-STACK** — invariant: the stable kit command reports an error it has no name
-  for in one line that names the check, never a stack. Origin: `agent-workflow-memory/references/scripts/run.mjs:33`
-  and `:67`, a throw of the file status or the process start leaves `main` uncaught (`:90`). Narrow fix: one catch at
-  the launcher's top that prints the check's verdict line. Proof: a cell of the launcher's suite with an injected
-  throw. Residual exposure, not live: seen only under an injected fault at the S1 spec session of
-  KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE (2026-11-10), never in a real gate run; the census leaves the
-  launcher's process out (spec kit/checker-verdict, Out of scope). Raised by the lens at that spec review.
 
 - **CHECKER-RECORD-READS-AN-EXCEPTION-WITH-NO-MISS-KIND** — invariant: every red exception of the census record names
   at least one miss kind, so the record shrinks only to what is true. Origin:
@@ -1955,12 +1984,22 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **SYNC-MIRRORS-MODULE-HAS-NO-MIRRORED-SPEC** — invariant: a spec's path mirrors its module's path (project-layout).
   Origin: TEST-SUITE-FITS-FIVE-MINUTES S6, the split of `scripts/sync-mirrors.mjs` into `scripts/sync-mirrors/`: the
-  module's contract lives in seven live specs, one per family (script-family, services, init-project and its part
-  gate-hook-lists, stage-write-guard, bridge-model, upgrade-delivery, version-sync), and no spec names the folder in its
+  module's contract lives in eight live specs, one per family (script-family, services, init-project and its part
+  gate-hook-lists, stage-write-guard, bridge-model, upgrade-delivery, version-sync, and from TEST-SUITE-FITS-FIVE-MINUTES
+  S1 kit-command, whose S16 governs the kit-command-locations family), and no spec names the folder in its
   Module (script-family's Module is a file list, and a Module is one folder or a file list). Narrow fix: none in a split,
   which may move no contract. Fix direction: a spec `docs/ai/specs/scripts/sync-mirrors/` whose Module is the folder,
-  each family's rules re-homed there by revision of its spec. Residual exposure, NOT live: every family's behaviour is
-  governed and bound by its spec's scenarios, which the split re-bound to the module's suites.
+  each family's rules re-homed there by revision of its spec; S1 left the eighth with the maintainer's yes at its
+  plan's approval. Residual exposure, NOT live: every family's behaviour is governed and bound by its spec's scenarios,
+  which the split re-bound to the module's suites.
+
+- **MIRROR-TREE-CANON-REFUSAL-UNREACHED-BY-THE-FULL-PLAN** — invariant: the tree family refuses a missing canon
+  folder itself. Origin: agy, the council's re-read of TEST-SUITE-FITS-FIVE-MINUTES S1's re-pointed plan
+  (2026-12-07): with the canon-folder refusal one definition (`scripts/sync-mirrors/mirror-trees.mjs`, taken by the
+  tree, templates and kit-command-locations families), the full plan's missing-canon cell
+  (`scripts/sync-mirrors/mirror-trees.test.mjs:193-198`) stops at the kit-command-locations family, planned before the
+  trees, and no cell calls `planTreeSync` directly. Narrow fix: one direct `planTreeSync` cell over a missing canon
+  folder. Residual exposure, NOT live: the same definition refuses first, so the full plan still refuses by name.
 
 - **SYNC-MIRRORS-DOOR-EXPORTS-ABBREVIATED-NAMES** — invariant: a name is made of full words (code-rules, Names).
   Origin: TEST-SUITE-FITS-FIVE-MINUTES S6 diff review (agy): `scripts/sync-mirrors/manifest.mjs:8` `BRIDGE_DIRS` and
@@ -2154,6 +2193,35 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   on the scratch directory mid-run, or a hard link or a second spelling the user made.
 
 ## Closed
+
+- **COVERAGE-CHECK-READS-A-FAILED-GIT-QUERY-AS-NO-WORK-TREE** — invariant: the coverage check passes outside a git
+  work tree only when git itself answers so; a git query that could not run fails the run. Origin:
+  `agent-workflow-kit/tools/coverage-check.mjs` returned null for a failed start and for any non-zero status alike and
+  read null as "not a git work tree — nothing to check", exit 0.
+  Closed in kit 28.1.0 (2026-12-07): `runCheck` reads git's answers through `resolveGitLocation`; only
+  `not-a-repository` stays green, every other state ends as the unexpected error, exit 1 (spec kit/coverage-check,
+  revision 2). Proof: S9 of `agent-workflow-kit/tools/coverage-check.test.mjs`.
+
+- **KIT-COMMAND-LAUNCHER-ERROR-PRINTS-A-STACK** — invariant: the stable kit command reports an error it has no name
+  for in one line that names the check, never a stack. Origin: `agent-workflow-memory/references/scripts/run.mjs`, a
+  throw of the file status or the process start left `main` uncaught.
+  Closed in memory 12.1.0 (2026-12-07): `runCommand` answers every throw with the error's first line, exit 1 (spec
+  memory/kit-command, revision 9). Proof: the throw cells of S3 in
+  `agent-workflow-memory/references/scripts/run.test.mjs`.
+
+- **REPORTER-READS-CWD-ONCE** — invariant: the reporter's relative names and its in-project frame filter use the working
+  directory of the run's start. Origin: under `--test-isolation=none` a test that called `process.chdir()` moved what
+  the reporter read per render (`agent-workflow-memory/references/scripts/test-reporter/reporter.mjs`).
+  Closed in memory 12.1.0 (2026-12-07): the reporter reads the directory once when it starts (spec memory/test-reporter,
+  revision 4). Proof: S8's changed-working-directory cell of
+  `agent-workflow-memory/references/scripts/test-reporter/reporter.test.mjs`.
+
+- **REPORTER-FRAME-PARSE-MISSES-NAMELESS-FRAMES** — invariant: the code line is the first stack frame inside the
+  working directory and under no node_modules (test-reporter.md, the code-line bullet). Origin: the reporter's frame
+  pattern took no `async ` prefix and lost a nameless frame's path up to a `(` it holds.
+  Closed in memory 12.1.0 (2026-12-07): the reporter reads a nameless frame in each of its forms (spec
+  memory/test-reporter, revision 4). Proof: S8's nameless-frame cells of
+  `agent-workflow-memory/references/scripts/test-reporter/reporter.test.mjs`.
 
 - **RAISE-FOCUS-CALLS-EVERY-RAISED-ENTRY-A-FILE** — invariant: the raise review-focus line names the raised entry, a
   root's files count or a directory's entries or depth as well as a file. Origin: `RAISE_FOCUS_END` in
@@ -2785,12 +2853,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   (`docs/plans/SHORT-GATE-OUTPUT-proto/reporter.mjs:69-72,80`). Narrow fix, once measured: one stream-wide stack by
   nesting, if the runner never interleaves files' `test:start` events. Residual exposure, live once S1 lands: the block
   still names the file, line, cause and code line.
-- **REPORTER-READS-CWD-ONCE** — invariant: the reporter's relative names and its in-project frame filter use the working
-  directory of the run's start. Origin: the lens 7, the same round: under `--test-isolation=none` a test that calls
-  `process.chdir()` moves what the reporter reads per render
-  (`agent-workflow-memory/references/scripts/test-reporter/reporter.mjs:24,47`), so names print as `../…` and the
-  code line drops. Narrow fix: read the directory once when the reporter starts, with one cell. Residual exposure, live
-  once S1 lands, only under `--test-isolation=none`.
 - **REPORTER-NO-SUMMARY-RED-RUN-WITH-ZERO-COUNTS** — invariant: a red run never reads green, on every Node the kit
   supports. Origin: the lens's re-read of round 2 of the same spec review (2026-10-31): with no closing `test:summary`
   the reporter's verdict comes from the closing counts (test-reporter.md "A red run never reads green"), and a red run
@@ -2806,15 +2868,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   ops remove a kit-folder file that carries a body the kit shipped and the manifest no longer names, with one cell per
   op. Residual exposure, NOT live: no shipped family file was ever renamed or dropped; S1's rename removes this
   repository's untracked old copy by hand.
-- **REPORTER-FRAME-PARSE-MISSES-NAMELESS-FRAMES** — invariant: the code line is the first stack frame inside the
-  working directory and under no node_modules (test-reporter.md, the code-line bullet). Origin: codex and the lens,
-  round 1 of the TEST-GATES-PRINT-ONLY-THEIR-FAILURES S1 diff review (2026-10-31):
-  `agent-workflow-memory/references/scripts/test-reporter/reporter.mjs:17` `FRAME` takes no `async ` prefix, so a
-  nameless frame `at async file:///<cwd>/t.test.mjs:7:40` is skipped, and a nameless frame whose path holds `(` loses
-  the path up to it; the block prints a later frame's line, or none. Narrow fix: parse
-  `^\s*at (?:async )?(?:.*? \((.+):(\d+):(\d+)\)|(.+):(\d+):(\d+))$`, the paren form only when the line ends in `)`;
-  proof: one direct-drive S8 cell with an `at async file:///<cwd>/x.mjs:L:C` frame before a later qualifying one.
-  Residual exposure, live once S2 wires the gate: a wrong or missing code line; the file, line and cause still print.
 - **KIT-FOLDER-WRITE-ORDER-TIES** — invariant: the kit folder's write order is a total order. Origin: agy, the same
   round: `agent-workflow-memory/scripts/kit-folder.mjs:79` compares write keys with `< ? -1 : 1`, never 0, so two
   files of the `test-reporter` module (one key `run.mj`) would sort by engine order. Narrow fix: tie-break on the

@@ -12,7 +12,8 @@ import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { faultEnvironment, readFaultMarks } from '../checker-verdict/fault-harness.test.mjs';
 import { GIT_MAX_BUFFER, hermeticGitEnv, stripGitLocationEnv } from '../git-env.mjs';
 
-const { main, LCOV_BASENAME, commitmentFor, ATTEST_NONCE_ENV, ATTEST_FINGERPRINT_ENV, ATTEST_BASE_ENV, ATTEST_DECLARED_ENV } = await import('../coverage-check.mjs').catch(() => ({}));
+const { runCommandLine } = await import('../coverage-check.mjs').catch(() => ({}));
+const { LCOV_BASENAME, composeCommitment, ATTESTATION_NONCE_VARIABLE, ATTESTATION_FINGERPRINT_VARIABLE, ATTESTATION_BASE_VARIABLE, ATTESTATION_DECLARED_VARIABLE } = await import('./index.mjs').catch(() => ({}));
 const { runCheckerTail } = await import('../checker-block/index.mjs').catch(() => ({}));
 const { judgeBlock } = await import('../checker-verdict/index.mjs').catch(() => ({}));
 const ENTRY = fileURLToPath(new URL('../coverage-check.mjs', import.meta.url));
@@ -30,6 +31,14 @@ const SOURCE_LINES = [1, 2, 3];
 const CLASSES = ['declared list', 'lcov file', 'uncovered', 'red-proof', 'evidence store', 'attestation context'];
 const NO_CONTEXT = `${NO_VERDICT}no final-run attestation context \u2014 a verdict is issued only inside the run that owns the lcov (run-gates.mjs --final); findings below are informational`;
 const NO_BYTES = `${NO_VERDICT}no lcov bytes were read at the checked path, so no verdict could be issued \u2014 a run that read nothing certifies nothing; if no gate produces the file, declare a coverage PRODUCER beside the checker (references/modes/gates.md names the exact form)`;
+// The attested=no paragraph's unchanged sentences, read with every run of whitespace as one space.
+const ATTESTED_NO_SENTENCES = Object.freeze([
+  'nothing read, nothing certified',
+  'Withholding a verdict never changes an exit code: an absent lcov stays exit 0, a refused non-regular path keeps its own fail-closed exit 1, and uncovered lines still exit 1.',
+  'Findings are still printed; run-gates carries the withheld verdict as coverage=not-run.',
+]);
+const WHITESPACE_RUN = /\s+/g;
+const SPACE = ' ';
 const TEMPLATE = { root: null };
 after(() => { if (TEMPLATE.root) rmSync(TEMPLATE.root, { recursive: true, force: true }); });
 const fixtureEnv = (root, extra = {}) => ({
@@ -90,11 +99,11 @@ const recordStart = (root, records = [], declared = 'none') => {
   const base = resolveBase(root) ?? '';
   assert.match(fingerprint, /^[0-9a-f]{64}$/);
   writeRecords(root, [...records, { schema: 1, kind: 'final-start', fingerprint,
-    attempt: commitmentFor(nonce, fingerprint, base), timestamp: '2026-11-13T00:00:00Z' }]);
-  return fixtureEnv(root, { [ATTEST_NONCE_ENV]: nonce, [ATTEST_FINGERPRINT_ENV]: fingerprint,
-    [ATTEST_BASE_ENV]: base, [ATTEST_DECLARED_ENV]: declared });
+    attempt: composeCommitment({ nonce, fingerprint, base }), timestamp: '2026-11-13T00:00:00Z' }]);
+  return fixtureEnv(root, { AW_LCOV_FILE: lcovPath(root), [ATTESTATION_NONCE_VARIABLE]: nonce, [ATTESTATION_FINGERPRINT_VARIABLE]: fingerprint,
+    [ATTESTATION_BASE_VARIABLE]: base, [ATTESTATION_DECLARED_VARIABLE]: declared });
 };
-const check = (root, env = fixtureEnv(root)) => main(['--check', '--cwd', root], { env });
+const check = (root, env = fixtureEnv(root)) => runCommandLine(['--check', '--cwd', root], { environment: { AW_LCOV_FILE: lcovPath(root), ...env } });
 const runCommand = (args, cwd = tmpdir(), extra = {}) => {
   const result = spawnSync('node', [ENTRY, ...args], { cwd, env: fixtureEnv(cwd, extra), encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
   assert.equal(result.error, undefined);
@@ -177,14 +186,14 @@ describe('spec:coverage-check/S1 each red class alone', () => {
     const result = (() => {
       if (name.startsWith('relative ')) {
         const variable = name.includes('AW_LCOV_FILE') ? 'AW_LCOV_FILE' : 'AW_CORE_EVIDENCE';
-        return runCommand(['--check', '--cwd', root], external, { [variable]: 'directory' });
+        return runCommand(['--check', '--cwd', root], external, { AW_LCOV_FILE: lcovPath(root), [variable]: 'directory' });
       }
       if (name.startsWith('lcov status')) {
         const fault = name.endsWith('EACCES') ? Object.assign(new Error('denied'), { code: 'EACCES' }) : new Error('status failed without code');
         return withFsFault(test, 'lstatSync', lcovPath(root), fault, () => check(root, env));
       }
       return check(root, name === 'another fingerprint'
-        ? { ...recordStart(root), [ATTEST_FINGERPRINT_ENV]: 'a'.repeat(64) } : env);
+        ? { ...recordStart(root), [ATTESTATION_FINGERPRINT_VARIABLE]: 'a'.repeat(64) } : env);
     })();
     const expectedPlaces = places ?? [join(external, 'directory')];
     const block = readBlock(result, [CLASSES[classIndex]], expectedPlaces);
@@ -295,7 +304,7 @@ describe('spec:coverage-check/S5 unexpected errors have a guarded stdout block',
     const root = makeRepo(test);
     writeLcov(root);
     const marks = join(tempDirectory(test), 'marks');
-    const result = runCommand(['--check', '--cwd', root], root, faultEnvironment({ point: 'read', entry: ENTRY, marks }));
+    const result = runCommand(['--check', '--cwd', root], root, { AW_LCOV_FILE: lcovPath(root), ...faultEnvironment({ point: 'read', entry: ENTRY, marks }) });
     assert.deepEqual([result.code, result.stderr], [1, '']);
     const lines = linesOf(result.stdout);
     assert.ok(lines[0].startsWith(`${FAIL}unexpected error: `));
@@ -355,15 +364,18 @@ it('spec:coverage-check/S6 preserves the recorded green command-line runs', (tes
   const expectGreen = (result, stdout) => assert.deepEqual(result, { code: 0, stderr: '', stdout });
   expectGreen(runCommand(['--check', '--cwd', root], root, recordStart(root)),
     `${machine}${ATTESTED}yes\n${NAME}: PASS \u2014 every changed Node line is covered\n`);
-  expectGreen(runCommand(['--check', '--cwd', root]), `${machine}${ATTESTED}no\n${NO_CONTEXT}\n`);
+  expectGreen(runCommand(['--check', '--cwd', root], root, { AW_LCOV_FILE: lcovPath(root) }), `${machine}${ATTESTED}no\n${NO_CONTEXT}\n`);
   rmSync(lcovPath(root));
-  expectGreen(runCommand(['--check', '--cwd', root]), `${DIGEST}none\n${NAME}: skipped-no-lcov: no lcov file at ${realpathSync(root)}/.git/agent-workflow-lcov.info \u2014 NO coverage check ran (produce it via the declared unit-tests gate cmd's lcov reporters)\n${ATTESTED}no\n${NO_CONTEXT}\n`);
+  expectGreen(runCommand(['--check', '--cwd', root], root, { AW_LCOV_FILE: lcovPath(root) }), `${DIGEST}none\n${NAME}: skipped-no-lcov: no lcov file at ${realpathSync(root)}/.git/agent-workflow-lcov.info \u2014 NO coverage check ran (produce it via the declared unit-tests gate cmd's lcov reporters)\n${ATTESTED}no\n${NO_CONTEXT}\n`);
   const outside = tempDirectory(test);
   expectGreen(runCommand(['--check', '--cwd', outside], outside, { GIT_CEILING_DIRECTORIES: tmpdir() }), `${NAME}: not a git work tree \u2014 nothing to check\n`);
   const help = runCommand(['--help']);
   assert.deepEqual([help.code, help.stderr], [0, '']);
   const baseline = linesOf(RECORDED_HELP);
-  const groups = [[baseline.findIndex((line) => line.startsWith('other list line')), 2],
+  const groups = [[baseline.findIndex((line) => line.startsWith('Reads the FIXED')), 3],
+    [baseline.findIndex((line) => line.startsWith('An absent lcov')), 1],
+    [baseline.findIndex((line) => line.startsWith('other list line')), 2],
+    [baseline.findIndex((line) => line.startsWith('  attested=no')), 5],
     [baseline.findIndex((line) => line.startsWith('  REFUSED')), 1], [baseline.length - 1, 1]];
   const pattern = baseline.map((line, index) => groups.some(([start]) => index === start) ? '(?:[^\n]*\n)+'
     : groups.some(([start, length]) => index > start && index < start + length) ? ''
@@ -371,6 +383,13 @@ it('spec:coverage-check/S6 preserves the recorded green command-line runs', (tes
   assert.match(help.stdout, new RegExp(`^${pattern}$`));
   assert.doesNotMatch(help.stdout, /REFUSED/);
   assert.ok(help.stdout.includes('attestation context refused'));
+  assert.ok(help.stdout.includes('AW_LCOV_FILE'));
+  assert.ok(help.stdout.includes('run-gates.mjs --final'));
+  assert.match(help.stdout, /uncovered CHANGED executable Node lines file:line/);
+  assert.match(help.stdout, /skipped-no-lcov/);
+  assert.match(help.stdout, /no lcov bytes were read at all \(AW_LCOV_FILE unset\s+or empty, an absent file or a refused path/);
+  const flatHelp = help.stdout.replace(WHITESPACE_RUN, SPACE);
+  for (const sentence of ATTESTED_NO_SENTENCES) assert.ok(flatHelp.includes(sentence), sentence);
   assert.ok(help.stdout.endsWith('\n') && !help.stdout.endsWith('\n\n'));
 });
 

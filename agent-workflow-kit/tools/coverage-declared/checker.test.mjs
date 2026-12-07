@@ -8,9 +8,9 @@ import { createHash } from 'node:crypto';
 import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { GIT_MAX_BUFFER, hermeticGitEnv, resolveGitLocation, stripGitLocationEnv } from '../git-env.mjs';
 import { computeTreeFingerprint, resolveBase } from '../core-evidence.mjs';
-import {
-  main, commitmentFor, ATTEST_NONCE_ENV, ATTEST_FINGERPRINT_ENV, ATTEST_BASE_ENV,
-} from '../coverage-check.mjs';
+const { runCommandLine } = await import('../coverage-check.mjs').catch(() => ({}));
+const coverageCheck = await import('../coverage-check/index.mjs').catch(() => ({}));
+const { composeCommitment } = coverageCheck;
 import { main as guardMain } from '../commit-guard.mjs';
 import { runCli } from '../run-gates.mjs';
 import { commandFor } from '../commands.mjs';
@@ -100,14 +100,14 @@ const recordStart = (root, handed) => {
   assert.ok(base);
   writeFileSync(join(root, '.git/agent-workflow-core-evidence.jsonl'), `${JSON.stringify({
     schema: 1, kind: 'final-start', fingerprint,
-    attempt: commitmentFor(nonce, fingerprint, base), timestamp: '2026-11-12T00:00:00Z',
+    attempt: composeCommitment({ nonce, fingerprint, base }), timestamp: '2026-11-12T00:00:00Z',
   })}\n`);
   return fixtureEnv(root, {
-    [ATTEST_NONCE_ENV]: nonce, [ATTEST_FINGERPRINT_ENV]: fingerprint, [ATTEST_BASE_ENV]: base,
+    AW_LCOV_FILE: join(root, '.git/agent-workflow-lcov.info'), [coverageCheck.ATTESTATION_NONCE_VARIABLE]: nonce, [coverageCheck.ATTESTATION_FINGERPRINT_VARIABLE]: fingerprint, [coverageCheck.ATTESTATION_BASE_VARIABLE]: base,
     ...(handed === undefined ? {} : { [DECLARED_ENV]: handed }),
   });
 };
-const check = (root, env = fixtureEnv(root)) => main(['--check', '--cwd', root], { env });
+const check = (root, env = fixtureEnv(root)) => runCommandLine(['--check', '--cwd', root], { environment: env });
 const outputLines = (result) => result.stdout.split('\n');
 const listLines = (result) => outputLines(result).filter((line) => line.startsWith(PREFIX));
 const assertMachineLines = (result, attested) => {
@@ -178,7 +178,8 @@ describe('malformed lists fail even without lcov (spec:coverage-declared/S7)', (
     assertMachineLines(result, 'no');
     assert.doesNotMatch(result.stdout, /^  |REFUSED|coverage-check: PASS/m);
     assert.deepEqual(listLines(result), []);
-    assert.match(result.stdout, /skipped-no-lcov/);
+    assert.match(result.stdout, /run-gates\.mjs --final/);
+    assert.match(result.stdout, /(?:no lcov (?:was |is )?read|reads? no lcov)/i);
   }));
 });
 
@@ -245,8 +246,9 @@ describe('the checker binds the declared attestation with a nonce (spec:coverage
   it('without a nonce garbage is ignored exactly as an omitted variable', () => withRepo((root) => {
     writeList(root, encodeList([FIXTURE]));
     writeLcov(root, lcovFor(root, STABLE));
-    const baseline = check(root);
-    const garbage = check(root, fixtureEnv(root, { [DECLARED_ENV]: 'garbage' }));
+    const lcovPath = join(root, '.git/agent-workflow-lcov.info');
+    const baseline = check(root, fixtureEnv(root, { AW_LCOV_FILE: lcovPath }));
+    const garbage = check(root, fixtureEnv(root, { AW_LCOV_FILE: lcovPath, [DECLARED_ENV]: 'garbage' }));
     assert.deepEqual(garbage, baseline);
     assert.equal(garbage.code, 0, garbage.stdout);
     assertMachineLines(garbage, 'no');
@@ -256,7 +258,7 @@ describe('the checker binds the declared attestation with a nonce (spec:coverage
 });
 
 describe('checker texts and the path binding stay current (spec:coverage-declared/S21)', () => {
-  for (const [name, help] of [['checker', main], ['guard', guardMain]]) it(`${name} help names the list`, () => {
+  for (const [name, help] of [['checker', runCommandLine], ['guard', guardMain]]) it(`${name} help names the list`, () => {
     const result = help(['--help'], { env: fixtureEnv(tmpdir()) });
     assert.equal(result.code, 0);
     assert.equal(result.stderr, '');

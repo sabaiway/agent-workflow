@@ -405,6 +405,7 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       'tools/checker-block/index.mjs', 'tools/checker-block/place.mjs',
       'tools/checker-block/tail.mjs', 'tools/coverage-check/index.mjs',
       'tools/coverage-check/block.mjs', 'tools/coverage-check/help.mjs',
+      'tools/coverage-check/coverage.mjs', 'tools/coverage-check/attestation.mjs', 'tools/coverage-check/red-proof.mjs',
       'tools/release-scan/index.mjs', 'tools/doc-parity/index.mjs', 'tools/advisor-skip/index.mjs', 'tools/plan-structure/index.mjs', 'tools/plan-structure/cli.mjs',
       'tools/commit-guard.mjs',
       // the source-size practice: the pure read core (the ONE import point for the read surfaces)
@@ -962,7 +963,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 520 = 519 + references/scripts/kit-lint/json-document.mjs - story S1 of NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK.
     // 523 = 520 - tools/script-priors.mjs + the four code files of tools/script-priors/ (spec kit/script-priors), its release-check/ left out.
     // 524 = 523 + tools/procedures/review/rules-brief.mjs - story S4 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE.
-    const EXPECTED_PACKED_COUNT = 524;
+    // 527 = 524 + tools/coverage-check/{coverage,attestation,red-proof}.mjs - story S1 of TEST-SUITE-FITS-FIVE-MINUTES.
+    const EXPECTED_PACKED_COUNT = 527;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));

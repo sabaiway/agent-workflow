@@ -125,10 +125,10 @@ export const GIT_FIXTURES = Object.freeze([
     'src/big.mjs': 'x\n'.repeat(OVERSIZED_LINES),
   })),
   makeEntry('commit-guard.mjs', [CHECK], 'index-lags-work-tree', (project) => makeRepository(project, BASE_FILES, PENDING_FILES)),
-  makeEntry('coverage-check.mjs', [CHECK], 'changed-line-uncovered', (project) => makeRepository(project, BASE_FILES, {
+  makeEntry('coverage-check.mjs', [CHECK], 'changed-line-uncovered', (project) => ({ ...makeRepository(project, BASE_FILES, {
     'changed.mjs': 'export const value = 1;\n',
     [LCOV_PATH]: 'SF:changed.mjs\nDA:1,0\nend_of_record\n',
-  })),
+  }), AW_LCOV_FILE: join(project, LCOV_PATH) })),
   makeEntry('review-state.mjs', [CHECK], 'council-without-receipts', buildCouncilWithoutReceipts),
   makeEntry('review-state.mjs', ['--await', '--timeout', '1'], 'council-without-receipts', buildCouncilWithoutReceipts),
   makeEntry('dispatch.mjs', ['await', '--nonce', DISPATCH_NONCE], 'dispatch-deadline-passed', buildPassedDeadline),

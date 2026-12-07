@@ -14,7 +14,7 @@ import { UNIT_TESTS_NAME, UNIT_TESTS_REPORTER } from '../references/scripts/run.
 // Edit both copies, then sync the mirror.
 //
 // The ONE producer form the kit writes: the stable kit command's unit-tests name (spec kit-command) —
-// the Node test runner with the lcov reporter under AW_GIT_DIR and the kit test reporter on stdout.
+// the Node test runner with the kit test reporter on stdout, and the lcov reporter in the final run only.
 export const COVERAGE_PRODUCER_BODY = `node ${KIT_COMMAND} ${UNIT_TESTS_NAME}`;
 
 // The reporter flag sets earlier kits wrote after `node --test`, newest first, byte for byte: a MOVE

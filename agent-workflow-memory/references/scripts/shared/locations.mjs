@@ -79,6 +79,7 @@ export const RULES = `${DOCS_TREE}/rules`;
 export const WORKFLOW_STAMP = `${DOCS_TREE}/.workflow-version`;
 export const MEMORY_STAMP = `${DOCS_TREE}/.memory-version`;
 export const GATES = `${DOCS_TREE}/gates.json`;
+export const TEST_BOUNDS = `${DOCS_TREE}/test-bounds.json`;
 export const LANES = `${DOCS_TREE}/lanes.json`;
 export const ORCHESTRATION = `${DOCS_TREE}/orchestration.json`;
 export const AUTONOMY = `${DOCS_TREE}/autonomy.json`;

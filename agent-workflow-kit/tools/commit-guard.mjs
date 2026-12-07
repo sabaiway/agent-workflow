@@ -51,7 +51,7 @@ import {
   resolveEvidencePath, readEvidence, authoritativeOfKind, canonicalKindSerialization,
   computeWorkingState, CONTENT_FREE_FINGERPRINT,
 } from './core-evidence.mjs';
-import { resolveLcovPath } from './coverage-check.mjs';
+import { resolveLcovPath } from './coverage-check/index.mjs';
 import { checkDeclaredBinding, COVERAGE_DECLARED_REL } from './coverage-declared/index.mjs';
 import { GATES_REL, loadDeclaration } from './run-gates.mjs';
 import { computeFlowDecision } from './flow-check.mjs';
@@ -298,7 +298,7 @@ export const runGuard = ({ cwd = process.cwd(), env = process.env } = {}) => {
     return { code: 1, lines: ['commit-guard: REFUSED — the evidence store moved under the receipt (canonical red-proof/degrade hashes no longer match); re-run run-gates.mjs --final'] };
   }
   if (current.lcovSha256 !== null) {
-    const lcovPath = resolveLcovPath(cwd, {}); // the SAME fixed resolution the checker defaults to — env ignored here
+    const lcovPath = resolveLcovPath(cwd, {}); // the git-dir path run-gates --final hands the checker as AW_LCOV_FILE — env ignored here
     let lcovNow = null;
     try {
       if (lstatSync(lcovPath).isFile()) lcovNow = sha(readFileSync(lcovPath));

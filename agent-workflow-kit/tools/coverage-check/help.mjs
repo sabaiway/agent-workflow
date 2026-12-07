@@ -1,14 +1,13 @@
 import { COVERAGE_DECLARED_REL } from '../coverage-declared/index.mjs';
 
-export const LCOV_BASENAME = 'agent-workflow-lcov.info';
 const USAGE = 'Usage:\n  node coverage-check.mjs --check [--cwd <dir>]';
 const HELP = `coverage-check — the D3(c)+(d) final-run checker (agent-workflow family).
 
 ${USAGE}
 
-Reads the FIXED kit-owned lcov file (<git dir>/${LCOV_BASENAME}; AW_LCOV_FILE overrides —
-produced by the declared unit-tests gate cmd's --experimental-test-coverage lcov reporters and
-deleted fresh by run-gates --final), lists uncovered CHANGED executable Node lines file:line,
+Reads the file named by AW_LCOV_FILE (set by run-gates.mjs --final, which deletes the stale
+lcov before the declared unit-tests gate produces it); without that variable or with it empty,
+no lcov is read. Lists uncovered CHANGED executable Node lines file:line,
 lists changed out-of-domain files (the coverage claim is narrowed to Node lines), and VERIFIES
 every current-base red-proof record: bound test present, content hash unchanged, green N/N
 (AW_CORE_EVIDENCE_RERUNS, default 3), pre-fix fingerprint differing from the current tree.
@@ -28,11 +27,12 @@ One anchored machine line rides every run: coverage-check: attested=<yes|no>. It
 coverage VERDICT was ISSUED — pass OR fail — never that coverage passed.
   attested=yes → a verdict was issued over the lcov BYTES this run read (a failing one still
                  exits 1); the predicate is the consumed digest, never the skip flag.
-  attested=no  → NO VERDICT: no handshake, or no lcov bytes were read at all (an absent file or a
-                 refused path — nothing read, nothing certified). Withholding a verdict never
-                 changes an exit code: an absent lcov stays exit 0, a refused non-regular path
-                 keeps its own fail-closed exit 1, and uncovered lines still exit 1. Findings are
-                 still printed; run-gates carries the withheld verdict as coverage=not-run.
+  attested=no  → NO VERDICT: no handshake, or no lcov bytes were read at all (AW_LCOV_FILE unset
+                 or empty, an absent file or a refused path — nothing read, nothing certified).
+                 Withholding a verdict never changes an exit code: an absent lcov stays exit 0, a
+                 refused non-regular path keeps its own fail-closed exit 1, and uncovered lines
+                 still exit 1. Findings are still printed; run-gates carries the withheld verdict
+                 as coverage=not-run.
   attestation context refused (exit 1) → the context describes another tree or another declared
                  list, or matches no recorded attempt.
 Residual, stated: ownership of the fixed path is CONVENTION, not enforcement — a concurrent writer

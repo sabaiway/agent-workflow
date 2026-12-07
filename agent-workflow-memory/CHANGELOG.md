@@ -4,6 +4,27 @@ All notable changes to the memory substrate. Versions are this **package's** npm
 they are distinct from the **deployment-lineage** stamp written into a project's
 `docs/ai/.memory-version` (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 12.1.0 — `unit-tests` runs under the bounds file's cap and guard, collects coverage only in the final run, and shows each file's time (AD-254)
+
+**The kit command's test run is bounded by one file.** Before, `node scripts/agent-workflow/run.mjs unit-tests` ran
+the Node test runner with no memory cap and no time limit, and always with the lcov reporter. Now it reads
+`docs/ai/test-bounds.json` (schema 1, `heapMiB`, `hangGuardSeconds`), whose path `shared/locations.mjs` names once as
+`TEST_BOUNDS` and the sync tool renders into the command; with no file it runs as before. MINOR.
+
+- **`run.mjs`, under the bounds:** the heap cap enters the runner's `NODE_OPTIONS`; the runner runs in its own
+  process group, which the guard ends once the run outlives it, SIGINT, SIGTERM and SIGHUP are forwarded to it, and a
+  member left after the runner exits is ended, each with one line; before the start the admission lowers the
+  concurrency to what the available memory fits and refuses, naming memory, a run that does not fit one file. A
+  malformed file refuses in one line naming its field, and a later schema names the upgrade. The lcov reporter is
+  added only when `AW_LCOV_FILE` is set; with `AW_GIT_DIR` set the run's full report goes to
+  `<git dir>/agent-workflow-test-report.txt`. An error the command has no name for prints one line, never a stack.
+- **`test-reporter/reporter.mjs`:** prints the ten slowest files and the time after the last file, or every file's
+  time under the query `all-files`; bounds a message, a stack, a file's standard error and the diagnostics before it
+  formats them; reads the working directory once; reads a nameless stack frame in each of its forms; and shows the
+  runtime's `FATAL ERROR` line first for a file that ran out of heap.
+- **`shared/locations.mjs`** names `TEST_BOUNDS`, which the shared door re-exports; `gates/migrate-gates.mjs` says
+  the lcov reporter rides the final run.
+
 ## 12.0.0 — `names-case` judges JS and TS alike, and a lint exception can name its file kind (AD-251)
 
 **The lint scripts give one naming answer on JS and TS files.** Before, `lint-plugin/names-case.mjs` judged JS files

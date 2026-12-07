@@ -7,6 +7,23 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-07 — AD-254: a test run is bounded by one bounds file, and coverage is read only in the final run (kit 28.1.0 MINOR, memory 12.1.0 MINOR; the engine and the bridges unchanged)
+
+S1 of TEST-SUITE-FITS-FIVE-MINUTES. Memory's **`run.mjs`** reads `docs/ai/test-bounds.json` (path `TEST_BOUNDS` in
+**`shared/locations.mjs`**, re-exported by **`shared/index.mjs`**, rendered into the command by the new
+**`scripts/sync-mirrors/kit-command-locations.mjs`** family): the heap cap, a guard over the runner's process group,
+signal forwarding, the end of members left after the runner, and the memory-fit admission; coverage only under
+`AW_LCOV_FILE`; the report file under `AW_GIT_DIR`; `main` becomes `runCommand`. **`test-reporter/reporter.mjs`**
+prints the slowest files and the tail, every file's time under `all-files`, bounds before formatting and the fatal
+head first. The kit's **`coverage-check.mjs`** reads no lcov without `AW_LCOV_FILE`, locates the work tree through
+`resolveGitLocation` and moves its arms into **`coverage-check/coverage.mjs`**, **`attestation.mjs`** and
+**`red-proof.mjs`**, with the suites' fixture **`coverage-check-harness.test.mjs`**; **`run-gates.mjs`** takes the
+renamed attestation names from the module's door and **`commit-guard.mjs`** its `resolveLcovPath`. The sync module's **`mirrors.mjs`**, **`mirror-trees.mjs`**
+(one canon-folder refusal), **`generated-region.mjs`** (the regular-file read moved from **`posture-defaults.mjs`**)
+and **`fixture.mjs`** are brought whole to the rules. The modes **`gates.md`** and **`upgrade.md`** offer the bounds
+file. Specs `memory/test-reporter` 4, `memory/kit-command` 9, `memory/locations` 5, `kit/coverage-check` 2,
+`kit/coverage-producer` 4, `kit/coverage-declared` 4, `kit/checker-verdict/index` 6.
+
 ## 2026-12-05 — AD-253: touched code keeps every rule, in two levels (kit 28.0.0 MAJOR, engine 8.0.0 MAJOR; memory and the bridges unchanged)
 
 S4 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE. The templates **`project-layout.md`** (Old code in two

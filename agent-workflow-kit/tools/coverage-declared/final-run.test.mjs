@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { GIT_MAX_BUFFER, hermeticGitEnv, resolveGitLocation, stripGitLocationEnv } from '../git-env.mjs';
 import { computeTreeFingerprint } from '../core-evidence.mjs';
-import * as checker from '../coverage-check.mjs';
+import * as checker from '../coverage-check/index.mjs';
 import { runCli, runGates, spawnGateViaBash, RESERVED_CAPABILITY_ENV } from '../run-gates.mjs';
 import { runGuard } from '../commit-guard.mjs';
 import { judgeBlock } from '../checker-verdict/index.mjs';
@@ -258,14 +258,14 @@ it('a list rewritten after the checker reddens the receipt (spec:coverage-declar
 
 describe('one capability list governs every child environment (spec:coverage-declared/S19)', () => {
   it('the exported frozen list and the runner share exactly four names', () => {
-    assert.equal(checker.ATTEST_DECLARED_ENV, DECLARED_ENV);
-    assert.deepEqual(checker.ATTEST_ENV_VARS, ATTEST_NAMES);
-    assert.equal(Object.isFrozen(checker.ATTEST_ENV_VARS), true);
-    assert.equal(RESERVED_CAPABILITY_ENV, checker.ATTEST_ENV_VARS);
+    assert.equal(checker.ATTESTATION_DECLARED_VARIABLE, DECLARED_ENV);
+    assert.deepEqual(checker.ATTESTATION_VARIABLES, ATTEST_NAMES);
+    assert.equal(Object.isFrozen(checker.ATTESTATION_VARIABLES), true);
+    assert.equal(RESERVED_CAPABILITY_ENV, checker.ATTESTATION_VARIABLES);
   });
-  it('withoutAttestEnv removes the fourth name without mutating its input', () => {
+  it('removeAttestationVariables removes the fourth name without mutating its input', () => {
     const env = { PATH: '/fixture/bin', ...Object.fromEntries(ATTEST_NAMES.map((name) => [name, 'host'])) };
-    assert.deepEqual(checker.withoutAttestEnv(env), { PATH: '/fixture/bin' });
+    assert.deepEqual(checker.removeAttestationVariables(env), { PATH: '/fixture/bin' });
     assert.equal(env[DECLARED_ENV], 'host');
   });
   it('a real gate child receives no host-set declared attestation', (context) => {
@@ -278,7 +278,7 @@ describe('one capability list governs every child environment (spec:coverage-dec
   it('a real direct checker leaves none of the four names to its git child', (context) => {
     const root = makeDirectory(context);
     const seen = join(root, 'seen.txt');
-    writeFileSync(join(root, 'git'), `#!/bin/sh\nprintf 'CALLED\\n' >> '${seen}'\nfor name in ${ATTEST_NAMES.join(' ')}; do\n  printenv "$name" >/dev/null && printf 'LEAKED:%s\\n' "$name" >> '${seen}'\ndone\nexit 1\n`, { mode: 0o755 });
+    writeFileSync(join(root, 'git'), `#!/bin/sh\nprintf 'CALLED\\n' >> '${seen}'\nfor name in ${ATTEST_NAMES.join(' ')}; do\n  printenv "$name" >/dev/null && printf 'LEAKED:%s\\n' "$name" >> '${seen}'\ndone\nprintf 'fatal: not a git repository\\n' >&2\nexit 128\n`, { mode: 0o755 });
     const env = fixtureEnv(root, { PATH: `${root}:${process.env.PATH}`,
       ...Object.fromEntries(ATTEST_NAMES.map((name) => [name, 'host'])) });
     const result = spawnSync(process.execPath, [join(TOOLS, 'coverage-check.mjs'), '--check', '--cwd', root],

@@ -53,11 +53,11 @@ import {
 } from './flow-record.mjs';
 import {
   LCOV_BASENAME,
-  commitmentFor,
-  ATTEST_NONCE_ENV,
-  ATTEST_FINGERPRINT_ENV,
-  ATTEST_BASE_ENV, ATTEST_DECLARED_ENV, ATTEST_ENV_VARS,
-} from './coverage-check.mjs';
+  composeCommitment,
+  ATTESTATION_NONCE_VARIABLE,
+  ATTESTATION_FINGERPRINT_VARIABLE,
+  ATTESTATION_BASE_VARIABLE, ATTESTATION_DECLARED_VARIABLE, ATTESTATION_VARIABLES,
+} from './coverage-check/index.mjs';
 // The declaration load/validation + the canonical checker predicate family live in the
 // gates-declaration.mjs LEAF (FLOW-READ-GRAPH-PURITY / the R10 rider: the locked subset-attempt
 // factory re-derives the pregate subset from the same home); re-exported here so every historical
@@ -196,7 +196,7 @@ export const RESERVED_PRODUCER_ENV = Object.freeze(['AW_GIT_DIR', 'AW_LCOV_FILE'
 // other child (and any descendant it spawns) must see it absent, host-set copies included, or that
 // descendant could certify a foreign lcov later. Conflating the two lists made a gate that merely
 // MENTIONS the name refuse the whole run.
-export const RESERVED_CAPABILITY_ENV = ATTEST_ENV_VARS;
+export const RESERVED_CAPABILITY_ENV = ATTESTATION_VARIABLES;
 
 export const spawnGateViaBash = (cmd, cwd, extraEnv = {}) => {
   const env = { ...process.env };
@@ -588,9 +588,8 @@ export const runCli = (argv, deps = {}) => {
         preReviewFlow = { expected, subsetIds, base: resolveBase(projectDir), fingerprint: attemptFingerprint, diagnosis: opts.diagnosis };
       }
     }
-    // AW_GIT_DIR rides EVERY gate child inside a git tree (plain and --only alike): declared
-    // cmds reference fixed git-dir artifacts (the unit-tests lcov destination) — a plain red-run
-    // must exercise the SAME cmd line --final will, never a broken-only-outside---final variant.
+    // AW_GIT_DIR names the folder of the unit-tests run's report file agent-workflow-test-report.txt
+    // in every gate child inside a git tree (plain and --only alike).
     const dirRes = spawnSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: projectDir, windowsHide: true });
     const gitDir = dirRes.error || dirRes.status !== 0 ? null : dirRes.stdout.toString('utf8').replace(/\r?\n$/, '');
     let gateSpawn = gitDir === null ? spawn : (cmd, cwd2) => spawn(cmd, cwd2, { AW_GIT_DIR: gitDir });
@@ -666,7 +665,7 @@ export const runCli = (argv, deps = {}) => {
     // interrupted run certify a later run's lcov. The commitment is also the only place the BASE is
     // bound, since no record stores it.
     const finalNonce = opts.final ? randomUUID() : null;
-    const finalAttempt = opts.final ? commitmentFor(finalNonce, finalFingerprintBefore ?? '', finalBase) : null;
+    const finalAttempt = opts.final ? composeCommitment({ nonce: finalNonce, fingerprint: finalFingerprintBefore ?? '', base: finalBase }) : null;
     if (opts.final) {
       // ONLY the canonical checker receives the capability — the same predicate the --final preflight
       // uses to recognise it. Every other gate gets the producer variables and nothing else.
@@ -675,10 +674,10 @@ export const runCli = (argv, deps = {}) => {
         if (!matchesCanonicalCheck(FINAL_CORE_CHECKS[1], cmd, projectDir)) return spawn(cmd, cwd2, producers);
         return spawn(cmd, cwd2, {
           ...producers,
-          [ATTEST_NONCE_ENV]: finalNonce,
-          [ATTEST_FINGERPRINT_ENV]: finalFingerprintBefore ?? '',
-          [ATTEST_BASE_ENV]: finalBase,
-          [ATTEST_DECLARED_ENV]: declaredAttestValue(declaredStart),
+          [ATTESTATION_NONCE_VARIABLE]: finalNonce,
+          [ATTESTATION_FINGERPRINT_VARIABLE]: finalFingerprintBefore ?? '',
+          [ATTESTATION_BASE_VARIABLE]: finalBase,
+          [ATTESTATION_DECLARED_VARIABLE]: declaredAttestValue(declaredStart),
         });
       };
     }
