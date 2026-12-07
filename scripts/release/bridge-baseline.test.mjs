@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { makeFixtureRepo, cloneFixtureRepo } from '../testing/fixture-repo.mjs';
 import { FAMILY_DIRS, PACKAGE_ALIASES, resolvePackageDir, runCli } from './version-sync.mjs';
-import { syncBridgeMirror } from '../sync-mirrors.mjs';
+import { syncBridgeMirror } from '../sync-mirrors/index.mjs';
 import { cwdBoundGitEnv } from '../suite-parity.mjs';
 
 const KIT = 'agent-workflow-kit';

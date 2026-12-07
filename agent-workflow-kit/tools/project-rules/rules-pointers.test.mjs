@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { MIRROR_TEMPLATE_FILES } from '../../../scripts/sync-mirrors.mjs';
+import { MIRROR_TEMPLATE_FILES } from '../../../scripts/sync-mirrors/index.mjs';
 import { AGENTS_FILE } from '../../references/scripts/shared/index.mjs';
 import {
   CODE_THEME_NAMES, EMPTY_COUNT, EMPTY_TEXT, engineRoot, kitRoot, LINE_SEPARATOR, loadDeriveThemePaths, memoryRoot, MISSING_INDEX,

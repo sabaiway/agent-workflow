@@ -42,7 +42,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, realpathSync } fr
 import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAuthoritativeVersion } from '../../agent-workflow-kit/tools/manifest/validate.mjs';
-import { syncBridgeMirror, BRIDGE_DIRS } from '../sync-mirrors.mjs';
+import { syncBridgeMirror, BRIDGE_DIRS } from '../sync-mirrors/index.mjs';
 import { checkBridgeBaselines } from './bridge-baseline.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));

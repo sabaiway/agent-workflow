@@ -14,8 +14,8 @@ import { main } from './bridge-settings.mjs';
 import { surveyBridges } from './family-registry.mjs';
 import { settingsSnapshot } from './bridge-settings-read.mjs';
 import { composeConfiguredPosture, composeStatusLine, buildReport } from './recipes.mjs';
-import * as syncMirrors from '../../scripts/sync-mirrors.mjs';
-import { AGY_BRIDGE, AGY_MANIFEST_REL, AGY_WRAPPERS, AGY_POSTURE_ROWS } from '../../scripts/sync-mirrors-fixture.mjs';
+import * as syncMirrors from '../../scripts/sync-mirrors/index.mjs';
+import { AGY_BRIDGE, AGY_MANIFEST_REL, AGY_WRAPPERS, AGY_POSTURE_ROWS } from '../../scripts/sync-mirrors/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');

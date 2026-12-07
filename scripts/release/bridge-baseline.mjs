@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { walkFiles } from '../sync-mirrors.mjs';
+import { walkFiles } from '../sync-mirrors/index.mjs';
 import { cwdBoundGitEnv } from '../suite-parity.mjs';
 import { GIT_MAX_BUFFER, stripGitLocationEnv } from '../../agent-workflow-kit/tools/git-env.mjs';
 

@@ -11,6 +11,12 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   task of their own revises the three specs (the third reason form). Narrow fix: none. Direction: a story revises the
   three specs and renames the five with their readers. Residual not live: the names read wrong, every output is
   unchanged.
+- **KIT-PACKAGE-SHIPS-ITS-BRIDGES-TEST-FILES** — invariant: a published package ships no test file. Origin:
+  `agent-workflow-kit/package.json:52-61` lists `bridges/` and excludes `bin/`, `tools/` and `references/scripts/`
+  test files, but no `bridges/**/*.test.mjs`, so the kit's tarball carries the mirrored bridge suites (agy, the
+  TEST-SUITE-FITS-FIVE-MINUTES design consult of 2026-12-06, ruled outside that epic's run). Narrow fix: none (a
+  package-content change is a release). Direction: the next kit release that edits `files` excludes the bridge test
+  files and the package pin suite follows. Residual not live: the shipped tests are inert files a user never runs.
 - **ORCHESTRATION-CANON-HAS-TWO-SUITES** — invariant: a text's tests live beside it, in one suite. Origin:
   `agent-workflow-engine/test/orchestration-canon.test.mjs` pins `references/orchestration.md` from `test/`, while kit
   28.0.0 moved one cell of the procedures suite to `agent-workflow-engine/references/orchestration.test.mjs` beside
@@ -1941,11 +1947,28 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   kit's own bundle, so no placed bridge is newer than its kit.
 
 - **SYNC-MIRRORS-NO-WRITE-CELL-CANNOT-GO-RED** — invariant: a cell's every assertion can fail on the regression its
-  name states. Origin: the lens, JEV S12 re-check 3: `scripts/sync-mirrors.test.mjs:192,196` breaks the FIRST bridge's
+  name states. Origin: the lens, JEV S12 re-check 3: `scripts/sync-mirrors/service-facts.test.mjs:16,21` breaks the FIRST bridge's
   manifest and checks the SECOND bridge's facts file stays absent, but the refusal throws before the second bridge is
   planned, so a write-as-you-go regression would leave it absent too. Narrow fix: break the second bridge's manifest
   and remove the first bridge's facts file, so any write before the refusal turns the cell red. Residual exposure, NOT
-  live: `planAllMirrors` computes every plan before any apply (`scripts/sync-mirrors.mjs:402`, `:404`).
+  live: `planAllMirrors` computes every plan before any apply (`scripts/sync-mirrors/cli.mjs:37`).
+
+- **SYNC-MIRRORS-MODULE-HAS-NO-MIRRORED-SPEC** — invariant: a spec's path mirrors its module's path (project-layout).
+  Origin: TEST-SUITE-FITS-FIVE-MINUTES S6, the split of `scripts/sync-mirrors.mjs` into `scripts/sync-mirrors/`: the
+  module's contract lives in seven live specs, one per family (script-family, services, init-project and its part
+  gate-hook-lists, stage-write-guard, bridge-model, upgrade-delivery, version-sync), and no spec names the folder in its
+  Module (script-family's Module is a file list, and a Module is one folder or a file list). Narrow fix: none in a split,
+  which may move no contract. Fix direction: a spec `docs/ai/specs/scripts/sync-mirrors/` whose Module is the folder,
+  each family's rules re-homed there by revision of its spec. Residual exposure, NOT live: every family's behaviour is
+  governed and bound by its spec's scenarios, which the split re-bound to the module's suites.
+
+- **SYNC-MIRRORS-DOOR-EXPORTS-ABBREVIATED-NAMES** — invariant: a name is made of full words (code-rules, Names).
+  Origin: TEST-SUITE-FITS-FIVE-MINUTES S6 diff review (agy): `scripts/sync-mirrors/manifest.mjs:8` `BRIDGE_DIRS` and
+  `scripts/sync-mirrors/agy-facts.mjs:5` `AGY_MANIFEST_REL`, exported by `scripts/sync-mirrors/index.mjs`, keep their
+  abbreviations; the module-internal names were renamed in the same review. Narrow fix: none in a split, which may move
+  no contract, and the importers outside the module (`scripts/release/`, the kit's parity and settings suites) read
+  these names. Fix direction: rename both at the door and in every importer in one change that may edit those
+  importers. Residual exposure, NOT live: a name only; no behaviour depends on its spelling.
 
 - **BRIDGE-TEXTS-KEEP-STATE-DIR-DEFAULTS** — invariant: a bridge's state dir is written once, in its service
   fragment. Origin: JEV S14 (codex bridge 6.0.0, antigravity bridge 8.0.0): every `~/.codex`, `$HOME/.codex` or

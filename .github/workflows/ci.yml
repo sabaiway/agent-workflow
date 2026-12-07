@@ -62,7 +62,7 @@ jobs:
       # checks) — here the tracked suites, INCLUDING both cli bridges'
       # hermetic wrapper tests (antigravity `agy` + codex exec/review). The kit
       # test/ glob also runs the bridge-mirror + package-content drift guards.
-      # scripts/sync-mirrors.test.mjs + the scripts/suite-parity*.test.mjs trio are listed
+      # scripts/sync-mirrors/*.test.mjs + the scripts/suite-parity*.test.mjs trio are listed
       # EXPLICITLY (not a scripts/ glob). What that list still OMITS, measured 2026-08-26 and
       # stated rather than implied: scripts/stats/snapshot.test.mjs,
       # scripts/testing/foreign-fixture.test.mjs and scripts/testing/specs-scale-probe.test.mjs are
@@ -96,7 +96,7 @@ jobs:
             codex-cli-bridge/bin/*.test.mjs \
             typesafe-jev-bridge/bin/*.test.mjs \
             scripts/release/*.test.mjs \
-            scripts/sync-mirrors.test.mjs \
+            scripts/sync-mirrors/*.test.mjs \
             scripts/check-ascii-letters.test.mjs \
             scripts/suite-parity.test.mjs \
             scripts/suite-parity-reporter.test.mjs \
@@ -132,10 +132,10 @@ jobs:
       # Release scan — fails on any AI/agent attribution. The six package dirs PLUS the
       # tracked workflow files, the root README.md / CHANGELOG.md, the tracked release
       # scripts (scripts/release/, scripts/testing/) AND the tracked root tooling
-      # (scripts/sync-mirrors*.mjs, scripts/suite-parity*.mjs), so the "no attribution
+      # (scripts/sync-mirrors*.mjs, the scripts/sync-mirrors/ module, scripts/suite-parity*.mjs), so the "no attribution
       # anywhere" hard constraint is enforced on CI too.
       - name: Release scan (no AI attribution)
         run: |
           node agent-workflow-kit/tools/release-scan.mjs \
             agent-workflow-memory agent-workflow-kit codex-cli-bridge antigravity-cli-bridge agent-workflow-engine typesafe-jev-bridge \
-            .github/workflows README.md CHANGELOG.md scripts/release scripts/testing scripts/sync-mirrors*.mjs scripts/suite-parity*.mjs
+            .github/workflows README.md CHANGELOG.md scripts/release scripts/testing scripts/sync-mirrors*.mjs scripts/sync-mirrors scripts/suite-parity*.mjs

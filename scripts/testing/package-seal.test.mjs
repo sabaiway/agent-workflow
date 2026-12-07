@@ -26,7 +26,7 @@ const CI_ARGUMENTS = [
   'codex-cli-bridge/bin/*.test.mjs',
   'typesafe-jev-bridge/bin/*.test.mjs',
   'scripts/release/*.test.mjs',
-  'scripts/sync-mirrors.test.mjs',
+  'scripts/sync-mirrors/*.test.mjs',
   'scripts/check-ascii-letters.test.mjs',
   'scripts/suite-parity.test.mjs',
   'scripts/suite-parity-reporter.test.mjs',

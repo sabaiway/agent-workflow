@@ -9,7 +9,7 @@
 // This is prose contract with no runtime, so the wording is pinned here (test-as-spec — the
 // lens-mirror token + non-vacuity precedent). The kit and memory `references/contracts.md` ask
 // paragraphs additionally stay BYTE-IDENTICAL: a hand-lockstep pair, deliberately NOT a
-// sync-mirrors family (its family root would be wrong — scripts/sync-mirrors.mjs:51-77).
+// sync-mirrors family (its family root would be wrong — scripts/sync-mirrors/manifest.mjs:7-27).
 //
 // Reads the full monorepo checkout (sibling packages present) — the lens-mirror /
 // bridges-mirror cross-package precedent. Lives under test/ (never ships).

@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeConfiguredPosture } from '../tools/recipes.mjs';
-import * as syncMirrors from '../../scripts/sync-mirrors.mjs';
-import { AGY_MANIFEST_REL, AGY_POSTURE_ROWS, AGY_READER_BEGIN, AGY_MODEL_CONSTANT, LEGACY_AGY_MODEL_CONSTANT } from '../../scripts/sync-mirrors-fixture.mjs';
+import * as syncMirrors from '../../scripts/sync-mirrors/index.mjs';
+import { AGY_MANIFEST_REL, AGY_POSTURE_ROWS, AGY_READER_BEGIN, AGY_MODEL_CONSTANT, LEGACY_AGY_MODEL_CONSTANT } from '../../scripts/sync-mirrors/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');

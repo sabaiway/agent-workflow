@@ -10,7 +10,7 @@ import { UNIVERSAL_READONLY_ALLOWLIST } from '../tools/velocity-profile.mjs';
 
 describe('spec:init-project/S77 generated hook lists preserve values and frozen structure', () => {
   it('the bundled hook holds the render exactly once, the canonical paths and the frozen read-lane core alone', async () => {
-    const { renderGateHookLists } = await import('../../scripts/sync-mirrors.mjs');
+    const { renderGateHookLists } = await import('../../scripts/sync-mirrors/index.mjs');
     const render = renderGateHookLists(UNIVERSAL_READONLY_ALLOWLIST, { GATES, LANES });
     const hookUrl = new URL('../references/hooks/gate-approve.mjs', import.meta.url);
     const text = readFileSync(hookUrl, 'utf8');
@@ -26,7 +26,7 @@ describe('spec:init-project/S77 generated hook lists preserve values and frozen 
   });
 
   it('injected paths and characters round-trip through a safe render with the list frozen', async () => {
-    const { renderGateHookLists } = await import('../../scripts/sync-mirrors.mjs');
+    const { renderGateHookLists } = await import('../../scripts/sync-mirrors/index.mjs');
     const core = ['double"quote', 'back\\slash', 'line\nfeed', 'carriage\rreturn', 'back`tick', '${', String.fromCodePoint(0x01), String.fromCodePoint(0x7f)];
     const locations = { GATES: 'custom/gates"override.json', LANES: 'custom/lanes.json' };
     const before = structuredClone({ core, locations });

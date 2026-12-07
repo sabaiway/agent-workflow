@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ACTIVITIES, SLOT_RECIPES } from '../tools/recipes.mjs';
-import { MIRROR_TEMPLATE_FILES, TEMPLATE_HARD_EXCLUDES } from '../../scripts/sync-mirrors.mjs';
+import { MIRROR_TEMPLATE_FILES, TEMPLATE_HARD_EXCLUDES } from '../../scripts/sync-mirrors/index.mjs';
 
 // The composition root deploys docs/ai/ from MEMORY's templates when memory is healthy, and from its
 // OWN bundled fallback templates otherwise (SKILL.md). For a deployment to be identical on both paths,
