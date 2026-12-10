@@ -11,7 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeConfiguredPosture } from '../tools/recipes.mjs';
 import * as syncMirrors from '../../scripts/sync-mirrors/index.mjs';
-import { AGY_MANIFEST_REL, AGY_POSTURE_ROWS, AGY_READER_BEGIN, AGY_MODEL_CONSTANT, LEGACY_AGY_MODEL_CONSTANT } from '../../scripts/sync-mirrors/index.mjs';
+import { AGY_MANIFEST_PATH, AGY_POSTURE_ROWS, AGY_READER_BEGIN, AGY_MODEL_CONSTANT, LEGACY_AGY_MODEL_CONSTANT } from '../../scripts/sync-mirrors/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -28,7 +28,7 @@ for (const base of [ROOT, join(ROOT, 'agent-workflow-kit', 'bridges')]) {
 
   describe(`posture pins ⟷ wrapper defaults (${label})`, () => {
     it('agy: each generated region equals the manifest render, above the shared reader, with one assignment', () => {
-      const manifest = JSON.parse(readFileSync(join(base, AGY_MANIFEST_REL), 'utf8'));
+      const manifest = JSON.parse(readFileSync(join(base, AGY_MANIFEST_PATH), 'utf8'));
       assert.ok(manifest.posture, 'the agy manifest declares the posture block');
       assert.deepEqual(Object.keys(manifest.posture), ['model'], 'agy declares exactly {model}');
       assert.equal(typeof syncMirrors.renderPostureDefaults, 'function', 'renderPostureDefaults export is absent');
@@ -64,7 +64,7 @@ for (const base of [ROOT, join(ROOT, 'agent-workflow-kit', 'bridges')]) {
     it('the kit RENDER composes exactly the manifest pins (+ the bridge-settings tier overlay) — spec:bridge-model/S16', () => {
       const bundleRoot = base === ROOT ? join(ROOT, 'agent-workflow-kit', 'bridges') : base;
       const rendered = composeConfiguredPosture({ bundleRoot, settings: { active: [] } });
-      const agyModel = JSON.parse(readFileSync(join(bundleRoot, AGY_MANIFEST_REL), 'utf8')).posture.model;
+      const agyModel = JSON.parse(readFileSync(join(bundleRoot, AGY_MANIFEST_PATH), 'utf8')).posture.model;
       assert.equal(rendered, `codex model=gpt-6.2-sol effort=high tier=standard · agy model=${agyModel}`);
       const fast = composeConfiguredPosture({
         bundleRoot,

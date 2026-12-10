@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { planGeneratedRegion, readRegularFile } from './generated-region.mjs';
+import { planGeneratedRegion } from './generated-region.mjs';
 import { EXIT_FAILURE, REFUSAL, fail } from './failure.mjs';
 import { AGY_BRIDGE, BIN_DIRECTORY, composeManifestPath } from './manifest.mjs';
 import { LINE_BREAK } from './text.mjs';
@@ -43,7 +43,6 @@ const planPostureWrapper = (root, { wrapper, posture }) => {
     begin: POSTURE_DEFAULTS_BEGIN,
     end: POSTURE_DEFAULTS_END,
     rendered: renderPostureDefaults(POSTURE_DEFAULT_SOURCE, posture),
-    read: () => readRegularFile(root, wrapper),
     admit: (lines) => lines.length === ASSIGNMENT_LINE_COUNT && assignmentPattern.test(lines[FIRST_LINE_INDEX]),
   });
 };

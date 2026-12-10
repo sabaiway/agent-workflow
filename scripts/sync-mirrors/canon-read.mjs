@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXIT_FAILURE, fail } from './failure.mjs';
-import { BRIDGE_DIRS, composeManifestPath } from './manifest.mjs';
+import { BRIDGE_DIRECTORIES, composeManifestPath } from './manifest.mjs';
 import { validatePostureModel } from './posture-defaults.mjs';
 import { decodeStrictUtf8 } from './text.mjs';
 
@@ -22,4 +22,4 @@ const readCheckedManifest = (root, bridge) => {
   return manifest;
 };
 
-export const readBridgeManifests = (root) => new Map(BRIDGE_DIRS.map((bridge) => [bridge, readCheckedManifest(root, bridge)]));
+export const readBridgeManifests = (root) => new Map(BRIDGE_DIRECTORIES.map((bridge) => [bridge, readCheckedManifest(root, bridge)]));

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "suites": [
+    "agent-workflow-memory/",
+    "agent-workflow-kit/",
+    "agent-workflow-engine/",
+    "antigravity-cli-bridge/",
+    "codex-cli-bridge/",
+    "typesafe-jev-bridge/",
+    "scripts/"
+  ],
+  "exclusions": []
+}

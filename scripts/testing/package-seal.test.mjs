@@ -12,29 +12,10 @@ const CHECKOUT_ROOT = resolve(HERE, '..', '..');
 const PROBES = ['user', 'root', 'copy'];
 const PASSING_OUTCOMES = ['EROFS', 'EROFS', 'ok'];
 const OUTCOMES = ['ok', 'EROFS', 'EACCES', 'ENOENT', 'signal SIGKILL', 'spawn ENOENT', undefined];
-const CI_ARGUMENTS = [
-  'agent-workflow-memory/{scripts,bin}/*.test.mjs',
-  "'agent-workflow-memory/references/scripts/**/*.test.mjs'",
-  'agent-workflow-kit/{tools,tools/manifest,tools/services,tools/project-rules,tools/source-size,tools/checker-verdict,tools/coverage-declared,tools/checker-block,tools/coverage-check,tools/release-scan,tools/doc-parity,tools/advisor-skip,tools/plan-structure,tools/plan-approval,tools/stage-render,tools/stage-write-guard,tools/hook-writer,tools/kit-lint-adopt,tools/script-gate,tools/procedures,tools/procedures/dispatch,tools/procedures/review,tools/procedures/execution,tools/procedures/session,tools/procedures-canon,tools/grounding,tools/grounding/payload,tools/grounding/facts,tools/grounding/location,tools/grounding/destination,tools/core-seeds,tools/script-priors,tools/script-priors/release-check,bin}/*.test.mjs',
-  "'agent-workflow-kit/references/scripts/**/*.test.mjs'",
-  'agent-workflow-kit/tools/*.test/*.test.mjs',
-  'agent-workflow-kit/test/*.test.mjs',
-  'agent-workflow-engine/test/*.test.mjs',
-  "'agent-workflow-engine/references/**/*.test.mjs'",
-  'agent-workflow-engine/bin/*.test.mjs',
-  'antigravity-cli-bridge/bin/*.test.mjs',
-  'codex-cli-bridge/bin/*.test.mjs',
-  'typesafe-jev-bridge/bin/*.test.mjs',
-  'scripts/release/*.test.mjs',
-  'scripts/sync-mirrors/*.test.mjs',
-  'scripts/check-ascii-letters.test.mjs',
-  'scripts/suite-parity.test.mjs',
-  'scripts/suite-parity-reporter.test.mjs',
-  'scripts/suite-parity-branches.test.mjs',
-];
+const CI_COMMAND = 'node scripts/testing/suite-list/cli.mjs -- node --test';
 const PUBLISH_RUN = `set -euo pipefail
 if [ "\${{ inputs.dir }}" = "agent-workflow-kit" ]; then
-  node --test tools/*.test.mjs tools/manifest/*.test.mjs tools/services/*.test.mjs tools/project-rules/*.test.mjs tools/source-size/*.test.mjs tools/checker-verdict/*.test.mjs tools/coverage-declared/*.test.mjs tools/checker-block/*.test.mjs tools/coverage-check/*.test.mjs tools/release-scan/*.test.mjs tools/doc-parity/*.test.mjs tools/advisor-skip/*.test.mjs tools/plan-structure/*.test.mjs tools/plan-approval/*.test.mjs tools/stage-render/*.test.mjs tools/stage-write-guard/*.test.mjs tools/hook-writer/*.test.mjs tools/kit-lint-adopt/*.test.mjs tools/script-gate/*.test.mjs tools/procedures/*.test.mjs tools/procedures/dispatch/*.test.mjs tools/procedures/review/*.test.mjs tools/procedures/execution/*.test.mjs tools/procedures/session/*.test.mjs tools/procedures-canon/*.test.mjs tools/grounding/*.test.mjs tools/grounding/payload/*.test.mjs tools/grounding/facts/*.test.mjs tools/grounding/location/*.test.mjs tools/grounding/destination/*.test.mjs tools/core-seeds/*.test.mjs tools/script-priors/*.test.mjs tools/script-priors/release-check/*.test.mjs tools/*.test/*.test.mjs 'references/scripts/**/*.test.mjs' bin/*.test.mjs test/*.test.mjs bridges/*/bin/*.test.mjs
+  node --test tools/*.test.mjs tools/manifest/*.test.mjs tools/services/*.test.mjs tools/project-rules/*.test.mjs tools/source-size/*.test.mjs tools/checker-verdict/*.test.mjs tools/coverage-declared/*.test.mjs tools/checker-block/*.test.mjs tools/coverage-check/*.test.mjs tools/strict-configuration/*.test.mjs tools/release-scan/*.test.mjs tools/doc-parity/*.test.mjs tools/advisor-skip/*.test.mjs tools/plan-structure/*.test.mjs tools/plan-approval/*.test.mjs tools/stage-render/*.test.mjs tools/stage-write-guard/*.test.mjs tools/hook-writer/*.test.mjs tools/kit-lint-adopt/*.test.mjs tools/script-gate/*.test.mjs tools/procedures/*.test.mjs tools/procedures/dispatch/*.test.mjs tools/procedures/review/*.test.mjs tools/procedures/execution/*.test.mjs tools/procedures/session/*.test.mjs tools/procedures-canon/*.test.mjs tools/grounding/*.test.mjs tools/grounding/payload/*.test.mjs tools/grounding/facts/*.test.mjs tools/grounding/location/*.test.mjs tools/grounding/destination/*.test.mjs tools/core-seeds/*.test.mjs tools/script-priors/*.test.mjs tools/script-priors/release-check/*.test.mjs tools/*.test/*.test.mjs 'references/scripts/**/*.test.mjs' bin/*.test.mjs test/*.test.mjs bridges/*/bin/*.test.mjs
 elif [ "\${{ inputs.dir }}" = "agent-workflow-engine" ]; then
   node --test test/*.test.mjs 'references/**/*.test.mjs' bin/*.test.mjs
 else
@@ -164,7 +145,7 @@ it('the command refuses bad arguments, fails on a runner error and restores noth
   assert.equal(main(['restore'], () => assert.fail('no mount to restore'), unsealed), 0);
 });
 
-it('spec:fixture-isolation/S9 both workflows surround the unchanged test step with seal, check and always restore', () => {
+it('spec:fixture-isolation/S9 in ci.yml and in _publish-one.yml the seal and its self-check run from the checkout root before the test step, with no if: and no continue-on-error, the restore with if: always() is the step right after it, and the test step keeps its working directory; the test job of ci.yml carries no if:, no continue-on-error and no env:, its test step carries no if:, no continue-on-error and no env:, its run is exactly node scripts/testing/suite-list/cli.mjs -- node --test and nothing else, and it names no test path, and the test step of _publish-one.yml keeps its own package lists, with tools/strict-configuration/*.test.mjs in the kit list', () => {
   for (const [file, jobName] of [['ci.yml', 'test'], ['_publish-one.yml', 'publish']]) {
     const job = readJob(readFileSync(join(CHECKOUT_ROOT, '.github', 'workflows', file), 'utf8'), jobName);
     const steps = readSteps(job);
@@ -172,7 +153,9 @@ it('spec:fixture-isolation/S9 both workflows surround the unchanged test step wi
       (run) => run.split('\n').some((text) => text.trim() === `node scripts/testing/package-seal.mjs ${command}`), command);
     const seal = findSealCommand('seal');
     const check = findSealCommand('check');
-    const test = findStep(steps, (run) => /^\s*node --test\b/mu.test(run), 'node --test');
+    const test = file === 'ci.yml'
+      ? findStep(steps, (run) => run.trim() === CI_COMMAND, CI_COMMAND)
+      : findStep(steps, (run) => /^\s*node --test\b/mu.test(run), 'node --test');
     const restore = findSealCommand('restore');
     assert.deepEqual([seal, check, test, restore], [seal, seal + 1, seal + 2, seal + 3], file);
     for (const index of [seal, check, restore]) {
@@ -186,11 +169,9 @@ it('spec:fixture-isolation/S9 both workflows surround the unchanged test step wi
     const beforeSteps = job.slice(0, job.indexOf('    steps:'));
     if (file === 'ci.yml') {
       assert.doesNotMatch(beforeSteps, /^    defaults:/mu);
-      const argumentsList = readRun(steps[test]).replaceAll('\\\n', ' ').trim().split(/\s+/u).slice(2);
-      for (const argument of [...CI_ARGUMENTS, 'scripts/testing/fixture-scopes.test.mjs',
-        'scripts/testing/package-seal.test.mjs', 'scripts/testing/package-census.test.mjs']) {
-        assert.ok(argumentsList.includes(argument), `ci.yml keeps ${argument}`);
-      }
+      assert.doesNotMatch(job, /^    (?:if|continue-on-error|env):/mu);
+      assert.doesNotMatch(steps[test], /^(?:      - |        )(?:if|continue-on-error|env):/mu);
+      assert.equal(readRun(steps[test]), `${CI_COMMAND}\n`);
     } else {
       assert.match(beforeSteps, /^    defaults:\n      run:\n        working-directory: \$\{\{ inputs.dir \}\}$/mu);
       assert.equal(readRun(steps[test]), PUBLISH_RUN);

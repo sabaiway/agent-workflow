@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHECK_FLAG, KIT_BRIDGES, SKILL_FILE, STRAY_TEXT, TEXT_ENCODING, describeRun, makeRoot, run, seedFamily } from './fixture.mjs';
-import { BRIDGE_DIRS, repositoryRoot } from './manifest.mjs';
+import { BRIDGE_DIRECTORIES, repositoryRoot } from './manifest.mjs';
 
 const HELP_FLAG = '--help';
 
@@ -28,8 +28,8 @@ describe('--check never writes', () => {
   it('with injected drift + an extraneous file, --check exits 1 and mutates nothing', (testContext) => {
     const root = makeRoot(testContext);
     seedFamily(root);
-    const mirrorBridge = join(root, KIT_BRIDGES, BRIDGE_DIRS[0]);
-    writeFileSync(join(root, BRIDGE_DIRS[0], SKILL_FILE), '# drifted\n');
+    const mirrorBridge = join(root, KIT_BRIDGES, BRIDGE_DIRECTORIES[0]);
+    writeFileSync(join(root, BRIDGE_DIRECTORIES[0], SKILL_FILE), '# drifted\n');
     const stray = join(mirrorBridge, 'stray.md');
     writeFileSync(stray, STRAY_TEXT);
     const mirrorSkill = join(mirrorBridge, SKILL_FILE);

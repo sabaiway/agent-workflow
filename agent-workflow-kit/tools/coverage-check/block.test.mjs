@@ -375,6 +375,7 @@ it('spec:coverage-check/S6 preserves the recorded green command-line runs', (tes
   const groups = [[baseline.findIndex((line) => line.startsWith('Reads the FIXED')), 3],
     [baseline.findIndex((line) => line.startsWith('An absent lcov')), 1],
     [baseline.findIndex((line) => line.startsWith('other list line')), 2],
+    [baseline.findIndex((line) => line.startsWith('One anchored machine line rides every run')), 2],
     [baseline.findIndex((line) => line.startsWith('  attested=no')), 5],
     [baseline.findIndex((line) => line.startsWith('  REFUSED')), 1], [baseline.length - 1, 1]];
   const pattern = baseline.map((line, index) => groups.some(([start]) => index === start) ? '(?:[^\n]*\n)+'
@@ -384,6 +385,8 @@ it('spec:coverage-check/S6 preserves the recorded green command-line runs', (tes
   assert.doesNotMatch(help.stdout, /REFUSED/);
   assert.ok(help.stdout.includes('attestation context refused'));
   assert.ok(help.stdout.includes('AW_LCOV_FILE'));
+  assert.ok(help.stdout.includes('docs/ai/coverage-mirrors.json'));
+  assert.doesNotMatch(help.stdout, /rides every run/);
   assert.ok(help.stdout.includes('run-gates.mjs --final'));
   assert.match(help.stdout, /uncovered CHANGED executable Node lines file:line/);
   assert.match(help.stdout, /skipped-no-lcov/);

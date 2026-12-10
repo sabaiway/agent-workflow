@@ -9,7 +9,8 @@ const TEST_BOUNDS_PATH = 'docs/ai/test-bounds.json';
 const SUPPRESSIONS_PATH = 'docs/ai/kit-lint-suppressions.json';
 const LINT_STATE_PATH = 'docs/ai/kit-lint-state.json';
 const STAGE_GUARD_PATH = '.claude/hooks/stage-write-guard.mjs';
-const PINNED_VALUES = { KIT_LINT_SUPPRESSIONS: SUPPRESSIONS_PATH, KIT_LINT_STATE: LINT_STATE_PATH, STAGE_GUARD_HOOK: STAGE_GUARD_PATH, TEST_BOUNDS: TEST_BOUNDS_PATH };
+const COVERAGE_MIRRORS_PATH = 'docs/ai/coverage-mirrors.json';
+const PINNED_VALUES = { KIT_LINT_SUPPRESSIONS: SUPPRESSIONS_PATH, KIT_LINT_STATE: LINT_STATE_PATH, STAGE_GUARD_HOOK: STAGE_GUARD_PATH, TEST_BOUNDS: TEST_BOUNDS_PATH, COVERAGE_MIRRORS: COVERAGE_MIRRORS_PATH };
 const QUOTED_PLACEHOLDER = '""';
 const COMMENT_PLACEHOLDER = ' ';
 const PATH_SEPARATOR = '/';
@@ -50,19 +51,19 @@ const PINNED_EXPORT_NAMES = `
   GIT_CONFIG GIT_HOOKS GIT_EXCLUDE PRE_COMMIT
   INDEX HANDOVER AGENT_RULES CHANGELOG CHANGELOG_LEGACY KNOWN_ISSUES DECISIONS HISTORY ADR_STORE SPEC_STORE EPIC_STORE
   RULES WORKFLOW_STAMP MEMORY_STAMP GATES TEST_BOUNDS LANES ORCHESTRATION AUTONOMY VEHICLES WORKTREES SOURCE_SIZE SPEC_COVERAGE
-  COVERAGE_DECLARED PROFILE_DECLINES ACKS KIT_LINT_SETTINGS KIT_LINT_SUPPRESSIONS KIT_LINT_STATE TSCONFIG
+  COVERAGE_DECLARED COVERAGE_MIRRORS PROFILE_DECLINES ACKS KIT_LINT_SETTINGS KIT_LINT_SUPPRESSIONS KIT_LINT_STATE TSCONFIG
   RECENT CONDENSED_INDEX ISSUES_RESOLVED CHANGELOG_CARRY DECISIONS_ARCHIVE DECISIONS_ARCHIVE_EARLY
   ADR_LOG SPEC_STORE_INDEX EPIC_STORE_SEED RULES_LOCAL RULES_EFFECTIVE RULES_RECORD
 `;
 const pinnedNames = PINNED_EXPORT_NAMES.trim().split(/\s+/);
-const PINNED_NAME_COUNT = 99;
+const PINNED_NAME_COUNT = 100;
 const moduleUrl = new URL(LEAF_MODULE, import.meta.url);
 
 const findLoadProblem = (source) => {
-  const code = source.replace(/('(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\//gu,
+  const blankedSource = source.replace(/('(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\//gu,
     (matchedText, quotedString) => (quotedString === undefined ? COMMENT_PLACEHOLDER : QUOTED_PLACEHOLDER));
-  const importSyntax = code.match(/(?<![.$\p{ID_Continue}])import(?![$\p{ID_Continue}])\s*(?=[("*{$_\\\p{ID_Start}])/u);
-  const reExportSyntax = code.match(/\bexport\s*(?:\*|\{[^}]*\}\s*from\s*")/u);
+  const importSyntax = blankedSource.match(/(?<![.$\p{ID_Continue}])import(?![$\p{ID_Continue}])\s*(?=[("*{$_\\\p{ID_Start}])/u);
+  const reExportSyntax = blankedSource.match(/\bexport\s*(?:\*|\{[^}]*\}\s*from\s*")/u);
   return importSyntax?.[0] ?? reExportSyntax?.[0];
 };
 

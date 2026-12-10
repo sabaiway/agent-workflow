@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  AGY_BRIDGE, AGY_MANIFEST_REL, AGY_MODEL_CONSTANT, AGY_POSTURE_ROWS, AGY_REVIEW_WRAPPER, AGY_RUN_WRAPPER, AGY_WRAPPERS,
+  AGY_BRIDGE, AGY_MANIFEST_PATH, AGY_MODEL_CONSTANT, AGY_POSTURE_ROWS, AGY_REVIEW_WRAPPER, AGY_RUN_WRAPPER, AGY_WRAPPERS,
   LEGACY_AGY_MODEL_CONSTANT,
 } from './agy-facts.mjs';
 import {
@@ -13,7 +13,7 @@ import {
   composeMarkerRefusals, composePostureRegionLines, describeRun, freezeTable, makeRoot, run, seedFamily, snapshotFiles,
 } from './fixture.mjs';
 import { planAllMirrors } from './mirrors.mjs';
-import { BRIDGE_DIRS } from './manifest.mjs';
+import { BRIDGE_DIRECTORIES } from './manifest.mjs';
 import * as postureDefaults from './posture-defaults.mjs';
 
 const NEXT_MODEL = 'Fixture Borealis (Low)';
@@ -21,7 +21,7 @@ const HOSTILE_MODEL = 'Fixture $ " \\ $( : > "$MARKER" ) `: > "$MARKER"`';
 const UNREADABLE = 'unreadable wrapper';
 const BASH = 'bash';
 const editManifest = (root, edit) => {
-  const path = join(root, AGY_MANIFEST_REL);
+  const path = join(root, AGY_MANIFEST_PATH);
   const manifest = JSON.parse(readFileSync(path, TEXT_ENCODING));
   edit(manifest);
   writeFileSync(path, JSON.stringify(manifest));
@@ -57,7 +57,7 @@ const manifestRefusals = freezeTable([
   ['single quote', "Fixture's model"], ['control byte', 'Fixture\x01model'], ['newline', 'Fixture\nmodel'],
   ['leading space', ' Fixture'], ['trailing space', 'Fixture '], ['empty string', ''],
   ['lone surrogate', '\ud800'], ['number', 42],
-].map(([name, model]) => [name, AGY_MANIFEST_REL, (root) => editManifest(root, (manifest) => { manifest.posture.model = model; })]));
+].map(([name, model]) => [name, AGY_MANIFEST_PATH, (root) => editManifest(root, (manifest) => { manifest.posture.model = model; })]));
 const fixtureAssignment = composePostureRegionLines(FIXTURE_MODEL)[1];
 const rewriteWrapper = (rewrite) => (root) => {
   const path = join(root, AGY_RUN_WRAPPER);
@@ -86,10 +86,10 @@ const wrapperRefusals = freezeTable([
 ].map(([name, edit]) => [name, AGY_RUN_WRAPPER, edit]));
 const refusalCells = freezeTable([
   ...manifestRefusals,
-  ['absent posture block', AGY_MANIFEST_REL, (root) => editManifest(root, (manifest) => { delete manifest.posture; })],
-  ['absent posture.model', AGY_MANIFEST_REL, (root) => editManifest(root, (manifest) => { delete manifest.posture.model; })],
-  ['invalid UTF-8 in the manifest', AGY_MANIFEST_REL, (root) => {
-    const path = join(root, AGY_MANIFEST_REL);
+  ['absent posture block', AGY_MANIFEST_PATH, (root) => editManifest(root, (manifest) => { delete manifest.posture; })],
+  ['absent posture.model', AGY_MANIFEST_PATH, (root) => editManifest(root, (manifest) => { delete manifest.posture.model; })],
+  ['invalid UTF-8 in the manifest', AGY_MANIFEST_PATH, (root) => {
+    const path = join(root, AGY_MANIFEST_PATH);
     const [head, tail] = readFileSync(path, TEXT_ENCODING).split(FIXTURE_MODEL);
     writeFileSync(path, Buffer.concat([Buffer.from(head), Buffer.from([0xff]), Buffer.from(tail)]));
   }],
@@ -104,7 +104,7 @@ describe('spec:bridge-model/S20 posture defaults refuse every inadmissible state
       if (name === UNREADABLE && process.getuid?.() === ROOT_USER_ID) return testContext.skip(ROOT_READS_TEXT);
       const root = makeRoot(testContext);
       seedFamily(root);
-      writeFileSync(join(root, BRIDGE_DIRS[0], FACTS_FILE), DRIFTED_FACTS);
+      writeFileSync(join(root, BRIDGE_DIRECTORIES[0], FACTS_FILE), DRIFTED_FACTS);
       edit(root);
       const before = snapshotFiles(root);
       const invoke = (operation) => {
@@ -155,7 +155,7 @@ describe('spec:bridge-model/S21 posture defaults converge with service facts and
       assert.deepEqual(readFileSync(join(root, wrapper)), Buffer.from(expected), wrapper);
     }
     assert.deepEqual(readFileSync(join(root, factsPath)), renderedFacts);
-    for (const path of [...AGY_WRAPPERS, AGY_MANIFEST_REL, factsPath]) assert.deepEqual(readFileSync(join(root, KIT_BRIDGES, path)), readFileSync(join(root, path)), path);
+    for (const path of [...AGY_WRAPPERS, AGY_MANIFEST_PATH, factsPath]) assert.deepEqual(readFileSync(join(root, KIT_BRIDGES, path)), readFileSync(join(root, path)), path);
     const clean = run([CHECK_FLAG], root);
     assert.equal(clean.code, 0, describeRun(clean));
   });

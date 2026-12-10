@@ -4,6 +4,29 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.2.0 — the coverage check judges a copy of a file at its original while the two are byte-equal (AD-255)
+
+**A project that keeps byte-equal copies of its files can run their tests once and still pass the coverage
+check.** Before, `coverage-check` judged a changed copy (a mirror) only by its own lines in the lcov, so a project had
+to run the copy's tests a second time, at the copy's path, or the copy read as never executed. Now a project may name
+its pairs in `docs/ai/coverage-mirrors.json`, `{ "schema": 1, "pairs": [{ "canon": "<repo path>", "mirror": "<repo
+path>" }] }` (a folder pair ends both paths in `/`, a file pair neither), and a changed mirror is judged at its
+canon's lines while both are regular files reached through real folders and their bytes are equal; a mirror that
+differs, or whose canon is gone, is judged as itself. Without the file nothing changes. MINOR.
+
+- **Strict, like the declared list.** An unreadable, malformed (a duplicate key included) or link pairs file, an
+  unknown or missing key, schema other than 1, an unclean path, a pair mixing a file end with a folder end and a
+  mirror that equals or overlaps its own canon or another pair's end each fail a run that reads an lcov (exit 1)
+  naming `docs/ai/coverage-mirrors.json` and the defect.
+  The file is read without following a link and without blocking on a FIFO. The declared list
+  (`coverage-declared.json`) judges a mirror by the same canon lines.
+- **Stated residuals.** A mirror or canon larger than 64 MiB is not compared, so its mirror is judged as itself. The
+  pairs file is not bound to the final run's receipt, and a canon git ignores lies outside the tree fingerprint, so a
+  change of either between the coverage run and the check is not seen.
+- **`--help` and `references/modes/coverage-check.md`** name the pairs file and the compare cap, and say what is true of the machine
+  lines: `lcov-sha256=` and `attested=` ride only a run that composes a verdict block.
+- The kit's copy of memory's shared locations follows memory's: `COVERAGE_MIRRORS` names the pairs file.
+
 ## 28.1.0 — the unit-tests run takes its bounds from one file you fill, and coverage is read only in the final run (AD-254)
 
 **A unit-tests run now caps each test process's heap and ends a run that outlives its guard.** Before, the `unit-tests` run had no memory cap and no time

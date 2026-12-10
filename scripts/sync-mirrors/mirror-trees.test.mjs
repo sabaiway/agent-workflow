@@ -8,10 +8,10 @@ import {
   PRUNE_COPY, REFERENCE_SCRIPTS_FAMILY, EXIT_FAILURE, EXIT_SUCCESS, RUN_SCRIPT, SKILL_FILE, STRAY_TEXT, TEXT_ENCODING, TOOL_FILE, assertRefused, describeRun,
   LINK_LOOP_CODE, NOT_REGULAR_TEXT, makeRoot, replaceWithLinkLoop, run, seedFamily,
 } from './fixture.mjs';
-import { BRIDGE_DIRS, TEMPLATE_HARD_EXCLUDES } from './manifest.mjs';
+import { BRIDGE_DIRECTORIES, TEMPLATE_HARD_EXCLUDES } from './manifest.mjs';
 import { planAllMirrors } from './mirrors.mjs';
 
-const [firstBridge, secondBridge] = BRIDGE_DIRS;
+const [firstBridge, secondBridge] = BRIDGE_DIRECTORIES;
 const NO_EXECUTABLE_BITS = 0;
 const NO_ARGUMENTS = Object.freeze([]);
 const EMPTY_TEXT = '';

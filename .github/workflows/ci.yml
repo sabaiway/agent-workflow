@@ -1,46 +1,25 @@
 name: ci
 
-# Continuous integration for pushes to main and every pull request. This is the
-# repo's FIRST push/PR gate — the other workflows (publish / _publish-one / stats /
-# unpublish) are all manual-dispatch or cron and never run on a normal push.
-#
-# It runs ONLY gates that operate on git-TRACKED content, because this repo runs in
-# HIDDEN mode: AGENTS.md, CLAUDE.md, docs/ai/, docs/plans/ and scripts/ are
-# gitignored (local-only), so a fresh CI checkout does not have them. The
-# docs-size cap-validator + index-freshness check and any AGENTS.md-dependent
-# checks therefore stay LOCAL / pre-commit and are deliberately NOT run here —
-# running them in CI would fail on files that simply do not exist in the checkout.
-#
-# What IS gated (all tracked): the full unit-test suite across every package incl.
-# BOTH cli bridges' hermetic wrapper tests, the bridge-mirror + tarball-content
-# drift guards, family manifest validation (strict), and the release-scan that
-# fails on any AI/agent attribution.
+# See docs/ai/specs/testing/suite-list.md.
 
 on:
   push:
     branches: [main]
   pull_request:
 
-# Least privilege: CI only reads the checkout.
 permissions:
   contents: read
 
-# A newer push to the same ref supersedes an in-flight run.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Unit suite across the supported Node range. Every shipped script but the kit lint entry
-  # (kit-lint/config.mjs, which loads the pinned linter packages) is dependency-free, and every
-  # one declares engines.node ">=22.21"; the floor job pins the EXACT minimal version (22.21.0
-  # carries the runtime's env proxy switch) — never a floating '22' alias,
-  # so a floor-only regression cannot pass on a newer minor. The one install is the root
-  # devDependencies: the packages the kit's lint config pins, which only test suites import.
   test:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # 22.21.0 is the exact engines.node floor, never a floating '22' alias.
       matrix:
         node-version: ['22.21.0', '24']
     steps:
@@ -52,26 +31,11 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
 
-      # The packages the kit's lint config pins (kit-lint/pins.json), for the suites that import them.
       - name: Install the root devDependencies
         working-directory: ${{ github.workspace }}
         run: npm ci
 
-      # Full unit suite over tracked content. Mirrors the local gate in
-      # docs/ai/env_commands.md §1 (which additionally lists the gitignored docs
-      # checks) — here the tracked suites, INCLUDING both cli bridges'
-      # hermetic wrapper tests (antigravity `agy` + codex exec/review). The kit
-      # test/ glob also runs the bridge-mirror + package-content drift guards.
-      # scripts/sync-mirrors/*.test.mjs + the scripts/suite-parity*.test.mjs trio are listed
-      # EXPLICITLY (not a scripts/ glob). What that list still OMITS, measured 2026-08-26 and
-      # stated rather than implied: scripts/stats/snapshot.test.mjs,
-      # scripts/testing/foreign-fixture.test.mjs and scripts/testing/specs-scale-probe.test.mjs are
-      # TRACKED and run by the local gate, and they do not run here yet.
-      #
-      # The kit's tools list here names tools/manifest, tools/project-rules and tools/source-size EXPLICITLY, so a future non-suite subdirectory
-      # is silently dropped until the list is extended — measured once already. The <name>.test/
-      # subdirectories ride the tools/*.test/ glob below, which is fixed-depth, not the gate's
-      # recursive one; holding both workflows' globs to the tree is recorded debt, no test pins them.
+      # See docs/ai/specs/testing/fixture-isolation.md.
       - name: Seal package directories
         working-directory: ${{ github.workspace }}
         run: node scripts/testing/package-seal.mjs seal
@@ -81,61 +45,33 @@ jobs:
         run: node scripts/testing/package-seal.mjs check
 
       - name: Unit tests (tracked content)
-        run: |
-          node --test \
-            agent-workflow-memory/{scripts,bin}/*.test.mjs \
-            'agent-workflow-memory/references/scripts/**/*.test.mjs' \
-            agent-workflow-kit/{tools,tools/manifest,tools/services,tools/project-rules,tools/source-size,tools/checker-verdict,tools/coverage-declared,tools/checker-block,tools/coverage-check,tools/release-scan,tools/doc-parity,tools/advisor-skip,tools/plan-structure,tools/plan-approval,tools/stage-render,tools/stage-write-guard,tools/hook-writer,tools/kit-lint-adopt,tools/script-gate,tools/procedures,tools/procedures/dispatch,tools/procedures/review,tools/procedures/execution,tools/procedures/session,tools/procedures-canon,tools/grounding,tools/grounding/payload,tools/grounding/facts,tools/grounding/location,tools/grounding/destination,tools/core-seeds,tools/script-priors,tools/script-priors/release-check,bin}/*.test.mjs \
-            'agent-workflow-kit/references/scripts/**/*.test.mjs' \
-            agent-workflow-kit/tools/*.test/*.test.mjs \
-            agent-workflow-kit/test/*.test.mjs \
-            agent-workflow-engine/test/*.test.mjs \
-            'agent-workflow-engine/references/**/*.test.mjs' \
-            agent-workflow-engine/bin/*.test.mjs \
-            antigravity-cli-bridge/bin/*.test.mjs \
-            codex-cli-bridge/bin/*.test.mjs \
-            typesafe-jev-bridge/bin/*.test.mjs \
-            scripts/release/*.test.mjs \
-            scripts/sync-mirrors/*.test.mjs \
-            scripts/check-ascii-letters.test.mjs \
-            scripts/suite-parity.test.mjs \
-            scripts/suite-parity-reporter.test.mjs \
-            scripts/suite-parity-branches.test.mjs \
-            scripts/testing/fixture-scopes.test.mjs \
-            scripts/testing/package-seal.test.mjs \
-            scripts/testing/package-census.test.mjs
+        run: node scripts/testing/suite-list/cli.mjs -- node --test
 
       - name: Restore package directories
         if: always()
         working-directory: ${{ github.workspace }}
         run: node scripts/testing/package-seal.mjs restore
 
-  # Version-independent gates — run once on a single Node. Manifest validation and the
-  # attribution scan do not depend on the Node version, so there is no need to matrix them.
   gates:
     runs-on: ubuntu-latest
+    env:
+      PACKAGE_DIRECTORIES: agent-workflow-memory agent-workflow-kit codex-cli-bridge antigravity-cli-bridge agent-workflow-engine typesafe-jev-bridge
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0 # one checkout form for both CI jobs
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
 
-      # Family manifest validation (strict), all six package dirs.
       - name: Manifest validate (strict, 6 dirs)
         run: |
           node agent-workflow-kit/tools/manifest/validate.mjs --strict \
-            agent-workflow-memory agent-workflow-kit codex-cli-bridge antigravity-cli-bridge agent-workflow-engine typesafe-jev-bridge
+            $PACKAGE_DIRECTORIES
 
-      # Release scan — fails on any AI/agent attribution. The six package dirs PLUS the
-      # tracked workflow files, the root README.md / CHANGELOG.md, the tracked release
-      # scripts (scripts/release/, scripts/testing/) AND the tracked root tooling
-      # (scripts/sync-mirrors*.mjs, the scripts/sync-mirrors/ module, scripts/suite-parity*.mjs), so the "no attribution
-      # anywhere" hard constraint is enforced on CI too.
       - name: Release scan (no AI attribution)
         run: |
           node agent-workflow-kit/tools/release-scan.mjs \
-            agent-workflow-memory agent-workflow-kit codex-cli-bridge antigravity-cli-bridge agent-workflow-engine typesafe-jev-bridge \
+            $PACKAGE_DIRECTORIES \
             .github/workflows README.md CHANGELOG.md scripts/release scripts/testing scripts/sync-mirrors*.mjs scripts/sync-mirrors scripts/suite-parity*.mjs

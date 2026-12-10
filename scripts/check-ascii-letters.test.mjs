@@ -386,6 +386,6 @@ describe('check-ascii-letters — the gate is DECLARED wherever a declaration ex
       return;
     }
     const unit = declaration.gates.find((entry) => entry.id === 'unit-tests');
-    assert.match(unit.cmd, /scripts\/check-ascii-letters\.test\.mjs/);
+    assert.match(unit.cmd, /node scripts\/testing\/suite-list\/cli\.mjs -- /);
   });
 });

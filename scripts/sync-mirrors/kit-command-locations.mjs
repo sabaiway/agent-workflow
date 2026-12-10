@@ -1,6 +1,6 @@
 import { basename, join } from 'node:path';
 import { KIT_COMMAND, TEST_BOUNDS } from '../../agent-workflow-memory/references/scripts/shared/index.mjs';
-import { planGeneratedRegion, readRegularFile, renderLiteral } from './generated-region.mjs';
+import { planGeneratedRegion, renderLiteral } from './generated-region.mjs';
 import { SCRIPTS_CANON } from './manifest.mjs';
 import { requireTreeCanon } from './mirror-trees.mjs';
 import { LINE_BREAK } from './text.mjs';
@@ -22,6 +22,5 @@ export const planKitCommandLocations = (root) => {
     begin: KIT_COMMAND_LOCATIONS_BEGIN,
     end: KIT_COMMAND_LOCATIONS_END,
     rendered: renderKitCommandLocations(),
-    read: () => readRegularFile(root, commandPath),
   });
 };

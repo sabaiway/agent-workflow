@@ -91,6 +91,7 @@ export const KIT_LINT_SUPPRESSIONS = `${DOCS_TREE}/kit-lint-suppressions.json`;
 export const KIT_LINT_STATE = `${DOCS_TREE}/kit-lint-state.json`;
 export const SPEC_COVERAGE = `${DOCS_TREE}/spec-coverage.json`;
 export const COVERAGE_DECLARED = `${DOCS_TREE}/coverage-declared.json`;
+export const COVERAGE_MIRRORS = `${DOCS_TREE}/coverage-mirrors.json`;
 export const PROFILE_DECLINES = `${DOCS_TREE}/profile-declines.json`;
 export const ACKS = `${DOCS_TREE}/acks.json`;
 

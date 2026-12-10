@@ -13,7 +13,7 @@
 //     but a DELETED file always is.
 //
 //   node --test --test-reporter=./scripts/suite-parity-reporter.mjs \
-//     --test-reporter-destination=<run.ndjson> <the gates.json unit-tests file matrix>
+//     --test-reporter-destination=<run.ndjson> <the suite list's files>
 //   node scripts/suite-parity.mjs snapshot --run <run.ndjson> --out <baseline.json>
 //   node scripts/suite-parity.mjs check    --run <run.ndjson> --baseline <baseline.json>
 //

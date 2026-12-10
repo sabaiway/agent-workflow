@@ -14,7 +14,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `coverage-check/red-proof.test.mjs`). Direction: revision 3 of core-evidence exports one probe loop answering tagged
   outcomes, a resolver that tells a missing file by its code (the leaf reads every lstat failure as "does not exist",
   :69-70), a spawn failure kept with its cause (:116 parses it as test output) and a selected test's failure told
-  apart from a non-zero exit after it passed (`parseProbeOutput`, :29-47, answers only `baselineGreen`, so both read
+  apart from a non-zero exit after it passed (`parseProbeOutput`, :30-47, answers only `baselineGreen`, so both read
   as red in either arm); the coverage arm then imports it. Residual not live: `core-evidence red-proof` prints the
   leaf's old texts, unchanged from before S1, and a run whose selected test passed before a non-zero exit is refused
   as red where it should be refused as failed: the gate refuses either way, only its reason reads wrong.
@@ -25,9 +25,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   linked mirror root deletes (`isPresent` and `walkFiles` follow the root, `rmSync` deletes through it), through such
   a link in a folder outside the repository. Narrow fix (TEST-SUITE S1): a target that is a link, or stands under a
   path that is no folder, is refused by name before any write, and `walkFiles` refuses every entry of a tree that is
-  neither a folder nor a regular file, a link included, on the canon and the mirror side, a stray mirror link with
-  no canon file included (suites
-  `mirror-trees.test.mjs`, `kit-command-locations.test.mjs`). Direction: the mirror families check every
+  neither a folder nor a regular file, a link included, on the canon and the mirror side (cells
+  `mirror-trees.test.mjs:62-68`, `kit-command-locations.test.mjs:66-69`; a stray mirror link with no canon file takes
+  the same `walkFiles` refusal of the mirror root's walk and has no cell of its own). Direction: the mirror families check every
   folder of a target's path the way `generated-region.mjs` `readRegularFile` does, one reader both import.
   Residual not live: the repository tracks no link at all (`git ls-files -s` shows no mode 120000), so no folder
   at or above any mirror target is a link in a checkout.
@@ -148,11 +148,12 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   limit). Narrow fix: none; the write and the token equal a prior's, only the line's head differs. Direction: decide
   with a design consult whether the classifier reads a CRLF copy, as the flat move does (`retired.mjs:11`). Residual not
   live as a wrong write: the file is refreshed to the bundled body either way.
-- **DISTRIBUTION-FILES-SUITES-NOT-IN-CI** — invariant: CI and the publish job run every kit suite the gate matrix runs.
-  Origin: `.github/workflows/ci.yml:88` and `.github/workflows/_publish-one.yml:189` list no
-  `tools/distribution-files/*.test.mjs`, a gap that predates kit 27.1.0, while the gate matrix runs them before every
-  commit (`docs/ai/gates.json`). Narrow fix: none in kit 27.1.0 (the lists were dependent edits there). Direction: both lists take the folder, and the package-seal pins follow. Residual not live: no
-  commit lands without the gate matrix's run.
+- **DISTRIBUTION-FILES-SUITES-NOT-IN-CI** — invariant: the publish job runs every kit suite the gate matrix runs.
+  Origin: `.github/workflows/_publish-one.yml:189` lists no `tools/distribution-files/*.test.mjs`, a gap that
+  predates kit 27.1.0, while the gate matrix runs them before every commit. The CI half closed in kit 28.2.0: CI's
+  test step runs the suite list (`scripts/testing/suite-list/`), which refuses an unreached tracked test file.
+  Narrow fix: none (the publish step keeps its globs by spec `testing/suite-list`, Out of scope). Direction: the
+  publish list takes the folder. Residual not live: no commit lands without the gate matrix's run.
 - **PACKAGE-FILES-PINNED-BY-HAND-IN-MOUNT-MASKS** — invariant: what the package ships is proven from the packed list in
   one suite; no suite pins a copy of `package.json` `files`. Origin: `agent-workflow-kit/tools/mount-masks.test.mjs:144`
   (S15 of spec `kit/review-domain/sandbox-masks`) pins the exact `!tools/` negations, a third hand copy of the files
@@ -1853,18 +1854,16 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `records`); Node 24 passes. CI has been red on every release push since kit 19.1.0; only this cause was read.
   Narrow fix: build every fixture synchronously before the first `await`, or move the hook into a `describe`. Residual
   exposure, live: CI is red on main, so a real floor regression is not seen. Raised at the KIT-TEXT release.
-- **CI-GLOBS-MISS-THE-NEW-SUITE-FOLDERS** — invariant: CI and the publish step run every tracked suite the local
-  gate runs. Origin: `.github/workflows/ci.yml:81` and `.github/workflows/_publish-one.yml:181` list the kit's test
-  folders one by one, and `scripts/testing/package-seal.test.mjs:15-35,188-194` pins that the listed entries stay,
-  never that every tracked `*.test.mjs` matches one; `agent-workflow-kit/tools/transition/*.test.mjs`,
-  `agent-workflow-kit/tools/distribution-files/*.test.mjs` and
-  `agent-workflow-kit/tools/project-rules/rules-ensure.test/*.test.mjs` run in neither list (KIT-TEXT S1, S2 and
-  later), while the gate's `tools/**` runs them. Narrow fix: name each such folder in both lists and in the seal
-  suite's two constants; story S6 of KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE names its two (rows t8 and c1).
-  Proof of the generalization: one cell of the seal suite that expands both lists over the tracked tree and names
-  every `*.test.mjs` no entry reaches. Residual exposure, live: the transition, distribution-files and rules-ensure
-  engine-theme suites ship run only locally. Raised at the KIT-TEXT release; widened at round 2 of the S6 spec review
-  (2026-11-13), the rules-ensure folder kept at the re-read of codex and of the lens.
+- **CI-GLOBS-MISS-THE-NEW-SUITE-FOLDERS** — invariant: the publish step runs every tracked suite of its package the
+  local gate runs. Origin: `.github/workflows/_publish-one.yml:189` lists the kit's test folders one by one;
+  `agent-workflow-kit/tools/transition/*.test.mjs`, `agent-workflow-kit/tools/distribution-files/*.test.mjs` and
+  `agent-workflow-kit/tools/project-rules/rules-ensure.test/*.test.mjs` are not in it (KIT-TEXT S1, S2 and later).
+  The CI half closed in kit 28.2.0: CI's test step runs the suite list (`scripts/testing/suite-list/`), whose
+  unreached-file refusal names every tracked `*.test.mjs` no listed suite reaches. Narrow fix: none (the publish
+  step keeps its globs by spec `testing/suite-list`, Out of scope). Direction: the publish step's package test takes
+  its files from the suite list or from a check like its refusal. Residual exposure, NOT live: every suite the
+  publish step leaves out runs in the gate before every commit and in CI on every push to main and every pull request. Raised at the KIT-TEXT
+  release; widened at round 2 of the S6 spec review (2026-11-13); narrowed to its publish half by TEST-SUITE S2.
 - **BRIDGE-REVIEWS-CANNOT-CARRY-A-LARGE-RELEASE-DIFF** — invariant: a council code review of a release's staged diff
   runs with no host change. Origin: the KIT-TEXT diff (139 files, 1.09 M characters) passed codex's 1 048 576-character
   input only through the host setting `CODEX_REVIEW_MAX_TOTAL_BYTES` (a file the sandbox cannot write, set with the
@@ -2001,14 +2000,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   trees, and no cell calls `planTreeSync` directly. Narrow fix: one direct `planTreeSync` cell over a missing canon
   folder. Residual exposure, NOT live: the same definition refuses first, so the full plan still refuses by name.
 
-- **SYNC-MIRRORS-DOOR-EXPORTS-ABBREVIATED-NAMES** — invariant: a name is made of full words (code-rules, Names).
-  Origin: TEST-SUITE-FITS-FIVE-MINUTES S6 diff review (agy): `scripts/sync-mirrors/manifest.mjs:8` `BRIDGE_DIRS` and
-  `scripts/sync-mirrors/agy-facts.mjs:5` `AGY_MANIFEST_REL`, exported by `scripts/sync-mirrors/index.mjs`, keep their
-  abbreviations; the module-internal names were renamed in the same review. Narrow fix: none in a split, which may move
-  no contract, and the importers outside the module (`scripts/release/`, the kit's parity and settings suites) read
-  these names. Fix direction: rename both at the door and in every importer in one change that may edit those
-  importers. Residual exposure, NOT live: a name only; no behaviour depends on its spelling.
-
 - **BRIDGE-TEXTS-KEEP-STATE-DIR-DEFAULTS** — invariant: a bridge's state dir is written once, in its service
   fragment. Origin: JEV S14 (codex bridge 6.0.0, antigravity bridge 8.0.0): every `~/.codex`, `$HOME/.codex` or
   `~/.gemini/antigravity-cli` in the canon bridge folders outside the tests, among them
@@ -2047,8 +2038,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   text, the manifest notes and help kept verbatim together. Residual exposure, NOT live: the shipped file carries two
   RUN_HOST lines, so every listed condition is the whole list today.
 
-- **BRIDGE-FILES-IMPORT-ONLY-THEIR-OWN-FOLDER** — invariant: no bridge file imports a path outside its own bridge
-  folder, and the local unit gate runs the kit's mirror bridge tests as the publish job does. Origin: JEV S14 release
+- **BRIDGE-FILES-IMPORT-ONLY-THEIR-OWN-FOLDER** — invariant: no relative import or path in a bridge file resolves
+  outside the bridge folders, its own and its siblings (the kit mirrors them side by side); the local unit gate runs
+  no byte-equal mirror bridge test by design since kit 28.2.0 (the suite list runs a byte-equal mirror once, at its canon, spec
+  `testing/suite-list`). Generalization queued: a load-free check over every canon bridge file that names each
+  relative import or path resolving outside those folders. Origin: JEV S14 release
   run 1 (2026-11-03): `codex-cli-bridge/bin/codex-exec-jev.test.mjs:8`, `codex-review-jev.test.mjs:10` and
   `antigravity-cli-bridge/bin/agy-jev.test.mjs:11` imported `../../agent-workflow-kit/tools/git-env.mjs`, which
   resolves from the canon folder but not from the kit mirror (`agent-workflow-kit/bridges/<bridge>/bin/`); the publish
@@ -2192,7 +2186,68 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   hard-link cell of `output.test.mjs`. Residual exposure, not live: each needs another process of the same user acting
   on the scratch directory mid-run, or a hard link or a second spelling the user made.
 
+- **AGY-REVIEW-SETTINGS-READ-ERROR-REACHES-STDERR** — invariant: a settings read that fails is named, never read as
+  absent. Origin: `antigravity-cli-bridge/bin/agy-review.sh:517`, `[[ -f "$(aw_settings_file)" ]] && grep -q
+  "^AGY_REVIEW_ALLOW_ADDDIR=" …`: a settings file that exists but cannot be read prints grep's own error to standard
+  error and is read as "the retired key is not set", so its retired-key notice stays silent. Found by the test audit's
+  check (TEST-SUITE-FITS-FIVE-MINUTES, 2026-12-08), outside its brief. Narrow fix: none taken (no story holds the
+  wrapper). Direction: the wrapper tells an unreadable settings file from an absent key and names it, and its suite
+  gets an unreadable-file cell. Residual exposure, NOT live: only the retired key's notice is
+  lost, and the key arms nothing.
+
+- **SHARED-LOCATION-NAMES-ABBREVIATED** — invariant: a name is made of full words (code-rules, Names). Origin:
+  `agent-workflow-memory/references/scripts/shared/locations.mjs:5` and on (`CURSOR_DIR`, plus the names re-exported by
+  its door `shared/index.mjs`: `CLAUDE_DIR`, `GIT_DIR`, `VSCODE_DIR`, `CODEIUM_DIR`, `WINDSURF_DIR`, `GITHUB_DIR`,
+  `AIDER_CONF`, `CONTINUE_DIR`, `AGENTS_DIR`, `HOOKS_DIR`, `SKILLS_DIR`), read by about ninety files of the memory and
+  kit trees and the root scripts (`git grep -l` over `*.mjs`). TEST-SUITE S2 edited the file first-level and left
+  these names on the maintainer's yes (its plan's Goal and boundary): the rename changes memory's deployed scripts
+  and so ships a memory release. `GIT_CONFIG` (`:62`), the same class, was found at the diff review and is left to
+  the same story for the same reason. Narrow fix: none. Direction: one story renames them at the definition, the door and
+  every reader, with the kit's mirror, and ships memory and the kit. Residual exposure, NOT live: a name only; no
+  behaviour depends on its spelling.
+- **STRICT-CONFIGURATION-HELPERS-HAVE-OLD-COPIES** — invariant: a helper has one definition every user takes
+  (code-rules, Literals). Origin: TEST-SUITE S2 laid the kit module `agent-workflow-kit/tools/strict-configuration/`
+  (the strict decode, the strict parse over `repo-lex.mjs` `parseStrictJson`, the exact-keys check, the clean-path
+  check, the tree-suffix strip, the no-follow configuration read) for its two readers; older modules keep their own copies:
+  `agent-workflow-kit/tools/stage-render/index.mjs:63` (`assertExactKeys`) and `:171` (a fatal decode),
+  `agent-workflow-kit/tools/coverage-declared/config.mjs:87,97` (key checks) and `:129` (a fatal decode),
+  `agent-workflow-kit/tools/profile-gaps.mjs:53`, `agent-workflow-kit/tools/fs-read-nofollow.mjs:25` and
+  `scripts/sync-mirrors/text.mjs:6` (fatal decodes). Narrow fix: none (old code, untouched by S2). Direction: each
+  copy moves to the module when a story edits its file first-level. Residual exposure, NOT live: each copy keeps its
+  own contract (their orders and messages differ); a fix made in one is not made in the others.
+- **TEST-HARNESS-BUILDERS-SERVE-OTHER-SLICES** — invariant: modules nest by meaning, and a shared layer holds what
+  several slices use (project-layout). Origin: TEST-SUITE S2 made the kit's coverage-check harness serve the
+  suite-list slice and the strict-configuration module: `agent-workflow-kit/tools/coverage-check-harness.test.mjs`
+  exports `makeTemporaryDirectory`, `makeEnvironment`, `GIT_DIRECTORY`, `GIT_USER_SETTINGS`,
+  `GIT_CONFIGURATION_COMMAND`, `GIT_ADD_ARGUMENTS` and `GIT_COMMIT_ARGUMENTS`, imported by
+  `scripts/testing/suite-list/{harness,cli,list}.test.mjs` and re-exported at
+  `scripts/testing/suite-list/harness.test.mjs:7`, and its skip helper `skipWhereRootReads` with `OPEN_ACCESS`,
+  `DENIED_ACCESS` and `NO_PERMISSIONS`, imported by
+  `agent-workflow-kit/tools/strict-configuration/configuration-file.test.mjs`; the suite-list and strict-configuration
+  temp folders inherit its `coverage-check-` prefix; the init-then-identity setup is written twice,
+  `scripts/testing/suite-list/harness.test.mjs:25-33` and `agent-workflow-kit/tools/coverage-check-harness.test.mjs:87-95`.
+  Narrow fix: none: story S7 of TEST-SUITE-FITS-FIVE-MINUTES owns the shared test builders ("one repository template
+  per shape"), and moving them now and again in S7 is the same work twice. Direction: S7 moves them to
+  `scripts/testing/`, the shared layer where `fixture-repo.mjs` lives. S7 waits on the maintainer's answer about the
+  epic's time target; if the epic closes without S7, this row stays open for a story of its own. Residual exposure,
+  NOT live: test code only; a fixture prefix names the wrong slice.
+- **LCOV-COMPOSER-HAS-FOUR-COPIES** — invariant: a helper and its constants have one definition every user takes
+  (code-rules, Literals). Origin: TEST-SUITE S2 gave the coverage-check harness one lcov composer with named tags
+  (`agent-workflow-kit/tools/coverage-check-harness.test.mjs` `composeLcov` and its four `LCOV_*` constants); older
+  suites keep their own: `agent-workflow-kit/tools/coverage-check.test.mjs:37-40,213-216` (its four tag constants and
+  `composeLcovRecord`), `agent-workflow-kit/tools/coverage-check/block.test.mjs:82-83` and
+  `agent-workflow-kit/tools/coverage-declared/checker.test.mjs:91-92` (each an `lcovFor` with the tags inline).
+  Narrow fix: none (old code; `block.test.mjs` is a dependent file of S2). Direction: each takes the harness's
+  composer when a story edits its file first-level. Residual exposure, NOT live: test code only; a change of the lcov
+  form is made four times.
+
 ## Closed
+
+- **SYNC-MIRRORS-DOOR-EXPORTS-ABBREVIATED-NAMES** — invariant: a name is made of full words (code-rules, Names).
+  Origin: `scripts/sync-mirrors/manifest.mjs` `BRIDGE_DIRS` and `MANIFEST_FILE`, `scripts/sync-mirrors/agy-facts.mjs`
+  `AGY_MANIFEST_REL`, exported by `scripts/sync-mirrors/index.mjs`. Closed in kit 28.2.0 (2026-12-08): renamed to
+  `BRIDGE_DIRECTORIES`, `BRIDGE_MANIFEST_FILE` and `AGY_MANIFEST_PATH` at the door and in every importer (spec
+  kit/jev-judge, revision 6). Proof: every importer's suite imports the new names.
 
 - **COVERAGE-CHECK-READS-A-FAILED-GIT-QUERY-AS-NO-WORK-TREE** — invariant: the coverage check passes outside a git
   work tree only when git itself answers so; a git query that could not run fails the run. Origin:

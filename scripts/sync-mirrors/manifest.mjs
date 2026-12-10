@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url';
 export const PARENT_DIRECTORY = '..';
 export const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), PARENT_DIRECTORY, PARENT_DIRECTORY);
 
+const CODEX_BRIDGE = 'codex-cli-bridge';
 export const AGY_BRIDGE = 'antigravity-cli-bridge';
-export const BRIDGE_DIRS = Object.freeze(['codex-cli-bridge', AGY_BRIDGE, 'typesafe-jev-bridge']);
-export const MANIFEST_FILE = 'capability.json';
-export const composeManifestPath = (bridge) => join(bridge, MANIFEST_FILE);
+const JEV_BRIDGE = 'typesafe-jev-bridge';
+export const BRIDGE_DIRECTORIES = Object.freeze([CODEX_BRIDGE, AGY_BRIDGE, JEV_BRIDGE]);
+export const BRIDGE_MANIFEST_FILE = 'capability.json';
+export const composeManifestPath = (bridge) => join(bridge, BRIDGE_MANIFEST_FILE);
 
 export const MEMORY_DIRECTORY = 'agent-workflow-memory';
 export const KIT_DIRECTORY = 'agent-workflow-kit';
@@ -23,10 +25,19 @@ export const SCRIPTS_MIRROR = `${KIT_DIRECTORY}/${REFERENCE_SCRIPTS}`;
 export const TEMPLATES_CANON = `${MEMORY_DIRECTORY}/${REFERENCE_TEMPLATES}`;
 export const TEMPLATES_MIRROR = `${KIT_DIRECTORY}/${REFERENCE_TEMPLATES}`;
 const PRUNE_FILE = 'payload-prune.mjs';
-// The prune both installers take (spec upgrade-delivery, part payload-prune): one canon, one kit copy.
+export const TREE_SUFFIX = '/';
+// See docs/ai/specs/kit/install/upgrade-delivery/payload-prune.md.
 export const PRUNE_PAIR = Object.freeze({ canon: `${MEMORY_DIRECTORY}/${BIN_DIRECTORY}/${PRUNE_FILE}`, mirror: `${KIT_TOOLS}/${PRUNE_FILE}` });
 
-// The one template list both the sync and template-parity.test.mjs read, so the two never drift apart.
+// The one list of this repository's mirror pairs (docs/ai/specs/testing/suite-list.md); a bridge the list misses stops every sync by name.
+export const MIRROR_PAIRS = Object.freeze([
+  Object.freeze({ canon: `${CODEX_BRIDGE}${TREE_SUFFIX}`, mirror: `${KIT_BRIDGES}/${CODEX_BRIDGE}${TREE_SUFFIX}` }),
+  Object.freeze({ canon: `${AGY_BRIDGE}${TREE_SUFFIX}`, mirror: `${KIT_BRIDGES}/${AGY_BRIDGE}${TREE_SUFFIX}` }),
+  Object.freeze({ canon: `${JEV_BRIDGE}${TREE_SUFFIX}`, mirror: `${KIT_BRIDGES}/${JEV_BRIDGE}${TREE_SUFFIX}` }),
+  Object.freeze({ canon: `${SCRIPTS_CANON}${TREE_SUFFIX}`, mirror: `${SCRIPTS_MIRROR}${TREE_SUFFIX}` }),
+  PRUNE_PAIR,
+]);
+
 export const MIRROR_TEMPLATE_FILES = Object.freeze([
   'AGENTS.md',
   'SPEC_TEMPLATE.md',
@@ -50,5 +61,5 @@ export const MIRROR_TEMPLATE_FILES = Object.freeze([
   'specs/index.md',
 ]);
 
-// Deliberately divergent between memory and the kit (AD-038): never read, never written by the sync.
+// Divergent between memory and the kit by design (AD-038): the sync never reads or writes them.
 export const TEMPLATE_HARD_EXCLUDES = Object.freeze(['agent_rules.md', 'decisions.md']);

@@ -5,6 +5,7 @@ import { computeChangedSurface } from '../changed-surface.mjs';
 import { lcovCoveredMap, uncoveredChangedFromLcov } from '../lcov.mjs';
 import { digestOf } from '../script-priors/index.mjs';
 import { removeAttestationVariables } from './attestation.mjs';
+import { findIdenticalCanon, readMirrorPairs } from './mirror-pairs.mjs';
 
 export const LCOV_BASENAME = 'agent-workflow-lcov.info';
 export const WORK_TREE = 'work-tree';
@@ -50,10 +51,10 @@ const readLcovStatus = (lcovPath) => {
   }
 };
 
-const listUncovered = ({ root, covered, assessable, declared }) =>
+const listUncovered = ({ coverageKeys, covered, assessable, declared }) =>
   [...assessable].flatMap(([relativePath, lines]) => {
     if (declared.notJudged.includes(relativePath)) return [];
-    const uncovered = uncoveredChangedFromLcov(covered, composeCoverageKey(root, relativePath), lines);
+    const uncovered = uncoveredChangedFromLcov(covered, coverageKeys.get(relativePath), lines);
     if (uncovered === null) return [{ path: relativePath }];
     return uncovered.map((line) => ({ path: relativePath, line }));
   });
@@ -84,9 +85,13 @@ export const checkCoverage = ({ root, environment, judgeDeclared }) => {
   // Bind the digest to the exact bytes the checker consumes, not a second read.
   const lcovBytes = readFileSync(lcovPath);
   const covered = lcovCoveredMap(lcovBytes.toString(TEXT_ENCODING), root);
-  const declared = judgeDeclared(new Map([...surface.assessable.keys()].map((relativePath) => [relativePath, covered.get(composeCoverageKey(root, relativePath))])));
+  const pairs = readMirrorPairs(root);
+  const coverageKeys = new Map([...surface.assessable.keys()].map((relativePath) => [
+    relativePath, composeCoverageKey(root, findIdenticalCanon(root, { pairs, relativePath }) ?? relativePath),
+  ]));
+  const declared = judgeDeclared(new Map([...coverageKeys].map(([relativePath, key]) => [relativePath, covered.get(key)])));
   return {
-    kind: LCOV_READ, failures: listUncovered({ root, covered, assessable: surface.assessable, declared }),
+    kind: LCOV_READ, failures: listUncovered({ coverageKeys, covered, assessable: surface.assessable, declared }),
     notes: listSurfaceNotes(surface), lcovSha256: digestOf(lcovBytes), declared,
   };
 };

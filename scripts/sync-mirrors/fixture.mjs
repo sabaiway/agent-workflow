@@ -2,13 +2,13 @@ import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import assert from 'node:assert/strict';
-import { AGY_BRIDGE, AGY_MODEL_CONSTANT, AGY_READER_BEGIN, AGY_WRAPPERS, BIN_DIRECTORY, MANIFEST_FILE } from './agy-facts.mjs';
+import { AGY_BRIDGE, AGY_MODEL_CONSTANT, AGY_READER_BEGIN, AGY_WRAPPERS, BIN_DIRECTORY, BRIDGE_MANIFEST_FILE } from './agy-facts.mjs';
 import { runCli } from './cli.mjs';
 import { MIRROR_TEMPLATE_FILES, TEMPLATE_HARD_EXCLUDES, repositoryRoot } from './manifest.mjs';
 
 export const KIT_DIRECTORY = 'agent-workflow-kit';
 export const MEMORY_DIRECTORY = 'agent-workflow-memory';
-export { BIN_DIRECTORY, MANIFEST_FILE } from './agy-facts.mjs';
+export { BIN_DIRECTORY, BRIDGE_MANIFEST_FILE } from './agy-facts.mjs';
 // The suites' own copies, independent of the module's: an expected text never follows the code's constant.
 export const LINE_BREAK = '\n';
 export const TEXT_ENCODING = 'utf8';
@@ -151,7 +151,7 @@ const seedBridgeSide = (bridgeDirectory, { bridge, services }) => {
   makeParentDirectory(join(bridgeDirectory, RUN_SCRIPT));
   writeFileSync(join(bridgeDirectory, SKILL_FILE), `${HEADING_PREFIX}${bridge}${LINE_BREAK}`);
   const postureField = bridge === AGY_BRIDGE ? { posture: { model: FIXTURE_MODEL } } : {};
-  writeFileSync(join(bridgeDirectory, MANIFEST_FILE), `${JSON.stringify({ name: bridge, version: BRIDGE_VERSION, services, ...postureField })}${LINE_BREAK}`);
+  writeFileSync(join(bridgeDirectory, BRIDGE_MANIFEST_FILE), `${JSON.stringify({ name: bridge, version: BRIDGE_VERSION, services, ...postureField })}${LINE_BREAK}`);
   writeFileSync(join(bridgeDirectory, FACTS_FILE), composeFacts(services));
   writeFileSync(join(bridgeDirectory, RUN_SCRIPT), SHELL_SCRIPT);
   chmodSync(join(bridgeDirectory, RUN_SCRIPT), EXECUTABLE_MODE);

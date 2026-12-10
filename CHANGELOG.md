@@ -7,6 +7,24 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-08 — AD-255: one suite list for the gate and CI, a byte-equal mirror run once at its canon (kit 28.2.0 MINOR; memory, the engine and the bridges unchanged)
+
+S2 of TEST-SUITE-FITS-FIVE-MINUTES. The new module **`scripts/testing/suite-list/`** holds the list
+(**`suites.json`**: the six package folders and `scripts/`), its reader and judge (**`list.mjs`**: closed refusals,
+every tracked or untracked-not-ignored test file no suite reaches named, a mirror test copy byte-equal to its canon
+left out) and its entry (**`cli.mjs`**, which runs a command once with the files appended); the `unit-tests` gate and
+both Node jobs of **`.github/workflows/ci.yml`** run through it, so CI now runs the suites it left out. The kit's
+**`coverage-check/mirror-pairs.mjs`** reads `docs/ai/coverage-mirrors.json` and **`coverage.mjs`** judges a byte-equal
+mirror at its canon's coverage key; both readers take the new kit module **`tools/strict-configuration/`** (a no-follow,
+non-blocking read and a strict parse that refuses a duplicate key). The mirror sync's generated regions read only a
+regular file. The mirror sync's **`manifest.mjs`** holds `MIRROR_PAIRS`, the one list of the
+pairs, and the new **`coverage-mirrors.mjs`** family writes this repository's pairs file from it and drift-checks it;
+`BRIDGE_DIRS`, `MANIFEST_FILE` and `AGY_MANIFEST_REL` become `BRIDGE_DIRECTORIES`, `BRIDGE_MANIFEST_FILE` and
+`AGY_MANIFEST_PATH` in every importer. Memory's **`shared/locations.mjs`** names `COVERAGE_MIRRORS` (no memory
+release: nothing in memory reads it; the kit's mirror ships it). Specs `testing/suite-list` 1 (new),
+`kit/strict-configuration` 1 (new), `testing/fixture-isolation` 2, `kit/coverage-check` 3, `memory/locations` 6, `memory/script-family` 20,
+`memory/test-reporter` 5, `memory/kit-command` 10, `kit/coverage-producer` 5, `kit/jev-judge` 6.
+
 ## 2026-12-07 — AD-254: a test run is bounded by one bounds file, and coverage is read only in the final run (kit 28.1.0 MINOR, memory 12.1.0 MINOR; the engine and the bridges unchanged)
 
 S1 of TEST-SUITE-FITS-FIVE-MINUTES. Memory's **`run.mjs`** reads `docs/ai/test-bounds.json` (path `TEST_BOUNDS` in

@@ -12,3 +12,6 @@ export {
   FINDINGS_ABOVE, FINDINGS_BELOW, composeNoContextReason,
 } from './attestation.mjs';
 export { CHECKED, STORE_FAILED, verifyRedProofs } from './red-proof.mjs';
+export {
+  MIRROR_PAIRS_SCHEMA, readMirrorPairs, findIdenticalCanon,
+} from './mirror-pairs.mjs';

@@ -1,4 +1,6 @@
 import { COVERAGE_DECLARED_REL } from '../coverage-declared/index.mjs';
+import { COVERAGE_MIRRORS } from '../../references/scripts/shared/index.mjs';
+import { COMPARED_FILE_CAP } from './mirror-pairs.mjs';
 
 const USAGE = 'Usage:\n  node coverage-check.mjs --check [--cwd <dir>]';
 const HELP = `coverage-check — the D3(c)+(d) final-run checker (agent-workflow family).
@@ -7,7 +9,9 @@ ${USAGE}
 
 Reads the file named by AW_LCOV_FILE (set by run-gates.mjs --final, which deletes the stale
 lcov before the declared unit-tests gate produces it); without that variable or with it empty,
-no lcov is read. Lists uncovered CHANGED executable Node lines file:line,
+no lcov is read. When reading an lcov, reads ${COVERAGE_MIRRORS}; an absent file means no pair.
+A mirror is judged at its canon only while their bytes are equal and neither is over ${COMPARED_FILE_CAP} bytes.
+Lists uncovered CHANGED executable Node lines file:line,
 lists changed out-of-domain files (the coverage claim is narrowed to Node lines), and VERIFIES
 every current-base red-proof record: bound test present, content hash unchanged, green N/N
 (AW_CORE_EVIDENCE_RERUNS, default 3), pre-fix fingerprint differing from the current tree.
@@ -23,8 +27,9 @@ fails as attestation context refused (exit 1).
 A coverage VERDICT is issued ONLY inside the run that owns the artifact's lifetime: run-gates
 --final deletes the lcov before any gate spawns and hands this checker an attestation context
 (a nonce whose one-way commitment over {nonce, fingerprint, base} is the final-start attempt id).
-One anchored machine line rides every run: coverage-check: attested=<yes|no>. It states whether a
-coverage VERDICT was ISSUED — pass OR fail — never that coverage passed.
+One anchored machine line rides only a run that composes a verdict block: coverage-check: attested=<yes|no>.
+Every other run carries none. It states whether a coverage VERDICT was ISSUED — pass OR fail —
+never that coverage passed.
   attested=yes → a verdict was issued over the lcov BYTES this run read (a failing one still
                  exits 1); the predicate is the consumed digest, never the skip flag.
   attested=no  → NO VERDICT: no handshake, or no lcov bytes were read at all (AW_LCOV_FILE unset

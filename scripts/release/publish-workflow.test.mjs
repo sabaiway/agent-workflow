@@ -83,8 +83,6 @@ describe('publish workflow — a draft release is published by ID, never by tag'
 // The script family's suites sit in module folders under both trees, so a flat glob drops all but the top level.
 const REPO = join(HERE, '..', '..');
 const read = (rel) => readFileSync(join(REPO, rel), 'utf8');
-const CANON = 'agent-workflow-memory/references/scripts/';
-const MIRROR = 'agent-workflow-kit/references/scripts/';
 
 // A quoted word reaches node as one glob it expands itself; an unquoted word takes bash brace expansion first.
 const expansions = (word) => {
@@ -124,7 +122,11 @@ const stepBody = (text, name) => {
   return lines.slice(at + 1, end === -1 ? undefined : end).join('\n');
 };
 
-describe('spec:script-family/S10 the gate, CI and publish run every suite of both trees', () => {
+const SUITE_LIST_COMMAND = 'node scripts/testing/suite-list/cli.mjs --';
+const SHOPT_COMMAND = 'shopt';
+const assertNoTestPath = (text) => assert.ok(!wordsOf(text).some((word) => word.includes('.test.mjs') || word.includes('*')));
+
+describe('spec:script-family/S10 the unit-test gate and the CI test step on Node 22 and on Node 24 run the suite list\'s command and name no test path; the publish test step of _publish-one.yml runs every suite of the canon and of the mirror, one quoted recursive glob per tree; no workflow names a flat references/scripts/*.test.mjs glob; from revision 17 the CI test job and the publish job each run an unconditional npm ci at the repository root before their Seal package directories step', () => {
   for (const [path, job] of [['.github/workflows/ci.yml', 'test'], ['.github/workflows/_publish-one.yml', 'publish']]) {
     it(`${job} installs the root dependencies unconditionally before sealing`, () => {
       const workflow = read(path);
@@ -142,12 +144,16 @@ describe('spec:script-family/S10 the gate, CI and publish run every suite of bot
       assert.ok([undefined, '.', './', '${{ github.workspace }}'].includes(directory ?? defaultDirectory), `${path}: npm ci must run at the workspace root`);
     });
   }
-  it('the CI test step on Node 22 and on Node 24 runs the canon and the mirror by one quoted recursive glob each', () => {
+  it('the CI test step on Node 22 and on Node 24 runs the suite list and names no test path', () => {
     const ci = read('.github/workflows/ci.yml');
-    const versions = (/node-version:\s*\[([^\]]*)\]/u.exec(ci)?.[1] ?? '').split(',').map((v) => v.trim().replace(/^['"]|['"]$/gu, ''));
+    const job = ci.split(/\n(?=  [\w-]+:\s*\n)/u).find((part) => /^\s*- name: Unit tests \(tracked content\)\s*$/mu.test(part));
+    assert.ok(job, 'CI job containing the unit-test step');
+    const versions = (/node-version:\s*\[([^\]]*)\]/u.exec(job)?.[1] ?? '').split(',').map((v) => v.trim().replace(/^['"]|['"]$/gu, ''));
     assert.ok(versions.some((v) => /^22(\.|$)/u.test(v)) && versions.some((v) => /^24(\.|$)/u.test(v)), `the test matrix: ${versions}`);
-    const step = stepBody(ci, 'Unit tests (tracked content)');
-    for (const root of [CANON, MIRROR]) assertOneRecursive(step, root, 'ci.yml');
+    const step = stepBody(job, 'Unit tests (tracked content)');
+    const command = /^\s*run:\s*(?:\|\s*\n\s*)?([^\n]+)\s*$/u.exec(step)?.[1].trim();
+    assert.equal(command, `${SUITE_LIST_COMMAND} node --test`, 'CI runs only the suite list command');
+    assertNoTestPath(step);
   });
 
   it('the publish test step of _publish-one.yml runs the kit tree and the memory tree by one quoted recursive glob each', () => {
@@ -162,14 +168,15 @@ describe('spec:script-family/S10 the gate, CI and publish run every suite of bot
     for (const pkg of ['kit', 'memory']) assertOneRecursive(branches[pkg], 'references/scripts/', `_publish-one.yml (${pkg})`);
   });
 
-  it('the unit-test gate runs the canon and the mirror by one quoted recursive glob each, and no flat glob', (t) => {
+  it('the unit-test gate runs the suite list and names no test path', (t) => {
     const gates = join(REPO, 'docs', 'ai', 'gates.json');
     // docs/ai/ is machine-local in this repository: a CI checkout carries no gate declaration to judge.
     if (!existsSync(gates)) return t.skip('docs/ai/gates.json is machine-local and absent from this checkout');
     const gate = JSON.parse(readFileSync(gates, 'utf8')).gates.find((g) => g.id === 'unit-tests');
     assert.ok(gate, 'the unit-tests gate is declared');
-    for (const root of [CANON, MIRROR]) assertOneRecursive(gate.cmd, root, 'the unit-tests gate');
-    assert.deepEqual(flatGlobs(gate.cmd), [], 'the unit-tests gate names a flat references/scripts glob');
+    assert.ok(gate.cmd.includes(SUITE_LIST_COMMAND), 'the unit-tests gate runs the suite list');
+    assertNoTestPath(gate.cmd);
+    assert.ok(!gate.cmd.includes(SHOPT_COMMAND));
   });
 
   it('every checkout of a workflow that runs the kit suites fetches the whole history, since script-priors reads the last flat release by git show', () => {

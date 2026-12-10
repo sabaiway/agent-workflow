@@ -1,11 +1,12 @@
 import { chmodSync, copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { readBridgeManifests } from './canon-read.mjs';
 import { COPY_ACTION, DELETE_ACTION, WRITE_ACTION } from './changes.mjs';
 import { EXIT_FAILURE, fail } from './failure.mjs';
 import { planGateHookLists } from './gate-hook-lists.mjs';
 import { planKitCommandLocations } from './kit-command-locations.mjs';
-import { BRIDGE_DIRS as BRIDGE_DIRECTORIES, KIT_BRIDGES, PRUNE_PAIR, SCRIPTS_CANON, SCRIPTS_MIRROR } from './manifest.mjs';
+import { BRIDGE_DIRECTORIES, MIRROR_PAIRS, PRUNE_PAIR, SCRIPTS_CANON, TREE_SUFFIX } from './manifest.mjs';
+import { planCoverageMirrors } from './coverage-mirrors.mjs';
 import { planFileSync, planTemplatesSync, planTreeSync } from './mirror-trees.mjs';
 import { planPostureDefaults } from './posture-defaults.mjs';
 import { planServiceFacts } from './service-facts.mjs';
@@ -22,11 +23,19 @@ const REFERENCE_SCRIPTS_FAMILY = 'reference-scripts';
 const TEMPLATES_FAMILY = 'templates';
 const PAYLOAD_PRUNE_FAMILY = 'payload-prune';
 
-const composeBridgePaths = (bridge) => ({ canon: bridge, mirror: join(KIT_BRIDGES, bridge) });
+const COVERAGE_MIRRORS_FAMILY = 'coverage-mirrors';
+const LIST_SEPARATOR = ', ';
+
+const requirePair = (canon) => {
+  const pair = MIRROR_PAIRS.find((candidate) => candidate.canon === canon);
+  if (pair === undefined) throw fail(EXIT_FAILURE, `no mirror pair for "${canon}" in MIRROR_PAIRS`);
+  return pair;
+};
+
+const requireTreePair = (canon) => requirePair(canon + TREE_SUFFIX);
 
 const createParent = (target) => mkdirSync(dirname(target), { recursive: true });
 
-// A copy keeps the canon's mode (its exec bit).
 const changeHandlers = Object.freeze({
   [DELETE_ACTION]: Object.freeze({ pastTense: 'deleted', apply: (change) => rmSync(change.target) }),
   [WRITE_ACTION]: Object.freeze({
@@ -52,8 +61,7 @@ export const applyChange = (change) => {
   return handler.pastTense;
 };
 
-// Every family in its order; the generated families come first, so the trees after them copy their writes.
-// Every plan is computed before the caller applies any change.
+// The generated families come first, so the trees after them copy their writes; every plan is computed before any change applies.
 export const planAllMirrors = (root) => {
   const manifests = readBridgeManifests(root);
   const generatedPlans = [
@@ -62,24 +70,23 @@ export const planAllMirrors = (root) => {
     { family: STAGE_GUARD_LOCATIONS_FAMILY, ...planStageGuardLocations(root) },
     { family: POSTURE_DEFAULTS_FAMILY, ...planPostureDefaults(root, manifests) },
     { family: KIT_COMMAND_LOCATIONS_FAMILY, ...planKitCommandLocations(root) },
+    { family: COVERAGE_MIRRORS_FAMILY, ...planCoverageMirrors(root) },
   ];
   const pendingChanges = generatedPlans.flatMap((plan) => plan.changes);
   return [
     ...generatedPlans,
-    ...BRIDGE_DIRECTORIES.map((bridge) => ({ family: `${BRIDGE_FAMILY_PREFIX}${bridge}`, ...planTreeSync(root, { ...composeBridgePaths(bridge), pendingChanges }) })),
-    // The script family is one nested tree (spec script-family): the flat root scripts/ is no mirror.
-    { family: REFERENCE_SCRIPTS_FAMILY, ...planTreeSync(root, { canon: SCRIPTS_CANON, mirror: SCRIPTS_MIRROR, pendingChanges }) },
+    ...BRIDGE_DIRECTORIES.map((bridge) => ({ family: `${BRIDGE_FAMILY_PREFIX}${bridge}`, ...planTreeSync(root, { ...requireTreePair(bridge), pendingChanges }) })),
+    { family: REFERENCE_SCRIPTS_FAMILY, ...planTreeSync(root, { ...requireTreePair(SCRIPTS_CANON), pendingChanges }) },
     { family: TEMPLATES_FAMILY, ...planTemplatesSync(root) },
-    { family: PAYLOAD_PRUNE_FAMILY, ...planFileSync(root, PRUNE_PAIR) },
+    { family: PAYLOAD_PRUNE_FAMILY, ...planFileSync(root, requirePair(PRUNE_PAIR.canon)) },
   ];
 };
 
-// Re-syncs one bridge's kit mirror and applies it at once: version-sync.mjs --bump runs it after a bridge bump.
 export const syncBridgeMirror = (root, bridge) => {
   if (!BRIDGE_DIRECTORIES.includes(bridge)) {
-    throw fail(EXIT_FAILURE, `not a bridge dir: "${bridge}" (bridges: ${BRIDGE_DIRECTORIES.join(', ')})`);
+    throw fail(EXIT_FAILURE, `not a bridge dir: "${bridge}" (bridges: ${BRIDGE_DIRECTORIES.join(LIST_SEPARATOR)})`);
   }
-  const { changes } = planTreeSync(root, composeBridgePaths(bridge));
+  const { changes } = planTreeSync(root, requireTreePair(bridge));
   for (const change of changes) applyChange(change);
   return changes;
 };

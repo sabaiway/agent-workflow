@@ -19,7 +19,7 @@ export const renderLiteral = (literal) => JSON.stringify(literal).replaceAll(DEL
 
 const admitEveryRegion = () => true;
 
-export const readRegularFile = (root, path) => {
+const readRegularFile = (root, path) => {
   const directories = path.split(sep).slice(START_INDEX, LAST_SEGMENT_END);
   const target = join(root, path);
   const isRealPath = directories.every((directory, index) => lstatSync(join(root, ...directories.slice(START_INDEX, index), directory)).isDirectory())
@@ -28,9 +28,9 @@ export const readRegularFile = (root, path) => {
   throw new Error(NOT_REGULAR_FILE);
 };
 
-const decodeTarget = (read, target) => {
+const decodeTarget = (root, path) => {
   try {
-    return { kind: TEXT_KIND, text: decodeStrictUtf8(read(target)) };
+    return { kind: TEXT_KIND, text: decodeStrictUtf8(readRegularFile(root, path)) };
   } catch (error) {
     return { kind: UNREADABLE_KIND, error };
   }
@@ -38,15 +38,15 @@ const decodeTarget = (read, target) => {
 
 const findLineIndexes = (lines, marker) => lines.flatMap((line, index) => (line === marker ? [index] : []));
 
-const refuseRegion = (path, reason) => fail(EXIT_FAILURE, `${path}: ${REFUSAL}: ${reason}`);
+export const refuseGeneratedFile = (path, reason) => fail(EXIT_FAILURE, `${path}: ${REFUSAL}: ${reason}`);
 
 // A region is rewritten only between exactly one begin line and one later end line its admit accepts;
 // every other state of the file is refused before any family writes.
 export const planGeneratedRegion = (root, region) => {
-  const { path, begin, end, rendered, read = readFileSync, admit = admitEveryRegion } = region;
+  const { path, begin, end, rendered, admit = admitEveryRegion } = region;
   const target = join(root, path);
-  const decoded = decodeTarget(read, target);
-  if (decoded.kind === UNREADABLE_KIND) throw refuseRegion(path, decoded.error.message);
+  const decoded = decodeTarget(root, path);
+  if (decoded.kind === UNREADABLE_KIND) throw refuseGeneratedFile(path, decoded.error.message);
   const lines = decoded.text.split(LINE_BREAK);
   const beginIndexes = findLineIndexes(lines, begin);
   const endIndexes = findLineIndexes(lines, end);
@@ -54,7 +54,7 @@ export const planGeneratedRegion = (root, region) => {
   const [endIndex] = endIndexes;
   const isAdmitted = beginIndexes.length === MARKER_COUNT && endIndexes.length === MARKER_COUNT && endIndex > beginIndex
     && admit(lines.slice(beginIndex + NEXT_LINE_OFFSET, endIndex));
-  if (!isAdmitted) throw refuseRegion(path, MALFORMED_REGION);
+  if (!isAdmitted) throw refuseGeneratedFile(path, MALFORMED_REGION);
   if (lines.slice(beginIndex, endIndex + NEXT_LINE_OFFSET).join(LINE_BREAK) === rendered) return summarizePlan([], SINGLE_TARGET);
   const content = [...lines.slice(START_INDEX, beginIndex), rendered, ...lines.slice(endIndex + NEXT_LINE_OFFSET)].join(LINE_BREAK);
   return summarizePlan([composeWriteChange({ relativePath: path, target, content })], SINGLE_TARGET);

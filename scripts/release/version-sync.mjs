@@ -42,7 +42,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, realpathSync } fr
 import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAuthoritativeVersion } from '../../agent-workflow-kit/tools/manifest/validate.mjs';
-import { syncBridgeMirror, BRIDGE_DIRS } from '../sync-mirrors/index.mjs';
+import { syncBridgeMirror, BRIDGE_DIRECTORIES } from '../sync-mirrors/index.mjs';
 import { checkBridgeBaselines } from './bridge-baseline.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -327,7 +327,7 @@ export const checkPackage = (root, dir) => {
   }
   // A bridge carries a FIFTH constant the four sources miss — AW_BRIDGE_VERSION in bin/*.sh, on the
   // canonical wrapper AND its kit mirror. Verify both against capability.json (4.2 — AD-053 drift).
-  if (BRIDGE_DIRS.includes(dir)) {
+  if (BRIDGE_DIRECTORIES.includes(dir)) {
     problems.push(...checkBridgeWrapperVersion(root, dir));
   }
   return { dir, base, sources, inSync: problems.length === 0, problems };
@@ -352,7 +352,7 @@ export const checkExpectation = (report, expectedVersion) => {
 // AW_BRIDGE_VERSION wrapper constant is a SEPARATE lane, appended to the bump plan below).
 const NPM_SOURCE_FILES = Object.freeze(['package.json', 'capability.json', 'SKILL.md', 'CHANGELOG.md']);
 const BRIDGE_SOURCE_FILES = Object.freeze(['capability.json', 'SKILL.md']);
-export const expectedSourceFiles = (dir) => (BRIDGE_DIRS.includes(dir) ? BRIDGE_SOURCE_FILES : NPM_SOURCE_FILES);
+export const expectedSourceFiles = (dir) => (BRIDGE_DIRECTORIES.includes(dir) ? BRIDGE_SOURCE_FILES : NPM_SOURCE_FILES);
 
 const compareSemver = (a, b) => {
   const pa = a.split('.').map(Number);
@@ -532,7 +532,7 @@ export const buildBumpPlan = (root, dir, targetVersion, today) => {
   // A bridge carries the AW_BRIDGE_VERSION wrapper constant too, once per receipt-minting wrapper —
   // bump each under the closed one-anchor-PER-FILE rule (part of THIS preflight, so a bad anchor
   // refuses before any write across every target).
-  if (BRIDGE_DIRS.includes(dir)) writes.push(...prepareBridgeVersionWrites(root, dir, targetVersion));
+  if (BRIDGE_DIRECTORIES.includes(dir)) writes.push(...prepareBridgeVersionWrites(root, dir, targetVersion));
   return { dir, targetVersion, writes };
 };
 
@@ -609,7 +609,7 @@ export const runCli = (argv, deps = {}) => {
           writeFileSync(write.path, write.nextText);
           log(`[version-sync] ${write.label}: ${write.note}`);
         }
-        if (BRIDGE_DIRS.includes(plan.dir)) {
+        if (BRIDGE_DIRECTORIES.includes(plan.dir)) {
           const changes = syncBridgeMirror(root, plan.dir);
           log(`[version-sync] ${plan.dir}: kit bridge mirror re-synced (${changes.length} file(s) changed)`);
         }
@@ -627,7 +627,7 @@ export const runCli = (argv, deps = {}) => {
       if (!report) problems.push(`${dir}: expected ${version} but the package dir is absent`);
       else problems.push(...checkExpectation(report, version));
     }
-    if (opts.expect.length > 0) problems.push(...checkBridgeBaselines(root, BRIDGE_DIRS));
+    if (opts.expect.length > 0) problems.push(...checkBridgeBaselines(root, BRIDGE_DIRECTORIES));
     if (opts.json) {
       log(JSON.stringify({ inSync: problems.length === 0, packages: reports, problems }, null, 2));
     } else {

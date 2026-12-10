@@ -48,16 +48,16 @@ const makeStatusReader = ({ readState, absentCodes }) => (path) => {
 const readStatus = makeStatusReader({ readState: statSync, absentCodes: MISSING_PATH_CODES });
 
 // A parent that is no directory makes a target refused, never read as absent.
-const readTargetStatus = makeStatusReader({ readState: lstatSync, absentCodes: TARGET_ABSENT_CODES });
+export const readTargetStatus = makeStatusReader({ readState: lstatSync, absentCodes: TARGET_ABSENT_CODES });
 
 const isPresent = (path) => readStatus(path) !== undefined;
 
 // A target is absent or a regular file whose bytes read; every other state, a link included, is refused by name at
 // plan time, for every file, a generated one included, so no change is applied before it.
-const readTargetBytes = (path) => {
+export const readTargetBytes = (path, refuseNotRegular = composeNotRegularRefusal) => {
   const status = readTargetStatus(path);
   if (status === undefined) return undefined;
-  if (!status.isFile()) throw composeNotRegularRefusal(path);
+  if (!status.isFile()) throw refuseNotRegular(path);
   try {
     return readFileSync(path);
   } catch (error) {
@@ -77,6 +77,8 @@ const requireCanon = (canonPath, refusal) => {
 };
 
 const composeCanonDirectoryRefusal = (canon) => `canon dir is missing: ${canon} — ${REFUSAL}`;
+const composeCanonFileRefusal = (canon) => `canon file is missing: ${canon} — ${REFUSAL}`;
+const composeCanonTemplateRefusal = (template) => `manifest template is missing on the canon side: ${TEMPLATES_CANON}/${template} — fix the manifest or the tree`;
 
 export const requireTreeCanon = (root, canon) => requireCanon(join(root, canon), composeCanonDirectoryRefusal(canon) + EMPTY_CANON_WARNING);
 
@@ -112,7 +114,7 @@ export const planTemplatesSync = (root) => {
   const mirrorRoot = join(root, TEMPLATES_MIRROR);
   const changes = MIRROR_TEMPLATE_FILES.filter((template) => {
     const canonPath = join(canonRoot, template);
-    requireCanon(canonPath, `manifest template is missing on the canon side: ${TEMPLATES_CANON}/${template} — fix the manifest or the tree`);
+    requireCanon(canonPath, composeCanonTemplateRefusal(template));
     return needsCopy({ canonPath, mirrorPath: join(mirrorRoot, template) });
   }).map((template) => composeCopyChange({ relativePath: join(TEMPLATES_MIRROR, template), source: join(canonRoot, template), target: join(mirrorRoot, template) }));
   return summarizePlan(changes, MIRROR_TEMPLATE_FILES.length);
@@ -120,7 +122,7 @@ export const planTemplatesSync = (root) => {
 
 export const planFileSync = (root, { canon, mirror }) => {
   const source = join(root, canon);
-  requireCanon(source, `canon file is missing: ${canon} — ${REFUSAL}`);
+  requireCanon(source, composeCanonFileRefusal(canon));
   const target = join(root, mirror);
   const changes = needsCopy({ canonPath: source, mirrorPath: target }) ? [composeCopyChange({ relativePath: mirror, source, target })] : [];
   return summarizePlan(changes, SINGLE_TARGET);

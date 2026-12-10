@@ -15,7 +15,7 @@ import { surveyBridges } from './family-registry.mjs';
 import { settingsSnapshot } from './bridge-settings-read.mjs';
 import { composeConfiguredPosture, composeStatusLine, buildReport } from './recipes.mjs';
 import * as syncMirrors from '../../scripts/sync-mirrors/index.mjs';
-import { AGY_BRIDGE, AGY_MANIFEST_REL, AGY_WRAPPERS, AGY_POSTURE_ROWS } from '../../scripts/sync-mirrors/index.mjs';
+import { AGY_BRIDGE, AGY_MANIFEST_PATH, AGY_WRAPPERS, AGY_POSTURE_ROWS } from '../../scripts/sync-mirrors/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
@@ -304,7 +304,7 @@ const KIT_README = 'agent-workflow-kit/README.md';
 const SETTINGS_MODE = 'agent-workflow-kit/references/modes/bridge-settings.md';
 const shippedAgyText = (rel) => {
   const src = readFileSync(join(REPO, rel), 'utf8');
-  if (rel === AGY_MANIFEST_REL) {
+  if (rel === AGY_MANIFEST_PATH) {
     const manifest = JSON.parse(src);
     manifest.posture.model = '';
     manifest.settings.find((entry) => entry.key === 'AGY_MODEL').default = '';
@@ -347,10 +347,10 @@ describe('the shipped text names each default and the command — spec:bridge-se
       assert.deepEqual([...new Set(extra)], []);
     });
   }
-  for (const rel of [...NAMING.filter((name) => name.startsWith(`${AGY_BRIDGE}/`)), AGY_MANIFEST_REL, KIT_README]) {
+  for (const rel of [...NAMING.filter((name) => name.startsWith(`${AGY_BRIDGE}/`)), AGY_MANIFEST_PATH, KIT_README]) {
     it(`${rel} names posture.model`, () => {
       const src = readFileSync(join(REPO, rel), 'utf8');
-      const prose = rel === AGY_MANIFEST_REL
+      const prose = rel === AGY_MANIFEST_PATH
         ? JSON.parse(src).modeCatalog.find((mode) => mode.key === 'run')?.guardrails?.find(({ value }) => value.includes('AGY_MODEL'))?.value
         : rel === KIT_README ? src.split('`AGY_MODEL` (')[1]?.split(')')[0] : src;
       assert.ok(prose?.includes(AGY_DEFAULT_SLOT), `${rel} does not name ${AGY_DEFAULT_SLOT}`);
