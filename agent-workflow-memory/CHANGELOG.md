@@ -4,6 +4,13 @@ All notable changes to the memory substrate. Versions are this **package's** npm
 they are distinct from the **deployment-lineage** stamp written into a project's
 `docs/ai/.memory-version` (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 12.2.0 — `shared/locations.mjs` names the mirror pairs file (AD-255)
+
+**`shared/locations.mjs`** names `COVERAGE_MIRRORS` (`docs/ai/coverage-mirrors.json`, the file where a project
+declares canonical and mirror paths for the kit's coverage check), which the shared door re-exports. Nothing in memory
+reads it; the kit reads this file using the location exported by its copy of the shared module. MINOR: one new name,
+nothing else changes.
+
 ## 12.1.0 — `unit-tests` runs under the bounds file's cap and guard, collects coverage only in the final run, and shows each file's time (AD-254)
 
 **The kit command's test run is bounded by one file.** Before, `node scripts/agent-workflow/run.mjs unit-tests` ran
