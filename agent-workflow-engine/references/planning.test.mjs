@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  LINE_FEED, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, SECTION_LEAD, SECTION_MARKER, UTF8, normalize, readLastSection, referencesRoot,
+  LINE_FEED, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, SECTION_LEAD, SECTION_MARKER, UTF8, TEST_ORDER, NO_ORDER_RESTATEMENT, normalize, readLastSection, referencesRoot,
 } from './canon-text.test.mjs';
 
 const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
 const flattened = normalize(planning);
+const FLOW_STEP = { plan: 'Plan', code: 'Code', tests: 'Tests' };
+const HAND_OUT_READ = 'only then does the orchestrator run';
+const HAND_OUT_REFUSAL = 'A run whose tests answer otherwise';
 const CODE_FENCE = '```';
 const DIFF_LIMIT_SCENARIO = 'S47';
 const composeHeadingLine = (heading) => `${SECTION_MARKER}${heading}`;
@@ -23,6 +26,11 @@ const OPT_IN = 'The opening sentence has a rung too: append `--require-names` an
   + 'only a note, so the gate line a project wrote before this rule keeps its verdict byte for byte.' + LINE_FEED;
 
 const readSection = (heading) => normalize(readLastSection(planning, heading));
+const BULLET_LEAD = '- **';
+const BOLD_END = '**';
+const splitBullets = (paragraph) => paragraph.split(LINE_FEED + BULLET_LEAD).map((part, index) => (index === 0 ? part : BULLET_LEAD + part));
+const readFlowStep = (name) => normalize(planning.split(PARAGRAPH_BREAK).flatMap(splitBullets)
+  .find((bullet) => bullet.startsWith(`${BULLET_LEAD}${name}${BOLD_END}`)) ?? '');
 const assertPatterns = (scenario, cases) => {
   for (const [text, reason, pattern, absent = false] of cases) (absent ? assert.doesNotMatch : assert.match)(text, pattern, `${scenario}: ${reason}`);
 };
@@ -52,8 +60,7 @@ describe('planning.md — the plan shape', () => {
     assert.match(paragraph, /no new ask before any work under .*amendment/i);
     assert.match(paragraph, /record meets the start rule/i);
   });
-  it('verifies the plan before Cleanup migrates or deletes it and checks plan files and tracked and staged trees while keeping session records', () => {
-    assert.match(flattened, /plan-shape-cli\.mjs --verify <plan>` FIRST, before anything is migrated or deleted/);
+  it('Cleanup checks plan files and tracked and staged trees', () => {
     const cleanup = readSection(PLANNING_HEADING.cleanup);
     assert.match(cleanup, /find docs\/plans\b.*\bgit grep\b/i, 'Cleanup checks the plan files before git grep');
     assert.match(cleanup, /git grep.*(?:tracked.*staged|staged.*tracked|git grep --cached|git grep[^.]*--cached)|(?:tracked.*staged|staged.*tracked)[^.]*git grep/i, 'Cleanup checks both tracked and staged trees');
@@ -66,8 +73,7 @@ describe('planning.md — the plan shape', () => {
   });
 
   it('checks the epic and renders its review brief through a fence-free canon section', () => {
-    assert.ok(flattened.includes(epicLine));
-    const section = flattened.split(epicLine)[1].split(queueLine)[0];
+    const section = readSection(PLANNING_HEADING.epic);
     assert.match(section, /epic-shape-cli\.mjs --check/);
     assert.match(section, /epic-shape-cli\.mjs --review-brief/);
     assert.ok(!section.includes(CODE_FENCE));
@@ -148,7 +154,7 @@ describe('planning.md — the plan shape', () => {
     const ledger = readSection(PLANNING_HEADING.moduleLedger);
     const verification = readSection(PLANNING_HEADING.verification);
     const cleanup = readSection(PLANNING_HEADING.cleanup);
-    const planStep = planning.match(/^- \*\*Plan\*\* .*(?:\n {2}.*)*/mu)?.[0] ?? '';
+    const planStep = readFlowStep(FLOW_STEP.plan);
     assert.match(ledger, /<check-id> \| <verb> \| <path> \| <responsibility> \| <anchor>(?! *\|)/u);
     assert.match(ledger, /\bdelete\b[^.]*?(?:—[^.]*\banchor\b|\banchor\b[^.]*—)/u);
     assert.match(ledger, /\b200\b[^.]*\bbytes\b[^.]*\bid\b[^.]*\bverb\b[^.]*\bresponsibility\b/u);
@@ -159,11 +165,10 @@ describe('planning.md — the plan shape', () => {
     assert.match(ledger, /\bno armed flow\b[^.]*\badopted\b[^.]*\bno contract\b[^.]*\bno new approval\b/iu);
     const carried = ledger.match(/\ban armed flow\b[^.]*\badopt(?:ed|ion)\b[^.]*\bCleanup\b[^.]*\bkit and engine\b[^.]*\badoption\b/giu);
     assert.ok(carried?.some((sentence) => /\bold form\b/iu.test(sentence)), ledger);
-    const verify = /`node <kit>\/tools\/plan-shape-cli\.mjs --verify <plan>`/u;
-    assert.match(verification, verify);
+    assert.match(verification, /validated by ONE command: `node <kit>\/tools\/plan-shape-cli\.mjs --verify <plan>`/);
+    assert.match(verification, /Per-row assertions in prose are the repetition/);
     assert.match(verification, /\bbefore the final gates\b[^.]*\b(?:last|final) session\b/iu);
-    assert.match(cleanup, verify);
-    assert.match(cleanup, /--verify <plan>`\s+FIRST\b/iu);
+    assert.match(cleanup, /`node <kit>\/tools\/plan-shape-cli\.mjs --verify <plan>`\s+FIRST, before anything is migrated or deleted/u);
     assert.match(planStep, /\bfiles\b[^.]*\border\b[^.]*\bVerification\s+commands\b/u);
     assert.doesNotMatch(planStep, /\bbudgets?\b/iu);
   });
@@ -171,12 +176,6 @@ describe('planning.md — the plan shape', () => {
   it('gives a wide mechanical change one legal row instead of a split', () => {
     assert.match(flattened, /A SWEEP is one row/);
     assert.match(flattened, /costs more prose than the sweep/, 'states why splitting a sweep is the worse option');
-  });
-
-  it('validates the ledger with ONE command, not an assertion per row', () => {
-    assert.match(flattened, /validated by ONE command/);
-    assert.match(flattened, /plan-shape-cli\.mjs --verify <plan>/);
-    assert.match(flattened, /Per-row assertions in prose are the repetition/);
   });
 
   it('makes the acceptance criteria a machine-readable bullet list matched WITHIN ONE bullet', () => {
@@ -209,14 +208,21 @@ describe('planning.md — the plan shape', () => {
   });
 });
 
+const NEW_BEHAVIOUR_PROOF = /test of new behaviour.*fails for the reason its scenario states, or on the absence of a name the plan adds/i;
+const CHARACTERIZATION_PROOF = /characterization pin.*pass.*unintended change.*catches/i;
+const REWRITE_PROOF = /rewrite.*keeps the checked contract.*pass.*break.*case it replaces.*still caught/i;
+const MARKER_PROOF = /(?:marker-only binding|scenario whose break an existing case already catches).*passing case.*assertion.*catch.*break/i;
 describe('spec:story-flow/S14 planning.md states the review loop: the spec review reads the ledger, one commit after the diff review', () => {
-  it('What gets cut, the Module ledger, Cleanup, The epic and the red run of a changed test follow the review loop', () => assertPatterns('S14', [
+  const codeStep = readFlowStep(FLOW_STEP.code);
+  it('What gets cut, the Module ledger, Cleanup, The epic and the Code step follow the review loop', () => assertPatterns('S14', [
     [readSection(PLANNING_HEADING.whatGetsCut), 'What gets cut does not address the spec review', /\bspec review\b/], [readSection(PLANNING_HEADING.whatGetsCut), 'What gets cut does not say the spec review reads the ledger', /\bledger\b/],
     [readSection(PLANNING_HEADING.moduleLedger), 'each ledger row is still one commit', /each row is one logical commit/i, true],
     [readSection(PLANNING_HEADING.moduleLedger), 'the story is not committed after its diff review', /\bcommit[^.]*\bafter\b[^.]*\bdiff review\b|\bdiff review\b[^.]*\bcommit/i],
     [readSection(PLANNING_HEADING.cleanup), 'tracked outputs are not written before the diff review', /\btracked\b[^.]*\bbefore the diff review\b|\bbefore the diff review\b[^.]*\btracked\b/i],
     [readSection(PLANNING_HEADING.epic), 'The epic is not reviewed by the lens alone', /\b(the|a) lens alone\b|\b(one|a single) review[- ]lens\b|\bonly by the lens\b/i],
-    [flattened, 'a changed test is not shown red on a scratch copy of the recorded tree', /\bred\b[^.]*\bscratch copy\b[^.]*\btests session recorded\b/i],
+    [codeStep, 'the wrong test is not run on the recorded tree copy', /scratch copy.*tree the tests session recorded/i],
+    [codeStep, 'a changed test of new behaviour lacks its red proof', /(?:test of new behaviour.*(?:red|fail)|(?:red|fail).*test of new behaviour)/i],
+    [codeStep, 'another kind does not show its own proof', /another kind[^.]*its kind's proof|(?:each|every) other kind[^.]*its kind's proof/i],
   ]));
 });
 
@@ -266,4 +272,30 @@ describe('spec:stage-render/S10 the split is approved and recorded before edits,
     assert.match(prompt, /`aw-dispatch-contract`/);
     assert.match(prompt, /`aw-plan-approval`/);
   });
+});
+
+const testProofCases = [
+  { name: 'the Tests step names the order and each kind of test proof', text: readFlowStep(FLOW_STEP.tests), patterns: [
+    /per scenario.*story binds.*per acceptance bullet.*plan.*governs no spec/i, TEST_ORDER,
+    /plan.*nam.*per scenario.*kind/i, NEW_BEHAVIOUR_PROOF, /imported inside the test/i, CHARACTERIZATION_PROOF,
+    /no existing case goes red on that change/i, REWRITE_PROOF, /only its marker.*case's file/i, MARKER_PROOF,
+    /first-level.*read whole/i,
+  ] },
+  { name: 'the un-run syntax trigger is a test found or made in the one order', text: readSection(PLANNING_HEADING.unrunSyntax), patterns: [
+    /trigger.*(?:find|found|make|made).*test|trigger.*test.*(?:found|made)/i, TEST_ORDER,
+  ] },
+  { name: 'the read after a hand-out bounds the red run by kind', text: readSection(PLANNING_HEADING.task).split(HAND_OUT_READ)[1]?.split(HAND_OUT_REFUSAL)[0] ?? '', patterns: [
+    NEW_BEHAVIOUR_PROOF, /characterization pin.*rewrite.*keeps the checked contract.*pass/i,
+    /unintended change/i, /replaced case.*break.*still caught|break.*case it replaces.*still caught/i, MARKER_PROOF, /plan.*names.*scenario|plan.*nam.*per scenario/i,
+    /in the code session they pass/i, TEST_ORDER,
+  ] },
+];
+
+describe('spec:story-flow/S23 the Tests step, the un-run syntax trigger and the read after a hand-out make each test in the one order, each kind with its proof', () => {
+  for (const { name, text, patterns } of testProofCases) {
+    it(name, () => {
+      for (const pattern of patterns) assert.match(text, pattern);
+      assert.doesNotMatch(text, NO_ORDER_RESTATEMENT);
+    });
+  }
 });

@@ -26,7 +26,6 @@ const ONE_DEFINITION_LINE = "- **One definition per setting and location.** A se
 const HEAVY_REVIEW_LEAD = '- **Heavy review';
 const CONVERGENCE_LEAD = '- **Convergence bar.**';
 const COST_LANES_LEAD = '- **Cost lanes';
-const TEST_AS_SPEC_LEAD = '- **Test-as-spec';
 const EXIT_PLAN_MODE_LEAD = '- **ExitPlanMode';
 const CARRIER_CLAUSE = 'a task that needs to run commands keeps a full-tool subagent; an authoring slice rides the no-shell author vehicle';
 const SHELL_FORM_CLAUSE = 'a command an allow rule approves is issued as ONE plain pipeline per call (a `;`/`&&` chain or env-prefixed invocation never matches a prefix allow rule)';
@@ -44,17 +43,15 @@ const REASON_LINE = "- **No half-measure without a reason.** No plan, fold or pr
 const MAJOR_LINE = "- **A project-rule break in a first-level file is a major.** Every review brief, for every recipe, solo and degraded included, asks to read every first-level file whole against the effective rules files, and so does the self-review at the end of the tests and the code sessions; a model read is not a gate. A break of a project rule in a first-level file counts as a major whatever a member's own severity scale, section, verdict or receipt says, is folded unless it carries a reason, and is never sent to debt or below the bar; a round is not clean while one stands neither fixed nor reasoned, and in the diff review its fix moves the staged tree, so the old receipts go stale. A dependent file is judged only on its unavoidable edit. This overrides the Finding scope bar and any rule that sends a real minor to debt, for these breaks.";
 
 const DISCIPLINE_TOKENS = Object.freeze([
-  'fold by code', 'file:line', 'right altitude', '0 blockers + 0 majors', 'test-as-spec', 'no code-mechanics',
-  'at the diff', 'characterize-first', '≤2 rounds', 'crossover', 'backend divergence', 'diff-review',
-  'self-consistency', 'checked syntax', 'logic-bearing',
-  'exitplanmode', 'every round', 'finding-origin', 'cheapest adequate executor',
+  'fold by code', 'file:line', 'right altitude', '0 blockers + 0 majors', 'no code-mechanics',
+  'at the diff', 'backend divergence', 'diff-review',
+  'checked syntax', 'logic-bearing',
+  'every round', 'finding-origin', 'cheapest adequate executor',
   'no named guardrail does not move down', 'red lines never move down', 'salvage recorded state first',
-  'forbidden lane downgrade', 'plain pipeline per call', 'vehicle mandate a host cannot satisfy',
+  'forbidden lane downgrade', 'vehicle mandate a host cannot satisfy',
   'stay at the frontier lane', 'no deterministic gate classifies a dispatch', 'unbatched writer scatter',
-  'finding scope (plan-execution)', 'narrow fix', 'never queued', 'write/remove decision', 'routes to subtraction',
-  'spec-first', 'governing spec', 'zero, one or many', 'no global union', 'before approval', 'spec review',
-  'lands with the code', 'adoption shim', 'adoption state', 'never a licence',
-  'one definition or config', 'hard-coded or duplicated',
+  'finding scope (plan-execution)', 'narrow fix', 'never queued', 'routes to subtraction',
+  'governing spec', 'zero, one or many', 'no global union', 'before approval', 'adoption shim', 'adoption state', 'never a licence',
 ]);
 
 const ORCHESTRATION_KEPT = Object.freeze([
@@ -63,16 +60,7 @@ const ORCHESTRATION_KEPT = Object.freeze([
 ]);
 const ORCHESTRATION_GONE = Object.freeze([RETIRED_SHELL_FORM, 'each such call is a prompt']);
 
-const AUTHORING_CLAUSES = Object.freeze([
-  {
-    label: 'Test-as-spec names the authoring fold scenario and the tests session',
-    lead: TEST_AS_SPEC_LEAD,
-    patterns: [
-      /\bauthoring\b[^.]*\bscenario\b|\bscenario\b[^.]*\bauthoring\b/iu,
-      /\bfold\w*\b/iu,
-      /\btest\b[^.]*\b(?:written|write\w*)\b[^.]*\btests session\b|\bwrite\w*\b[^.]*\btest\b[^.]*\btests session\b/iu,
-    ],
-  },
+const EXIT_PLAN_MODE_CLAUSES = Object.freeze([
   {
     label: 'ExitPlanMode continues into execution only after the approval record and next-session line exist',
     lead: EXIT_PLAN_MODE_LEAD,
@@ -174,8 +162,8 @@ describe('spec:story-flow/S4 the spec review reads the plan and the plan has no 
   });
 });
 
-describe('spec:stage-render/S9 authoring folds name scenarios and execution waits for the approval record and next-session line', () => {
-  for (const { label, lead, patterns } of AUTHORING_CLAUSES) {
+describe('spec:stage-render/S9 execution waits for the approval record and next-session line', () => {
+  for (const { label, lead, patterns } of EXIT_PLAN_MODE_CLAUSES) {
     it(label, () => {
       const bullet = findBullet(lead);
       assert.deepEqual(patterns.filter((pattern) => !pattern.test(bullet)), []);
@@ -183,15 +171,31 @@ describe('spec:stage-render/S9 authoring folds name scenarios and execution wait
   }
 });
 
-it('spec:project-rules/S55 the finding bar and final two bullets pin the first-level rules', () => {
-  const body = readBody();
+const TEST_AS_SPEC_LINE = "- **Test-as-spec.** Fold a code-touching finding into a TEST, not a prose paragraph — the gate is the only deterministic checker; a paragraph cannot self-check. The test is found or made in the order the code rules' Tests section sets, each kind with its own proof: a test that proves new behaviour fails first for the reason its scenario or finding states, or on the absence of a name the plan adds; a rewrite that keeps the checked contract names the break of the case it replaces and shows it still caught; a scenario an existing case already catches adds only its marker to that case's file, naming the passing case and the assertion that catch its break, a file the story then edits for its own work. A fold during authoring names its scenario and which kind its test is; its test is written in the tests session.";
+const CHARACTERIZE_FIRST_LINE = "- **Characterize-first.** Before editing UNCOVERED code (no existing case goes red on an unintended change to it), pin its current behavior in a green test made in the order the code rules' Tests section sets, then edit — any unintended change goes red. The pin is green by nature, so it names the unintended change it catches in place of a red run. Never edit what has no checker; first give it one. Keep edits atomic/reversible; prefer SUBTRACTIVE folds.";
+const assertFindingBarAndFinalBullets = (body, lines) => {
   assert.equal(countOccurrences(body.join(LINE_FEED), FINDING_BAR), SINGLE_OCCURRENCE, 'the first-level finding bar stands once');
   assert.ok(findBullet(FINDING_SCOPE_LEAD).includes(FINDING_BAR));
-  const expectedLines = [REASON_LINE, MAJOR_LINE];
-  for (const line of expectedLines) {
-    const lead = line.split(BOLD_MARK, 2).join(BOLD_MARK);
-    assert.deepEqual(body.filter((bullet) => bullet.startsWith(lead)), [line]);
-  }
-  assert.deepEqual(body.slice(-2), expectedLines);
+  assert.deepEqual(body.slice(-2), lines);
   assert.ok(body.at(-3)?.startsWith(COST_LANES_LEAD));
-});
+};
+const assertAdjacentInOrder = (body, lines) => {
+  const start = body.indexOf(lines[0]);
+  assert.deepEqual(body.slice(start, start + lines.length), lines);
+};
+const exactClauses = [
+  { name: 'spec:project-rules/S55 the finding bar and final two bullets pin the first-level rules', lines: [REASON_LINE, MAJOR_LINE], assertClauseContext: assertFindingBarAndFinalBullets },
+  { name: 'spec:project-rules/S56 Test-as-spec and Characterize-first stand byte-equal once each, in this order', lines: [TEST_AS_SPEC_LINE, CHARACTERIZE_FIRST_LINE], assertClauseContext: assertAdjacentInOrder },
+];
+
+for (const { name, lines, assertClauseContext } of exactClauses) {
+  it(name, () => {
+    const body = readBody();
+    const actualLines = lines.flatMap((line) => {
+      const lead = line.split(BOLD_MARK, 2).join(BOLD_MARK);
+      return body.filter((bullet) => bullet.startsWith(lead));
+    });
+    assert.deepEqual(actualLines, lines);
+    assertClauseContext(body, lines);
+  });
+}

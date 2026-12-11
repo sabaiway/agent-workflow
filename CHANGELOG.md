@@ -7,6 +7,23 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-11 — AD-256: a test is written only where no existing test catches the break, and every text points to one rule (kit 28.3.0 MINOR, engine 8.1.0 MINOR; memory and the bridges unchanged)
+
+S1 of KIT-WRITES-ONLY-TESTS-THAT-PAY. The kit's **`references/rules/code-rules.md`** Tests section holds seven rules
+and the one order a break is caught in; **`references/rules/story-sessions.md`**, the engine's
+**`references/rules/lens.md`** (Test-as-spec, Characterize-first), **`references/planning.md`** (the Tests and Code
+steps, the read after a hand-out, the un-run syntax trigger) and **`references/procedures.md`** point to it, each kind
+of test with its own proof, and procedures' plan-execution step 6 holds every rule about runs. The kit's
+**`tools/project-rules/rules-priors.mjs`** gains code-rules 24.6.0, story-sessions 28.0.0 and lens 28.0.0, each with
+its fixture under **`tools/project-rules/fixtures/`**; **`tools/coverage-check/block.mjs`** states the uncovered
+remedy (delete or assert, never only execute) and **`references/modes/coverage-check.md`** says the same;
+**`tools/procedures/review/rules-brief.mjs`** asks which break only each test catches and copies the report's file
+times as a signal; **`tools/stage-render/stages.json`** bounds the tests and code stages by kind; the executor vehicle
+points a red run to step 6. **`block.test.mjs`** and **`cheap-agents-executor.test.mjs`** meet every code rule whole
+save block.test's one reach past checker-verdict's index, which stands as a reasoned settings exception, and their old
+suppressions are pruned. Specs `kit/project-rules` 25, `kit/tier/story-flow` 13, `kit/review-roster` 16,
+`kit/coverage-check` 4, `kit/stage-render` 6, `kit/executor-vehicle` 11.
+
 ## 2026-12-08 — AD-255: one suite list for the gate and CI, a byte-equal mirror run once at its canon (kit 28.2.0 MINOR, memory 12.2.0 MINOR; the engine and the bridges unchanged)
 
 S2 of TEST-SUITE-FITS-FIVE-MINUTES. The new module **`scripts/testing/suite-list/`** holds the list

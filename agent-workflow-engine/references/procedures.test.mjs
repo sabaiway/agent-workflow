@@ -3,18 +3,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ACTIVITY, LINE_FEED, NOT_FOUND, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, SECTION_LEAD, SECTION_MARKER, UTF8,
+  ACTIVITY, LINE_FEED, NOT_FOUND, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, SECTION_LEAD, SECTION_MARKER, UTF8, TEST_ORDER, NO_ORDER_RESTATEMENT,
   listHeadings, normalize, readLastSection, referencesRoot,
 } from './canon-text.test.mjs';
 const proceduresPath = join(referencesRoot, 'procedures.md');
 const planningPath = join(referencesRoot, PLANNING_FILE);
 const activityNames = Object.values(ACTIVITY);
 const AUTHORING_STEP = Object.freeze({ draft: 2, selfReview: 3, review: 4, fold: 5, approval: 6 });
-const EXECUTION_STEP = Object.freeze({ dispatch: 2, selfReview: 4, review: 5, closing: 8 });
+const EXECUTION_STEP = Object.freeze({ dispatch: 2, selfReview: 4, review: 5, gates: 6, closing: 8 });
 const EPIC_STEP = Object.freeze({ draft: 2, review: 4 });
 const SPLIT_STEP = Object.freeze({ moduleList: 1, split: 3 });
 const TRIAGE_FOLD_STEP = 6;
-const TASK_STEP = Object.freeze({ prompt: 1, return: 4 });
+const TASK_STEP = Object.freeze({ prompt: 1, verify: 3, return: 4 });
+const ROUTINE_STEP = Object.freeze({ verify: 4 });
 const PART_MARKER = '### ';
 const PROJECT_PATH_PATTERN = /docs\/|agent-workflow-kit\/|agent-workflow-engine\//u;
 const FIRST_LEVEL_MAJOR_PATTERN = /(?:break of a project rule|project-rule break)[^.]*first-level file[^.]*(?:counts?|counted) as (?:a )?major[^.]*whatever[^.]*severity[^.]*section[^.]*verdict[^.]*receipt/i;
@@ -27,6 +28,8 @@ const FINAL_GATE = 'run-gates --final';
 const CONSULT_ORDER = ['ASK', 'WAIT', 'READ', 'accepted or corrected'];
 const MAX_PROCEDURES_TO_PLANNING_RATIO = 1.45;
 const SUBTRACTION_BAR = 'a repeat finding in one subarea routes to SUBTRACTION, not a fourth patch.';
+const RE_CHECK_MARK = '**The re-check**';
+const INSTRUMENTS_MARK = 'Its instruments:';
 const HELD_SESSION_SENTENCE_GROUP = Object.freeze({ start: 'when `execute` resolved to Delegated', end: 'what the delegate cannot reach.', maxBytes: 726 });
 const procedures = readFileSync(proceduresPath, UTF8);
 const planning = readFileSync(planningPath, UTF8);
@@ -61,11 +64,13 @@ const readSectionStep = (section, number) => normalize(getStep(section, number))
 const readActivitySection = (activity, part) => getSection(procedures, { heading: activity, part });
 const readStep = (activity, number) => readSectionStep(readActivitySection(activity), number);
 const assertClause = (text, clause) => assert.ok(text.includes(clause), 'missing clause: ' + clause);
+const readReCheck = (reviewStep) => reviewStep.split(RE_CHECK_MARK)[1]?.split(INSTRUMENTS_MARK)[0] ?? '';
 
 const assertAuthorFoldAsk = (step) => {
+  assert.match(step, /whether each fold solves its finding and adds no new problem/i);
   for (const [reason, pattern] of [['one ask per member', /\bONE ask\b/i], ['one ask per round', /\bper round\b/i], ["all of that member's findings with their proposed folds", /\ball\b[^.]*\bfindings\b[^.]*\bproposed folds\b/i]]) assert.match(step, pattern, `the fold ask is not ${reason}`);
   for (const token of ['`agy-review --continue --decided @f` for agy', '`codex-review plan <consult-brief>` for codex', 'a fresh re-dispatch of the same lens vehicle for a lens member']) assert.ok(step.includes(token), `the consult form carries ${token}`);
-  for (const token of ['resolved `fold` carrier', 'Solo', 'Subagent', "round's findings with their dispositions", 'self-consistency read']) assert.ok(step.includes(token), `the explicit authoring fold carrier names ${token}`);
+  for (const token of ['resolved `fold` carrier', 'Solo', 'Subagent', 'self-consistency read']) assert.ok(step.includes(token), `the explicit authoring fold carrier names ${token}`);
 };
 
 describe('procedures.md — canonical activity-procedures reference', () => {
@@ -82,9 +87,7 @@ describe('procedures.md — canonical activity-procedures reference', () => {
   });
 
   it('declares all six activities as their own `## <activity>` section', () => {
-    for (const activity of activityNames) {
-      assert.ok(readActivitySection(activity), `has a ## ${activity} section`);
-    }
+    assert.deepEqual(listHeadings(procedures), activityNames);
   });
 
   it('plan-authoring declares `Slots: author, fold, review` as its first content line', () => {
@@ -145,23 +148,6 @@ describe('procedures.md — canonical activity-procedures reference', () => {
     }
   });
 
-  for (const { activity, number } of [{ activity: ACTIVITY.authoring, number: AUTHORING_STEP.review }, { activity: ACTIVITY.execution, number: EXECUTION_STEP.review }]) {
-    it(activity + ' review reads first-level files whole for every recipe', () => {
-      const review = readStep(activity, number);
-      assert.match(review, /every member[^.]*brief[^.]*every recipe[^.]*read\w*[^.]*every first-level file[^.]*whole[^.]*effective rules files|brief[^.]*every member[^.]*every recipe[^.]*read\w*[^.]*every first-level file[^.]*whole[^.]*effective rules files/i, 'the review brief reads every first-level file whole against effective rules for every recipe');
-    });
-  }
-
-  it('execution self-review reads every first-level file whole at the end of both sessions', () => {
-    const review = readStep(ACTIVITY.execution, EXECUTION_STEP.selfReview);
-    assert.match(review, /end of the tests and (?:the )?code sessions/i, 'the self-review reads at the end of both sessions');
-    assert.match(review, /read-only lens[^.]*read\w*[^.]*every first-level file[^.]*whole[^.]*module directory/i);
-    assert.match(review, /parallel[^.]*restricted-tool vehicles[^.]*else[^.]*orchestrator[^.]*read\w*/i);
-    assert.match(review, /whole[^.]*effective rules files/i);
-    assert.match(review, /findings[^.]*file and line/i);
-    assert.match(review, /model read is (?:not a|no) gate/i);
-  });
-
   it('split Module list names violations and split carries fixes that change no contract, case or printed text', () => {
     const split = readActivitySection(ACTIVITY.execution, SPLIT_PART);
     const moduleList = readSectionStep(split, SPLIT_STEP.moduleList);
@@ -180,7 +166,6 @@ describe('procedures.md — canonical activity-procedures reference', () => {
     assert.ok(readSectionStep(authoring, AUTHORING_STEP.review).includes(walkClause));
     assert.ok(!authoring.includes(second));
     const reviewStep = readSectionStep(execution, EXECUTION_STEP.review);
-    assert.ok(reviewStep.includes(SUBTRACTION_BAR));
     assert.ok(reviewStep.includes(second));
     assert.ok(reviewStep.indexOf(second) > reviewStep.indexOf(SUBTRACTION_BAR), 'the second-case sentence follows bar 2 inside step 5');
     assert.ok(!execution.includes(walkClause));
@@ -204,7 +189,6 @@ describe('procedures.md — canonical activity-procedures reference', () => {
       assert.doesNotMatch(reviewStep, pattern, `S6: step 5 still names ${name}`);
     }
     for (const token of ['--resume', 'runs the suites', 'owns the commit']) assert.ok(group.includes(token), `S6: the fold group lost ${token}`);
-    assert.equal(getSlotsLine(execution), EXECUTION_SLOTS);
     assert.deepEqual(getStepNumbers(execution), [1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
@@ -268,11 +252,12 @@ describe('procedures.md — canonical activity-procedures reference', () => {
     }
   });
 
+  const assertExecutionFoldAsk = (step) => assertClause(step, '**ASK**, **WAIT**, **READ** in the fold ask, ONE ask per member per round, fold only as accepted or corrected');
   it('both step 5s ASK each raising member ONE ask per round, WAIT and READ before the fold edit, with no armed sequence or round render (spec:plan-review-loop/S18)', () => {
-    for (const [activity, number] of [[ACTIVITY.authoring, AUTHORING_STEP.fold], [ACTIVITY.execution, EXECUTION_STEP.review]]) {
+    for (const [activity, number, assertFoldAsk] of [[ACTIVITY.authoring, AUTHORING_STEP.fold, assertAuthorFoldAsk], [ACTIVITY.execution, EXECUTION_STEP.review, assertExecutionFoldAsk]]) {
       const reviewStep = readStep(activity, number);
       for (const token of ['raised by a **review member**', ...CONSULT_ORDER, 'folded directly']) assert.ok(reviewStep.includes(token), `${activity} names ${token}`);
-      if (activity === ACTIVITY.authoring) assertAuthorFoldAsk(reviewStep);
+      assertFoldAsk(reviewStep);
       assert.ok(CONSULT_ORDER.every((token, index) => index === 0 || reviewStep.indexOf(CONSULT_ORDER[index - 1]) < reviewStep.indexOf(token)), `${activity} consult order`);
       for (const token of ['round render', 'review-rounds', 'ARMED flow', 'consult-attestation', 'internal-attestation', '--proposed-fix-digest', 'round-open']) assert.ok(!reviewStep.includes(token), `${activity} step 5 still names the round render or the armed sequence (${token})`);
     }
@@ -383,7 +368,6 @@ describe('procedures.md — canonical activity-procedures reference', () => {
         assert.ok(body, `### ${part} inside ## ${activity}`);
         assert.deepEqual(getStepNumbers(body), [1, 2, 3, 4]);
         assert.doesNotMatch(body, /^\s*Slots:/m);
-        assert.deepEqual(listHeadings(procedures), activityNames);
       });
     }
 
@@ -479,7 +463,6 @@ describe('procedures.md — canonical activity-procedures reference', () => {
   describe('epic and task canon (spec:carriers/S17)', () => {
     it('task carries its slots and the four steps Prompt, Execute, Verify, Return, with no retired tool and no held session (spec:carriers/S21)', () => {
       const section = readActivitySection(ACTIVITY.task);
-      assert.ok(section, 'has a ## task section');
       assert.equal(getSlotsLine(section), 'Slots: author, execute');
       assert.deepEqual(getStepNumbers(section), [1, 2, 3, 4], 'S21: task has four steps');
       for (const [number, token] of ['Prompt', 'Execute', 'Verify', 'Return'].entries()) assert.ok(readSectionStep(section, number + 1).includes(`**${token}**`), `S21: step ${number + 1} names ${token}`);
@@ -489,17 +472,14 @@ describe('procedures.md — canonical activity-procedures reference', () => {
       for (const [name, pattern] of [['checkpoint', /checkpoint/i], ['task-brief', /task-brief/], ['stamp', /\bstamp\b/], ['dispatch open', /dispatch open/], ['--dispatch', /--dispatch\b/], ['a held session', /held[- ]session/i], ["a brief's chain", /chain/]]) assert.doesNotMatch(flattened, pattern, `S21: task still names ${name}`);
       for (const token of ['--resume', 'exec receipt']) assert.ok(returnStep.includes(token), `S21: Return folds on the run's receipt session (${token})`);
     });
-    it('keeps epic and task after feedback-triage and project-neutral', () => {
-      assert.deepEqual(listHeadings(procedures).slice(-3), [ACTIVITY.triage, ACTIVITY.epic, ACTIVITY.task]);
+    it('keeps epic and task project-neutral', () => {
       for (const activity of [ACTIVITY.epic, ACTIVITY.task]) {
         const section = readActivitySection(activity);
-        assert.ok(section, `has a ## ${activity} section`);
         assert.doesNotMatch(section, PROJECT_PATH_PATTERN, `${activity} stays project-neutral`);
       }
     });
     it('plan-execution step 2 names each prompt and each run of a row carried as tasks and keeps the row boundary', () => {
       const section = readActivitySection(ACTIVITY.execution);
-      assert.ok(section, 'has a ## plan-execution section');
       const dispatchStep = readSectionStep(section, EXECUTION_STEP.dispatch);
       for (const token of ['When a row is carried as tasks', 'each prompt and each run']) assert.ok(dispatchStep.includes(token), `S17: step 2 names ${token}`);
       assert.ok(!dispatchStep.includes('each brief'), 'S17: step 2 still carries each brief');
@@ -521,12 +501,11 @@ describe('procedures.md — canonical activity-procedures reference', () => {
 
   it('spec:story-flow/S11 plan-authoring folds, re-reads and never sends a first-level rule break to debt', () => {
     const fold = readStep(ACTIVITY.authoring, AUTHORING_STEP.fold);
-    assertClause(fold, "in ONE ask per round, carrying all of that member's findings with their proposed folds, whether each fold solves its finding and adds no new problem; **WAIT**, **READ**, then hand the folds as accepted or corrected");
     assertClause(fold, "round two gives every member the folded artifact whole, the decided register (each round-one finding with its disposition) and each fold's diff");
     assertClause(fold, "a fold of the last round is re-read by the member that raised it, one run over the folded artifact whole, every fold diff of that round and the register; a fold not accepted, or whose re-read is not ship-class, goes to the maintainer, who cuts the clause or rules.");
     assertClause(fold, "resolving the major at altitude is a fold like any other, never a close of its own");
     assertClause(fold, "with no third round");
-    assert.doesNotMatch(fold, /round render|review-rounds|fixable-bug|inherent-layer-residual|\*\*escalate\*\*/);
+    assert.doesNotMatch(fold, /fixable-bug|inherent-layer-residual|\*\*escalate\*\*/);
     assert.match(fold, /real minor(?: goes to the debt queue[^.]*(?:never|not)[^.]*(?:break of a project rule|project-rule break) in a first-level file|[^.]*(?:never|not)[^.]*(?:break of a project rule|project-rule break) in a first-level file[^.]*goes to the debt queue)/i, 'S11: during rounds a first-level rule break never goes to debt');
     assert.match(fold, /After the last round[^.]*real minor(?:[^.]*debt queue[^.]*never[^.]*first-level|[^.]*never[^.]*first-level[^.]*debt queue)/i, 'S11: last-round rule breaks never go to debt');
     assert.match(fold, /(?:rule break|break of a project rule)[^.]*folded unless[^.]*reason/i, 'S11: a rule break is folded unless reasoned');
@@ -535,20 +514,28 @@ describe('procedures.md — canonical activity-procedures reference', () => {
     assert.match(fold, /re-read[^.]*(?:first-level|holding (?:one|such a break))[^.]*not ship-class|first-level[^.]*re-read[^.]*not ship-class/i);
   });
 
-  it('spec:story-flow/S12 plan-execution reviews the staged diff, re-checks moves whole and lists red runs only for tightened or added assertions', () => {
+  it('spec:story-flow/S12 plan-execution reviews the staged diff, re-checks moves whole and lists the proof of each test kind and folds changed behaviour red first', () => {
     const review = readStep(ACTIVITY.execution, EXECUTION_STEP.review);
     assertClause(review, "story's staged diff");
-    assertClause(review, '**ASK**, **WAIT**, **READ** in the fold ask, ONE ask per member per round, fold only as accepted or corrected');
     assertClause(review, "a fold of the last round is re-read by its raiser inside the re-check; one not accepted or not ship-class goes to the maintainer.");
     assertClause(review, "**The re-check** — when the staged tree moves after a member's last ship-class verdict (a fold of the last round, a tracked record edited, a version bumped), every member, the lens included, reads");
-    assert.match(review.split('**The re-check**')[1]?.split('Its instruments:')[0] ?? '', /reads[^.]*move[^.]*diff from the tree (?:it|they) judged[^.]*every first-level file[^.]*move changes[^.]*whole[^.]*register/i, 'S12: re-check reads the move, diff, whole first-level files and register');
+    assert.match(readReCheck(review), /reads[^.]*move[^.]*diff from the tree (?:it|they) judged[^.]*every first-level file[^.]*move changes[^.]*whole[^.]*register/i, 'S12: re-check reads the move, diff, whole first-level files and register');
     assert.match(review, FIRST_LEVEL_MAJOR_PATTERN);
     assert.match(review, /fix[^.]*moves?[^.]*staged tree[^.]*receipts?[^.]*stale/i);
     assert.match(review, /re-check[^.]*(?:first-level|holding (?:one|such a break))[^.]*not ship-class|first-level[^.]*re-check[^.]*not ship-class/i);
     assert.match(review, /The brief lists every test path shown by `git diff --cached --name-only <base>`[^.]*tree the tests session recorded[^.]*for a split[^.]*base of the diff/i);
-    assert.match(review, /each with its text before and after[^.]*scenario line[^.]*each that adds or tightens an assertion[^.]*red run/i);
-    assert.match(review, /re-check.s brief[^.]*red run[^.]*test[^.]*adds or tightens an assertion/i);
-    assert.doesNotMatch(review, /ARMED flow|consult-attestation|internal-attestation|--proposed-fix-digest|round-open|--walk\b|owes a walk|custody-lost|cap reached|core-evidence red-proof|red-proofs/);
+    assert.match(review, /each with its text before and after[^.]*scenario line[^.]*proof.*kind/i);
+    assert.match(review, /test of new behaviour[^.]*red run/i);
+    assert.match(review, /characterization pin[^.]*unintended change[^.]*catches/i);
+    assert.match(review, /rewrite[^.]*checked contract[^.]*break[^.]*case it replaces[^.]*still caught/i);
+    assert.match(review, /only[^.]*marker[^.]*passing case[^.]*assertion[^.]*catch[^.]*break/i);
+    assert.match(review, /re-check.s brief[^.]*same proof[^.]*each test[^.]*move[^.]*adds or changes/i);
+    const foldProof = review.split(/(?<=[.!?])\s+/u).find((sentence) => /(?:test[^.]*fold[^.]*adds or changes|fold[^.]*test[^.]*adds or changes)/i.test(sentence));
+    assert.ok(foldProof, 'a test a fold adds or changes has its own proof');
+    assert.match(foldProof, TEST_ORDER);
+    assert.match(foldProof, /kind[^.]*proof/i);
+    assert.match(review, /\bfix\b[^.]*changes checked behaviour[^.]*failing[^.]*before[^.]*fix|failing[^.]*before[^.]*fix[^.]*changes checked behaviour/i);
+    assert.doesNotMatch(review, /--walk\b|owes a walk|custody-lost|cap reached|core-evidence red-proof|red-proofs/);
     assert.doesNotMatch(review, /`queued`|`escalated`|`rejected`/);
   });
 
@@ -576,3 +563,70 @@ describe('procedures.md — canonical activity-procedures reference', () => {
   });
 });
 
+const NAMED_EXECUTION_GATES_POINTER = /plan-execution[^.]*?(?:step 6|gates step)|gates step[^.]*plan-execution/i;
+const gatesPointer = new RegExp(`step 6|${NAMED_EXECUTION_GATES_POINTER.source}`, NAMED_EXECUTION_GATES_POINTER.flags);
+const RUN_RULE_PATTERNS = [
+  ['mandated runs and receipts, no purposeless repeats', [/every run.*stage.*mandates.*receipt/i, /repeat.*no duty.*(?:does not|never) run/i]],
+  ['red gate fixed and proved by that gate alone', [/red gate.*(?:never|not).*re-run.*nothing changed/i, /cause.*fixed.*(?:tree|outside).*gate alone/i, /--only <id>/i,
+    /never attests/i, /never.*stands in for.*final run.*coverage/i]],
+  ['final-only red proven by the next final run', [/red.*only.*final run.*next final run.*cause.*fixed/i]],
+  ['final-run preconditions and moved-tree gates', [/final run.*only when no known red/i, /folds.*evidence records.*done/i, /every declared gate.*suite.*checks only.*final run.*green.*tree/i,
+    /fix.*moves the tree.*again/i]],
+  ['red final rerun and moved-tree receipt', [/red final run.*cause.*fixed.*proven.*once more.*same tree/i, /moved tree.*own/i]],
+  ['stage-mandated runs', [/run-gates --pre-review/i, /run-gates --final/i, /returned slice.*suites/i]],
+];
+const RESTATED_RUN_RULE = /--only <id>|no known red|red gate[^.]*re-run|red final run[^.]*same tree|repeat[^.]*no duty|every declared gate[^.]*green|never attests|red[^.]*next final run/i;
+const runPointers = [
+  { activity: ACTIVITY.execution, number: EXECUTION_STEP.dispatch, pointer: gatesPointer, patterns: [] },
+  { activity: ACTIVITY.execution, number: EXECUTION_STEP.selfReview, pointer: gatesPointer, patterns: [/test files.*rows.*touch/i, /whole suite.*gates/i, /red gate.*(?:step 6|gates step)/i] },
+  { activity: ACTIVITY.routine, number: ROUTINE_STEP.verify, pointer: NAMED_EXECUTION_GATES_POINTER, patterns: [] },
+  { activity: ACTIVITY.task, number: TASK_STEP.verify, pointer: NAMED_EXECUTION_GATES_POINTER, patterns: [] },
+];
+
+describe('spec:story-flow/S24 plan-execution step 6 holds the runs and every other step points to it', () => {
+  const runRules = readStep(ACTIVITY.execution, EXECUTION_STEP.gates);
+  for (const [name, patterns] of RUN_RULE_PATTERNS) {
+    it(`Gates: ${name}`, () => {
+      for (const pattern of patterns) assert.match(runRules, pattern);
+    });
+  }
+
+  for (const { activity, number, pointer, patterns } of runPointers) {
+    it(`${activity} step ${number} points to the gates step and restates none of its run rules`, () => {
+      const step = readStep(activity, number);
+      assert.match(step, pointer);
+      for (const pattern of patterns) assert.match(step, pattern);
+      assert.doesNotMatch(step, RESTATED_RUN_RULE);
+    });
+  }
+});
+
+const RULES_BRIEF_POINTER = /brief[^.]*carr(?:ies|y)[^.]*(?:`?procedures`? tool's rules brief|rules brief[^.]*`?procedures`? tool)|`?procedures`? tool's rules brief[^.]*brief/i;
+const RESTATED_BRIEF_LINES = [
+  /(?:every|each) (?:existing )?first-level file whole[^.]*effective rules files/i,
+  /not yet created[^.]*proposed contract|unavailable (?:required )?read|orchestrator[^.]*reads[^.]*no member runs/i,
+  /read-only lens[^.]*(?:otherwise|else)[^.]*orchestrator|(?:record )?findings by file and line|model read is (?:not a|no) gate/i,
+  /(?:codex focus|lens brief)[^.]*name[^.]*rules files|grounding[^.]*--rules/i,
+  /(?:project-rule break|break of a project rule)[^.]*first-level file[^.]*major[^.]*folded unless|dependent file[^.]*unavoidable edit/i,
+  /cheapest form[^.]*code rules' Tests section|which break only[^.]*catches[^.]*neighbou?r|deleted test[^.]*approved contract change/i,
+  /last test report[^.]*unit-tests|missing time[^.]*extra run|time[^.]*signal[^.]*finding alone/i,
+  NO_ORDER_RESTATEMENT,
+];
+describe('spec:story-flow/S25 the review steps carry the rules brief by pointer, and step 4 points to the order', () => {
+  const reviewStep = readStep(ACTIVITY.execution, EXECUTION_STEP.review);
+  const rulesBriefPointers = [
+    { name: 'plan-authoring step 4', text: readStep(ACTIVITY.authoring, AUTHORING_STEP.review), patterns: [] },
+    { name: 'plan-execution step 4 self-review', text: readStep(ACTIVITY.execution, EXECUTION_STEP.selfReview), patterns: [
+      /end of the tests and (?:the )?code sessions/i, /characterize-first.*test-as-spec/i, TEST_ORDER, /per module directory/i, /parallel.*restricted-tool vehicles/i,
+    ] },
+    { name: 'plan-execution step 5', text: reviewStep.split(RE_CHECK_MARK)[0], patterns: [] },
+    { name: 'plan-execution re-check', text: readReCheck(reviewStep), patterns: [] },
+  ];
+  for (const { name, text, patterns } of rulesBriefPointers) {
+    it(`${name} carries the rules brief by pointer`, () => {
+      assert.match(text, RULES_BRIEF_POINTER);
+      for (const pattern of patterns) assert.match(text, pattern);
+      for (const pattern of RESTATED_BRIEF_LINES) assert.doesNotMatch(text, pattern);
+    });
+  }
+});

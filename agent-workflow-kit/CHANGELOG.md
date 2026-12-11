@@ -4,6 +4,41 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.3.0 — a test is written only where no existing test already catches the break, and every text points to one rule (AD-256)
+
+**The agent stops writing tests that check nothing new.** Before, the kit's texts told the agent that every scenario
+gets a new test that fails first, so a story added a case even where an existing one already caught the break, and a
+coverage miss was fixed by a test that only ran the line. Now the code rules' Tests section is the one place that
+says what a test must be, and it sets one order: a break is caught by an existing case, unchanged; else by a
+tightened case or a new row of the table that owns the behaviour; by a new case only where none does. Every other
+text points to that section, and each kind of test shows its own proof. MINOR: the upgrade refreshes the changed
+rules, and a theme with your own local rules is merged as before.
+
+- **`references/rules/code-rules.md`, the Tests section** holds seven rules: one table per kind of case; no
+  network beyond loopback, no clock, and no case waits real time where an injected outcome serves; a fixture several
+  cases share is built once; only this project's code is tested, and the words of a doc or help text are pinned only
+  where a contract or a consumer depends on them; a case asserts an outcome, and a check another case already makes is
+  a duplicate; a child process runs only for an entry file's wiring, once per exit class and stream the entry maps,
+  one run passing an argument whose loss changes the outcome; and the order above.
+- **`references/rules/story-sessions.md`**: the tests session makes its tests in that order, and each shows the proof
+  of its kind: a test of new behaviour fails for its scenario's reason; a characterization pin names the unintended
+  change it catches; a rewrite that keeps the checked contract names the break of the case it replaces, still caught;
+  a scenario an existing case already catches adds only its marker, naming that case and its assertion.
+- **The upgrade knows the bodies it replaces.** The rules catalog gains code-rules 24.6.0, story-sessions 28.0.0 and
+  lens 28.0.0, so a copy the previous release laid down is refreshed, never reported as edited by you.
+- **`coverage-check`'s remedy** for an uncovered line now says: delete a line no input reaches, and assert any other
+  in a case made in that order; a case that only executes the line is no remedy. A changed file nothing ran is
+  reached by its suite or named in the declared list; a fail-closed refusal branch is reached by an injected failure
+  whose case asserts the refusal. `references/modes/coverage-check.md` says the same.
+- **The review brief** (`procedures` rules brief) asks, for every test a story adds, changes or deletes, which break
+  only it catches and whether it is the cheapest form the Tests section allows; a deleted test names the case that
+  still catches its break. Each touched test file's time is copied from the last test report as a signal to read the
+  file, never a finding alone.
+- **The tests and code session templates** say the same: the tests stage asks for the proof of each test's kind; the
+  code stage forbids a branch no test of the plan asks for, whose test goes back to a tests session.
+- **The executor vehicle** (`references/agents/executor.md`) points a failing suite or gate to the engine's
+  plan-execution gates step, which now holds every rule about runs.
+
 ## 28.2.0 — the coverage check judges a copy of a file at its original while the two are byte-equal (AD-255)
 
 **A project that keeps byte-equal copies of its files can run their tests once and still pass the coverage

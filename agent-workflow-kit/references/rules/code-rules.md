@@ -1,6 +1,6 @@
 ---
 type: rules
-lastUpdated: 2026-12-01
+lastUpdated: 2026-12-10
 scope: permanent
 staleAfter: never
 owner: kit
@@ -62,6 +62,9 @@ A rule of this theme holds in every language. A language's own rules live in its
 ## Tests
 
 - Cases of one kind are one table.
-- A test reaches no network beyond loopback and depends on no clock.
-- A test checks only this project's code: a tool, a library, the runtime itself and the text of a configuration file are never tested.
-- One case per break that no other case catches: a pure function is tested by a direct call, and a child process only for an entry file's wiring, one run per wire.
+- A test reaches no network beyond loopback and depends on no clock, and no case waits real time where an injected outcome serves.
+- A fixture several cases share is built once, and each case takes a copy of it where the copy is equivalent.
+- A test checks only this project's code: a tool, a library, the runtime itself and the text of a configuration file are never tested, and the words of a doc or help text are pinned only where a contract or a consumer of the text depends on them.
+- A case asserts an outcome: running a line is no check, and a check another case already makes is a duplicate.
+- One case per break that no other case catches: a pure function is tested by a direct call, and a child process only for an entry file's wiring, one run per exit class and stream the entry maps, one of them passing an argument whose loss changes its outcome.
+- A break is caught in this order: by an existing case that already catches it, unchanged; else by a tightened case or a new row of the table that owns the behaviour; by a new case only where none does.

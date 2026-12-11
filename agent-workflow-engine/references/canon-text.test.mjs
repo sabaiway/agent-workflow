@@ -10,6 +10,8 @@ export const PLANNING_FILE = 'planning.md';
 export const ORCHESTRATION_FILE = 'orchestration.md';
 export const SECTION_MARKER = '## ';
 export const SECTION_LEAD = LINE_FEED + SECTION_MARKER;
+export const TEST_ORDER = /order.*code rules' Tests section/i;
+export const NO_ORDER_RESTATEMENT = /existing case[^.]*unchanged[^.]*tightened case|new row of the table[^.]*new case only/i;
 export const PARAGRAPH_BREAK = /\r?\n\s*\r?\n/;
 export const ACTIVITY = Object.freeze({
   authoring: 'plan-authoring', execution: 'plan-execution', routine: 'routine', triage: 'feedback-triage', epic: 'epic', task: 'task',

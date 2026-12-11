@@ -25,18 +25,25 @@ council), so a council round costs two bridge runs.
   folding it with the spec. Check: the plan-shape gate, the spec review's reading of its ledger and the
   maintainer's approval of the plan with its contracts; no rounds or sessions of its own. Cost: session
   1; no bridge run of its own.
-- **Tests** — Result: failing tests, at least one per scenario the story binds (or per acceptance
-  bullet of a plan that governs no spec), and every test that asserts what the story retires rewritten.
+- **Tests** — Result: a test per scenario the story binds (or per acceptance bullet of a plan that
+  governs no spec), made in the order the code rules' Tests section sets, the plan naming per scenario
+  which kind it is, and every test that asserts what the story retires rewritten.
   Maker: the orchestrator, or a bridge executor for a row whose tests are new, in one prompt per row.
-  Check: running them; each new or rewritten test fails for the reason its scenario states, or on the
-  absence of a name the plan adds (imported inside the test), while the other tests pass; the session
-  records the staged tree its run judged and copies the git-excluded paths its tests read. Cost: session
-  2; one bridge run per row handed out, plus every repair run that reaches a CLI.
+  Check: running them; each kind shows its own proof: a test of new behaviour fails for the reason its
+  scenario states, or on the absence of a name the plan adds (imported inside the test); a characterization
+  pin passes and names the unintended change it catches (uncovered means no existing case goes red on
+  that change); a rewrite that keeps the checked contract passes, names the break of the case it
+  replaces and shows it still caught; a scenario whose break an existing case already catches adds
+  only its marker to that case's file, naming the passing case and the assertion that catch its break,
+  a file the story then edits for its own work (first-level, read whole); the other tests pass. The
+  session records the staged tree its run judged and copies the git-excluded paths its tests read.
+  Cost: session 2; one bridge run per row handed out, plus every repair run that reaches a CLI.
 - **Code** — Result: code that passes the new tests, the existing suites and the pre-review gates.
   Maker: the orchestrator, or a bridge executor for a row whose code is new, in one prompt per row.
   Check: the suites and `run-gates --pre-review`; a test found wrong is changed only back to what its
-  scenario states, shown red on a scratch copy of the tree the tests session recorded, and the diff
-  review's brief lists it. Cost: session 3; one bridge run per row handed out, plus every repair run that
+  scenario states and run on a scratch copy of the tree the tests session recorded: a test of new
+  behaviour fails for its stated reason or on the absence of a name the plan adds, and every other
+  kind shows its kind's proof. The diff review's brief lists it. Cost: session 3; one bridge run per row handed out, plus every repair run that
   reaches a CLI.
 - **Diff review** — Result: a ship-class verdict from every member on the staged diff, every committable
   output (package changelogs, version bumps, release notes, tracked records) staged before it. Maker: the
@@ -194,7 +201,8 @@ for "more completeness" is refused by this rule.
 A plan carries exact commands its own Verification RUNS against a stated expected outcome, plus
 literal fixtures a named test validates. Control flow, regexes, grammars, algorithm bodies — anything
 that transforms data or evaluates a condition — never live in plan prose: prose has no checker. A
-finding that wants one is the trigger to write a red→green test at Execute instead.
+finding that wants one is the trigger for a test found or made in the order the code rules' Tests
+section sets, in the tests session instead.
 
 ## Cleanup, and the plan's own life
 
@@ -281,8 +289,12 @@ When every run has stopped, each path the listing shows outside the union of the
 than one it showed unstaged or untracked before the hand-out, is restored from the index (deleted when the
 index lacks it), each copied path is restored wholesale from its pre-run copy, entries the copy lacks
 deleted, and only then does the orchestrator run each row's tests on that tree: in the tests
-session each new or rewritten test fails for the reason its scenario states, or on the absence of a name
-the plan adds; in the code session they pass. A run whose tests answer otherwise, or that was interrupted
+session each new or rewritten test of new behaviour fails for the reason its scenario states, or on
+the absence of a name the plan adds, while a characterization pin and a rewrite that keeps the
+checked contract pass and show what they catch (the unintended change, or the replaced case's break
+still caught), and a marker-only binding names the passing case and the assertion that catch its
+break, each test made in the order the code rules' Tests section sets and of the kind the plan names
+for its scenario; in the code session they pass. A run whose tests answer otherwise, or that was interrupted
 or returned no edit, is not accepted: its Files are
 restored the same way and the accepted runs' tests run again; an accepted run's Files are staged. A run
 not accepted is retried by a new prompt with a fresh nonce, a resume of its session, or the

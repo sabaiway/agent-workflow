@@ -43,11 +43,11 @@
     },
     "tests": {
       "title": "Tests session",
-      "goal": "Write only the plan's tests, each failing for the reason its scenario or acceptance bullet states.",
+      "goal": "Write only the plan's tests, made in the order the code rules' Tests section sets.",
       "steps": [{ "activity": "plan-execution", "part": null, "from": 1, "to": 4 }],
-      "doNot": ["Write code.", "Write a prototype.", "Write a test that passes before its code exists."],
-      "output": "The plan's tests, staged, each red for its stated reason, and the session record.",
-      "done": "Every new test fails for its scenario's reason or on the absence of a name the plan adds.",
+      "doNot": ["Write code.", "Write a prototype.", "Write a test of new behaviour that passes before its code exists."],
+      "output": "The plan's tests, staged, each with the proof its kind shows, and the session record.",
+      "done": "Every test shows its kind's proof: a test of new behaviour fails for its scenario's reason or on the absence of a name the plan adds; a characterization pin or a rewrite that keeps the checked contract passes and shows what it catches (the unintended change, or the replaced case's break still caught); a marker-only binding names the passing existing case and the assertion that catches its break.",
       "next": ["tests", "code", "pause"],
       "slots": { "plan": "plan" }
     },
@@ -55,10 +55,10 @@
       "title": "Code session",
       "goal": "Write the plan's code until its tests and run-gates --pre-review pass.",
       "steps": [{ "activity": "plan-execution", "part": null, "from": 1, "to": 4 }],
-      "doNot": ["Change a test except back to what its scenario states.", "Write code no approved row or amendment entry covers.", "Commit."],
+      "doNot": ["Change a test except back to what its scenario states.", "Write code no approved row or amendment entry covers.", "Write a branch no test of the plan asks for: its test returns to a tests-only session, with an amendment entry only where its file is in no approved row.", "Commit."],
       "output": "The code rows written and every contract revision copied into the store.",
       "done": "The staged tests and run-gates --pre-review pass.",
-      "next": ["code", "diff-review", "pause"],
+      "next": ["code", "tests", "diff-review", "pause"],
       "slots": { "plan": "plan" }
     },
     "diff-review": {

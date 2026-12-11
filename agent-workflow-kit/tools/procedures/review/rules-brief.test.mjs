@@ -1,17 +1,10 @@
-import { it } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { composeRulesBrief } from './index.mjs';
 import { AUTHORING, EXECUTION, EPIC, FEEDBACK_TRIAGE, ROUTINE, TASK, LINE_END } from '../harness.test.mjs';
 
 const GROUNDING_PATH = '/fixture kit/tools/grounding/cli.mjs';
 const GROUNDING_COMMAND = `node "${GROUNDING_PATH}" --rules`;
-const ACTIVITIES = [
-  ['spec:review-roster/S18 plan-authoring: rules brief present', AUTHORING, true],
-  ['plan-execution: rules brief present', EXECUTION, true],
-  ['epic: rules brief absent', EPIC, false],
-  ['feedback-triage: rules brief absent', FEEDBACK_TRIAGE, false],
-  ['routine: rules brief absent', ROUTINE, false],
-  ['task: rules brief absent', TASK, false],
-];
 const REQUIREMENTS = [
   ['every reviewer receives the file', /(?:every|each) (?:reviewer|member)[^.\n]*(?:gets|receives|reads|is given|must read)[^.\n]*first-level files?/i],
   ['existing first-level file whole', /(?:existing first-level files?[^.\n]*(?:whole|in full)|whole[^.\n]*existing first-level files?)/i],
@@ -27,11 +20,29 @@ const REQUIREMENTS = [
   ['model read is not a gate', /model read[^.\n]*(?:no|not a) gate/i],
   ['codex focus and lens brief name the rules files', /(?:codex focus[^.\n]*lens brief[^.\n]*(?:name|list)[^.\n]*(?:rules files|paths)|(?:name|list)[^.\n]*(?:rules files|paths)[^.\n]*codex focus[^.\n]*lens brief)/i],
   ['first-level rule break as major', /(?:project.rule break|break of a project rule)[^.\n]*first.level file[^.\n]*major|first.level project.rule break[^.\n]*major/i],
+  ['a Tests-section break is a first-level major', /first.level file, including a break of a rule of the code rules' Tests section[^.\n]*major/i],
   ['regardless of member severity, section, verdict or receipt', /(?:whatever|regardless)[^.\n]*severity[^.\n]*section[^.\n]*verdict[^.\n]*receipt/i],
   ['fold unless reasoned in one of three forms', /fold[^.\n]*(?:unless|except)[^.\n]*reason[^.\n]*three forms[^.\n]*rule does not apply[^.\n]*named fact blocks it[^.\n]*user decided it[^.\n]*plan approval/i],
   ['dependent file only its unavoidable edit', /dependent file[^.\n]*only[^.\n]*unavoidable edit/i],
 ];
 const FORBIDDEN_RULE_NAMES = /project-layout|code-rules(?:-js-ts)?|(?:docs\/ai|references)\/rules\//i;
+
+const TEST_QUESTION_PATTERNS = [
+  /every test.*story.*adds.*changes.*deletes/i, /story's base.*diff review's.*base/i,
+  /which break only.*catches/i, /neighbou?r.*file.*line/i, /cheapest form.*code rules' Tests section/i,
+  /deleted test.*case.*still catches.*approved contract change.*retires/i,
+  /only.*breaks.*file.*line.*fix/i, /spec review.*each scenario.*test row.*ledger/i,
+];
+const REPORT_TIME_PATTERNS = [
+  /each touched test file.*time.*last test report.*unit-tests/i, /run.*wrote/i,
+  /changed since.*run/i, /cannot be told|cannot tell/i, /run.*cannot be named.*unreliable/i,
+  /missing time/i, /never.*extra run/i, /signal.*read.*never.*finding alone/i,
+];
+const REPORT_PATH_PATTERN = /(?:[\w.-]+\/)+[\w.-]+|[\w-]+\.(?:json|jsonl|txt|xml|log)\b/i;
+const TEST_REVIEW_LINES = [
+  { name: 'the test question', lead: /cheapest form/i, present: TEST_QUESTION_PATTERNS, absent: [/\bmajor\b/i] },
+  { name: 'the report times, naming no report path', lead: /last test report/i, present: REPORT_TIME_PATTERNS, absent: [REPORT_PATH_PATTERN] },
+];
 
 const assertBrief = (lines) => {
   assert.ok(lines.length > 1, 'the brief has a heading and body');
@@ -42,11 +53,28 @@ const assertBrief = (lines) => {
   assert.doesNotMatch(brief, FORBIDDEN_RULE_NAMES);
 };
 
-for (const [name, activity, expected] of ACTIVITIES) {
-  it(name, async () => {
-    const { composeRulesBrief } = await import('./index.mjs');
-    const lines = composeRulesBrief({ activity, toolPaths: { grounding: GROUNDING_PATH } });
-    if (expected) assertBrief(lines);
-    else assert.deepEqual(lines, []);
-  });
-}
+const composeBrief = (activity) => composeRulesBrief({ activity, toolPaths: { grounding: GROUNDING_PATH } });
+const authoringBrief = composeBrief(AUTHORING);
+const otherActivityCases = [
+  ['plan-execution: the same rules brief', EXECUTION, authoringBrief],
+  ['epic: no rules brief', EPIC, []],
+  ['feedback-triage: no rules brief', FEEDBACK_TRIAGE, []],
+  ['routine: no rules brief', ROUTINE, []],
+  ['task: no rules brief', TASK, []],
+];
+
+describe('spec:review-roster/S18 the rules brief of the review activities', () => {
+  it('plan-authoring: the rules brief carries every requirement', () => assertBrief(authoringBrief));
+
+  for (const [name, activity, expectedLines] of otherActivityCases) {
+    it(name, () => assert.deepEqual(composeBrief(activity), expectedLines));
+  }
+
+  for (const { name, lead, present, absent } of TEST_REVIEW_LINES) {
+    it(`the rules brief carries ${name}`, () => {
+      const line = authoringBrief.find((candidate) => lead.test(candidate)) ?? '';
+      for (const pattern of present) assert.match(line, pattern);
+      for (const pattern of absent) assert.doesNotMatch(line, pattern);
+    });
+  }
+});

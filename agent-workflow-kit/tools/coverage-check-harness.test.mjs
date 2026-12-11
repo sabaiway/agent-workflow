@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import filesystem, { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -61,6 +62,7 @@ export const CANON_FILE = `${CANON_FOLDER}/source.mjs`;
 export const MIRROR_FILE = `${MIRROR_FOLDER}/source.mjs`;
 export const PAIRS_SCHEMA = 1;
 export const MALFORMED_PAIRS_TEXT = '{';
+export const SOURCE = 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n';
 export const SOURCE_LINES = [1, 2, 3];
 const COVERED_HIT = 1;
 const UNCOVERED_HIT = 0;
@@ -92,6 +94,21 @@ export const makeCommittedRepository = (context, files) => {
   runGit(root, GIT_ADD_ARGUMENTS);
   runGit(root, GIT_COMMIT_ARGUMENTS);
   return root;
+};
+
+export const patchFilesystemPath = (context, { method, path, onPath, run }) => {
+  const original = filesystem[method];
+  const mocked = context.mock.method(filesystem, method, (candidate, ...argumentsList) => {
+    if (candidate === path) onPath(candidate);
+    return original(candidate, ...argumentsList);
+  });
+  syncBuiltinESMExports();
+  try {
+    return run();
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
 };
 
 export const swapEnvironment = (context, environment) => {

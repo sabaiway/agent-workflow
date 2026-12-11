@@ -10,27 +10,27 @@ const ABSENT_FROM_COVERAGE = 'absent from coverage — the suite never executed 
 const LINE_NOT_EXECUTED = 'changed line not executed by the suite';
 const classTexts = Object.freeze([
   {
-    verdict: () => 'the declared list is unusable',
+    composeVerdict: () => 'the declared list is unusable',
     remedy: `fix what each finding above names in ${COVERAGE_DECLARED_REL}, then re-run`,
   },
   {
-    verdict: () => 'the lcov file is unusable',
+    composeVerdict: () => 'the lcov file is unusable',
     remedy: 'let the declared unit-tests gate write the lcov file as a regular file this run can read, then re-run',
   },
   {
-    verdict: (count) => `${count} changed Node line(s) or file(s) uncovered`,
-    remedy: 'cover each changed line and file above with a test that executes it, then re-run',
+    composeVerdict: (count) => `${count} changed Node line(s) or file(s) uncovered`,
+    remedy: `delete a line no input reaches; assert any other by a case made in the order the code rules' Tests section sets, a new branch's test failing before the branch exists and existing behaviour pinned as a characterization; a case that only executes the line is no remedy; a changed file nothing ran: reach it by its suite or, where nothing runs it at its repository path, name it in ${COVERAGE_DECLARED_REL}; reach a fail-closed refusal branch by an injected failure whose case asserts the refusal`,
   },
   {
-    verdict: (count) => `${count} red-proof obligation(s) unmet`,
+    composeVerdict: (count) => `${count} red-proof obligation(s) unmet`,
     remedy: 're-observe each red proof above on its pre-fix tree, or restore its bound test until it runs green N/N',
   },
   {
-    verdict: () => 'the evidence store is unusable',
+    composeVerdict: () => 'the evidence store is unusable',
     remedy: 'repair or move aside the evidence store above, then re-run',
   },
   {
-    verdict: () => 'the attestation context was refused',
+    composeVerdict: () => 'the attestation context was refused',
     remedy: 're-run run-gates.mjs --final on a tree no gate changes',
   },
 ]);
@@ -54,20 +54,24 @@ export const buildRedProofFindings = (failures) => failures.map(({ file, testId,
   path: file, text: `${testId}: ${reason}`,
 }));
 
-export const buildEvidenceFindings = (path, failure) => failure ? [{ path, text: failure }] : [];
+const buildOptionalFindings = (path, text) => text ? [{ path, text }] : [];
 
-export const buildAttestationFindings = (root, refusal) => refusal ? [{ path: root, text: refusal }] : [];
+export const buildEvidenceFindings = buildOptionalFindings;
 
-export const isRed = (classes) => classes.some((findings) => findings.length > EMPTY_COUNT);
+export const buildAttestationFindings = buildOptionalFindings;
+
+const hasFindings = (findings) => findings.length > EMPTY_COUNT;
+
+export const isRed = (classes) => classes.some(hasFindings);
 
 export const composeCoverageBlock = ({ root, classes, after }) => {
   if (!isRed(classes)) return after;
   const metClasses = classes.map((findings, index) => ({ findings, ...classTexts[index] }))
-    .filter(({ findings }) => findings.length > EMPTY_COUNT);
+    .filter(({ findings }) => hasFindings(findings));
   return composeCheckerBlock({
     name: CHECKER_NAME,
     root,
-    failed: metClasses.map(({ findings, verdict }) => verdict(findings.length)).join(CLASS_SEPARATOR),
+    failed: metClasses.map(({ findings, composeVerdict }) => composeVerdict(findings.length)).join(CLASS_SEPARATOR),
     findings: metClasses.flatMap(({ findings }) => findings),
     remedies: metClasses.map(({ remedy }) => remedy),
     after,

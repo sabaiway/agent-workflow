@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { ENGINE_ENV, PROCEDURES_FRAGMENT_REL, readEngineFragment, resolveEngineDir } from '../engine-source.mjs';
 import { PLANS_REL } from '../plan-files.mjs';
 import { main } from './cli.mjs';
+import { FIXED_LINES, RECORD_GATED_STAGES, STAGES_REL, loadStages, stepsOf } from './index.mjs';
 import { extractSection } from '../procedures-canon/index.mjs';
 import { makeTree, write, writeJson } from '../plan-shape-harness.test.mjs';
 
@@ -39,11 +40,9 @@ const makeFixture = () => ({
     slots: GATED.includes(stage) ? { plan: 'plan' } : {},
   }])),
 });
-const loadRealTable = (loadStages) => loadStages(fs.readFileSync(stageTable, 'utf8'));
-const readCanon = () => {
-  const { dir, source } = resolveEngineDir({ env: { [ENGINE_ENV]: engineRoot } });
-  return readEngineFragment(dir, { source, rel: PROCEDURES_FRAGMENT_REL });
-};
+const realTable = loadStages(fs.readFileSync(stageTable, 'utf8'));
+const engineSource = resolveEngineDir({ env: { [ENGINE_ENV]: engineRoot } });
+const canonText = readEngineFragment(engineSource.dir, { source: engineSource.source, rel: PROCEDURES_FRAGMENT_REL });
 const makeRoot = (context, prefix) => {
   const root = makeTree(prefix);
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -83,56 +82,62 @@ const makeEngine = (context, canon) => {
 };
 
 describe('spec:stage-render/S5 strict stage table and live engine addresses', () => {
-  it('loads only the eleven stage ids, exact keys and addresses and pins the four gated stages', async () => {
-    const { loadStages, RECORD_GATED_STAGES: recordGatedStages, STAGES_REL: stagesRelativePath } = await import('./index.mjs');
-    const table = loadRealTable(loadStages);
-    assert.equal(resolve(kitRoot, stagesRelativePath), fs.realpathSync(stageTable));
-    assert.deepEqual(Object.keys(table).sort(), ['schema', 'stages']);
-    assert.equal(table.schema, 1);
-    assert.deepEqual(Object.keys(table.stages).sort(), stageIds.slice().sort());
-    assert.deepEqual([...recordGatedStages].sort(), GATED.slice().sort());
-    for (const [stage, entry] of Object.entries(table.stages)) {
+  it('loads only the eleven stage ids, exact keys and addresses and pins the four gated stages', () => {
+    assert.equal(resolve(kitRoot, STAGES_REL), fs.realpathSync(stageTable));
+    assert.deepEqual(Object.keys(realTable).sort(), ['schema', 'stages']);
+    assert.equal(realTable.schema, 1);
+    assert.deepEqual(Object.keys(realTable.stages).sort(), stageIds.slice().sort());
+    assert.deepEqual([...RECORD_GATED_STAGES].sort(), GATED.slice().sort());
+    for (const [stage, entry] of Object.entries(realTable.stages)) {
       assert.deepEqual(Object.keys(entry).sort(), ['doNot', 'done', 'goal', 'next', 'output', 'slots', 'steps', 'title']);
       assert.equal(typeof entry.title, 'string');
       assert.deepEqual(entry.steps, ADDRESSES[stage], stage);
       if (GATED.includes(stage)) assert.ok(Object.values(entry.slots).includes('plan'), stage);
       assert.ok(entry.next.every((next) => stageIds.includes(next)), stage);
     }
-    for (const stage of ['pause', 'empty-queue']) {
-      assert.deepEqual(table.stages[stage].next.slice().sort(), stageIds.slice().sort());
-      assert.match(table.stages[stage].goal, /wait/i);
-    }
-    const split = table.stages['split-edits'].doNot.join('\n');
-    assert.match(split, /new logic/i);
-    assert.match(split, /new (?:test )?case/i);
-    for (const key of ['goal', 'doNot', 'output', 'done']) assert.notDeepEqual(table.stages.tests[key], table.stages.code[key], key);
+    for (const stage of ['pause', 'empty-queue']) assert.deepEqual(realTable.stages[stage].next.slice().sort(), stageIds.slice().sort());
+    for (const key of ['goal', 'doNot', 'output', 'done']) assert.notDeepEqual(realTable.stages.tests[key], realTable.stages.code[key], key);
   });
 
-  for (const { name, stage, field, patterns } of [
+  for (const { name, stage, field, patterns, forbidden } of [
+    { name: 'tests goal names the one test-making order', stage: 'tests', field: 'goal',
+      patterns: [/write only the plan's tests/i, /order.*code rules' Tests section/i],
+      forbidden: [/existing case.*unchanged.*tightened case|new row of the table.*new case only/i] },
+    { name: 'tests doNot forbids code, prototypes and prematurely green new behaviour', stage: 'tests', field: 'doNot',
+      patterns: [/Write code\./, /Write a prototype\./, /test of new behaviour.*passes before its code exists/i],
+      forbidden: [/^Write a test that passes before its code exists\.$/m] },
+    { name: 'tests output records staged tests and their kind-specific proof', stage: 'tests', field: 'output',
+      patterns: [/plan's tests, staged/i, /proof.*kind/i, /session record/i], forbidden: [/each red for its stated reason/i] },
+    { name: 'tests done distinguishes each kind of proof', stage: 'tests', field: 'done',
+      patterns: [/new behaviour.*fails.*scenario.*reason.*absence.*name.*plan adds/i, /characterization pin.*rewrite.*checked contract.*pass/i,
+        /unintended change/i, /replaced case.*break.*still caught/i, /marker-only.*passing.*existing case.*assertion.*break/i],
+      forbidden: [/^Every new test fails/i] },
+    { name: 'code doNot returns an unasked branch to tests only', stage: 'code', field: 'doNot',
+      patterns: [/^Write a branch no test of the plan asks for: its test returns to a tests-only session, with an amendment entry only where its file is in no approved row\.$/m],
+      forbidden: [] },
+    { name: 'code can return to tests', stage: 'code', field: 'next', patterns: [/^tests$/m], forbidden: [] },
+    { name: 'pause waits', stage: 'pause', field: 'goal', patterns: [/wait/i], forbidden: [] },
+    { name: 'empty-queue waits', stage: 'empty-queue', field: 'goal', patterns: [/wait/i], forbidden: [] },
     { name: 'split-modules names recorded violations and read-only lens findings for each moved file', stage: 'split-modules', field: 'goal',
-      patterns: [/(?:each|per|every) moved file/i, /recorded violations/i, /rule breaks/i, /read-only lens/i] },
+      patterns: [/(?:each|per|every) moved file/i, /recorded violations/i, /rule breaks/i, /read-only lens/i], forbidden: [] },
     { name: 'split-edits carries the moved files fixes without changing a contract, case or printed text', stage: 'split-edits', field: 'goal',
-      patterns: [/moved files?/i, /fixes/i, /(?:no|without).*contract.*case.*printed text/i] },
-    { name: 'split-edits refuses fixes that change contracts, cases or printed text', stage: 'split-edits', field: 'doNot',
-      patterns: [/fix.*chang.*contract.*case.*printed text/i] },
+      patterns: [/moved files?/i, /fixes/i, /(?:no|without).*contract.*case.*printed text/i], forbidden: [] },
+    { name: 'split-edits refuses new logic, a new case and fixes that change contracts, cases or printed text', stage: 'split-edits', field: 'doNot',
+      patterns: [/new logic/i, /new (?:test )?case/i, /fix.*chang.*contract.*case.*printed text/i], forbidden: [] },
   ]) {
-    it(name, async () => {
-      const { loadStages } = await import('./index.mjs');
-      const entry = loadRealTable(loadStages).stages[stage][field];
+    it(name, () => {
+      const entry = realTable.stages[stage][field];
       const wording = Array.isArray(entry) ? entry.join('\n') : entry;
       for (const pattern of patterns) assert.match(wording, pattern);
+      for (const pattern of forbidden) assert.doesNotMatch(wording, pattern);
     });
   }
 
   for (const stage of stageIds) {
-    it(`resolves ${stage} against the sibling engine override`, async () => {
-      const { loadStages, stepsOf } = await import('./index.mjs');
-      const entry = loadRealTable(loadStages).stages[stage];
-      const canon = readCanon();
-      assert.deepEqual(entry.steps, ADDRESSES[stage]);
-      for (const step of entry.steps) {
-        const items = stepsOf(canon, step);
-        const [section, ...parts] = extractSection(canon, step.activity).split(/^### /m);
+    it(`resolves ${stage} against the sibling engine override`, () => {
+      for (const step of realTable.stages[stage].steps) {
+        const items = stepsOf(canonText, step);
+        const [section, ...parts] = extractSection(canonText, step.activity).split(/^### /m);
         const part = step.part === null ? section : parts.find((text) => text.startsWith(step.part + '\n'));
         assert.ok(part, `${step.activity}: ${step.part}`);
         assert.deepEqual(items.map((item) => Number(/^(\d+)\. /.exec(item)?.[1])),
@@ -142,8 +147,7 @@ describe('spec:stage-render/S5 strict stage table and live engine addresses', ()
     });
   }
 
-  it('refuses unknown, missing, repeated and mistyped keys throughout the strict table', async () => {
-    const { loadStages } = await import('./index.mjs');
+  it('refuses unknown, missing, repeated and mistyped keys throughout the strict table', () => {
     const valid = makeFixture();
     assert.deepEqual(loadStages(JSON.stringify(valid)), valid);
     const cases = [
@@ -193,33 +197,27 @@ describe('spec:stage-render/S5 strict stage table and live engine addresses', ()
     ]) assert.throws(() => loadStages(duplicate), new RegExp(name));
   });
 
-  it('names the absent engine section, part and step and an unreadable engine at exit 2 without a template', async (context) => {
-    const { loadStages, FIXED_LINES: fixedLines } = await import('./index.mjs');
-    const table = loadRealTable(loadStages);
-    const canon = readCanon();
+  it('names the absent engine section, part and step and an unreadable engine at exit 2 without a template', (context) => {
     const root = makeRoot(context, 'stage-render-refusal');
     for (const [stage, malformed, name] of [
-      ['epic', canon.replace(/^## epic$/m, '## other'), 'epic'],
-      ['design-consult', canon.replace(/^### Design consult$/m, '### Other'), 'Design consult'],
-      ['epic', canon.replace(/^6\. \*\*Land\*\*/m, '9. **Land**'), '6'],
+      ['epic', canonText.replace(/^## epic$/m, '## other'), 'epic'],
+      ['design-consult', canonText.replace(/^### Design consult$/m, '### Other'), 'Design consult'],
+      ['epic', canonText.replace(/^6\. \*\*Land\*\*/m, '9. **Land**'), '6'],
       ['epic', undefined, PROCEDURES_FRAGMENT_REL],
     ]) {
       const engine = makeEngine(context, malformed);
-      writeSlot(root, { stage, table });
-      expectCannotRender(runStage(root, { engine }), { name, stage, table, fixedLines });
+      writeSlot(root, { stage, table: realTable });
+      expectCannotRender(runStage(root, { engine }), { name, stage, table: realTable, fixedLines: FIXED_LINES });
     }
   });
 
-  it('refuses a defect in an unselected stage before printing any template at exit 2', async (context) => {
-    const { loadStages, FIXED_LINES: fixedLines } = await import('./index.mjs');
-    const table = loadRealTable(loadStages);
+  it('refuses a defect in an unselected stage before printing any template at exit 2', (context) => {
     const root = makeRoot(context, 'stage-render-table-refusal');
     const stage = 'pause';
-    writeSlot(root, { stage, table });
-    const broken = structuredClone(table);
+    writeSlot(root, { stage, table: realTable });
+    const broken = structuredClone(realTable);
     broken.stages.tests.gated = true;
-    const relativeTable = 'tools/stage-render/stages.json';
-    writeJson(root, relativeTable, broken);
-    expectCannotRender(runStage(root, { stagesPath: join(root, relativeTable) }), { name: 'gated', stage, table, fixedLines });
+    writeJson(root, STAGES_REL, broken);
+    expectCannotRender(runStage(root, { stagesPath: join(root, STAGES_REL) }), { name: 'gated', stage, table: realTable, fixedLines: FIXED_LINES });
   });
 });

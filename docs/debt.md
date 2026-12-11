@@ -3,6 +3,48 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **FAULT-HARNESS-REACHED-PAST-CHECKER-VERDICT-INDEX** — invariant: a file outside a module takes its names only
+  through the module's index. Origin: `agent-workflow-kit/tools/coverage-check/block.test.mjs:10` and
+  `agent-workflow-kit/tools/release-scan/red-block.test.mjs:10` import `faultEnvironment`, `faultPhrase` and
+  `readFaultMarks` from `agent-workflow-kit/tools/checker-verdict/fault-harness.test.mjs`, which reads the module's
+  own `./record.mjs` `FAULT_POINTS` (:4), while `checker-verdict/index.mjs:1` exports only `form.mjs`'s names; a
+  shared door needs a revision of the checker-verdict contract, which the approved plan of story S1 of
+  KIT-WRITES-ONLY-TESTS-THAT-PAY does not carry. Narrow fix: the reach in `block.test.mjs` stands as a settings
+  exception in `docs/ai/kit-lint.json` (`agent-workflow/import-through-index`, `off`, that one file) with this row
+  named in its reason, its suppression pruned. Direction: a checker-verdict revision exports the fault harness (or
+  its fault points) through the index; both suites import it there and the exception goes. Residual exposure, NOT
+  live: test code only; the exception turns import-through-index off for the whole of block.test.mjs, so a second
+  reach past an index there is not seen until the move.
+- **COVERAGE-CHECK-SPAWNS-A-CHILD-PER-ROW** — invariant: a child process runs only for an entry file's wiring, once per
+  exit class and stream the entry maps (code rules, Tests). Origin: spec `docs/ai/specs/kit/coverage-check.md` S4
+  (:117) and S6 (:119) state their runs "through the spawned command line", so
+  `agent-workflow-kit/tools/coverage-check/block.test.mjs` S4 spawns one child per usage row and S6 one per green
+  run, where `runCommandLine` in-process would carry every row but one per exit class. Narrow fix: none in a diff
+  review (moving the rows in-process changes what S4 and S6 state, an unapproved contract change). Direction: a
+  coverage-check revision states S4 and S6 in-process with one spawned run per exit class and stream; its tests
+  session moves the rows (or the TEST-SUITE story that rewrites this file carries it). Proof: the suite stays green
+  with fewer children, each remaining spawn naming the exit class it wires. Residual exposure, NOT live: test time
+  only; every row still asserts its outcome.
+- **COVERAGE-CHECK-SUITE-KEEPS-ITS-OWN-FILESYSTEM-PATCH** — invariant: a helper or fixture constant a second place
+  needs has one definition every user imports. Origin: `agent-workflow-kit/tools/coverage-check.test.mjs:239-252`
+  (`runWithLcovPatch`) patches one filesystem method for one path, the same work as
+  `patchFilesystemPath` in `agent-workflow-kit/tools/coverage-check-harness.test.mjs`, which story S1 of
+  KIT-WRITES-ONLY-TESTS-THAT-PAY laid for `block.test.mjs`. The suite also keeps its own `SOURCE` and
+  `SOURCE_LINES` (:49, :51, equal to the harness's, `UNCOVERED_LINE` being 2 at :50), which the harness exports
+  (`coverage-check-harness.test.mjs:65-66`). Narrow fix: none (old code; `coverage-check.test.mjs` is not touched
+  by that story). Direction: the suite takes the harness's helper and fixture constants when a story edits it
+  first-level.
+  Residual exposure, NOT live: test code only; a change of the patch-and-restore order is made twice.
+- **STAGE-TEMPLATES-POINT-AT-A-STEP-THEY-DO-NOT-RENDER** — invariant: every pointer in a rendered stage template
+  resolves inside the template or names a command that prints it. Origin:
+  `agent-workflow-kit/tools/stage-render/stages.json:47,57` render plan-execution steps 1-4 only for the tests and
+  the code stages, while steps 2 and 4 they render point at step 6
+  (`agent-workflow-engine/references/procedures.md:145,164`), the gates step that story S1 of
+  KIT-WRITES-ONLY-TESTS-THAT-PAY made the one home of every rule about runs, so the rendered stage shows a bare
+  pointer. Narrow fix: none in a diff review (a stage-render contract change). Direction: a second `steps` entry for
+  step 6 in both stages, its spec revised. Residual exposure, NOT live: step 6 stands in the procedures canon, which
+  `node agent-workflow-kit/tools/procedures/cli.mjs plan-execution` prints whole; only the rendered page is short.
+
 - **PROBE-LOOP-HAS-TWO-COPIES** — invariant: a helper a second place needs has one definition every user imports.
   Origin: `agent-workflow-kit/tools/coverage-check/red-proof.mjs` (`runBoundProbes`, `classifyProbeRun`,
   `resolveBoundFile`) copies the probe loop of `agent-workflow-kit/tools/core-evidence-red-proof.mjs:98-125`
@@ -2235,11 +2277,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   (code-rules, Literals). Origin: TEST-SUITE S2 gave the coverage-check harness one lcov composer with named tags
   (`agent-workflow-kit/tools/coverage-check-harness.test.mjs` `composeLcov` and its four `LCOV_*` constants); older
   suites keep their own: `agent-workflow-kit/tools/coverage-check.test.mjs:37-40,213-216` (its four tag constants and
-  `composeLcovRecord`), `agent-workflow-kit/tools/coverage-check/block.test.mjs:82-83` and
-  `agent-workflow-kit/tools/coverage-declared/checker.test.mjs:91-92` (each an `lcovFor` with the tags inline).
-  Narrow fix: none (old code; `block.test.mjs` is a dependent file of S2). Direction: each takes the harness's
-  composer when a story edits its file first-level. Residual exposure, NOT live: test code only; a change of the lcov
-  form is made four times.
+  `composeLcovRecord`) and `agent-workflow-kit/tools/coverage-declared/checker.test.mjs:91-92` (an `lcovFor` with the
+  tags inline); `agent-workflow-kit/tools/coverage-check/block.test.mjs` took the harness's composer in story S1 of
+  KIT-WRITES-ONLY-TESTS-THAT-PAY. Narrow fix: none (old code). Direction: each takes the harness's composer when a
+  story edits its file first-level. Residual exposure, NOT live: test code only; a change of the lcov form is made
+  three times.
 
 ## Closed
 

@@ -4,6 +4,25 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.1.0 — each kind of test shows its own proof, and the gates step holds every rule about runs (AD-256)
+
+The canon no longer asks every test to fail first. It points to the code rules' Tests section (kit 28.3.0), which
+sets one order for catching a break: an existing case, unchanged; else a tightened case or a new table row; a new case
+only where none does. Each kind of test shows its own proof. MINOR: no step is added or removed.
+
+- `references/rules/lens.md`: Test-as-spec folds a finding into a test found or made in that order, naming its kind;
+  Characterize-first says what uncovered means (no existing case goes red on the unintended change) and lets the
+  green pin name the change it catches in place of a red run.
+- `references/planning.md`: the Tests step asks a test per scenario in that order, the plan naming its kind, and
+  lists each kind's proof (a red run for new behaviour; the change it catches for a characterization pin; the
+  replaced case's break, still caught, for a contract-keeping rewrite; the passing case and its assertion for a
+  marker-only binding); the Code step, the read after a task's hand-out and the un-run syntax trigger say the same.
+- `references/procedures.md`: plan-execution step 6 holds every rule about runs: each run a stage mandates keeps its
+  receipt, a red gate is never re-run with nothing changed and its fix is proven by that gate alone, and the final run
+  starts only when no known red stands. Steps 2 and 4, routine step 4 and task step 3 point to it. Every
+  plan-authoring and plan-execution review brief, the self-review's and the re-check's included, carries the procedures tool's rules brief; the diff review asks a red
+  run only of a test of new behaviour, and a fold's narrow fix is red first where it changes checked behaviour.
+
 ## 8.0.0 — the canon judges a first-level file whole, and the package ships no test (AD-253)
 
 The planning and procedures canon and the lens rule now say what kit 28.0.0's rules say: a file a change edits for

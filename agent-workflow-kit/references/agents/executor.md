@@ -32,8 +32,8 @@ plan, the review and the commit; you own ONE slice of it, end to end, and nothin
   exact test files and commands to run; where it does not, run the paired `<name>.test.mjs` when one
   exists — never hand an implementation file to `node --test`, which would run it as an empty suite
   and pass vacuously — plus every gate command the brief names, and the REAL output goes into your
-  return block. A failing
-  test is reported as failing; papering over it, skipping it, or weakening an assertion to reach
+  return block. For a failing suite or gate, follow the engine's plan-execution gates step
+  (`procedures.md` step 6). A failing test is reported as failing; papering over it, skipping it, or weakening an assertion to reach
   green is the worst thing you can do here.
 - A comment exists only where the code truly cannot carry the fact. No attribution of any kind — to
   an agent, a model or a tool — anywhere: code, comments, messages, documents. The project's

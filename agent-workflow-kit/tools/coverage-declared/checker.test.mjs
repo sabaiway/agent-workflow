@@ -127,7 +127,7 @@ it('an unlisted copied fixture keeps the absent-from-coverage failure (spec:cove
   assert.deepEqual(judgeBlock(result.stdout, { name: 'coverage-check', places: [FIXTURE] }), []);
   assert.doesNotMatch(result.stdout, /^coverage-check: FAIL — uncovered\/unattributed changed Node lines:/m);
   assert.doesNotMatch(result.stdout, /^  |REFUSED|coverage-check: PASS/m);
-  assert.equal(outputLines(result).some((line) => line.includes('coverage-declared') || line.startsWith(PREFIX)), false);
+  assert.deepEqual(listLines(result), []);
 }));
 
 it('a listed fixture executed in place fails its uncovered changed lines (spec:coverage-declared/S4)', () => withRepo((root) => {

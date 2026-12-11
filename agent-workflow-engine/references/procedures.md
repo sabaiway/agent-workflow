@@ -73,7 +73,7 @@ Slots: author, fold, review
    focus, agy `--facts`, the lens brief) carries the walk-around lens: for every check bullet of each
    governing spec, name the invariant it proves and one state that walks around it; a named state
    rewrites the spec BEFORE code, as a `modify` row of the plan. Every member's brief, for every
-   recipe, asks to read every first-level file whole against the effective rules files.
+   recipe, carries the procedures tool's rules brief.
 5. **Fold + loop** — after a round, write every fold you propose and **ASK** each member that raised a
    finding (a finding raised by a **review member**) in ONE ask per round, carrying all of that
    member's findings with their proposed folds, whether each fold solves its finding and adds no new
@@ -142,7 +142,7 @@ staged diff, so no row commits before the diff review.
    (codex-exec) *before* you integrate. **If `execute` resolved to Subagent**, split the ledger into
    file-disjoint slices, exact wording where wording is a red line, dispatch each slice to
    the executor vehicle in the background, and verify
-   every returned slice by running its suites yourself before step 3. Otherwise implement directly.
+   every returned slice by running its suites yourself before step 3 (for the runs, see step 6). Otherwise implement directly.
    Before a row's dispatch, and before `flow-writer adoption` on an armed flow, run
    `node <kit>/tools/robustness-brief.mjs --plan <plan> --coverage`, fix the tags, run
    `node <kit>/tools/plan-structure/cli.mjs <plan>`, and only then generate the brief. The dispatch
@@ -157,21 +157,21 @@ staged diff, so no row commits before the diff review.
    approved draft or revision WITH the code ([`specs.md`](specs.md)).
 4. **Self-review** — the change against its [`planning.md`](planning.md) ledger row and the plan's
    Verification, under the project's reuse and clean-code rules; fold by code (cite the
-   `file:line`); **characterize-first**: pin uncovered code's behaviour in a green test before
-   editing it; fold each finding test-as-spec (red→green); atomic, reversible edits. At the end of
-   the tests and code sessions, the read-only lens reads every first-level file whole, per module
-   directory, against the effective rules files, in parallel where restricted-tool vehicles exist,
-   else the orchestrator reads them. Record findings by file and line; a model read is not a gate.
+   `file:line`); **characterize-first** and **test-as-spec** follow the order the code rules' Tests
+   section sets; atomic, reversible edits. At the end of the tests and code sessions, the self-review
+   brief carries the procedures tool's rules brief; the read is per module directory, in parallel
+   where restricted-tool vehicles exist. Run the test files the session's rows touch, with the
+   whole suite running in the gates. A red gate goes to step 6.
 5. **review {recipe}** — the **heavy review at the diff** (*The plan must read cold*), once, on the
    story's staged diff (from the tree the previous story's diff review judged when stories of one
    release are staged together, else from HEAD), every committable output staged before it: real code
-   + full suite. Every member's brief, for every recipe, asks to read every first-level file whole
-   against the effective rules files. Authoring loop applies unchanged: every named backend every round,
+   + full suite. Every member's brief, for every recipe, carries the procedures tool's rules brief. Authoring loop applies unchanged: every named backend every round,
    at most two rounds;
    a finding raised by a **review member**: **ASK**, **WAIT**, **READ** in the fold ask, ONE ask per
-   member per round, fold only as accepted or corrected, code red first (its test run failing before
-   the fix, the run named in the session record); a self-review finding is folded directly (forms: its
-   step 5). CLEAN: **0 blockers + 0 majors**; the
+   member per round, fold only as accepted or corrected; a self-review finding is folded directly
+   (forms: its step 5). A test a fold adds or changes is found or made in the order the code rules'
+   Tests section sets and shows its kind's proof. A fix that changes checked behaviour is folded red
+   first, its test run failing before the fix, the run named in the session record. CLEAN: **0 blockers + 0 majors**; the
    **{round N · finding-origin tally · per-backend verdict}** emission; a blocker or major open after
    round two is folded once and a fold of the last round is re-read by its raiser inside the re-check;
    one not accepted or not ship-class goes to the maintainer. A break of a project rule in a
@@ -179,16 +179,19 @@ staged diff, so no row commits before the diff review.
    it; its fix moves the staged tree and makes the old receipts stale. The brief lists every test
    path shown by `git diff --cached --name-only <base>` (the tree the tests session recorded, or for a
    split the base of the diff), and every test a fold added or changed, each with its text before and
-   after, its scenario line and, for each that adds or tightens an assertion, its red run; a
-   re-check's brief lists the red run of each test its move adds or changes so that it adds or tightens
-   an assertion. Before each diff-review or re-check brief is sent,
+   after, its scenario line and the proof its kind shows: a test of new behaviour, added or changed,
+   its red run; a characterization pin the unintended change it catches; a rewrite that keeps the
+   checked contract the break of the case it replaces, shown still caught; a file that gains only
+   a scenario's marker the passing case and the assertion that already catch its break. A re-check's
+   brief lists the same proof for each test its move adds or changes. Before each diff-review or re-check brief is sent,
    `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief
    lists every amendment entry it prints; when that list changes after a brief was sent, the brief is
    refreshed and the members read the change before their verdicts are relied on.
    **The re-check** — when the staged tree moves after a member's last ship-class verdict (a fold of
    the last round, a tracked record edited, a version bumped), every member, the lens included, reads
    the move, the diff from the tree it judged, and every first-level file the move changes, whole,
-   with the decided register, one fresh grounded code-mode run per bridge. A re-check holding a
+   with the decided register, one fresh grounded code-mode run per bridge. The re-check's brief carries
+   the procedures tool's rules brief. A re-check holding a
    first-level rule break neither fixed nor reasoned is not ship-class. A re-check
    that is not ship-class is never folded and re-checked again: the fold's finding goes to the
    maintainer, any other move is undone or put to the maintainer. A move confined to paths no review
@@ -201,12 +204,12 @@ staged diff, so no row commits before the diff review.
    orchestrator may make the fold itself, still runs the suites, verifies the returned diff and owns
    the commit, and folds by hand what the delegate cannot reach.
    `core-evidence degrade` records an unavailable backend; reviews run on the STAGED tree;
-   `run-gates --final` mints the ONE receipt `commit-guard --check` gates the commit against.
+   step 6's `run-gates --final` mints the ONE receipt `commit-guard --check` gates the commit against.
 
    **Finding scope** — every finding NAMES the invariant its fix enforces, BEFORE the edit, every
    round. A project-rule break in a first-level file is never queued without a reason: fold it, or
    name its reason, and only the work that reason leaves goes to a debt row. Already an acceptance criterion (*Verification*'s `- ` bullets) → **fold here**. It would
-   have to be ADDED → the **narrow fix** for the found site ships now (red first) and ONLY the
+   have to be ADDED → the **narrow fix** for the found site ships now (red first where it changes checked behaviour) and ONLY the
    generalization is queued, as a row carrying five fields: the invariant, the origin `file:line`,
    the narrow fix, its proof, and a residual exposure declared NOT live. No correct narrow fix →
    **blocking** — the phase does not close, and it is never queued. Two bars, before each round: a
@@ -215,8 +218,19 @@ staged diff, so no row commits before the diff review.
    SUBTRACTION, not a fourth patch.
    When the repeat finding named by bar 2 is a second case against the same check bullet, the fold
    proposes the REPLACEMENT invariant — the closing clause — never an added case, and its consult asks for it.
-6. **Gates** — run the ledger check in *Verification* before the story's final gates, then run the
-   project's verification gate to green.
+6. **Gates** — run the ledger check in *Verification* before the story's final gates, then the final
+   run to green before step 7's commit. Every run a
+   stage mandates stays with its receipt: the code session's `run-gates --pre-review`, the diff
+   review's `run-gates --final`, and every returned slice verified by its suites. A repeat that meets
+   no duty of its own does not run.
+   A red gate is never re-run with nothing changed: its cause is fixed, in the tree or outside it,
+   and the fix is proven by that gate alone (`--only <id>`, which never attests and never stands in
+   for the final run's coverage check). A red only the final run judges is proven by the next final
+   run once its cause is fixed.
+   The final run starts only when no known red stands: the review's folds and evidence records
+   done, and every declared gate but the suite and the checks only the final run judges green on
+   that tree, so a fix that moves the tree runs them there again. A red final run whose cause was
+   fixed and proven runs once more on the same tree, and a moved tree needs its own.
 7. **Commit boundary** — the orchestrator makes the single commit of the reviewed staged diff once the
    review closes (a release that ships several stories carries their diffs in its one commit); every
    other carrier never commits; the commit-approval policy lives in the project's own rules.
@@ -253,7 +267,7 @@ Slots: carrier, parallel
    sweep, gate triage) rides its placed read-only vehicle, or is carried Solo with a stated reason
    when that vehicle is absent; write-capable (a regeneration, a fixture build) rides the executor.
    Dispatch in the background, concurrently when `parallel` is on.
-4. **Verify** — every returned slice, by running its suites yourself.
+4. **Verify** — every returned slice, by running its suites yourself. For the runs, see plan-execution step 6.
 5. **The commit boundary is unchanged** — when an accepted slice changed the tree, the orchestrator
    alone commits; a read-only chore has no commit boundary; a carrier never commits.
 
@@ -331,7 +345,7 @@ review of its own — the row's tests are its one check, and the story commits a
    vehicle with the same file; Solo: the orchestrator edits the Files itself.
 3. **Verify** — the read after the hand-out, once every run has stopped: a path written outside the out
    rows' Files is restored from the index and each copied path from its copy, and only then does the
-   orchestrator run the row's tests itself;
+   orchestrator run the row's tests itself (for the runs, see plan-execution step 6);
    a run not accepted is restored the same way and retried in the next hand-out, and a run of the executor
    vehicle refused for its model's quota is retried once on the fallback model, as *The task* states.
 4. **Return** — an accepted run's Files are staged and are the story's row from plan-execution step 3
