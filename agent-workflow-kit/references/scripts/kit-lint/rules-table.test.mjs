@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { makeFixtureGit } from '../../../../scripts/testing/fixture-git.mjs';
 import { makeFixtureRepo } from '../../../../scripts/testing/fixture-repo.mjs';
 import { describe, it } from 'node:test';
+import { GIT_DIR, GITIGNORE } from '../shared/index.mjs';
 import { assertDeepFrozen, writeFixtureText } from '../test-support/index.mjs';
 import * as ignoresModule from './ignores.mjs';
 
@@ -17,6 +18,16 @@ const NO_USE_BEFORE_DEFINE = 'no-use-before-define';
 const ONLY_THROW_ERROR = '@typescript-eslint/only-throw-error';
 const TYPESCRIPT_NO_USE_BEFORE_DEFINE = '@typescript-eslint/no-use-before-define';
 const NO_IMPORT_TYPE_SIDE_EFFECTS = '@typescript-eslint/no-import-type-side-effects';
+const LAYER_KEYS = Object.freeze(['name', 'extensions', 'rules']);
+const KIT_CONFIG_FILE = './kit-config.mjs';
+const RULES_TABLE_FILE = './rules-table.mjs';
+const IMPORT_DEFAULT_EXPORT = 'import/prefer-default-export';
+const IMPORT_X_DEFAULT_EXPORT = 'import-x/prefer-default-export';
+const IMPORT_SPECIFIER_STYLE = 'import/consistent-type-specifier-style';
+const IMPORT_X_SPECIFIER_STYLE = 'import-x/consistent-type-specifier-style';
+const LEGACY_FUNC_STYLE = 'func-style';
+const DECLARATION_OPTION = 'declaration';
+const NON_LINT_FILE = 'readme.txt';
 const PREFER_INLINE = 'prefer-inline';
 const EXCLUDED_FILE = 'excluded.ts';
 const EDITED_FILE = 'edit.js';
@@ -24,6 +35,7 @@ const STAGED_FILE = 'staged.mjs';
 const NEW_FILE = 'new.js';
 const IGNORED_FILE = 'ignored.js';
 const KEPT_FILE = 'kept.js';
+const TRACKED_FIXTURES = Object.freeze(['clean.cjs', EDITED_FILE, STAGED_FILE, 'nested/a.jsx', 'a.ts', 'a.mts', 'a.cts', 'a.tsx', EXCLUDED_FILE]);
 const ERROR = 'error';
 const MAXIMUM_PARAMETER_COUNT = 2;
 const MAXIMUM_DEPTH = 2;
@@ -33,7 +45,13 @@ const COMMIT_COMMAND = 'commit';
 const CONFIGURATION_FLAG = '-c';
 const MESSAGE_FLAG = '-m';
 const ALL_FILES_PATH = '.';
-const GIT_ENTRY_NAME = '.git';
+const TEMPORARY_ROOT_PREFIX = 'lint-reader-';
+const PROJECT_DIRECTORY = 'project';
+const CHANGED_SOURCE = 'export const changed = 2;';
+const EXCLUSION_REASON = 'Generated';
+const FIXTURE_AUTHOR = 'user.name=Fixture';
+const FIXTURE_AUTHOR_EMAIL = 'user.email=fixture@example.test';
+const COMMIT_MESSAGE = 'Fixture';
 const OFF = 'off';
 const ALL_LAYER = 'all';
 const JAVASCRIPT_LAYER = 'js';
@@ -74,10 +92,11 @@ const TYPED_LAYER_RULES = Object.freeze({
 
 describe('spec:kit-lint/S1 the rules table', () => {
   it('holds exactly the four frozen layers, ids, options and replacements', async () => {
-    const table = await import('./index.mjs');
-    const { EXTENSIONS: extensions, RULE_LEVELS: ruleLevels, LAYER_NAMES: layerNames } = await import('./rules-table.mjs');
-    const { RULE_LAYERS: ruleLayers, REPLACED_IDS: replacedRuleIdentifiers, LINTER_OPTIONS: linterOptions } = table;
+    const kitLintIndex = await import('./index.mjs');
+    const { EXTENSIONS: extensions, RULE_LEVELS: ruleLevels, LAYER_NAMES: layerNames, TYPESCRIPT_EXTENSIONS: typescriptExtensions } = await import('./rules-table.mjs');
+    const { RULE_LAYERS: ruleLayers, REPLACED_IDS: replacedRuleIdentifiers, LINTER_OPTIONS: linterOptions } = kitLintIndex;
     assert.deepEqual(extensions, [...JAVASCRIPT_EXTENSIONS, ...TYPESCRIPT_EXTENSIONS]);
+    assert.deepEqual(typescriptExtensions, TYPESCRIPT_EXTENSIONS);
     assert.deepEqual(ruleLayers, [
       { name: ALL_LAYER, extensions: extensions, rules: ALL_LAYER_RULES },
       { name: JAVASCRIPT_LAYER, extensions: JAVASCRIPT_EXTENSIONS, rules: {} },
@@ -91,11 +110,11 @@ describe('spec:kit-lint/S1 the rules table', () => {
       [NO_USE_BEFORE_DEFINE]: TYPESCRIPT_NO_USE_BEFORE_DEFINE,
     });
     assert.deepEqual(linterOptions, { noInlineConfig: true });
-    [extensions, ruleLayers, replacedRuleIdentifiers, linterOptions, ruleLevels, layerNames].forEach(assertDeepFrozen);
-    for (const layer of ruleLayers) assert.deepEqual(Object.keys(layer), ['name', 'extensions', 'rules']);
-    const source = readFileSync(new URL('./rules-table.mjs', import.meta.url), TEXT_ENCODING);
+    [extensions, typescriptExtensions, ruleLayers, replacedRuleIdentifiers, linterOptions, ruleLevels, layerNames].forEach(assertDeepFrozen);
+    for (const layer of ruleLayers) assert.deepEqual(Object.keys(layer), LAYER_KEYS);
+    const source = readFileSync(new URL(RULES_TABLE_FILE, import.meta.url), TEXT_ENCODING);
     assert.doesNotMatch(source, /(?:^|\n)\s*import\b|\bimport\s*\(|\brequire\s*\(/);
-    assert.doesNotMatch(source, /\bexport\s*(?:\*|\{[^}]*\})\s*from\b/);
+    assert.doesNotMatch(source, /\bexport\s*(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\b/);
   });
 });
 
@@ -105,11 +124,11 @@ describe('spec:kit-lint/S2 opposite pairs and plugin ids', () => {
     const { OPPOSITE_PAIRS: oppositePairs } = await import('./opposite-pairs.mjs');
     const { kitPlugin } = await import('../lint-plugin/index.mjs');
     assert.deepEqual(oppositePairs, [
-      { id: 'func-style', option: 'declaration', kitId: ARROW_FUNCTIONS },
-      { id: 'import/prefer-default-export', kitId: NO_DEFAULT_EXPORT },
-      { id: 'import-x/prefer-default-export', kitId: NO_DEFAULT_EXPORT },
-      { id: 'import/consistent-type-specifier-style', option: PREFER_INLINE, kitId: NO_IMPORT_TYPE_SIDE_EFFECTS },
-      { id: 'import-x/consistent-type-specifier-style', option: PREFER_INLINE, kitId: NO_IMPORT_TYPE_SIDE_EFFECTS },
+      { id: LEGACY_FUNC_STYLE, option: DECLARATION_OPTION, kitId: ARROW_FUNCTIONS },
+      { id: IMPORT_DEFAULT_EXPORT, kitId: NO_DEFAULT_EXPORT },
+      { id: IMPORT_X_DEFAULT_EXPORT, kitId: NO_DEFAULT_EXPORT },
+      { id: IMPORT_SPECIFIER_STYLE, option: PREFER_INLINE, kitId: NO_IMPORT_TYPE_SIDE_EFFECTS },
+      { id: IMPORT_X_SPECIFIER_STYLE, option: PREFER_INLINE, kitId: NO_IMPORT_TYPE_SIDE_EFFECTS },
     ]);
     assertDeepFrozen(oppositePairs);
     const ruleIdentifiers = ruleLayers.flatMap((layer) => Object.keys(layer.rules));
@@ -119,36 +138,32 @@ describe('spec:kit-lint/S2 opposite pairs and plugin ids', () => {
   });
 });
 
-describe("spec:kit-lint/S12 the index re-exports exactly RULE_LAYERS, REPLACED_IDS, LINTER_OPTIONS, EXTENSIONS, readPins, readKitLintSettings, readProjectRunFiles and OPPOSITE_PAIRS, each the very export of its file, and readProjectRunFiles over a temp git repository answers what readRunFiles answers with the real git spawn and walk up bound, and also the tracked files of the eight extensions and the run files git lists as modified, staged or untracked and not ignored, kit-config.mjs calling it and holding no git discovery of its own", () => {
+describe('spec:kit-lint/S12 the index door and the bound run-files reader', () => {
   const makeProjectRoot = (context) => {
-    const home = mkdtempSync(join(tmpdir(), 'lint-reader-'));
+    const home = mkdtempSync(join(tmpdir(), TEMPORARY_ROOT_PREFIX));
     context.after(() => rmSync(home, { recursive: true, force: true }));
-    const root = join(home, 'project');
+    const root = join(home, PROJECT_DIRECTORY);
     mkdirSync(root);
     return { root, home };
   };
-  const findGitEntry = (root) => {
-    const entry = join(root, GIT_ENTRY_NAME);
-    if (existsSync(entry)) return entry;
-    const parent = dirname(root);
-    return parent === root ? undefined : findGitEntry(parent);
-  };
-
-  it('re-exports precisely the eight original bindings', async () => {
-    const index = await import('./index.mjs');
-    const table = await import('./rules-table.mjs');
+  it('re-exports precisely the thirteen bindings from their owning files', async () => {
+    const kitLintIndex = await import('./index.mjs');
+    const rulesTable = await import('./rules-table.mjs');
+    const pins = await import('./pins.mjs');
     const exportedBindings = {
-      EXTENSIONS: table.EXTENSIONS, RULE_LAYERS: table.RULE_LAYERS,
-      REPLACED_IDS: table.REPLACED_IDS, LINTER_OPTIONS: table.LINTER_OPTIONS,
-      readPins: (await import('./pins.mjs')).readPins,
+      EXTENSIONS: rulesTable.EXTENSIONS, RULE_LAYERS: rulesTable.RULE_LAYERS,
+      REPLACED_IDS: rulesTable.REPLACED_IDS, LINTER_OPTIONS: rulesTable.LINTER_OPTIONS,
+      LAYER_NAMES: rulesTable.LAYER_NAMES, TYPESCRIPT_EXTENSIONS: rulesTable.TYPESCRIPT_EXTENSIONS,
+      readPins: pins.readPins, PACKAGE_NAMES: pins.PACKAGE_NAMES, PINS_FILE: pins.PINS_FILE,
+      compareToCaretRange: pins.compareToCaretRange,
       readKitLintSettings: (await import('./settings.mjs')).readKitLintSettings,
       readProjectRunFiles: ignoresModule.readProjectRunFiles,
       OPPOSITE_PAIRS: (await import('./opposite-pairs.mjs')).OPPOSITE_PAIRS,
     };
-    assert.deepEqual(Object.keys(index).sort(), Object.keys(exportedBindings).sort());
+    assert.deepEqual(Object.keys(kitLintIndex).sort(), Object.keys(exportedBindings).sort());
     for (const [name, binding] of Object.entries(exportedBindings)) {
       assert.notEqual(binding, undefined, name);
-      assert.equal(index[name], binding, name);
+      assert.equal(kitLintIndex[name], binding, name);
     }
   });
 
@@ -158,14 +173,15 @@ describe("spec:kit-lint/S12 the index re-exports exactly RULE_LAYERS, REPLACED_I
     const { root, home } = makeProjectRoot(context);
     const { runGit, checkGit } = makeFixtureGit({ environment: process.env, home });
     makeFixtureRepo((argumentsList) => checkGit(argumentsList, root), root);
-    const trackedFiles = ['clean.cjs', EDITED_FILE, STAGED_FILE, 'nested/a.jsx', 'a.ts', 'a.mts', 'a.cts', 'a.tsx', EXCLUDED_FILE].sort();
-    for (const path of [...trackedFiles, 'readme.txt']) writeFixtureText(root, { relativePath: path, text: FIXTURE_SOURCE });
-    writeFixtureText(root, { relativePath: '.gitignore', text: `${IGNORED_FILE}\n` });
+    const trackedFiles = [...TRACKED_FIXTURES].sort();
+    for (const path of [...trackedFiles, NON_LINT_FILE]) writeFixtureText(root, { relativePath: path, text: FIXTURE_SOURCE });
+    writeFixtureText(root, { relativePath: GITIGNORE, text: `${IGNORED_FILE}\n` });
     checkGit([ADD_COMMAND, ALL_FILES_PATH], root);
-    checkGit([CONFIGURATION_FLAG, 'user.name=Fixture', CONFIGURATION_FLAG, 'user.email=fixture@example.test', COMMIT_COMMAND, MESSAGE_FLAG, 'Fixture'], root);
-    for (const path of [EDITED_FILE, STAGED_FILE, EXCLUDED_FILE, NEW_FILE, IGNORED_FILE]) writeFixtureText(root, { relativePath: path, text: 'export const changed = 2;' });
+    checkGit([CONFIGURATION_FLAG, FIXTURE_AUTHOR, CONFIGURATION_FLAG, FIXTURE_AUTHOR_EMAIL, COMMIT_COMMAND, MESSAGE_FLAG, COMMIT_MESSAGE], root);
+    for (const path of [EDITED_FILE, STAGED_FILE, EXCLUDED_FILE, NEW_FILE, IGNORED_FILE]) writeFixtureText(root, { relativePath: path, text: CHANGED_SOURCE });
     checkGit([ADD_COMMAND, STAGED_FILE], root);
-    const settings = { ...settingsDefaults, ignores: [{ pattern: EXCLUDED_FILE, reason: 'Generated' }] };
+    const settings = { ...settingsDefaults, ignores: [{ pattern: EXCLUDED_FILE, reason: EXCLUSION_REASON }] };
+    const findGitEntry = () => join(root, GIT_DIR);
     const expected = readRunFiles({ root, settings, runGit, findGitEntry });
     assert.deepEqual(readProjectRunFiles({ root, settings }), { ...expected, tracked: trackedFiles, uncommitted: [EDITED_FILE, NEW_FILE, STAGED_FILE] });
   });
@@ -182,7 +198,7 @@ describe("spec:kit-lint/S12 the index re-exports exactly RULE_LAYERS, REPLACED_I
   });
 
   it('the config delegates run discovery to the bound reader', () => {
-    const source = readFileSync(new URL('./kit-config.mjs', import.meta.url), TEXT_ENCODING);
+    const source = readFileSync(new URL(KIT_CONFIG_FILE, import.meta.url), TEXT_ENCODING);
     assert.match(source, /\breadProjectRunFiles\s*\(/);
     assert.doesNotMatch(source, /node:child_process|\bspawn(?:Sync)?\s*\(\s*['"]git['"]/);
   });

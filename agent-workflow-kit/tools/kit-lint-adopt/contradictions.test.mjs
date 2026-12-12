@@ -1,267 +1,260 @@
+import { KIT_LINT_CONFIG } from '../../references/scripts/shared/index.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { execCmdFor as getExecutableCommand } from '../gates-init.mjs';
-import { shellQuoteArg as quoteShellArgument } from '../review-state.mjs';
-import * as lint from '../../references/scripts/kit-lint/index.mjs';
-import { CONFIG_PATH, deploy, isKitCall, newRoot, printAnswer, recordSpawn, runFiles, spawnAnswer, write, writeInstalled } from './project-harness.test.mjs';
+import { OPPOSITE_PAIRS } from '../../references/scripts/kit-lint/index.mjs';
+import { createRoot, createProjectCopies, createRunFiles, write, ACCESS_ERROR, FLAT_CONFIG, FLAT_CONFIG_BODY, INVALID_JSON,
+  MISSING, NONE, NPM, UTF8, noVarIdentifier, quoteShellArgument, SOURCE_BODY, createModuleTest, createReadyLayout,
+  refuseAccess, createPinAnswer, selectFirstPin, FAILED_STATE, LINE_SEPARATOR, COMMAND_SEPARATOR, EMPTY_COMMAND_PART,
+  EMPTY_JSON_OBJECT, EMPTY_MATCH_REPLACEMENT, ESLINTRC_JSON, FIRST_INDEX, JSON_PATTERN, NOT_COMPARED_PATTERN,
+  OWN_CONFIGURATION_PATTERN, REGEXP_IGNORE_CASE, SPAWN_ERROR_LABEL, accessErrorPattern
+} from './project-harness.test.mjs';
+import { isKitCall, createPrintAnswer, recordSpawn, createSpawnAnswer, createFailedSpawn, SHELL, ERROR_SEVERITY, WARNING_SEVERITY,
+  readShellCommand, SHELL_COMMAND_FLAG, OFF_SEVERITY, PRINT_CONFIG_FLAG, ESLINT_COMMAND, CONFIG_FLAG, WARN_WORD, ERROR_WORD, OFF_WORD } from './spawn-harness.test.mjs';
 
-const PACKAGE_MANAGER = 'npm';
-const CONTRADICTIONS_MODULE = './contradictions.mjs';
+const PROJECT_CONFIGURATION_REWRITTEN = 'the probe rewrote the project config';
+const testContradictions = createModuleTest(() => import('./contradictions.mjs'));
+const FLAT_CONFIGURATION_EXTENSIONS = Object.freeze(['js', 'mjs', 'cjs', 'ts', 'mts', 'cts']);
+const PROBED_EXTENSIONS = Object.freeze(['.js', '.ts']);
+const PREFER_CONST_IDENTIFIER = 'prefer-const';
+const LINK_TARGET = 'target.mjs';
+const KIT_SETTING_PATTERN = /kit/i;
+const OWN_SETTING_PATTERN = /own|project|your/i;
+const OTHER_CONFIGURATION_NAMES = Object.freeze([ESLINTRC_JSON, 'biome.json', '.oxlintrc.json']);
+const FUNC_STYLE = 'func-style';
+const EXPRESSION = 'expression';
+const INVALID_SETTING = 'bad';
+const INVALID_SETTING_LABEL = 'invalid setting';
 const KIT_SIDE = 'kit';
 const OWN_SIDE = 'own';
-const BASH_COMMAND = 'bash';
-const SHELL_COMMAND_FLAG = '-c';
-const SUCCESS_STATUS = 0;
-const EMPTY_ITEM_COUNT = 0;
-const FIRST_ITEM_INDEX = 0;
-const SHELL_FLAG_INDEX = 0;
-const SHELL_COMMAND_INDEX = 1;
+
 const PROJECT_PARAMETER_LIMIT = 3;
 const KIT_PARAMETER_LIMIT = 2;
-const COMMAND_SEPARATOR = ' ';
-const EMPTY_COMMAND_PART = '';
-const NONE = 'none';
-const OWN_CONFIG = 'eslint.config.mjs';
-const OWN_CONFIG_BODY = 'export default [];';
-const RULE_IDENTIFIER = 'no-var';
 const OTHER_RULE_IDENTIFIER = 'max-params';
-const PRINT_CONFIG = '--print-config';
 const FIRST_FILE = 'src/a file.js';
 const FIRST_TYPESCRIPT_FILE = 'src/a.ts';
 const freezeRunFiles = (runFileInventory) => Object.freeze(Object.fromEntries(
   Object.entries(runFileInventory).map(([field, entries]) => [field, Object.freeze(entries)]),
 ));
-const fixtureFileInventory = freezeRunFiles(runFiles(['src/z.js', 'src/z.ts', FIRST_FILE, FIRST_TYPESCRIPT_FILE]));
-const singleFileInventory = freezeRunFiles(runFiles([FIRST_FILE]));
-const typescriptFileInventory = freezeRunFiles(runFiles([FIRST_TYPESCRIPT_FILE]));
+const LATER_FILES = Object.freeze(['src/z.js', 'src/z.ts']);
+const fixtureFileInventory = freezeRunFiles(createRunFiles([...LATER_FILES, FIRST_FILE, FIRST_TYPESCRIPT_FILE]));
+const singleFileInventory = freezeRunFiles(createRunFiles([FIRST_FILE]));
+const typescriptFileInventory = freezeRunFiles(createRunFiles([FIRST_TYPESCRIPT_FILE]));
 const TYPE_SIDE_EFFECTS = '@typescript-eslint/no-import-type-side-effects';
 const SPECIFIER_STYLE_RULES = Object.freeze(['import/consistent-type-specifier-style', 'import-x/consistent-type-specifier-style']);
 const PREFER_INLINE = 'prefer-inline';
 const LISTED = 'listed';
-const FAILED = 'failed';
 const CONFIG_ERROR = 'config error';
-const OFF_WORD = 'off';
-const WARN_WORD = 'warn';
-const ERROR_WORD = 'error';
-const OFF_SEVERITY = 0;
-const WARN_SEVERITY = 1;
-const ERROR_SEVERITY = 2;
+const NON_ZERO_LABEL = 'non-zero';
+const NON_JSON_LABEL = 'non-JSON';
+const EMPTY_ANSWER_LABEL = 'ignored empty answer';
+const EMPTY_ANSWER_PATTERN = /ignored|empty|no.*(config|answer)/i;
+const TYPESCRIPT_EXTENSION_PATTERN = /\.ts/;
+const configurationErrorPattern = new RegExp(CONFIG_ERROR, REGEXP_IGNORE_CASE);
 const FAILED_EXIT_STATUS = 2;
 const EXTENSION_COUNT = 2;
 const SHELL_COMMAND_ARGUMENT_COUNT = 2;
 const EXPECTED_SINGLE_ITEM_COUNT = 1;
-const TEXT_ENCODING = 'utf8';
-const LINE_SEPARATOR = '\n';
-const ESLINT_COMMAND = 'eslint';
-const ACCESS_DENIED = 'EACCES';
 const OPPOSITE_PATTERN = Object.freeze(/opposite/i);
 const EMPTY_COMPARISON = Object.freeze({ state: LISTED, items: Object.freeze([]), notes: Object.freeze([]) });
 const NO_PROBE_COMPARISON = Object.freeze({ ...EMPTY_COMPARISON, state: NONE });
-const composeCommand = (path, { withKitConfig }) => getExecutableCommand(PACKAGE_MANAGER, [ESLINT_COMMAND, withKitConfig ? `--config ${CONFIG_PATH}` : EMPTY_COMMAND_PART, PRINT_CONFIG, quoteShellArgument(path)].filter(Boolean).join(COMMAND_SEPARATOR)).cmd;
-const makeProject = (context, name = OWN_CONFIG) => {
-  const root = deploy(newRoot(context));
-  write(root, { path: name, body: OWN_CONFIG_BODY });
-  for (const path of fixtureFileInventory.files) write(root, { path, body: 'export const VALUE = 1;' });
-  return root;
-};
-const compareConfigs = (probeContradictions, { root, fileInventory = singleFileInventory, printConfig }) => {
-  const { calls, spawnSync } = recordSpawn(printConfig);
-  const comparison = probeContradictions({ root, pm: PACKAGE_MANAGER, runFiles: fileInventory, deps: { spawnSync } });
+const composeCommand = (path, { withKitConfiguration }) => getExecutableCommand(NPM, [ESLINT_COMMAND, withKitConfiguration ? `${CONFIG_FLAG} ${KIT_LINT_CONFIG}` : EMPTY_COMMAND_PART, PRINT_CONFIG_FLAG, quoteShellArgument(path)].filter(Boolean).join(COMMAND_SEPARATOR)).cmd;
+const copyProject = createProjectCopies({ after }, (root) => {
+  write(root, { path: FLAT_CONFIG, body: FLAT_CONFIG_BODY });
+  for (const path of fixtureFileInventory.files) write(root, { path, body: SOURCE_BODY });
+});
+const compareConfigurations = ({ probeContradictions }, { root, fileInventory = singleFileInventory, printConfiguration }) => {
+  const { calls, spawnSync } = recordSpawn(printConfiguration);
+  const comparison = probeContradictions({ root, packageManager: NPM, runFiles: fileInventory, seams: { spawnSync } });
   return { comparison, calls };
 };
 const assertCommands = ({ calls, root, paths }) => {
-  const actualCommands = calls.map(({ file, args: commandArguments, options }) => {
-    assert.equal(file, BASH_COMMAND);
+  const actualCommands = calls.map(({ file, commandArguments, options }) => {
+    assert.equal(file, SHELL);
     assert.equal(options.cwd, root);
-    assert.equal(options.encoding, TEXT_ENCODING);
-    assert.equal(commandArguments[SHELL_FLAG_INDEX], SHELL_COMMAND_FLAG);
+    assert.equal(options.encoding, UTF8);
+    assert.equal(commandArguments[FIRST_INDEX], SHELL_COMMAND_FLAG);
     assert.equal(commandArguments.length, SHELL_COMMAND_ARGUMENT_COUNT);
-    return commandArguments[SHELL_COMMAND_INDEX];
+    return readShellCommand({ file, commandArguments });
   });
-  const expectedCommands = paths.flatMap((path) => [composeCommand(path, { withKitConfig: false }), composeCommand(path, { withKitConfig: true })]);
+  const expectedCommands = paths.flatMap((path) => [composeCommand(path, { withKitConfiguration: false }), composeCommand(path, { withKitConfiguration: true })]);
   assert.deepEqual(actualCommands.sort(), expectedCommands.sort());
 };
 
-describe("spec:kit-lint-adopt/S9 the contradiction probe: with a root flat config and every needed pin fitting, the project's own ESLint prints one config per extension present, on the first run file of that extension, with no --config; a table id it sets otherwise is listed as your config sets X, the kit's check sets Y, a severity read in its numeric or word form alike; an OPPOSITE_PAIRS entry is listed only when both sides are active on the file, a kit id an exception turns off there making no line; a failed or ignored probe is said and lists nothing for it; no flat config runs no probe and says nothing; a needed pin not fitting gives the not-compared note", () => {
-  it('compares exactly the first path per extension, through separate own and kit configs', async (context) => {
-    const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-    const root = makeProject(context);
-    const printConfig = (call) => printAnswer(isKitCall(call) ? { [RULE_IDENTIFIER]: [ERROR_SEVERITY] } : { [RULE_IDENTIFIER]: [WARN_WORD] });
-    const { comparison, calls } = compareConfigs(probeContradictions, { root, fileInventory: fixtureFileInventory, printConfig });
+const composePairCase = ({ id: identifier, kitId: kitIdentifier, option }, { ownSeverity, kitSeverity, active }) => ({
+  label: `${identifier} with own ${ownSeverity} and kit ${kitSeverity}`,
+  projectRules: { [identifier]: [ownSeverity, ...(option ? [option] : [])] },
+  kitRules: { [kitIdentifier]: [kitSeverity] },
+  inventory: kitIdentifier === TYPE_SIDE_EFFECTS ? typescriptFileInventory : singleFileInventory,
+  expected: active ? [{ id: identifier, kitId: kitIdentifier }] : [],
+});
+
+describe('spec:kit-lint-adopt/S9 configuration contradictions', () => {
+  it('compares exactly the first path per extension, through separate own and kit configs', testContradictions((contradictions, context) => {
+    const root = copyProject(context);
+    const ownConfiguration = join(root, FLAT_CONFIG);
+    const keptBytes = readFileSync(ownConfiguration);
+    const printConfiguration = (call) => createPrintAnswer(isKitCall(call) ? { [noVarIdentifier]: [ERROR_SEVERITY] } : { [noVarIdentifier]: [WARN_WORD] });
+    const { comparison, calls } = compareConfigurations(contradictions, { root, fileInventory: fixtureFileInventory, printConfiguration });
     assertCommands({ calls, root, paths: [FIRST_FILE, FIRST_TYPESCRIPT_FILE] });
     assert.equal(comparison.state, LISTED);
     assert.equal(comparison.items.length, EXTENSION_COUNT);
     assert.deepEqual(comparison.notes, []);
-    for (const extension of ['.js', '.ts']) {
+    for (const extension of PROBED_EXTENSIONS) {
       const contradictionLine = comparison.items.find((line) => line.includes(extension));
       assert.ok(contradictionLine, extension);
-      assert.ok(contradictionLine.includes(RULE_IDENTIFIER));
-      assert.match(contradictionLine, /your config sets/i);
+      assert.ok(contradictionLine.includes(noVarIdentifier));
+      assert.match(contradictionLine, OWN_CONFIGURATION_PATTERN);
       assert.match(contradictionLine, /kit.s check sets/i);
-      assert.match(contradictionLine, /warn|\b1\b/i);
-      assert.match(contradictionLine, /error|\b2\b/i);
+      assert.match(contradictionLine, new RegExp(`${WARN_WORD}|\\b${WARNING_SEVERITY}\\b`, REGEXP_IGNORE_CASE));
+      assert.match(contradictionLine, new RegExp(`${ERROR_WORD}|\\b${ERROR_SEVERITY}\\b`, REGEXP_IGNORE_CASE));
     }
-    assert.equal(readFileSync(join(root, OWN_CONFIG), TEXT_ENCODING), OWN_CONFIG_BODY);
-  });
+    assert.ok(readFileSync(ownConfiguration).equals(keptBytes), PROJECT_CONFIGURATION_REWRITTEN);
+  }));
 
-  it('compares severity words and numbers alike, but lists a differing option', async (context) => {
-    const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-    const root = makeProject(context);
-    const projectRules = { [RULE_IDENTIFIER]: [ERROR_WORD], [OTHER_RULE_IDENTIFIER]: [ERROR_WORD, { max: PROJECT_PARAMETER_LIMIT }] };
-    const kitRules = { [RULE_IDENTIFIER]: [ERROR_SEVERITY], [OTHER_RULE_IDENTIFIER]: [ERROR_SEVERITY, { max: KIT_PARAMETER_LIMIT }], 'prefer-const': [ERROR_SEVERITY] };
-    const printConfig = (call) => printAnswer(isKitCall(call) ? kitRules : projectRules);
-    const { comparison } = compareConfigs(probeContradictions, { root, printConfig });
+  it('compares severity words and numbers alike, but lists a differing option', testContradictions((contradictions, context) => {
+    const root = copyProject(context);
+    const projectRules = { [noVarIdentifier]: ERROR_WORD, [OTHER_RULE_IDENTIFIER]: [ERROR_WORD, { max: PROJECT_PARAMETER_LIMIT }] };
+    const kitRules = { [noVarIdentifier]: [ERROR_SEVERITY], [OTHER_RULE_IDENTIFIER]: [ERROR_SEVERITY, { max: KIT_PARAMETER_LIMIT }], [PREFER_CONST_IDENTIFIER]: [ERROR_SEVERITY] };
+    const printConfiguration = (call) => createPrintAnswer(isKitCall(call) ? kitRules : projectRules);
+    const { comparison } = compareConfigurations(contradictions, { root, printConfiguration });
     assert.equal(comparison.state, LISTED);
     assert.equal(comparison.items.length, EXPECTED_SINGLE_ITEM_COUNT);
-    assert.ok(comparison.items[FIRST_ITEM_INDEX].includes(OTHER_RULE_IDENTIFIER));
-    assert.match(comparison.items[FIRST_ITEM_INDEX], /max.*3/);
-    assert.match(comparison.items[FIRST_ITEM_INDEX], /max.*2/);
+    assert.ok(comparison.items[FIRST_INDEX].includes(OTHER_RULE_IDENTIFIER));
+    assert.match(comparison.items[FIRST_INDEX], new RegExp(`max.*${PROJECT_PARAMETER_LIMIT}`));
+    assert.match(comparison.items[FIRST_INDEX], new RegExp(`max.*${KIT_PARAMETER_LIMIT}`));
     assert.deepEqual(comparison.notes, []);
-  });
+  }));
 
-  const pairCases = [[ERROR_SEVERITY, ERROR_SEVERITY, true], [OFF_WORD, ERROR_SEVERITY, false], [ERROR_SEVERITY, OFF_WORD, false], [WARN_WORD, ERROR_SEVERITY, true], [ERROR_SEVERITY, WARN_WORD, false]]
-    .flatMap(([ownSeverity, kitSeverity, expected]) => lint.OPPOSITE_PAIRS.map((pair) => ({ ownSeverity, kitSeverity, expected, pair })));
-  for (const { ownSeverity, kitSeverity, expected, pair } of pairCases) {
-    it(`lists ${pair.id} only with active own ${ownSeverity} and kit ${kitSeverity}`, async (context) => {
-      const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-      const root = makeProject(context);
-      const projectRules = { [pair.id]: [ownSeverity, ...(pair.option ? [pair.option] : [])] };
-      const kitRules = { [pair.kitId]: [kitSeverity] };
-      const printConfig = (call) => printAnswer(isKitCall(call) ? kitRules : projectRules);
-      const fileInventory = pair.kitId === TYPE_SIDE_EFFECTS ? typescriptFileInventory : singleFileInventory;
-      const { comparison } = compareConfigs(probeContradictions, { root, fileInventory, printConfig });
+  const severityPair = OPPOSITE_PAIRS[FIRST_INDEX];
+  const pairCases = [
+    ...OPPOSITE_PAIRS.map((pair) => composePairCase(pair, { ownSeverity: ERROR_SEVERITY, kitSeverity: ERROR_SEVERITY, active: true })),
+    ...[[OFF_WORD, ERROR_SEVERITY, false], [ERROR_SEVERITY, OFF_WORD, false], [WARN_WORD, ERROR_SEVERITY, true], [ERROR_SEVERITY, WARN_WORD, false]]
+      .map(([ownSeverity, kitSeverity, active]) => composePairCase(severityPair, { ownSeverity, kitSeverity, active })),
+    {
+      label: 'both inline type specifier pairs on one TS file',
+      projectRules: Object.fromEntries(SPECIFIER_STYLE_RULES.map((identifier) => [identifier, [ERROR_SEVERITY, PREFER_INLINE]])),
+      kitRules: { [TYPE_SIDE_EFFECTS]: [ERROR_SEVERITY] },
+      inventory: typescriptFileInventory,
+      expected: SPECIFIER_STYLE_RULES.map((identifier) => ({ id: identifier, kitId: TYPE_SIDE_EFFECTS })),
+    },
+    {
+      label: 'func-style with an option that does not demand the opposite form',
+      projectRules: { [FUNC_STYLE]: [ERROR_SEVERITY, EXPRESSION] },
+      kitRules: { [OPPOSITE_PAIRS.find(({ id: identifier }) => identifier === FUNC_STYLE).kitId]: [ERROR_SEVERITY] },
+      inventory: singleFileInventory,
+      expected: [],
+    },
+  ];
+  for (const { label, projectRules, kitRules, inventory, expected } of pairCases) {
+    it(`lists exactly the active opposite pairs: ${label}`, testContradictions((contradictions, context) => {
+      const root = copyProject(context);
+      const printConfiguration = (call) => createPrintAnswer(isKitCall(call) ? kitRules : projectRules);
+      const { comparison } = compareConfigurations(contradictions, { root, fileInventory: inventory, printConfiguration });
       assert.equal(comparison.state, LISTED);
       assert.deepEqual(comparison.notes, []);
-      assert.equal(comparison.items.length, expected ? EXPECTED_SINGLE_ITEM_COUNT : EMPTY_ITEM_COUNT, pair.id);
-      if (!expected) return;
-      assert.ok(comparison.items[FIRST_ITEM_INDEX].includes(pair.kitId));
-      assert.match(comparison.items[FIRST_ITEM_INDEX], OPPOSITE_PATTERN);
-    });
+      assert.equal(comparison.items.length, expected.length);
+      for (const pair of expected) {
+        const line = comparison.items.find((item) => item.includes(pair.id));
+        assert.ok(line, pair.id);
+        assert.match(line, OPPOSITE_PATTERN);
+        assert.ok(line.includes(pair.kitId));
+      }
+    }));
   }
 
-  it('lists both inline type specifier conflicts on TS, but none when the kit exception turns the check off for that file', async (context) => {
-    const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-    const root = makeProject(context);
-    const projectRules = Object.fromEntries(SPECIFIER_STYLE_RULES.map((ruleIdentifier) => [ruleIdentifier, [ERROR_SEVERITY, PREFER_INLINE]]));
-    const compareException = (exception) => compareConfigs(probeContradictions, {
-      root, fileInventory: typescriptFileInventory,
-      printConfig: (call) => {
-        const isExceptionOffForFile = exception?.files.includes(FIRST_TYPESCRIPT_FILE) && exception.setting === OFF_WORD;
-        const kitRules = { [TYPE_SIDE_EFFECTS]: [isExceptionOffForFile ? OFF_SEVERITY : ERROR_SEVERITY] };
-        return printAnswer(isKitCall(call) ? kitRules : projectRules);
-      },
-    }).comparison;
-    const activeComparison = compareException();
-    assert.deepEqual(compareException({ setting: OFF_WORD, files: [FIRST_TYPESCRIPT_FILE] }), EMPTY_COMPARISON);
-    assert.equal(activeComparison.state, LISTED);
-    assert.deepEqual(activeComparison.notes, []);
-    assert.equal(activeComparison.items.length, SPECIFIER_STYLE_RULES.length);
-    for (const ruleIdentifier of SPECIFIER_STYLE_RULES) {
-      const contradictionLine = activeComparison.items.find((line) => line.includes(ruleIdentifier));
-      assert.ok(contradictionLine, ruleIdentifier);
-      assert.match(contradictionLine, OPPOSITE_PATTERN);
-      assert.ok(contradictionLine.includes(TYPE_SIDE_EFFECTS));
-    }
-  });
-
-  it('does not list func-style when its option does not demand the opposite form', async (context) => {
-    const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-    const root = makeProject(context);
-    const pair = lint.OPPOSITE_PAIRS.find(({ option }) => option);
-    const printConfig = (call) => printAnswer(isKitCall(call) ? { [pair.kitId]: [ERROR_SEVERITY] } : { [pair.id]: [ERROR_SEVERITY, 'expression'] });
-    assert.deepEqual(compareConfigs(probeContradictions, { root, printConfig }).comparison, EMPTY_COMPARISON);
-  });
-
-  it('does not list a table id turned off by a kit exception', async (context) => {
-    const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-    const root = makeProject(context);
-    const printConfig = (call) => printAnswer(isKitCall(call) ? { [RULE_IDENTIFIER]: [OFF_SEVERITY] } : { [RULE_IDENTIFIER]: [ERROR_SEVERITY] });
-    assert.deepEqual(compareConfigs(probeContradictions, { root, printConfig }).comparison, EMPTY_COMPARISON);
-  });
+  it('does not list a table id turned off by a kit exception', testContradictions((contradictions, context) => {
+    const root = copyProject(context);
+    const printConfiguration = (call) => createPrintAnswer(isKitCall(call) ? { [noVarIdentifier]: [OFF_SEVERITY] } : { [noVarIdentifier]: [ERROR_SEVERITY] });
+    assert.deepEqual(compareConfigurations(contradictions, { root, printConfiguration }).comparison, EMPTY_COMPARISON);
+  }));
 
   const failedCases = [
-    ['non-zero', spawnAnswer({ status: FAILED_EXIT_STATUS, stderr: CONFIG_ERROR }), /2|config error/i],
-    ['non-JSON', spawnAnswer({ stdout: 'not json' }), /JSON/i],
-    ['ignored empty answer', spawnAnswer({ stdout: '' }), /ignored|empty|no.*(config|answer)/i],
-    ['ignored undefined answer', spawnAnswer({ stdout: 'undefined\n' }), /ignored|undefined|JSON/i],
-  ].flatMap(([label, failure, cause]) => [OWN_SIDE, KIT_SIDE].map((side) => ({ label, failure, cause, side })));
-  for (const { label, failure, cause, side } of failedCases) {
-    it(`reports a single note for ${side} ${label} and keeps the other extension's result`, async (context) => {
-      const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-      const root = makeProject(context);
-      const printConfig = (call) => {
-        if (call.args[SHELL_COMMAND_INDEX].includes(quoteShellArgument(FIRST_FILE)) && isKitCall(call) === (side === KIT_SIDE)) return failure;
-        return printAnswer(isKitCall(call) ? { [RULE_IDENTIFIER]: [ERROR_SEVERITY] } : { [RULE_IDENTIFIER]: [WARN_SEVERITY] });
+    { label: SPAWN_ERROR_LABEL, createFailure: createFailedSpawn(ACCESS_ERROR), cause: accessErrorPattern },
+    { label: NON_ZERO_LABEL, createFailure: () => createSpawnAnswer({ status: FAILED_EXIT_STATUS, stderr: CONFIG_ERROR }), cause: configurationErrorPattern },
+    { label: NON_JSON_LABEL, createFailure: () => createSpawnAnswer({ stdout: INVALID_JSON }), cause: JSON_PATTERN },
+    { label: EMPTY_ANSWER_LABEL, createFailure: () => createSpawnAnswer({ stdout: EMPTY_COMMAND_PART }), cause: EMPTY_ANSWER_PATTERN },
+    { label: INVALID_SETTING_LABEL, createFailure: () => createPrintAnswer({ [noVarIdentifier]: INVALID_SETTING }), cause: new RegExp(noVarIdentifier), invalidSetting: true },
+  ].flatMap((row) => [OWN_SIDE, KIT_SIDE].map((side) => ({ ...row, side })));
+  for (const { label, createFailure, cause, side, invalidSetting } of failedCases) {
+    it(`reports a single note for ${side} ${label} and keeps the other extension's result`, testContradictions((contradictions, context) => {
+      const root = copyProject(context);
+      const printConfiguration = (call) => {
+        if (readShellCommand(call).includes(quoteShellArgument(FIRST_FILE)) && isKitCall(call) === (side === KIT_SIDE)) return createFailure(call);
+        return createPrintAnswer(isKitCall(call) ? { [noVarIdentifier]: [ERROR_SEVERITY] } : { [noVarIdentifier]: [WARNING_SEVERITY] });
       };
-      const { comparison } = compareConfigs(probeContradictions, { root, fileInventory: fixtureFileInventory, printConfig });
+      const { comparison } = compareConfigurations(contradictions, { root, fileInventory: fixtureFileInventory, printConfiguration });
       assert.equal(comparison.state, LISTED);
       assert.equal(comparison.notes.length, EXPECTED_SINGLE_ITEM_COUNT);
-      assert.ok(comparison.notes[FIRST_ITEM_INDEX].includes(FIRST_FILE));
-      assert.ok(comparison.notes[FIRST_ITEM_INDEX].includes(extname(FIRST_FILE)));
-      assert.match(comparison.notes[FIRST_ITEM_INDEX], cause);
+      const note = comparison.notes[FIRST_INDEX];
+      assert.ok(note.includes(FIRST_FILE));
+      assert.ok(note.includes(extname(FIRST_FILE)));
+      assert.match(note.replace(FIRST_FILE, EMPTY_MATCH_REPLACEMENT), cause);
+      if (invalidSetting) assert.match(note, side === KIT_SIDE ? KIT_SETTING_PATTERN : OWN_SETTING_PATTERN);
       assert.equal(comparison.items.length, EXPECTED_SINGLE_ITEM_COUNT);
-      assert.match(comparison.items[FIRST_ITEM_INDEX], /\.ts/);
-      assert.ok(comparison.items[FIRST_ITEM_INDEX].includes(RULE_IDENTIFIER));
-    });
+      assert.match(comparison.items[FIRST_INDEX], TYPESCRIPT_EXTENSION_PATTERN);
+      assert.ok(comparison.items[FIRST_INDEX].includes(noVarIdentifier));
+    }));
   }
 
-  it('answers failed with the cause when the flat config cannot be read', async (context) => {
-    const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-    const root = makeProject(context);
-    const refuseStat = () => { throw Object.assign(new Error('EACCES: refused'), { code: ACCESS_DENIED }); };
+  it('answers failed with the cause when the flat config cannot be read', testContradictions((contradictions, context) => {
+    const root = copyProject(context);
     const { calls, spawnSync } = recordSpawn();
-    const comparison = probeContradictions({ root, pm: PACKAGE_MANAGER, runFiles: singleFileInventory, deps: { spawnSync, stat: refuseStat } });
-    assert.equal(comparison.state, FAILED);
+    const comparison = contradictions.probeContradictions({ root, packageManager: NPM, runFiles: singleFileInventory, seams: { spawnSync, stat: refuseAccess } });
+    assert.equal(comparison.state, FAILED_STATE);
     assert.deepEqual(comparison.items, []);
-    assert.ok(comparison.notes.some((note) => note.includes(ACCESS_DENIED)), comparison.notes.join(LINE_SEPARATOR));
+    assert.ok(comparison.notes.some((note) => note.includes(ACCESS_ERROR)), comparison.notes.join(LINE_SEPARATOR));
     assert.deepEqual(calls, []);
-  });
+  }));
 
-  it('answers failed when every extension probe fails', async (context) => {
-    const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-    const root = makeProject(context);
-    const printConfig = () => spawnAnswer({ status: FAILED_EXIT_STATUS, stderr: CONFIG_ERROR });
-    const { comparison } = compareConfigs(probeContradictions, { root, fileInventory: fixtureFileInventory, printConfig });
-    assert.equal(comparison.state, FAILED);
+  it('answers failed when every extension probe fails', testContradictions((contradictions, context) => {
+    const root = copyProject(context);
+    const printConfiguration = () => createSpawnAnswer({ status: FAILED_EXIT_STATUS, stderr: CONFIG_ERROR });
+    const { comparison, calls } = compareConfigurations(contradictions, { root, fileInventory: fixtureFileInventory, printConfiguration });
+    assert.equal(comparison.state, FAILED_STATE);
     assert.deepEqual(comparison.items, []);
+    assert.equal(calls.length, EXTENSION_COUNT);
     assert.equal(comparison.notes.length, EXTENSION_COUNT);
-  });
+    for (const note of comparison.notes) assert.match(note, configurationErrorPattern);
+  }));
 
-  for (const name of [undefined, '.eslintrc.json', 'biome.json', '.oxlintrc.json']) {
-    it(`does not probe without a flat config (${name ?? NONE})`, async (context) => {
-      const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-      const root = deploy(newRoot(context));
-      if (name) write(root, { path: name, body: '{}' });
-      const { comparison, calls } = compareConfigs(probeContradictions, { root });
+  for (const name of [undefined, ...OTHER_CONFIGURATION_NAMES]) {
+    it(`does not probe without a flat config (${name ?? NONE})`, testContradictions((contradictions, context) => {
+      const root = createRoot(context);
+      if (name) write(root, { path: name, body: EMPTY_JSON_OBJECT });
+      const { comparison, calls } = compareConfigurations(contradictions, { root });
       assert.deepEqual(comparison, NO_PROBE_COMPARISON);
       assert.deepEqual(calls, []);
-    });
+    }));
   }
 
-  for (const extension of ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts']) {
-    it(`recognizes eslint.config.${extension}`, async (context) => {
-      const { probeContradictions } = await import(CONTRADICTIONS_MODULE);
-      const root = makeProject(context, `eslint.config.${extension}`);
-      const { comparison, calls } = compareConfigs(probeContradictions, { root, printConfig: () => printAnswer({}) });
-      assert.equal(comparison.state, LISTED);
-      assertCommands({ calls, root, paths: [FIRST_FILE] });
-    });
+  const flatConfigurationCases = [
+    ...FLAT_CONFIGURATION_EXTENSIONS.map((extension) => ({
+      label: extension, prepare: (root) => write(root, { path: `eslint.config.${extension}`, body: FLAT_CONFIG_BODY }), expected: true,
+    })),
+    { label: 'link', prepare: (root) => symlinkSync(write(root, { path: LINK_TARGET, body: FLAT_CONFIG_BODY }), join(root, FLAT_CONFIG)), expected: true },
+    { label: 'directory', prepare: (root) => mkdirSync(join(root, FLAT_CONFIG)), expected: false },
+  ];
+  for (const { label, prepare, expected } of flatConfigurationCases) {
+    it(`checks flat config: ${label}`, testContradictions(({ hasFlatConfig }, context) => {
+      const root = createRoot(context);
+      prepare(root);
+      assert.equal(hasFlatConfig(root, {}), expected);
+    }));
   }
 
-  it('adopt preview says the settings were not compared when a needed pin is missing', async (context) => {
-    const { previewAdopt } = await import('./adopt.mjs');
-    const root = makeProject(context);
-    const [missingPin, ...pins] = lint.readPins();
-    for (const pin of pins) writeInstalled(root, pin);
+  it('describes why settings were not compared when a needed pin is missing', testContradictions(({ describeContradictions }, context) => {
+    const root = copyProject(context);
+    const pin = selectFirstPin();
     const { calls, spawnSync } = recordSpawn();
-    const adoptPreview = previewAdopt({ root, deps: { spawnSync, readProjectRunFiles: () => singleFileInventory } });
-    assert.equal(adoptPreview.code, SUCCESS_STATUS, adoptPreview.lines.join(LINE_SEPARATOR));
-    const note = adoptPreview.lines.find((line) => /not compared/i.test(line));
-    assert.ok(note);
-    assert.match(note, /missing|not installed|pin/i);
-    assert.match(adoptPreview.lines.join(LINE_SEPARATOR), new RegExp(missingPin.name));
+    const survey = { layout: createReadyLayout(), runFiles: singleFileInventory,
+      pins: [createPinAnswer(pin, { installed: undefined, state: MISSING })] };
+    const lines = describeContradictions({ root, survey, seams: { spawnSync } });
+    assert.equal(lines.length, EXPECTED_SINGLE_ITEM_COUNT);
+    assert.match(lines[FIRST_INDEX], NOT_COMPARED_PATTERN);
+    assert.match(lines[FIRST_INDEX], /missing|not installed|pin/i);
     assert.deepEqual(calls, []);
-  });
+  }));
 });

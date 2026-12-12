@@ -1,5 +1,3 @@
-// locations.mjs — docs/ai/specs/memory/locations.md
-
 export const DOCS = 'docs';
 export const SCRIPTS = 'scripts';
 export const CLAUDE_DIR = '.claude';
@@ -14,6 +12,8 @@ export const DOT_AGENTS = '.agents';
 export const NPM_LOCK = 'package-lock.json';
 export const PNPM_LOCK = 'pnpm-lock.yaml';
 export const YARN_LOCK = 'yarn.lock';
+export const YARN_SETTINGS = '.yarnrc.yml';
+export const PLUG_AND_PLAY_LOADER = '.pnp.cjs';
 export const BUN_LOCKB = 'bun.lockb';
 export const BUN_LOCK = 'bun.lock';
 export const PNPM_WORKSPACE = 'pnpm-workspace.yaml';
@@ -45,6 +45,7 @@ export const KIT_FOLDER = `${SCRIPTS}/agent-workflow`;
 export const LOCAL_HOOK = `${SCRIPTS}/pre-commit.local`;
 export const SYNC_MIRRORS = `${SCRIPTS}/sync-mirrors.mjs`;
 export const KIT_COMMAND = `${KIT_FOLDER}/run.mjs`;
+export const KIT_LINT_CONFIG = `${KIT_FOLDER}/kit-lint/config.mjs`;
 
 export const AGENTS_SKILLS = `${DOT_AGENTS}/skills`;
 export const VSCODE_SETTINGS = `${VSCODE_DIR}/settings.json`;

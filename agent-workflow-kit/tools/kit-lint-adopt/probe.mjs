@@ -1,116 +1,98 @@
-import { lstatSync } from 'node:fs';
-import { join } from 'node:path';
-import { KIT_LINT_SUPPRESSIONS, PACKAGE_JSON } from '../../references/scripts/shared/index.mjs';
-import { readKitLintSettings, readProjectRunFiles } from '../../references/scripts/kit-lint/index.mjs';
-import { shellQuoteArg } from '../review-state.mjs';
-import { lstatNoFollow } from '../atomic-write.mjs';
 import { KIT_LINT_GATE_ID } from './gate.mjs';
-import { changedIds, checkLintDeployment, fingerprintIds, readKitLintState, removedIds } from './state.mjs';
-import { readLayout, readVersions, VERSION_STATES } from './versions.mjs';
+import { composeCommandLine, MIGRATE_FLAG, REFRESH_FLAG } from './command-line.mjs';
+import { PROJECT_STATES, selectNeeded, surveyProject, VERSION_STATES } from './project/index.mjs';
+import { checkLintDeployment, DEPLOYMENT_STATES, describeUnknownRecordState, describeUnknownSuppressionsState, fingerprintIds, readKitLintState, readSuppressionsStanding, RECORD_STATES, selectChangedIds, selectRemovedIds, SUPPRESSIONS_STATES } from './state/index.mjs';
 
-const [missingState, fitsState, outsideState] = VERSION_STATES;
-export const staleVariant = `${KIT_LINT_GATE_ID}.stale`;
-export const versionsVariant = `${KIT_LINT_GATE_ID}.versions`;
-export const lostVariant = `${KIT_LINT_GATE_ID}.lost`;
-const RECORDED = 'recorded';
-const ABSENT = 'absent';
-const NO_MANIFEST = 'no-manifest';
-const NO_FILES = 'no-files';
-export const CURRENT = 'current';
+export const STALE_VARIANT = `${KIT_LINT_GATE_ID}.stale`;
+export const VERSIONS_VARIANT = `${KIT_LINT_GATE_ID}.versions`;
+export const LOST_VARIANT = `${KIT_LINT_GATE_ID}.lost`;
+export const JUDGEMENT_STATES = Object.freeze({ noManifest: 'no-manifest', noFiles: 'no-files', current: 'current', skip: 'skip', variant: 'variant' });
 const NO_USER_COMMAND = '';
-const cliPath = join(import.meta.dirname, 'cli.mjs');
-export const REFRESH_FLAG = '--refresh';
-export const MIGRATE_FLAG = '--migrate';
-export const APPLY_FLAG = '--apply';
-export const PRUNE_FLAG = '--prune';
-const CWD_FLAG = '--cwd';
 
 export const KIT_LINT_WHATS = Object.freeze({
   [KIT_LINT_GATE_ID]: "no kit lint gate is declared — the kit's JS and TS checks run nowhere here; the apply PREVIEWS the adopt and writes nothing",
-  [staleVariant]: "the kit's lint checks moved since old violations were recorded — the refresh records them for the changed checks; the apply PREVIEWS",
-  [versionsVariant]: 'a pinned lint package is installed outside the range the kit needs — the apply PREVIEWS its move and installs nothing',
-  [lostVariant]: 'the kit lint record stands but its suppressions file does not — the gate cannot run until it is restored or adopted anew',
+  [STALE_VARIANT]: "the kit's lint checks moved since old violations were recorded — the refresh records them for the changed checks; the apply PREVIEWS",
+  [VERSIONS_VARIANT]: 'a pinned lint package is installed outside the range the kit needs — the apply PREVIEWS its move and installs nothing',
+  [LOST_VARIANT]: 'the kit lint record stands but its suppressions file does not — the gate cannot run until it is restored or adopted anew',
 });
 
 export const KIT_LINT_BENEFITS = Object.freeze({
   [KIT_LINT_GATE_ID]: 'code rules — JS/TS lint gate; old violations recorded once; with the commit guard armed, counts grow only on a suppress step',
-  [staleVariant]: 'currency — only the checks the kit added or changed record their old violations, so the gate stays green on code nobody touched',
-  [versionsVariant]: "code rules — with each pinned package in the kit's range, the adopt or refresh runs and the kit's lint gate stays current",
-  [lostVariant]: 'code rules — the lint gate runs again over its recorded old violations instead of stopping on a missing file',
+  [STALE_VARIANT]: 'currency — only the checks the kit added or changed record their old violations, so the gate stays green on code nobody touched',
+  [VERSIONS_VARIANT]: "code rules — with each pinned package in the kit's range, the adopt or refresh runs and the kit's lint gate stays current",
+  [LOST_VARIANT]: 'code rules — the lint gate runs again over its recorded old violations instead of stopping on a missing file',
 });
 
-const EMPTY_RUN = "the settings' ignores or the kit's own folders take every tracked JS or TS file out of the kit's lint run";
+const composeSkip = (stop) => ({ state: JUDGEMENT_STATES.skip, stop });
 
-export const composeCommandLine = (flags, root) => ['node', shellQuoteArg(cliPath), ...flags, CWD_FLAG, shellQuoteArg(root)].join(' ');
-
-export const isRegularFile = (file, deps = {}) => lstatNoFollow(file, deps.lstat ?? lstatSync)?.isFile() ?? false;
-
-export const isSuppressionsStanding = (root, deps = {}) => isRegularFile(join(root, KIT_LINT_SUPPRESSIONS), deps);
-
-export const describeEmptyRun = (runFiles) => (runFiles.tracked.length
-  ? `the run file set is empty, so nothing is linted: ${EMPTY_RUN}`
-  : "the project holds nothing the kit's rules lint");
-
-export const readRunFacts = ({ root, deps = {} }) => {
-  try {
-    const settings = readKitLintSettings(root);
-    const runFiles = (deps.readProjectRunFiles ?? readProjectRunFiles)({ root, settings });
-    return { runFiles, stop: null };
-  } catch (error) {
-    return { runFiles: null, stop: error.message };
+const judgeSuppressionEntry = (root, seams) => {
+  const suppressions = readSuppressionsStanding(root, seams);
+  switch (suppressions.state) {
+    case SUPPRESSIONS_STATES.standing: return undefined;
+    case SUPPRESSIONS_STATES.absent: return { state: JUDGEMENT_STATES.variant, variant: LOST_VARIANT };
+    case SUPPRESSIONS_STATES.stopped: return composeSkip(suppressions.stop);
+    default: return composeSkip(describeUnknownSuppressionsState(suppressions.state));
   }
 };
 
-export const selectNeeded = (pins, state) => pins.filter((pin) => pin.needed && pin.state === state);
-
-export const describeOutside = (pins) => selectNeeded(pins, outsideState)
-  .map(({ name, installed, range }) => `${name} ${installed} is installed where the kit needs ${range}`).join('; ');
-
-export const hasEveryNeededFit = (pins) => pins.filter(({ needed }) => needed).every(({ state }) => state === fitsState);
-
-export const isRecordStale = ({ record, pins, runFiles, deps }) => {
-  if (selectNeeded(pins, missingState).length) return true;
-  const fingerprints = fingerprintIds({ versions: pins, runFiles, deps });
-  return changedIds(record, fingerprints).length > 0 || removedIds(record, fingerprints).length > 0;
+const isRecordStale = ({ record, pins, runFiles, seams }) => {
+  if (selectNeeded(pins, VERSION_STATES.missing).length) return true;
+  const fingerprints = fingerprintIds({ versions: pins, runFiles, seams });
+  return Boolean(selectChangedIds(record, fingerprints).length || selectRemovedIds(record, fingerprints).length);
 };
 
-export const judgeProject = ({ root, deps }) => {
-  if (!isRegularFile(join(root, PACKAGE_JSON), deps)) return { cause: NO_MANIFEST };
-  const run = readRunFacts({ root, deps });
-  if (run.stop) return { skip: run.stop };
-  const { runFiles } = run;
-  if (!runFiles.files.length && !runFiles.tracked.length) return { cause: NO_FILES };
-  const notPlaced = checkLintDeployment(root, deps);
-  if (notPlaced) return { skip: notPlaced };
-  const record = readKitLintState(root, deps);
-  if (record.stop) return { skip: record.stop };
-  const versions = readVersions({ root, runFiles, deps });
-  if (versions.stop) return { skip: versions.stop };
-  const layout = readLayout({ root, deps });
-  if (layout.stop) return { skip: layout.stop };
-  if (!runFiles.files.length) return { skip: describeEmptyRun(runFiles) };
-  if (record.state === RECORDED && !isSuppressionsStanding(root, deps)) return { variant: lostVariant };
-  const outside = describeOutside(versions.pins);
-  if (outside) return {
-    variant: versionsVariant, detail: outside, apply: composeCommandLine([MIGRATE_FLAG], root),
-    pins: versions.pins, layout, recorded: record.state === RECORDED,
+const judgeVariant = ({ root, survey, record, seams }) => {
+  const recorded = record.state === RECORD_STATES.recorded;
+  if (recorded) {
+    const suppressionJudgement = judgeSuppressionEntry(root, seams);
+    if (suppressionJudgement !== undefined) return suppressionJudgement;
+  }
+  if (survey.outsideNotice) return {
+    state: JUDGEMENT_STATES.variant, variant: VERSIONS_VARIANT, detail: survey.outsideNotice, apply: composeCommandLine([MIGRATE_FLAG], root), survey, recorded,
   };
-  if (record.state === ABSENT) return { variant: KIT_LINT_GATE_ID, apply: composeCommandLine([], root) };
-  if (isRecordStale({ record: record.record, pins: versions.pins, runFiles, deps })) {
-    return { variant: staleVariant, apply: composeCommandLine([REFRESH_FLAG], root) };
+  if (!recorded) return { state: JUDGEMENT_STATES.variant, variant: KIT_LINT_GATE_ID, apply: composeCommandLine([], root) };
+  if (isRecordStale({ record: record.record, pins: survey.versions.pins, runFiles: survey.run.runFiles, seams })) {
+    return { state: JUDGEMENT_STATES.variant, variant: STALE_VARIANT, apply: composeCommandLine([REFRESH_FLAG], root) };
   }
-  return { cause: CURRENT };
+  return { state: JUDGEMENT_STATES.current };
+};
+
+const judgeReadSurvey = ({ root, survey, seams }) => {
+  const deployment = checkLintDeployment(root, seams);
+  if (deployment.state === DEPLOYMENT_STATES.stopped) return composeSkip(deployment.stop);
+  if (deployment.state !== DEPLOYMENT_STATES.placed) return composeSkip(`${root}: unknown lint deployment state ${deployment.state}`);
+  const record = readKitLintState(root, seams);
+  if (record.state === RECORD_STATES.stopped) return composeSkip(record.stop);
+  if (![RECORD_STATES.absent, RECORD_STATES.recorded].includes(record.state)) return composeSkip(describeUnknownRecordState(record.state));
+  if (survey.manifest.state === PROJECT_STATES.stopped) return composeSkip(survey.manifest.stop);
+  if (survey.versions.state === PROJECT_STATES.stopped) return composeSkip(survey.versions.stop);
+  if (survey.layout.state === PROJECT_STATES.stopped) return composeSkip(survey.layout.stop);
+  if (survey.emptyRunNotice) return composeSkip(survey.emptyRunNotice);
+  return judgeVariant({ root, survey, record, seams });
+};
+
+export const judgeProject = ({ root, seams = {} }) => {
+  const survey = surveyProject({ root, seams });
+  if (survey.manifest.state === PROJECT_STATES.absent) return { state: JUDGEMENT_STATES.noManifest };
+  if (survey.run.state === PROJECT_STATES.stopped) return composeSkip(survey.run.stop);
+  const { runFiles } = survey.run;
+  if (!runFiles.files.length && !runFiles.tracked.length) return { state: JUDGEMENT_STATES.noFiles };
+  return judgeReadSurvey({ root, survey, seams });
 };
 
 export const probeKitLint = ({ root, deps = {}, add, skip }) => {
   try {
-    const answer = judgeProject({ root, deps });
-    if (answer.cause) return;
-    if (answer.skip) {
-      skip(KIT_LINT_GATE_ID, new Error(answer.skip));
-      return;
+    const answer = judgeProject({ root, seams: deps });
+    switch (answer.state) {
+      case JUDGEMENT_STATES.noManifest:
+      case JUDGEMENT_STATES.noFiles:
+      case JUDGEMENT_STATES.current: return;
+      case JUDGEMENT_STATES.skip: skip(KIT_LINT_GATE_ID, new Error(answer.stop)); return;
+      case JUDGEMENT_STATES.variant:
+        add(KIT_LINT_GATE_ID, KIT_LINT_WHATS[answer.variant], answer.apply ?? NO_USER_COMMAND, answer.variant, answer.detail);
+        return;
+      default: skip(KIT_LINT_GATE_ID, new Error(`${root}: unknown lint judgement state ${answer.state}`));
     }
-    add(KIT_LINT_GATE_ID, KIT_LINT_WHATS[answer.variant], answer.apply ?? NO_USER_COMMAND, answer.variant, answer.detail ?? null);
   } catch (error) {
     skip(KIT_LINT_GATE_ID, error);
   }

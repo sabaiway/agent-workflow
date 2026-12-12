@@ -4,101 +4,98 @@ import { resolve } from 'node:path';
 import { assertDocsAiDeployment } from '../atomic-write.mjs';
 import { isDirectRun } from '../direct-run.mjs';
 import { applyAdopt, previewAdopt } from './adopt.mjs';
-import { MIGRATE_STOP, previewMigrate } from './migrate.mjs';
-import { APPLY_FLAG, MIGRATE_FLAG, PRUNE_FLAG, REFRESH_FLAG } from './probe.mjs';
-import { applyPrune, applyRefresh, checkLinkedWorkTree, previewRefresh } from './refresh.mjs';
+import { previewMigrate } from './migrate.mjs';
+import { applyPrune } from './prune.mjs';
+import { applyRefresh, previewRefresh } from './refresh.mjs';
+import { APPLY_FLAG, WORKING_DIRECTORY_FLAG, EMPTY_TEXT, EXIT_CODES, HELP_FLAG, MIGRATE_FLAG, PRUNE_FLAG, REFRESH_FLAG } from './command-line.mjs';
+import { MISSING_ENTRY } from './project/index.mjs';
 
-const HELP_FLAG = '--help';
-const CWD_FLAG = '--cwd';
-const SUCCESS = 0;
-const STOP = 1;
-const USAGE_EXIT = 2;
 const FLAG_PREFIX = '-';
 const SET_SEPARATOR = ' ';
-const ADOPT_STOP = 'kit-lint adopt: stopped —';
+const FIRST_ARGUMENT_INDEX = 2;
+const MISSING_DIRECTORY_CODES = Object.freeze([MISSING_ENTRY, 'ENOTDIR']);
 
-const USAGE = `usage: kit-lint-adopt/cli.mjs [--apply | --refresh [--apply] | --prune | --migrate] [--cwd <dir>] | --help
+const usage = `usage: kit-lint-adopt/cli.mjs [${APPLY_FLAG} | ${REFRESH_FLAG} [${APPLY_FLAG}] | ${PRUNE_FLAG} | ${MIGRATE_FLAG}] [${WORKING_DIRECTORY_FLAG} <dir>] | ${HELP_FLAG}
 
-The kit's lint gate for a JS or TS project. No flag previews the adopt and writes nothing; --apply runs it:
+The kit's lint gate for a JS or TS project. No flag previews the adopt and writes nothing; ${APPLY_FLAG} runs it:
 the count of old violations, --suppress-all once, the gate run, the record, then the kit-lint gate declared.
---refresh previews the upgrade's refresh and --refresh --apply records old violations only for the checks
-the kit added or changed; --prune lowers the suppressions after a fix of old code and runs the gate.
---migrate previews the migration of needed pinned packages outside their range; it takes no --apply.
+${REFRESH_FLAG} previews the upgrade's refresh and ${REFRESH_FLAG} ${APPLY_FLAG} records old violations only for the checks
+the kit added or changed; ${PRUNE_FLAG} lowers the suppressions after a fix of old code and runs the gate.
+${MIGRATE_FLAG} previews the migration of needed pinned packages outside their range; it takes no ${APPLY_FLAG}.
 The kit installs no package: a preview prints the install line the agent runs on the yes.
-Exit 0: a preview that can go on, an applied step or nothing to do; 1: a stop, each cause named; 2: usage.`;
+Exit ${EXIT_CODES.success}: a preview that can go on, an applied step or nothing to do; ${EXIT_CODES.stop}: a stop, each cause named; ${EXIT_CODES.usage}: usage.`;
 
-const linkedModes = Object.freeze(['', APPLY_FLAG, MIGRATE_FLAG]);
 const modeRunners = Object.freeze({
-  '': previewAdopt,
+  [EMPTY_TEXT]: previewAdopt,
   [APPLY_FLAG]: applyAdopt,
   [REFRESH_FLAG]: previewRefresh,
   [[APPLY_FLAG, REFRESH_FLAG].join(SET_SEPARATOR)]: applyRefresh,
   [PRUNE_FLAG]: applyPrune,
   [MIGRATE_FLAG]: previewMigrate,
-  [HELP_FLAG]: null,
+  [HELP_FLAG]: undefined,
 });
-const knownFlags = Object.freeze([APPLY_FLAG, REFRESH_FLAG, PRUNE_FLAG, MIGRATE_FLAG, HELP_FLAG]);
+const KNOWN_FLAGS = Object.freeze([APPLY_FLAG, REFRESH_FLAG, PRUNE_FLAG, MIGRATE_FLAG, HELP_FLAG]);
 
 const parseTokens = (tokens, parsed) => {
   if (!tokens.length) return parsed;
-  const [arg, ...rest] = tokens;
-  if (arg === CWD_FLAG) {
-    const [value, ...after] = rest;
-    if (value === undefined || value.startsWith(FLAG_PREFIX)) return null;
-    return parseTokens(after, { ...parsed, cwds: [...parsed.cwds, value] });
+  const [argument, ...rest] = tokens;
+  if (argument === WORKING_DIRECTORY_FLAG) {
+    const [directory, ...after] = rest;
+    if (directory === undefined || directory.startsWith(FLAG_PREFIX)) return undefined;
+    return parseTokens(after, { ...parsed, directories: [...parsed.directories, directory] });
   }
-  if (!knownFlags.includes(arg) || parsed.flags.includes(arg)) return null;
-  return parseTokens(rest, { ...parsed, flags: [...parsed.flags, arg] });
+  if (!KNOWN_FLAGS.includes(argument) || parsed.flags.includes(argument)) return undefined;
+  return parseTokens(rest, { ...parsed, flags: [...parsed.flags, argument] });
 };
 
-const parseArgs = (argv) => {
-  const parsed = parseTokens(argv, { flags: [], cwds: [] });
-  if (parsed === null) return null;
-  const set = [...parsed.flags].sort().join(SET_SEPARATOR);
-  if (parsed.cwds.length > 1 || !Object.hasOwn(modeRunners, set) || (set === HELP_FLAG && parsed.cwds.length)) return null;
-  return { set, cwd: parsed.cwds[0] };
+const parseArguments = (argumentsList) => {
+  const parsed = parseTokens(argumentsList, { flags: [], directories: [] });
+  if (parsed === undefined) return undefined;
+  const mode = [...parsed.flags].sort().join(SET_SEPARATOR);
+  const [directory, ...moreDirectories] = parsed.directories;
+  if (moreDirectories.length || !Object.hasOwn(modeRunners, mode) || (mode === HELP_FLAG && directory !== undefined)) return undefined;
+  return { mode, directory };
 };
 
-const isDirectory = (dir, deps) => {
+const checkDirectory = (directory, seams) => {
+  const notDirectory = `${WORKING_DIRECTORY_FLAG} names no directory: ${directory}`;
   try {
-    return (deps.stat ?? statSync)(dir).isDirectory();
-  } catch {
-    return false;
+    return (seams.stat ?? statSync)(resolve(directory)).isDirectory() ? undefined : notDirectory;
+  } catch (error) {
+    if (MISSING_DIRECTORY_CODES.includes(error.code)) return notDirectory;
+    return `${WORKING_DIRECTORY_FLAG} cannot read ${directory} (${error.code ?? error.message})`;
   }
 };
 
-export const main = (argv = process.argv.slice(2), deps = {}) => {
-  const log = deps.log ?? console.log;
-  const error = deps.error ?? console.error;
-  const args = parseArgs(argv);
-  if (args === null) {
-    error(USAGE);
-    return USAGE_EXIT;
+export const main = (argumentsList, seams = {}) => {
+  const log = seams.log ?? console.log;
+  const reportError = seams.error ?? console.error;
+  const parsed = parseArguments(argumentsList);
+  if (parsed === undefined) {
+    reportError(usage);
+    return EXIT_CODES.usage;
   }
-  if (args.set === HELP_FLAG) {
-    log(USAGE);
-    return SUCCESS;
+  if (parsed.mode === HELP_FLAG) {
+    log(usage);
+    return EXIT_CODES.success;
   }
-  if (args.cwd !== undefined && !isDirectory(resolve(args.cwd), deps)) {
-    error(`${CWD_FLAG} names no directory: ${args.cwd}`);
-    return USAGE_EXIT;
+  const directoryStop = parsed.directory === undefined ? undefined : checkDirectory(parsed.directory, seams);
+  if (directoryStop) {
+    reportError(directoryStop);
+    return EXIT_CODES.usage;
   }
-  const root = resolve(args.cwd ?? process.cwd());
-  const flowDeps = { env: process.env, ...deps };
+  const root = resolve(parsed.directory ?? process.cwd());
+  const flowSeams = { env: process.env, reportError, ...seams };
   try {
-    assertDocsAiDeployment(root, deps);
-    const linked = linkedModes.includes(args.set) ? checkLinkedWorkTree(root, flowDeps) : null;
-    if (linked) {
-      error(`${args.set === MIGRATE_FLAG ? MIGRATE_STOP : ADOPT_STOP} ${linked}`);
-      return STOP;
-    }
-    const answer = modeRunners[args.set]({ root, deps: flowDeps });
-    answer.lines.forEach((line) => (answer.code === SUCCESS ? log : error)(line));
+    assertDocsAiDeployment(root, seams);
+    const answer = modeRunners[parsed.mode]({ root, seams: flowSeams });
+    const print = answer.code === EXIT_CODES.success ? log : reportError;
+    answer.lines.forEach((line) => print(line));
     return answer.code;
   } catch (failure) {
-    error(failure?.message ?? String(failure));
-    return STOP;
+    reportError(failure?.message ?? String(failure));
+    return EXIT_CODES.stop;
   }
 };
 
-if (isDirectRun(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isDirectRun(import.meta.url)) process.exitCode = main(process.argv.slice(FIRST_ARGUMENT_INDEX));

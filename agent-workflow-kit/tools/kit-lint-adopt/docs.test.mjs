@@ -1,43 +1,63 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { GATES_MODE, RECOMMENDATIONS_MODE, assertCapabilityMarker, findCandidateParagraph, readModeDocument, requirePatterns, findApplyLane, findNamingExceptionRereading, REREADING_PATTERNS, LINE_SEPARATOR, GATE_MATRIX_PATTERN } from '../../test/mode-doc-harness.test.mjs';
+import { escapeRegExp } from '../repo-lex.mjs';
 
-const readMode = (name) => readFileSync(new URL(`../../references/modes/${name}.md`, import.meta.url), 'utf8');
-const GUARANTEE = [/commit guard/i, /armed/i, /count/i, /file/i, /one check/i, /suppress/i, /diff review/i, /offset/i, /hidden deployment/i, /host without the kit/i, /same file/i];
-const requirePatterns = (text, patterns) => {
-  const normalized = text.replace(/\s+/g, ' ');
-  for (const pattern of patterns) assert.match(normalized, pattern);
-};
+import { PRUNE_FLAG, MIGRATE_FLAG, WORKING_DIRECTORY_FLAG, VARIANTS,
+  COMMIT_GUARD_PATTERN, DIFF_REVIEW_PATTERN, HIDDEN_DEPLOYMENT_PATTERN, LOCKFILE_PATTERN,
+  OWN_LINT_PATTERN, TESTS_PATTERN, TYPE_CHECK_PATTERN, UNDEPLOYED_HOST_PATTERN, REGEXP_IGNORE_CASE, manifestNamePattern
+} from './project-harness.test.mjs';
 
-describe("spec:kit-lint-adopt/S19 shipped text: gates.md declares the kit-lint capability and carries its candidate paragraph with the guarantee, its commit-guard condition, its two limits, the prune line, the moved-file limit and the visible deployment's optional CI step; recommendations.md carries the kit-lint note naming kit-lint.versions as a chat preview and the migration's risk to the project's own lint, type-check and tests and the re-reading sentence of the naming exceptions (part refresh) with its condition on the preview, " +
-  "no install line and schema 1, its names-case off with fileKind ts beside the naming-convention exception, fileKind js on every existing names-case exception, its files copied unchanged, its schema 2 write and its yes or no question, and its lane paragraph names the kit-lint items' yes over the relayed preview with the install line run once outside the sandbox, the migration's preview run once more after its install, and a refusal left as the user's own step", () => {
+const kitLintItem = VARIANTS.offer;
+const LINT_ENTRY = 'kit-lint-adopt/cli.mjs';
+
+const RISK_NOTE_REQUIRED = 'kit-lint risk note';
+const riskNotePrefix = `- \`${kitLintItem}\` — `;
+const armedGuaranteePattern = new RegExp(String.raw`where the kit's ${COMMIT_GUARD_PATTERN.source} is armed(?: \([^)]*\))?[:,] no commit raises a file's count of violations of one check, only a suppress step, whose change the ${DIFF_REVIEW_PATTERN.source} reads\b`, REGEXP_IGNORE_CASE);
+const unarmedBehaviourPattern = new RegExp(`where the guard is not armed, the gate runs whenever the ${GATE_MATRIX_PATTERN.source} runs and refuses no commit`, REGEXP_IGNORE_CASE);
+const hiddenLimitPattern = new RegExp(`${HIDDEN_DEPLOYMENT_PATTERN.source}(?: excludes the suppressions file, so no review sees a grown count|, where no review sees the excluded suppressions file)`, REGEXP_IGNORE_CASE);
+const hostLimitPattern = new RegExp(`(?:a commit from a ${UNDEPLOYED_HOST_PATTERN.source} can raise a count|a ${UNDEPLOYED_HOST_PATTERN.source}, whose commit can raise a count)`, REGEXP_IGNORE_CASE);
+const guaranteePatterns = Object.freeze([
+  armedGuaranteePattern, hiddenLimitPattern, hostLimitPattern,
+  /a fix can offset a new violation of the same check in the same file/i,
+]);
+const pruneLinePattern = new RegExp(`where the gate is declared, the agent runs \`node [^\`]*${escapeRegExp(LINT_ENTRY)} ${PRUNE_FLAG} ${WORKING_DIRECTORY_FLAG} <project>\` in the same change as a fix of old code, never in a visible deployment's linked work tree \\(the main work tree prunes at landing\\)`, REGEXP_IGNORE_CASE);
+const previewLinePattern = new RegExp(`the advisor's \`${kitLintItem}\` item offers it on one yes over the preview of \`node [^\`]*${escapeRegExp(LINT_ENTRY)} ${WORKING_DIRECTORY_FLAG} <project>\`:`, REGEXP_IGNORE_CASE);
+const gatesPatterns = Object.freeze([
+  ...guaranteePatterns, unarmedBehaviourPattern, pruneLinePattern,
+  /runs the kit's lint config over every JS and TS rule a linter can check, through the package manager's hook-free exec form; it never loads the project's own lint config/i,
+  previewLinePattern,
+  /a file of old code moved to a new path is fixed in the move or listed in the settings' ignores/i,
+  /an upgrade records old violations only for the checks the kit added or changed/i,
+  /a visible deployment may run the gate's command as an optional CI step where the pinned packages are installed/i,
+]);
+const chatPreviewPattern = new RegExp(`the offer, \`${escapeRegExp(VARIANTS.stale)}\` and \`${escapeRegExp(VARIANTS.versions)}\` \\(the \`${MIGRATE_FLAG}\` preview\\) are chat previews that write nothing`, REGEXP_IGNORE_CASE);
+const installRiskPattern = new RegExp(`the install line adds each missing pinned package, or moves one installed outside its range, as a development dependency through the package registry, changing \`${manifestNamePattern.source}\` and the ${LOCKFILE_PATTERN.source} for good`, REGEXP_IGNORE_CASE);
+const migrationRiskPattern = new RegExp(`a move changes the project's own linter and TypeScript versions, so its ${OWN_LINT_PATTERN.source}, ${TYPE_CHECK_PATTERN.source} and ${TESTS_PATTERN.source} may go red`, REGEXP_IGNORE_CASE);
+const notePatterns = Object.freeze([
+  ...guaranteePatterns, chatPreviewPattern, installRiskPattern, migrationRiskPattern,
+  /inline disables do not hold and become counts; the gate runs only where the kit is\./i,
+]);
+const installLanePattern = new RegExp(`the ${kitLintItem} items and \`script-gate\`, whose printed lines run on the user's yes over the relayed preview: an install line the preview prints before its apply line, or alone in the migration's preview, runs once, outside the sandbox at once, so the harness asks showing the packages it adds or moves, then the apply line in the sandbox, or after the migration's install the \`${MIGRATE_FLAG}\` preview once more`, REGEXP_IGNORE_CASE);
+const lanePatterns = Object.freeze([
+  installLanePattern,
+  /only an install that exited 0 moves the item on, a refusal or any other outcome leaving that line as the user's own step, never retried or reworded/i,
+]);
+
+describe('spec:kit-lint-adopt/S19 shipped mode documentation', () => {
   it('the gates doc declares the capability and describes the candidate, guarantee and limits', () => {
-    const text = readMode('gates');
-    assert.equal(text.split('\n').filter((line) => line === '<!-- opt-in-capability: kit-lint -->').length, 1);
-    const clause = text.split(/\n\s*\n/).find((paragraph) => paragraph.includes('kit-lint-adopt/cli.mjs') && paragraph.includes('--prune'));
-    assert.ok(clause, 'kit-lint candidate paragraph');
-    requirePatterns(clause, [...GUARANTEE, /not armed/i, /gate matrix/i, /no commit|not refuse a commit/i, /JS.*TS|JavaScript.*TypeScript/i, /(?:never|does not) load.*project.s (own )?lint config/i, /advisor|recommendations/i, /one yes|single yes/i, /fix of old code/i, /same change/i, /linked work tree/i, /moved|move/i, /settings.*ignores/i, /added or changed/i, /visible deployment/i, /optional CI/i]);
-    assert.match(clause.replace(/\s+/g, ' '), /node .*kit-lint-adopt\/cli\.mjs --prune --cwd <project>/);
+    const text = readModeDocument(GATES_MODE);
+    assertCapabilityMarker(text, kitLintItem);
+    const clause = findCandidateParagraph(text, { entry: LINT_ENTRY, flag: PRUNE_FLAG });
+    requirePatterns(clause, gatesPatterns);
   });
 
   it('the Recommendations note and lane state the install risk and one-yes route', () => {
-    const text = readMode('recommendations');
-    const note = text.split('\n').find((line) => line.startsWith('- `kit-lint` — '));
-    assert.ok(note, 'kit-lint risk note');
-    requirePatterns(note, [...GUARANTEE, /install line/i, /package\.json/i, /lockfile/i, /inline/i, /only where the kit is/i]);
-    requirePatterns(note, [/kit-lint\.versions/, /chat preview/i, /--migrate/, /own lint/i, /type-check/i, /\btests\b/i]);
-    const rereadingStart = note.search(/(?:Where|When) [^.]*preview[^.]*`agent-workflow\/names-case`/i);
-    assert.ok(rereadingStart >= 0, 'the naming exceptions re-reading condition is present');
-    const rereading = note.slice(rereadingStart);
-    requirePatterns(rereading, [/preview.*both.*`agent-workflow\/names-case`.*`@typescript-eslint\/naming-convention`.*changed ids/i,
-      /no install line.*or.*adopt.s.*and.*docs\/ai\/kit-lint\.json.*`"schema": 1`/i,
-      /beside.*naming-convention.*names-case.*`off`.*reason.*`files`.*`"fileKind": "ts"`/i,
-      /every existing names-case exception.*`"fileKind": "js"`.*`files`.*unchanged/i,
-      /write.*`"schema": 2`/i, /files.*copied (?:as they stand|unchanged)/i, /no pattern is rewritten/i,
-      /preview.*on that yes.*otherwise.*no question/i, /what-changed list/i]);
-    const lane = text.split('\n').find((line) => line.startsWith('3. **The apply-through-agent lane'));
-    assert.ok(lane, 'the lane paragraph');
-    requirePatterns(lane, [/kit-lint/, /yes.*relayed preview/i, /install line.*once.*outside the sandbox/i, /refus.*user.s own step/i]);
-    requirePatterns(lane, [/migrat.*once more.*install|migrat.*install.*once more|once more.*migrat/i]);
+    const text = readModeDocument(RECOMMENDATIONS_MODE);
+    const note = text.split(LINE_SEPARATOR).find((line) => line.startsWith(riskNotePrefix));
+    assert.ok(note, RISK_NOTE_REQUIRED);
+    requirePatterns(note, notePatterns);
+    requirePatterns(findNamingExceptionRereading(note), REREADING_PATTERNS);
+    requirePatterns(findApplyLane(text), lanePatterns);
   });
 });

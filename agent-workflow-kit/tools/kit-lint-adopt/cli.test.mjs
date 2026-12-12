@@ -1,180 +1,251 @@
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
-import { GATES, PACKAGE_JSON } from '../../references/scripts/shared/index.mjs';
-import { STATE_PATH, SUPPRESSIONS_PATH, deploy, linkedWorkTree, newRoot, recordSpawn, runFiles, write } from './project-harness.test.mjs';
+import { after, describe, it } from 'node:test';
+import { GATES, PACKAGE_JSON, WORKFLOW_STAMP, KIT_LINT_SETTINGS, KIT_FOLDER, NODE_MODULES } from '../../references/scripts/shared/index.mjs';
+import { STATE_PATH, SUPPRESSIONS_PATH, lintCommandLinePath, deploy, createRoot, createDocsRoot, createProjectCopies, createRunFiles, write,
+  DEFAULT_SOURCE, LINKED, NONE, REFRESH_FLAG, SOURCE_BODY, UTF8, placeRecord, createModuleTest, APPLY_FLAG, PRUNE_FLAG,
+  MIGRATE_FLAG, WORKING_DIRECTORY_FLAG, recordReads, refuseAccess, ABSENT_STATE, LINE_SEPARATOR, SUCCESS_EXIT, STOP_EXIT, COMMAND_SEPARATOR,
+  FIRST_INDEX, MAIN_WORK_TREE_PATTERN, REFRESH_APPLY_FLAGS, accessErrorPattern, INSTALL_PATTERN_INSENSITIVE, NOT_ADOPTED, EMPTY_COMMAND_PART
+} from './project-harness.test.mjs';
+import { recordSpawn, selectEslintModes, GATE_MODE, PRUNE_MODE } from './spawn-harness.test.mjs';
+import { createGitEnvironment, readNoWorkTree, createNoRepositoryAnswer, createLinkedTree } from './git-harness.test.mjs';
 
-const SOURCE = 'src/one.js';
-const DEFAULT_FLAGS = [];
-const APPLY = '--apply';
-const REFRESH = '--refresh';
-const PRUNE = '--prune';
-const MIGRATE = '--migrate';
-const CWD = '--cwd';
-const HELP = '--help';
-const logDeps = () => {
-  const lines = [];
-  const log = (line) => lines.push(String(line));
-  return { lines, log, error: log };
+const testCli = createModuleTest(() => import('./cli.mjs'));
+const USAGE_EXIT = 2;
+const UNKNOWN_FLAG = '--unknown';
+const POSITIONAL_ARGUMENT = 'positional';
+const USAGE_PATTERN = /usage/i;
+const DEPLOYMENT_PATTERN = /deployment|docs\/ai/i;
+const NO_FLAGS_LABEL = 'no flags';
+const applyFlagPattern = new RegExp(APPLY_FLAG);
+const MOVE_PATTERN = /move/i;
+const ADOPT_PREVIEW_LABEL = 'adopt preview';
+const notAdoptedPattern = new RegExp(NOT_ADOPTED);
+const CHANGED_PATTERN = /changed/;
+const STOPPED_PATTERN = /stopped/;
+const PRUNED_PATTERN = /pruned/;
+const PASSING_GATE_PATTERN = /gate.*pass/i;
+const refreshApplyPattern = new RegExp(REFRESH_APPLY_FLAGS.join(COMMAND_SEPARATOR));
+const HELP_FLAG = '--help';
+const PLACEMENTS = Object.freeze({ NONE, FIRST: 'first', MIDDLE: 'middle', LAST: 'last' });
+const DEFAULT_FLAGS = Object.freeze([]);
+const FLAGS_AFTER_FIRST_INDEX = 1;
+const PREVIOUS_EVENT_OFFSET = 1;
+const captureStreams = () => {
+  const stdout = [];
+  const stderr = [];
+  return { stdout, stderr, log: (line) => stdout.push(String(line)), error: (line) => stderr.push(String(line)) };
 };
-const recordReads = () => {
-  const reads = [];
-  const readFile = (path, options) => {
-    reads.push(path);
-    return readFileSync(path, options);
-  };
-  const lstat = (path, options) => {
-    reads.push(path);
-    return lstatSync(path, options);
-  };
-  return { reads, readFile, lstat };
+const assertStream = ({ stdout, stderr }, code) => {
+  const lines = code === SUCCESS_EXIT ? stdout : stderr;
+  assert.deepEqual(code === SUCCESS_EXIT ? stderr : stdout, []);
+  assert.ok(lines.length);
+  return lines.join(LINE_SEPARATOR);
 };
-const modes = [
-  { name: 'adopt preview', flags: DEFAULT_FLAGS, expected: 0, match: /--apply/ },
-  { name: 'adopt apply', flags: [APPLY], expected: 1, match: /install/ },
-  { name: 'refresh preview', flags: [REFRESH], expected: 0, match: /not adopted/ },
-  { name: 'refresh apply', flags: [REFRESH, APPLY], expected: 0, match: /not adopted/ },
-  { name: 'prune', flags: [PRUNE], expected: 0, match: /not adopted/ },
-  { name: 'migrate preview', flags: [MIGRATE], expected: 0, match: /move/i },
-];
-const argvFor = (flags, { root, placement }) => {
-  const cwdArgs = [CWD, root];
-  if (placement === 'none') return flags;
-  if (placement === 'first') return [...cwdArgs, ...flags];
-  if (placement === 'middle') return [flags[0], ...cwdArgs, ...flags.slice(1)];
-  return [...flags, ...cwdArgs];
+const prepareProject = (root) => {
+  deploy(root);
+  write(root, { path: DEFAULT_SOURCE, body: SOURCE_BODY });
 };
-const withCwd = (root, check) => {
+const writeAdoptedFiles = (root) => {
+  placeRecord(root);
+  write(root, { path: SUPPRESSIONS_PATH, body: {} });
+};
+const createModeSeams = (root, streams) => {
+  const { calls, spawnSync } = recordSpawn();
+  return { calls, seams: { ...streams, spawnSync, env: createGitEnvironment(root),
+    gitSpawn: createNoRepositoryAnswer,
+    readWorkTree: readNoWorkTree, readProjectRunFiles: () => createRunFiles([DEFAULT_SOURCE]) } };
+};
+const dispatchModes = Object.freeze([
+  { name: ADOPT_PREVIEW_LABEL, flags: DEFAULT_FLAGS, code: SUCCESS_EXIT, pattern: applyFlagPattern },
+  { name: 'adopt apply', flags: [APPLY_FLAG], code: STOP_EXIT, pattern: INSTALL_PATTERN_INSENSITIVE },
+  { name: 'refresh preview', flags: [REFRESH_FLAG], code: SUCCESS_EXIT, pattern: notAdoptedPattern },
+  { name: 'refresh apply', flags: REFRESH_APPLY_FLAGS, code: SUCCESS_EXIT, pattern: notAdoptedPattern },
+  { name: PRUNE_MODE, flags: [PRUNE_FLAG], code: SUCCESS_EXIT, pattern: notAdoptedPattern },
+  { name: 'migrate preview', flags: [MIGRATE_FLAG], code: SUCCESS_EXIT, pattern: MOVE_PATTERN },
+]);
+const composeArguments = (flags, { root, placement }) => {
+  const directoryArguments = [WORKING_DIRECTORY_FLAG, root];
+  if (placement === NONE) return flags;
+  if (placement === PLACEMENTS.FIRST) return [...directoryArguments, ...flags];
+  if (placement === PLACEMENTS.MIDDLE) return [flags[FIRST_INDEX], ...directoryArguments, ...flags.slice(FLAGS_AFTER_FIRST_INDEX)];
+  return [...flags, ...directoryArguments];
+};
+const runFromDirectory = (root, check) => {
   const previous = process.cwd();
   process.chdir(root);
   try { return check(); } finally { process.chdir(previous); }
 };
-const placementsFor = (flags) => {
-  if (!flags.length) return ['none', 'first'];
-  if (flags.length === 1) return ['none', 'first', 'last'];
-  return ['none', 'first', 'middle', 'last'];
+const refreshApplyMode = dispatchModes.find(({ flags }) => flags === REFRESH_APPLY_FLAGS);
+const dispatchCases = [
+  ...dispatchModes.flatMap((mode) => [
+    { mode, flags: mode.flags, placement: PLACEMENTS.LAST },
+    { mode, flags: mode.flags, placement: PLACEMENTS.NONE },
+  ]),
+  { mode: refreshApplyMode, flags: REFRESH_APPLY_FLAGS, placement: PLACEMENTS.FIRST },
+  { mode: refreshApplyMode, flags: REFRESH_APPLY_FLAGS, placement: PLACEMENTS.MIDDLE },
+  { mode: refreshApplyMode, flags: [...REFRESH_APPLY_FLAGS].reverse(), placement: PLACEMENTS.LAST },
+];
+const assertDispatch = ({ main, root, mode, flags, placement }) => {
+  const streams = captureStreams();
+  const { calls, seams } = createModeSeams(root, streams);
+  const commandArguments = composeArguments(flags, { root, placement });
+  const code = placement === NONE ? runFromDirectory(root, () => main(commandArguments, seams)) : main(commandArguments, seams);
+  assert.equal(code, mode.code, `flags ${flags.join(COMMAND_SEPARATOR)}, cwd ${placement}`);
+  assert.match(assertStream(streams, code), mode.pattern);
+  assert.deepEqual(calls, []);
+  for (const path of [STATE_PATH, SUPPRESSIONS_PATH, GATES]) assert.equal(existsSync(join(root, path)), false);
 };
-const dispatchCases = modes.flatMap((mode) => {
-  const orders = mode.flags.length > 1 ? [mode.flags, [...mode.flags].reverse()] : [mode.flags];
-  return orders.flatMap((flags) => placementsFor(flags).map((placement) => ({ mode, flags, placement })));
-});
+const observeCommand = () => {
+  const streams = captureStreams();
+  const { reads, ...readSeams } = recordReads();
+  const { calls, spawnSync } = recordSpawn();
+  return { streams, reads, calls, seams: { ...streams, ...readSeams, spawnSync } };
+};
 
-describe("spec:kit-lint-adopt/S1 the command line: each of the six argument sets with and without --cwd and in either flag order runs its mode, --help alone exits 0 reading nothing, and every other argument set (an unknown argument, a flag given twice, --prune --apply, --migrate --apply, --migrate beside --refresh or --prune, a --cwd with no value or naming no directory, --help beside another argument) exits 2 before the project is read; main returns without exiting; a project that is not a deployment stops at exit 1; the adopt, the refresh and the migration stop in a linked work tree naming the main work tree", () => {
+describe('spec:kit-lint-adopt/S1 dispatch, usage, streams and linked work tree order', () => {
+  const copyProject = createProjectCopies({ after }, prepareProject);
   for (const { mode, flags, placement } of dispatchCases) {
-    it(`dispatches ${mode.name} (${flags.join(' ') || 'no flags'}, cwd ${placement})`, async (context) => {
-      const { main } = await import('./cli.mjs');
-      const root = deploy(newRoot(context));
-      write(root, { path: SOURCE, body: 'export const value = 1;' });
-      const { lines, log, error } = logDeps();
-      const { calls, spawnSync } = recordSpawn();
-      const deps = { log, error, spawnSync, readProjectRunFiles: () => runFiles([SOURCE]) };
-      const argv = argvFor(flags, { root, placement });
-      const code = placement === 'none' ? withCwd(root, () => main(argv, deps)) : main(argv, deps);
-      assert.equal(code, mode.expected, lines.join('\n'));
-      assert.match(lines.join('\n'), mode.match);
-      assert.deepEqual(calls, []);
-      for (const path of [STATE_PATH, SUPPRESSIONS_PATH, GATES]) assert.equal(existsSync(join(root, path)), false);
-    });
+    it(`dispatches ${mode.name} (${flags.join(COMMAND_SEPARATOR) || NO_FLAGS_LABEL}, cwd ${placement})`, testCli(({ main }, context) => {
+      assertDispatch({ main, root: copyProject(context), mode, flags, placement });
+    }));
   }
 
-  for (const flags of [[REFRESH], [REFRESH, APPLY]]) {
-    it(`distinguishes ${flags.join(' ')} on a recorded project needing installation`, async (context) => {
-      const { main } = await import('./cli.mjs');
-      const root = deploy(newRoot(context));
-      write(root, { path: STATE_PATH, body: { schema: 1, checked: {} } });
-      write(root, { path: SUPPRESSIONS_PATH, body: {} });
-      write(root, { path: SOURCE, body: 'export const value = 1;' });
-      const { lines, log, error } = logDeps();
-      const { calls, spawnSync } = recordSpawn();
-      const code = main([...flags, CWD, root], { log, error, spawnSync, readProjectRunFiles: () => runFiles([SOURCE]) });
-      const apply = flags.includes(APPLY);
-      assert.equal(code, apply ? 1 : 0, lines.join('\n'));
-      assert.match(lines.join('\n'), apply ? /stopped/ : /changed/);
-      assert.match(lines.join('\n'), /install/);
-      if (!apply) assert.match(lines.join('\n'), /--refresh --apply/);
-      assert.deepEqual(calls, []);
-    });
+  for (const { flags, code, patterns, modes } of [
+    { flags: [REFRESH_FLAG], code: SUCCESS_EXIT, patterns: [CHANGED_PATTERN, INSTALL_PATTERN_INSENSITIVE, refreshApplyPattern], modes: [] },
+    { flags: REFRESH_APPLY_FLAGS, code: STOP_EXIT, patterns: [STOPPED_PATTERN, INSTALL_PATTERN_INSENSITIVE], modes: [] },
+    { flags: [PRUNE_FLAG], code: SUCCESS_EXIT, patterns: [PRUNED_PATTERN, PASSING_GATE_PATTERN], modes: [PRUNE_MODE, GATE_MODE] },
+  ]) {
+    it(`distinguishes ${flags.join(COMMAND_SEPARATOR)} on a recorded project needing installation`, testCli(({ main }, context) => {
+      const root = copyProject(context);
+      writeAdoptedFiles(root);
+      const streams = captureStreams();
+      const { calls, seams } = createModeSeams(root, streams);
+      assert.equal(main([...flags, WORKING_DIRECTORY_FLAG, root], seams), code);
+      const text = assertStream(streams, code);
+      for (const pattern of patterns) assert.match(text, pattern);
+      assert.deepEqual(selectEslintModes(calls), modes);
+      assert.equal(calls.length, modes.length);
+    }));
   }
 
-  it('returns 0 for help without reading or spawning', async () => {
-    const { main } = await import('./cli.mjs');
-    const { lines, log, error } = logDeps();
-    const { reads, readFile, lstat } = recordReads();
-    const { calls, spawnSync } = recordSpawn();
-    assert.equal(main([HELP], { log, error, readFile, lstat, spawnSync }), 0);
-    assert.match(lines.join('\n'), /usage/i);
+  it('returns 0 for help without reading or spawning', testCli(({ main }) => {
+    const { streams, reads, calls, seams } = observeCommand();
+    assert.equal(main([HELP_FLAG], seams), SUCCESS_EXIT);
+    assert.match(assertStream(streams, SUCCESS_EXIT), USAGE_PATTERN);
     assert.deepEqual(reads, []);
     assert.deepEqual(calls, []);
-  });
+  }));
 
-  for (const argv of [
-    ['--unknown'], [MIGRATE, APPLY], [MIGRATE, REFRESH], [MIGRATE, PRUNE], [MIGRATE, MIGRATE], [APPLY, APPLY], [REFRESH, REFRESH], [PRUNE, PRUNE], [HELP, HELP],
-    [PRUNE, APPLY], [PRUNE, REFRESH], [REFRESH, PRUNE, APPLY], [CWD],
-    [HELP, APPLY], [REFRESH, HELP], ['positional'],
+  for (const flags of [
+    [UNKNOWN_FLAG], [MIGRATE_FLAG, APPLY_FLAG], [MIGRATE_FLAG, REFRESH_FLAG], [MIGRATE_FLAG, PRUNE_FLAG],
+    [MIGRATE_FLAG, MIGRATE_FLAG], [APPLY_FLAG, APPLY_FLAG], [REFRESH_FLAG, REFRESH_FLAG], [PRUNE_FLAG, PRUNE_FLAG], [HELP_FLAG, HELP_FLAG],
+    [PRUNE_FLAG, APPLY_FLAG], [PRUNE_FLAG, REFRESH_FLAG], [REFRESH_FLAG, PRUNE_FLAG, APPLY_FLAG], [WORKING_DIRECTORY_FLAG],
+    [HELP_FLAG, APPLY_FLAG], [REFRESH_FLAG, HELP_FLAG], [POSITIONAL_ARGUMENT],
   ]) {
-    it(`rejects ${argv.join(' ')} before reading the project`, async () => {
-      const { main } = await import('./cli.mjs');
-      const { log, error } = logDeps();
-      const { reads, readFile, lstat } = recordReads();
-      const { calls, spawnSync } = recordSpawn();
-      assert.equal(main(argv, { log, error, readFile, lstat, spawnSync }), 2);
+    it(`rejects ${flags.join(COMMAND_SEPARATOR)} before reading the project`, testCli(({ main }) => {
+      const { streams, reads, calls, seams } = observeCommand();
+      assert.equal(main(flags, seams), USAGE_EXIT);
+      assertStream(streams, USAGE_EXIT);
       assert.deepEqual(reads, []);
       assert.deepEqual(calls, []);
-    });
+    }));
   }
 
-  for (const shape of ['missing directory', 'regular file', 'duplicate cwd', 'help with cwd']) {
-    it(`rejects ${shape} before reading the project`, async (context) => {
-      const { main } = await import('./cli.mjs');
-      const root = deploy(newRoot(context));
+  for (const { label, composeCaseArguments } of [
+    { label: 'missing directory', composeCaseArguments: ({ absent }) => [WORKING_DIRECTORY_FLAG, absent] },
+    { label: 'regular file', composeCaseArguments: ({ manifest }) => [WORKING_DIRECTORY_FLAG, manifest] },
+    { label: 'duplicate cwd', composeCaseArguments: ({ root }) => [WORKING_DIRECTORY_FLAG, root, WORKING_DIRECTORY_FLAG, root] },
+    { label: 'help with an empty cwd', composeCaseArguments: () => [HELP_FLAG, WORKING_DIRECTORY_FLAG, EMPTY_COMMAND_PART] },
+  ]) {
+    it(`rejects ${label} before reading the project`, testCli(({ main }, context) => {
+      const root = copyProject(context);
       const manifest = join(root, PACKAGE_JSON);
-      const never = join(root, 'absent');
-      const args = {
-        'missing directory': [CWD, never],
-        'regular file': [CWD, manifest],
-        'duplicate cwd': [CWD, root, CWD, root],
-        'help with cwd': [HELP, CWD, root],
-      }[shape];
-      const { log, error } = logDeps();
-      const { reads, readFile, lstat } = recordReads();
-      const { calls, spawnSync } = recordSpawn();
-      assert.equal(main(args, { log, error, readFile, lstat, spawnSync }), 2);
-      assert.ok(reads.every((path) => [root, manifest, never].includes(path)));
+      const absent = join(root, ABSENT_STATE);
+      const { streams, reads, calls, seams } = observeCommand();
+      assert.equal(main(composeCaseArguments({ root, manifest, absent }), seams), USAGE_EXIT);
+      assertStream(streams, USAGE_EXIT);
+      assert.ok(reads.every((path) => [root, manifest, absent].includes(path)));
       assert.deepEqual(calls, []);
-    });
+    }));
   }
 
-  for (const mode of modes) {
-    it(`stops ${mode.name} in a non-deployment before reading project inputs`, async (context) => {
-      const { main } = await import('./cli.mjs');
-      const root = newRoot(context);
-      const { lines, log, error } = logDeps();
-      const { reads, readFile, lstat } = recordReads();
-      const { calls, spawnSync } = recordSpawn();
-      const answer = main([...mode.flags, CWD, root], { log, error, readFile, lstat, spawnSync });
-      assert.equal(answer, 1);
-      assert.match(lines.join('\n'), /deployment|docs\/ai/i);
+  for (const mode of dispatchModes) {
+    it(`stops ${mode.name} in a non-deployment before reading project inputs`, testCli(({ main }, context) => {
+      const root = createRoot(context);
+      const { streams, reads, calls, seams } = observeCommand();
+      assert.equal(main([...mode.flags, WORKING_DIRECTORY_FLAG, root], seams), STOP_EXIT);
+      assert.match(assertStream(streams, STOP_EXIT), DEPLOYMENT_PATTERN);
       assert.ok(!reads.includes(join(root, PACKAGE_JSON)));
       assert.deepEqual(calls, []);
-    });
+    }));
   }
 
-  for (const flags of [DEFAULT_FLAGS, [APPLY], [REFRESH], [REFRESH, APPLY], [MIGRATE]]) {
-    it(`linked work tree fixture: stops ${flags.join(' ') || 'adopt preview'} naming the main work tree`, async (context) => {
-      const { main } = await import('./cli.mjs');
-      const { linked } = await linkedWorkTree(context, (root) => {
-        deploy(root);
-        write(root, { path: SOURCE, body: 'export const value = 1;' });
-        if (flags.includes(REFRESH)) {
-          write(root, { path: STATE_PATH, body: { schema: 1, checked: {} } });
-          write(root, { path: SUPPRESSIONS_PATH, body: {} });
-        }
-      });
-      const { lines, log, error } = logDeps();
-      const answer = main([...flags, CWD, linked], { log, error, readProjectRunFiles: () => runFiles([SOURCE]) });
-      assert.equal(answer, 1);
-      assert.match(lines.join('\n'), /main work tree/i);
+  it('names the unreadable --cwd and its cause at exit 2', testCli(({ main }, context) => {
+    const root = createRoot(context);
+    const streams = captureStreams();
+    assert.equal(main([WORKING_DIRECTORY_FLAG, root], { ...streams, stat: refuseAccess, readdir: refuseAccess }), USAGE_EXIT);
+    const text = assertStream(streams, USAGE_EXIT);
+    assert.ok(text.includes(root), text);
+    assert.match(text, accessErrorPattern);
+  }));
+
+  for (const { flags, recorded, expected } of [
+    { flags: DEFAULT_FLAGS, recorded: false, expected: STOP_EXIT },
+    { flags: [APPLY_FLAG], recorded: false, expected: STOP_EXIT },
+    { flags: [MIGRATE_FLAG], recorded: false, expected: STOP_EXIT },
+    { flags: [REFRESH_FLAG], recorded: true, expected: STOP_EXIT },
+    { flags: REFRESH_APPLY_FLAGS, recorded: true, expected: STOP_EXIT },
+    { flags: [REFRESH_FLAG], recorded: false, expected: SUCCESS_EXIT },
+  ]) {
+    it(`linked work tree: ${flags.join(COMMAND_SEPARATOR) || ADOPT_PREVIEW_LABEL} (record: ${recorded})`, testCli(({ main }, context) => {
+      const root = copyProject(context);
+      const mainRoot = createRoot(context);
+      if (recorded) writeAdoptedFiles(root);
+      const streams = captureStreams();
+      const { calls, seams } = createModeSeams(root, streams);
+      const observedEvents = [];
+      const preconditionPaths = [STATE_PATH, SUPPRESSIONS_PATH, PACKAGE_JSON, GATES, WORKFLOW_STAMP, KIT_LINT_SETTINGS, KIT_FOLDER, NODE_MODULES];
+      const { reads, ...readSeams } = recordReads({ reads: observedEvents, include: (path) => preconditionPaths.some((file) => String(path).startsWith(join(root, file))) });
+      const readWorkTree = () => {
+        observedEvents.push(LINKED);
+        return createLinkedTree(mainRoot);
+      };
+      const readProjectRunFiles = () => {
+        observedEvents.push(DEFAULT_SOURCE);
+        return createRunFiles([DEFAULT_SOURCE]);
+      };
+      const code = main([...flags, WORKING_DIRECTORY_FLAG, root], { ...seams, readWorkTree, readProjectRunFiles,
+        ...readSeams });
+      assert.equal(code, expected);
+      const text = assertStream(streams, code);
+      const events = reads.filter((event, index) => event !== reads[index - PREVIOUS_EVENT_OFFSET]);
+      const unrecordedOrder = flags.includes(REFRESH_FLAG) ? [join(root, STATE_PATH)] : [LINKED];
+      const expectedOrder = recorded ? [join(root, STATE_PATH), join(root, SUPPRESSIONS_PATH), LINKED] : unrecordedOrder;
+      assert.deepEqual(events, expectedOrder);
+      assert.deepEqual(calls, []);
+      if (expected === SUCCESS_EXIT) return assert.match(text, notAdoptedPattern);
+      assert.ok(text.includes(mainRoot), text);
+      assert.match(text, MAIN_WORK_TREE_PATTERN);
+    }));
+  }
+
+  for (const { flags, code, pattern } of [
+    { flags: [HELP_FLAG], code: SUCCESS_EXIT, pattern: USAGE_PATTERN },
+    { flags: [REFRESH_FLAG], code: STOP_EXIT, pattern: DEPLOYMENT_PATTERN },
+    { flags: [UNKNOWN_FLAG], code: USAGE_EXIT, pattern: USAGE_PATTERN },
+  ]) {
+    it(`entry wires exit ${code} to its stream`, (context) => {
+      const root = createRoot(context);
+      const commandArguments = code === STOP_EXIT ? [...flags, WORKING_DIRECTORY_FLAG, root] : flags;
+      const childDirectory = code === STOP_EXIT ? createDocsRoot(context) : createRoot(context);
+      const child = spawnSync(process.execPath, [lintCommandLinePath, ...commandArguments], { cwd: childDirectory, env: createGitEnvironment(root), encoding: UTF8 });
+      assert.ifError(child.error);
+      assert.equal(child.status, code, child.stderr);
+      const text = assertStream({ stdout: child.stdout.trim() ? [child.stdout] : [], stderr: child.stderr.trim() ? [child.stderr] : [] }, code);
+      assert.match(text, pattern);
     });
   }
 });

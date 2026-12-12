@@ -21,6 +21,10 @@ const NAME_KEY = 'name';
 const SCOPE_KEY = 'scope';
 const VERSION_KEY = 'version';
 const RANGE_KEY = 'range';
+const INEXACT = 'inexact';
+const OTHER_MAJOR = 'other-major';
+const BELOW_FLOOR = 'below-floor';
+const INSIDE = 'inside';
 const PIN_KEYS = Object.freeze([NAME_KEY, VERSION_KEY, RANGE_KEY, SCOPE_KEY]);
 const packageScopes = Object.freeze({
   [PACKAGE_NAMES.ESLINT]: LAYER_NAMES.ALL,
@@ -32,14 +36,22 @@ const packageScopes = Object.freeze({
 
 const parseVersion = (version) => version.split(VERSION_SEPARATOR).map(BigInt);
 
+export const compareToCaretRange = (version, range) => {
+  if (!EXACT_VERSION.test(version)) return INEXACT;
+  const [major, minor, patch] = parseVersion(version);
+  const [floorMajor, floorMinor, floorPatch] = parseVersion(range.slice(CARET_PREFIX.length));
+  if (floorMajor !== major) return OTHER_MAJOR;
+  if (floorMinor > minor || (floorMinor === minor && floorPatch > patch)) return BELOW_FLOOR;
+  return INSIDE;
+};
+
 const checkRange = (pin, { field, refuse }) => {
   const floor = pin.range.slice(CARET_PREFIX.length);
   const rangeField = `${field}.${RANGE_KEY}`;
   if (!pin.range.startsWith(CARET_PREFIX) || !EXACT_VERSION.test(floor)) refuse(rangeField, 'must be a caret range on an exact floor');
-  const [major, minor, patch] = parseVersion(pin.version);
-  const [floorMajor, floorMinor, floorPatch] = parseVersion(floor);
-  if (floorMajor !== major) refuse(rangeField, 'floor must be in the version major');
-  if (floorMinor > minor || (floorMinor === minor && floorPatch > patch)) refuse(rangeField, 'floor is above version');
+  const comparison = compareToCaretRange(pin.version, pin.range);
+  if (comparison === OTHER_MAJOR) refuse(rangeField, 'floor must be in the version major');
+  if (comparison === BELOW_FLOOR) refuse(rangeField, 'floor is above version');
 };
 
 const checkPin = (pin, { field, refuse }) => {

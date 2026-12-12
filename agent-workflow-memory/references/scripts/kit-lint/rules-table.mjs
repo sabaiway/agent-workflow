@@ -1,5 +1,5 @@
 const JAVASCRIPT_EXTENSIONS = Object.freeze(['.js', '.mjs', '.cjs', '.jsx']);
-const TYPESCRIPT_EXTENSIONS = Object.freeze(['.ts', '.mts', '.cts', '.tsx']);
+export const TYPESCRIPT_EXTENSIONS = Object.freeze(['.ts', '.mts', '.cts', '.tsx']);
 export const EXTENSIONS = Object.freeze([...JAVASCRIPT_EXTENSIONS, ...TYPESCRIPT_EXTENSIONS]);
 
 const ERROR = 'error';
