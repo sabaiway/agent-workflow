@@ -4,13 +4,13 @@ import { KIT_LINT_GATE_ID } from './gate.mjs';
 import { LOST_VARIANT } from './probe.mjs';
 import { APPLY_FLAG, REFRESH_FLAG, EXIT_CODES, LIST_SEPARATOR, composeApplyLine } from './command-line.mjs';
 import { describeFiles } from './project/index.mjs';
-import { checkLinkedWorkTree, describeInstall, describeMissingInstall, ESLINT_MODES, READINESS_STATES, readGateRed, RUN_STATES, runEslint, surveyReadiness } from './run/index.mjs';
+import { checkLinkedWorkTree, describeInstall, describeInstallCheck, describeMissingInstall, ESLINT_MODES, READINESS_STATES, readGateRed, RUN_STATES, runEslint, surveyReadiness } from './run/index.mjs';
 import { describeRecordRestore, describeStepFailure, describeUnknownRecordState, describeUnknownSuppressionsState, fingerprintIds, KEEP_STEP, KEEP_STATES, keepFiles, readKitLintState, readSuppressionsStanding, RECORD_STATES, RECORD_STEP, restoreFile, selectChangedIds, selectRemovedIds, SUPPRESSIONS_STATES, STATE_SCHEMA, writeKitLintState } from './state/index.mjs';
 
 export const REFRESH_OUTCOMES = Object.freeze({ notAdopted: 'not adopted', current: 'current', changed: 'changed', refreshed: 'refreshed', declined: 'declined', stopped: 'stopped' });
 export const ADOPTION_STATES = Object.freeze({ absent: 'absent', recorded: 'recorded', stopped: 'stopped' });
 const PREPARATION_STATES = Object.freeze({ absent: 'absent', stopped: 'stopped', prepared: 'prepared' });
-const HEAD = 'kit-lint refresh:';
+const HEAD = `${KIT_LINT_GATE_ID} refresh:`;
 const NO_RECORD_LINE = `no record stands: the advisor's ${KIT_LINT_GATE_ID} item offers the adopt; nothing done`;
 const LOST_LINE = `${KIT_LINT_SUPPRESSIONS} does not stand as a regular file; the advisor's ${LOST_VARIANT} step restores it or adopts anew`;
 const NOTHING_TO_WRITE = 'the record matches every check the kit runs here; nothing to write';
@@ -81,10 +81,13 @@ export const previewRefresh = ({ root, seams = {} }) => {
   const { survey, changed, removed } = prepared;
   const diagnostics = describeDiagnostics({ root, survey, seams });
   if (!hasChanges(prepared)) return composeOutcome(HEAD, { outcome: REFRESH_OUTCOMES.current, code: EXIT_CODES.success, lines: [NOTHING_TO_WRITE, ...diagnostics] });
+  const { installLine, layout, pins } = survey;
+  const installCheck = installLine ? describeInstallCheck({ root, layout, seams }) : undefined;
   return composeOutcome(HEAD, { outcome: REFRESH_OUTCOMES.changed, code: EXIT_CODES.success, lines: [
     ...describeIdentifierChanges(changed, removed),
-    ...(survey.installLine ? describeInstall({ line: survey.installLine, pins: survey.pins }) : []),
-    composeApplyLine({ flags: [REFRESH_FLAG, APPLY_FLAG], root, install: survey.installLine }),
+    ...(installLine ? describeInstall({ root, line: installLine, pins }) : []),
+    ...(installCheck?.lines ?? []),
+    composeApplyLine({ flags: [REFRESH_FLAG, APPLY_FLAG], root, installCheck: installCheck?.state }),
     ...diagnostics,
   ] });
 };

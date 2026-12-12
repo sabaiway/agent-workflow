@@ -12,13 +12,21 @@ export const LIST_SEPARATOR = ', ';
 export const EMPTY_TEXT = '';
 export const ITEM_PREFIX = '  - ';
 export const EXIT_CODES = Object.freeze({ success: 0, stop: 1, usage: 2 });
-export const commandPath = join(import.meta.dirname, 'cli.mjs');
+export const INSTALL_CHECK_STATES = Object.freeze({ printed: 'printed', withheld: 'withheld' });
+const COMMAND_FILE = 'cli.mjs';
+export const commandPath = join(import.meta.dirname, COMMAND_FILE);
 const NODE_COMMAND = 'node';
 const APPLY_ON_YES = "apply on the user's yes";
 const AFTER_INSTALL = ', after the install line';
+const GREEN_CHECK = ' and its green check';
+const applyTiming = Object.freeze({
+  [INSTALL_CHECK_STATES.printed]: `${AFTER_INSTALL}${GREEN_CHECK}`,
+  [INSTALL_CHECK_STATES.withheld]: AFTER_INSTALL,
+});
 
 export const composeStop = (head, cause) => ({ code: EXIT_CODES.stop, lines: [`${head} stopped — ${cause}`] });
 
 export const composeCommandLine = (flags, root) => [NODE_COMMAND, shellQuoteArg(commandPath), ...flags, WORKING_DIRECTORY_FLAG, shellQuoteArg(root)].join(COMMAND_SEPARATOR);
 
-export const composeApplyLine = ({ flags, root, install }) => `${APPLY_ON_YES}${install ? AFTER_INSTALL : EMPTY_TEXT}: ${composeCommandLine(flags, root)}`;
+export const composeApplyLine = ({ flags, root, installCheck }) =>
+  `${APPLY_ON_YES}${applyTiming[installCheck] ?? EMPTY_TEXT}: ${composeCommandLine(flags, root)}`;

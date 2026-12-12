@@ -5,8 +5,8 @@ import { describe, it } from 'node:test';
 import { NODE_MODULES } from '../../../references/scripts/shared/index.mjs';
 import { readPins } from '../../../references/scripts/kit-lint/index.mjs';
 import {
-  INSTALL_COMMANDS, OUTSIDE_VERSION, STOPPED_STATE, composeExpectedInstallLine, createCheckedManifest, createRoot,
-  selectAllScopePins, createModuleTest, FITS, MISSING, NONE, NPM, OUTSIDE, createReadyLayout, createPinAnswer,
+  INSTALL_COMMANDS, MOVABLE_VERSION, UNSUPPORTED_VERSION, STOPPED_STATE, composeExpectedInstallLine, createCheckedManifest, createRoot,
+  selectAllScopePins, createModuleTest, FITS, MISSING, NONE, NPM, MOVABLE, UNSUPPORTED, createReadyLayout, createPinAnswer,
   ESLINT_PACKAGE, IMPORT_PACKAGE, RESOLVER_PACKAGE, TYPESCRIPT_ESLINT_PACKAGE, TYPESCRIPT_PACKAGE, DEPENDENCIES,
   DEVELOPMENT_DEPENDENCIES, refuseAccess, FIXTURE_NAME,
   accessErrorPattern, OWN_INSTALL_PATTERN
@@ -19,16 +19,16 @@ const DECLARED_RANGE = '^1.0.0';
 const STOP = 'Yarn 2 layout';
 const createMissingPins = () => selectAllScopePins().map((pin) => createPinAnswer(pin, { installed: undefined, state: MISSING }));
 const pinStates = Object.freeze({
-  [ESLINT_PACKAGE]: { needed: true, installed: OUTSIDE_VERSION, state: OUTSIDE },
+  [ESLINT_PACKAGE]: { needed: true, installed: MOVABLE_VERSION, state: MOVABLE },
   [IMPORT_PACKAGE]: { needed: true, installed: undefined, state: MISSING },
-  [TYPESCRIPT_ESLINT_PACKAGE]: { needed: false, installed: OUTSIDE_VERSION, state: OUTSIDE },
-  [RESOLVER_PACKAGE]: { needed: true, installed: OUTSIDE_VERSION, state: OUTSIDE },
+  [TYPESCRIPT_ESLINT_PACKAGE]: { needed: false, installed: MOVABLE_VERSION, state: MOVABLE },
+  [RESOLVER_PACKAGE]: { needed: true, installed: UNSUPPORTED_VERSION, state: UNSUPPORTED },
   [TYPESCRIPT_PACKAGE]: { needed: false, installed: undefined, state: MISSING },
 });
 const createMixedPins = () => readPins().map((pin) => createPinAnswer(pin, pinStates[pin.name]));
 const selectStateInput = (state) => state === undefined ? {} : { state };
 const selectExpectedPins = (pins, { state, mixed }) => {
-  if (state === OUTSIDE) return pins.filter(({ name }) => [ESLINT_PACKAGE, RESOLVER_PACKAGE].includes(name));
+  if (state === MOVABLE) return pins.filter(({ name }) => name === ESLINT_PACKAGE);
   return mixed ? pins.filter(({ name }) => name === IMPORT_PACKAGE) : pins;
 };
 const prepareLine = (root, { packageManager, workspaceRoot, state, mixed }) => {
@@ -62,13 +62,17 @@ const prepareNoPins = (root, state) => ({
   pins: createMixedPins().map((pin) => ({ ...pin, installed: pin.version, state: FITS })),
   manifest: createCheckedManifest(root, {}), layout: createReadyLayout(NPM), ...selectStateInput(state), expected: { state: NONE },
 });
+const prepareUnsupportedState = (root) => ({
+  pins: createMixedPins(), manifest: createCheckedManifest(root, {}), layout: createReadyLayout(NPM), state: UNSUPPORTED,
+  expected: { state: STOPPED_STATE }, patterns: [new RegExp(UNSUPPORTED)],
+});
 const managerCases = Object.keys(INSTALL_COMMANDS).flatMap((packageManager) => [false, true].map((workspaceRoot) => {
-  const outside = workspaceRoot && packageManager !== NPM;
-  const state = outside ? OUTSIDE : undefined;
+  const movePins = workspaceRoot && packageManager !== NPM;
+  const state = movePins ? MOVABLE : undefined;
   return [`prints the exact ${packageManager} ${state ?? MISSING} install line (workspace: ${workspaceRoot})`,
-    (root) => prepareLine(root, { packageManager, workspaceRoot, state, mixed: outside })];
+    (root) => prepareLine(root, { packageManager, workspaceRoot, state, mixed: movePins })];
 }));
-const declarationCases = [undefined, OUTSIDE].flatMap((state) => [
+const declarationCases = [undefined, MOVABLE].flatMap((state) => [
   [`stops on a declared missing pin (state: ${state ?? 'default'})`, (root) => prepareDeclaredMissing(root, state)],
   ...[DEPENDENCIES, DEVELOPMENT_DEPENDENCIES].map((section) => [
     `stops when ${section} stand without node_modules (state: ${state ?? 'default'})`, (root) => prepareMissingModules(root, { section, state }),
@@ -76,12 +80,13 @@ const declarationCases = [undefined, OUTSIDE].flatMap((state) => [
 ]);
 const installCases = [
   ...managerCases,
-  ['prints the exact npm outside line', (root) => prepareLine(root, { packageManager: NPM, workspaceRoot: false, state: OUTSIDE, mixed: true })],
+  ['prints the exact npm movable line', (root) => prepareLine(root, { packageManager: NPM, workspaceRoot: false, state: MOVABLE, mixed: true })],
   ...declarationCases,
   ['selects only the needed missing pin with explicit missing state', (root) => prepareLine(root, { packageManager: NPM, workspaceRoot: false, state: MISSING, mixed: true })],
   ['selects only the needed missing pin with default state', (root) => prepareLine(root, { packageManager: NPM, workspaceRoot: false, mixed: true })],
   ['returns none when no needed missing pin remains', (root) => prepareNoPins(root, undefined)],
-  ['returns none when no needed outside pin remains', (root) => prepareNoPins(root, OUTSIDE)],
+  ['returns none when no needed movable pin remains', (root) => prepareNoPins(root, MOVABLE)],
+  ['stops without a line when unsupported is requested as an install state', prepareUnsupportedState],
   ['prints no line on a stopped layout', prepareStoppedLayout],
   ['names the cause when node_modules cannot be read', prepareUnreadableModules],
 ];

@@ -16,6 +16,8 @@ const testCli = createModuleTest(() => import('./cli.mjs'));
 const USAGE_EXIT = 2;
 const UNKNOWN_FLAG = '--unknown';
 const POSITIONAL_ARGUMENT = 'positional';
+const MISSING_DIRECTORY_VALUE_LABEL = `${WORKING_DIRECTORY_FLAG} with no value`;
+const EMPTY_DIRECTORY_VALUE_LABEL = `${WORKING_DIRECTORY_FLAG} with an empty value`;
 const USAGE_PATTERN = /usage/i;
 const DEPLOYMENT_PATTERN = /deployment|docs\/ai/i;
 const NO_FLAGS_LABEL = 'no flags';
@@ -102,7 +104,7 @@ const observeCommand = () => {
   const streams = captureStreams();
   const { reads, ...readSeams } = recordReads();
   const { calls, spawnSync } = recordSpawn();
-  return { streams, reads, calls, seams: { ...streams, ...readSeams, spawnSync } };
+  return { streams, reads, calls, seams: { ...streams, ...readSeams, spawnSync, gitSpawn: spawnSync } };
 };
 
 describe('spec:kit-lint-adopt/S1 dispatch, usage, streams and linked work tree order', () => {
@@ -139,13 +141,16 @@ describe('spec:kit-lint-adopt/S1 dispatch, usage, streams and linked work tree o
     assert.deepEqual(calls, []);
   }));
 
-  for (const flags of [
+  for (const { flags, label } of [
     [UNKNOWN_FLAG], [MIGRATE_FLAG, APPLY_FLAG], [MIGRATE_FLAG, REFRESH_FLAG], [MIGRATE_FLAG, PRUNE_FLAG],
     [MIGRATE_FLAG, MIGRATE_FLAG], [APPLY_FLAG, APPLY_FLAG], [REFRESH_FLAG, REFRESH_FLAG], [PRUNE_FLAG, PRUNE_FLAG], [HELP_FLAG, HELP_FLAG],
-    [PRUNE_FLAG, APPLY_FLAG], [PRUNE_FLAG, REFRESH_FLAG], [REFRESH_FLAG, PRUNE_FLAG, APPLY_FLAG], [WORKING_DIRECTORY_FLAG],
+    [PRUNE_FLAG, APPLY_FLAG], [PRUNE_FLAG, REFRESH_FLAG], [REFRESH_FLAG, PRUNE_FLAG, APPLY_FLAG],
     [HELP_FLAG, APPLY_FLAG], [REFRESH_FLAG, HELP_FLAG], [POSITIONAL_ARGUMENT],
-  ]) {
-    it(`rejects ${flags.join(COMMAND_SEPARATOR)} before reading the project`, testCli(({ main }) => {
+  ].map((flags) => ({ flags, label: flags.join(COMMAND_SEPARATOR) })).concat([
+    { flags: [WORKING_DIRECTORY_FLAG], label: MISSING_DIRECTORY_VALUE_LABEL },
+    { flags: [WORKING_DIRECTORY_FLAG, EMPTY_COMMAND_PART], label: EMPTY_DIRECTORY_VALUE_LABEL },
+  ])) {
+    it(`rejects ${label} before reading the project`, testCli(({ main }) => {
       const { streams, reads, calls, seams } = observeCommand();
       assert.equal(main(flags, seams), USAGE_EXIT);
       assertStream(streams, USAGE_EXIT);
@@ -158,7 +163,7 @@ describe('spec:kit-lint-adopt/S1 dispatch, usage, streams and linked work tree o
     { label: 'missing directory', composeCaseArguments: ({ absent }) => [WORKING_DIRECTORY_FLAG, absent] },
     { label: 'regular file', composeCaseArguments: ({ manifest }) => [WORKING_DIRECTORY_FLAG, manifest] },
     { label: 'duplicate cwd', composeCaseArguments: ({ root }) => [WORKING_DIRECTORY_FLAG, root, WORKING_DIRECTORY_FLAG, root] },
-    { label: 'help with an empty cwd', composeCaseArguments: () => [HELP_FLAG, WORKING_DIRECTORY_FLAG, EMPTY_COMMAND_PART] },
+    { label: 'help with a cwd', composeCaseArguments: ({ root }) => [HELP_FLAG, WORKING_DIRECTORY_FLAG, root] },
   ]) {
     it(`rejects ${label} before reading the project`, testCli(({ main }, context) => {
       const root = copyProject(context);

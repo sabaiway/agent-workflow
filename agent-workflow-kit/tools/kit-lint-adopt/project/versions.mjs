@@ -1,26 +1,38 @@
 import { extname } from 'node:path';
-import { compareToCaretRange, LAYER_NAMES, readPins, TYPESCRIPT_EXTENSIONS } from '../../../references/scripts/kit-lint/index.mjs';
+import { compareVersionToBounds, LAYER_NAMES, PACKAGE_NAMES, readPins, TYPESCRIPT_EXTENSIONS, VERSION_ANSWERS } from '../../../references/scripts/kit-lint/index.mjs';
+import { EMPTY_TEXT } from '../command-line.mjs';
 import { DEPENDENCY_SECTIONS, PROJECT_STATES, readCheckedManifest, readInstalledVersion } from './manifest.mjs';
 
-export const VERSION_STATES = Object.freeze({ missing: 'missing', fits: 'fits', outside: 'outside' });
-const INSIDE_RANGE = 'inside';
-const OUTSIDE_SEPARATOR = '; ';
+export const VERSION_STATES = Object.freeze({ missing: 'missing', fits: 'fits', movable: 'movable', unsupported: 'unsupported' });
+const NO_MOVE_OFFERED = 'no move is offered';
+const NO_EXACT_RELEASE = ' (no exact release)';
+const NOTICE_SEPARATOR = '; ';
 
 export const hasTypeScript = (runFiles) => runFiles.files.some((file) => TYPESCRIPT_EXTENSIONS.includes(extname(file)));
 
 const selectSection = (manifest, name) => Object.values(DEPENDENCY_SECTIONS)
   .find((section) => Object.hasOwn(manifest?.[section] ?? {}, name));
 
-const classifyVersion = (installed, range) => {
+const classifyVersion = (installed, pin) => {
   if (installed === undefined) return VERSION_STATES.missing;
-  return compareToCaretRange(installed, range) === INSIDE_RANGE ? VERSION_STATES.fits : VERSION_STATES.outside;
+  const comparison = compareVersionToBounds(installed, pin);
+  if (comparison === VERSION_ANSWERS.inside) return VERSION_STATES.fits;
+  if (comparison === VERSION_ANSWERS.below && pin.name !== PACKAGE_NAMES.TYPESCRIPT) return VERSION_STATES.movable;
+  return VERSION_STATES.unsupported;
 };
 
 const readPin = (pin, { root, manifest, hasTypeScriptFiles, seams }) => {
   const installed = readInstalledVersion({ root, name: pin.name, seams });
   const section = selectSection(manifest, pin.name);
   const declared = section === undefined ? undefined : manifest[section][pin.name];
-  return { ...pin, needed: pin.scope === LAYER_NAMES.ALL || hasTypeScriptFiles, declared, section, installed, state: classifyVersion(installed, pin.range) };
+  return {
+    ...pin,
+    needed: pin.scope === LAYER_NAMES.ALL || hasTypeScriptFiles,
+    declared,
+    section,
+    installed,
+    state: classifyVersion(installed, pin),
+  };
 };
 
 export const readVersions = ({ root, manifest, runFiles, seams = {} }) => {
@@ -36,7 +48,17 @@ export const readVersions = ({ root, manifest, runFiles, seams = {} }) => {
 
 export const selectNeeded = (pins, state) => pins.filter((pin) => pin.needed && pin.state === state);
 
-export const describeOutside = (pins) => selectNeeded(pins, VERSION_STATES.outside)
-  .map(({ name, installed, range }) => `${name} ${installed} is installed where the kit needs ${range}`).join(OUTSIDE_SEPARATOR);
+const describePin = ({ name, installed, lowest, firstUnsupported, reason }, note = EMPTY_TEXT) =>
+  `${name} ${installed}${note} is installed, but the kit's lint runs only on exact releases of ${name} from ${lowest} up to, not including, ${firstUnsupported}, because ${reason}`;
+
+export const describeMovable = (pins) => selectNeeded(pins, VERSION_STATES.movable).map((pin) => describePin(pin)).join(NOTICE_SEPARATOR);
+
+const describeUnsupportedPin = (pin) => {
+  const comparison = compareVersionToBounds(pin.installed, pin);
+  const note = comparison === VERSION_ANSWERS.inexact ? NO_EXACT_RELEASE : EMPTY_TEXT;
+  return `${describePin(pin, note)} (${NO_MOVE_OFFERED})`;
+};
+
+export const describeUnsupported = (pins) => selectNeeded(pins, VERSION_STATES.unsupported).map(describeUnsupportedPin).join(NOTICE_SEPARATOR);
 
 export const hasEveryNeededFit = (pins) => pins.every(({ needed, state }) => !needed || state === VERSION_STATES.fits);

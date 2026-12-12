@@ -8,13 +8,14 @@ import {
   breakSettings, createRoot, createRunFiles, placeBunLockfile, createModuleTest, write, ACCESS_ERROR, DEFAULT_SOURCE,
   LEFT_OUT, SCHEMA, UNCOMMITTED, breakManifest, linkManifest, placeManifestDirectory, writeManifest, refuseAccess,
   refuseRunFiles, doNothing, createTrackedRun, createEmptyTrackedRun, createEmptyRun, describeRunFilesStop, assertStop,
-  describeSettingsStop, describeManifestStop, describeBunStop, describeInstalledStop, placeOutsidePin,
+  describeSettingsStop, describeManifestStop, describeBunStop, describeInstalledStop, placeMovablePin, placeUnsupportedPin,
   EMPTY_TRACKED_CAUSE, EMPTY_RUN_CAUSE, NPM, RUN_FILE_READ_COUNTS
 } from '../project-harness.test.mjs';
 
 const INVENTORY_LINE_COUNT = 2;
 const testSurvey = createModuleTest(() => import('./survey.mjs'));
 const FIXTURE_EXCLUSION = 'fixture exclusion';
+const NOTICE_KEYS = Object.freeze({ movable: 'movableNotice', unsupported: 'unsupportedNotice' });
 
 describe('project run facts and file descriptions', () => {
   for (const [label, prepare, expected] of [
@@ -147,17 +148,25 @@ describe('surveyProject preserves the part answers and stops at the specified bo
     assertStop(survey.versions, describeInstalledStop(root));
   }));
 
-  it('names needed outside pins beside the read layout and versions', testSurvey(({ surveyProject }, context) => {
-    const root = createRoot(context);
-    writeManifest(root);
-    const patterns = placeOutsidePin(root);
-    const runFiles = createTrackedRun();
-    const survey = surveyProject({ root, seams: { readProjectRunFiles: () => runFiles } });
-    assert.equal(survey.manifest.state, READ);
-    assert.deepEqual(survey.run, { state: READ, runFiles });
-    assert.equal(survey.layout.state, READY);
-    assert.equal(survey.versions.state, READ);
-    for (const pattern of patterns) assert.match(survey.outsideNotice, pattern);
-  }));
+  for (const [noticeKey, otherNoticeKey, placePin] of [
+    [NOTICE_KEYS.movable, NOTICE_KEYS.unsupported, placeMovablePin],
+    [NOTICE_KEYS.unsupported, NOTICE_KEYS.movable, placeUnsupportedPin],
+  ]) {
+    it(`names only ${noticeKey} beside the read layout and versions`, testSurvey(({ surveyProject }, context) => {
+      const root = createRoot(context);
+      writeManifest(root);
+      const patterns = placePin(root);
+      const runFiles = createTrackedRun();
+      const survey = surveyProject({ root, seams: { readProjectRunFiles: () => runFiles } });
+      assert.equal(survey.manifest.state, READ);
+      assert.deepEqual(survey.run, { state: READ, runFiles });
+      assert.equal(survey.layout.state, READY);
+      assert.equal(survey.versions.state, READ);
+      const notice = survey[noticeKey];
+      assert.ok(notice, noticeKey);
+      for (const pattern of patterns) assert.match(notice, pattern);
+      assert.ok(!survey[otherNoticeKey], otherNoticeKey);
+    }));
+  }
 });
 

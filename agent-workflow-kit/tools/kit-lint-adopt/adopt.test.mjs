@@ -9,24 +9,28 @@ import { execCmdFor, TRUST_CHAIN_DISCLOSURE } from '../gates-init.mjs';
 
 import { GATES, KIT_LINT_SETTINGS, NODE_MODULES, PLUG_AND_PLAY_LOADER, TSCONFIG, WORKFLOW_STAMP } from '../../references/scripts/shared/index.mjs';
 import {
-  DIRECTIVE, PARSE_ERROR, STATE_PATH, SUPPRESSIONS_PATH, selectAllScopePins, buildFileNamePattern,
-  placeBunLockfile, composeExpectedCommandLine, declareNotInstalled, declareDependenciesWithoutModules,
-  createFailingSeams, createConditionalReadFailure, createEffectiveRenameFailure, linkModules, prepareNamedStop, createProjectCopies, composeNpmInstallLine,
-  createRecord, createRunFiles, snapshotTree, createModuleTest, write, ACCESS_ERROR, DEFAULT_SOURCE, BAD_SOURCE_BODY,
-  FLAT_CONFIG, GATE_VIOLATION, IO_ERROR, LEFT_OUT, NPM, SOURCE_BODY, UNCOMMITTED, UTF8, noVarIdentifier,
-  assertTreeUnchanged, placeOutsidePin, placeRecord, removeManifest, REAL_ESLINT_TIMEOUT, APPLY_FLAG, BAD_SOURCE,
-  VARIANTS, BROKEN_OBJECT, PERMISSION_ERROR, changeDeployment, removeDeployment, createFailingRead, SECOND_SOURCE,
-  prepareInstalledProject, breakManifest, placeManifestDirectory, LINE_SEPARATOR, STOPPED_STATE, SUCCESS_EXIT, STOP_EXIT, ESLINT_VIOLATIONS_EXIT,
-  ABSENT_MANIFEST_LABEL, COMMIT_GUARD_PATTERN, DEPENDENCIES_WITHOUT_MODULES_LABEL, DIFF_REVIEW_PATTERN,
-  EMPTY_FILE_BODY, FIRST_INDEX, HIDDEN_DEPLOYMENT_PATTERN, KILL_SIGNAL, LAST_INDEX,
-  LOCKFILE_PATTERN, NOT_COMPARED_PATTERN, OWN_CONFIGURATION_PATTERN, RESTORE_PATTERN, STAYS_PATTERN, UNDEPLOYED_HOST_PATTERN,
-  UPGRADE_PATTERN, deployedFileNamePattern, killOrSignalPattern, manifestNamePattern, recordNamePattern,
-  suppressionsNamePattern, permissionErrorPattern, ioErrorPattern, REGEXP_IGNORE_CASE, RULES_TABLE_FILE
+  DIRECTIVE, PARSE_ERROR, STATE_PATH, SUPPRESSIONS_PATH, selectAllScopePins, buildFileNamePattern, placeBunLockfile,
+  composeExpectedCommandLine, declareNotInstalled, declareDependenciesWithoutModules, createFailingSeams,
+  createConditionalReadFailure, createEffectiveRenameFailure, linkModules, prepareNamedStop, createProjectCopies,
+  composeNpmInstallLine, createRecord, createRunFiles, createModuleTest, write, ACCESS_ERROR, DEFAULT_SOURCE,
+  BAD_SOURCE_BODY, FLAT_CONFIG, GATE_VIOLATION, IO_ERROR, LEFT_OUT, NPM, SOURCE_BODY, UNCOMMITTED, UTF8,
+  noVarIdentifier, placeRecord, removeManifest, REAL_ESLINT_TIMEOUT, APPLY_FLAG, BAD_SOURCE, VARIANTS, BROKEN_OBJECT,
+  PERMISSION_ERROR, changeDeployment, removeDeployment, createFailingRead, SECOND_SOURCE, prepareInstalledProject,
+  breakManifest, placeManifestDirectory, LINE_SEPARATOR, STOPPED_STATE, SUCCESS_EXIT, STOP_EXIT,
+  ESLINT_VIOLATIONS_EXIT, ABSENT_MANIFEST_LABEL, COMMIT_GUARD_PATTERN, DEPENDENCIES_WITHOUT_MODULES_LABEL,
+  DIFF_REVIEW_PATTERN, EMPTY_FILE_BODY, FIRST_INDEX, HIDDEN_DEPLOYMENT_PATTERN, KILL_SIGNAL, LAST_INDEX,
+  LOCKFILE_PATTERN, NOT_COMPARED_PATTERN, OWN_CONFIGURATION_PATTERN, RESTORE_PATTERN, INSTALL_CHANGE_PATTERNS,
+  UNDEPLOYED_HOST_PATTERN, UPGRADE_PATTERN, deployedFileNamePattern, killOrSignalPattern, manifestNamePattern,
+  recordNamePattern, suppressionsNamePattern, permissionErrorPattern, ioErrorPattern, REGEXP_IGNORE_CASE,
+  RULES_TABLE_FILE, placeNpmLockfile, selectImportPin, removeNeededPin, typescriptRunFiles,
+  RULES_NOT_APPLIED_PATTERN, INSTALL_COMMANDS, placeMovableStop, placeUnsupportedStop, placeFlatConfigStop,
+  FLAT_CONFIG_OFF, createUnchangedTreeRun,
 } from './project-harness.test.mjs';
 import {
   createSignalledSpawn, createEslintMessage, selectEslintMode, selectEslintModes, createEslintResult,
   createEslintSpawn, createRealEslintSpawn, createSpawnAnswer, createPartialFailure, COUNT_MODE, GATE_MODE,
-  SUPPRESS_ALL_MODE, PRINT_CONFIG_MODE, EMPTY_STREAM, WARNING_SEVERITY, WARN_WORD,
+  SUPPRESS_ALL_MODE, PRINT_CONFIG_MODE, EMPTY_STREAM, WARNING_SEVERITY, WARN_WORD, createNpmAnswers, selectNpmModes,
+  checkPlacements, assertCheckPlacement, assertNoInstallCheck,
 } from './spawn-harness.test.mjs';
 import { describeUnknownWorkTreeState } from './run/index.mjs';
 import { createGitEnvironment, createNoRepositoryAnswer, refuseCheckIgnore, createMainTree, CHECK_IGNORE_FAILURE } from './git-harness.test.mjs';
@@ -35,14 +39,14 @@ const testAdoption = createModuleTest(() => import('./adopt.mjs'));
 const composeExpectedApplyLine = (root) => composeExpectedCommandLine([APPLY_FLAG], root);
 const assertNoDeclaration = (answer) => {
   assert.equal(answer.code, STOP_EXIT);
-  assert.match(answer.lines.join(LINE_SEPARATOR), /not yet applied/i);
+  assert.match(answer.lines.join(LINE_SEPARATOR), RULES_NOT_APPLIED_PATTERN);
 };
 const HOOKS = '.git/hooks';
 const PRE_COMMIT = 'pre-commit';
 const COMMIT_GUARD_MODULE = '../commit-guard.mjs';
 const guardTool = resolve(import.meta.dirname, COMMIT_GUARD_MODULE);
-const createSeams = (root, seams) => ({
-  env: createGitEnvironment(root), gitSpawn: createNoRepositoryAnswer,
+const createSeams = (root, { env, ...seams }) => ({
+  env: { ...createGitEnvironment(root), ...env }, gitSpawn: createNoRepositoryAnswer,
   gitHooksPath: () => join(root, HOOKS), ...seams,
 });
 const ownConfigBody = `export default [{ rules: { '${noVarIdentifier}': '${WARN_WORD}' } }];\n`;
@@ -93,38 +97,40 @@ const createReadyProject = (context, { gates, installed = true } = {}) => {
   if (gates) write(root, { path: GATES, body: { gates } });
   return root;
 };
-const runFlow = (flow, { root, files = runFiles, answers = { [COUNT_MODE]: createParsedAnswer }, seams = {}, prepareSeams = () => ({ seams }) }) => {
-  const { calls, spawnSync } = createEslintSpawn(answers);
+const runFlow = (flow, { root, files = runFiles, answers = { [COUNT_MODE]: createParsedAnswer }, seams = {}, prepareSeams = () => ({ seams }), npmModes = [] }) => {
+  const { calls, spawnSync } = createEslintSpawn({ ...createNpmAnswers(), ...answers });
   const { hits, seams: prepared } = prepareSeams({ root, calls });
   const answer = flow({ root, seams: createSeams(root, { spawnSync, readProjectRunFiles: () => files, ...prepared }) });
+  assert.deepEqual(selectNpmModes(calls), npmModes);
   return { answer, calls, hits, text: answer.lines.join(LINE_SEPARATOR) };
 };
+const runAndAssertTreeUnchanged = createUnchangedTreeRun(runFlow);
+const NO_WRITES_PATTERN = /the kit writes nothing/;
+const installEffects = [manifestNamePattern, LOCKFILE_PATTERN, /\b(?:network|registry)\b/i];
+const installLinePattern = new RegExp(Object.values(INSTALL_COMMANDS).map(escapeRegExp).join('|'));
+const DEFER_COUNTS_PATTERN = /(?=.*apply)(?=.*count)(?=.*before)/i;
 
 describe('spec:kit-lint-adopt/S10 adopt preview', () => {
-  for (const installed of [false, true]) {
-    it(`writes nothing and runs no writing step (every needed pin installed: ${installed})`, testAdoption(async (adoption, context) => {
-      const root = createReadyProject(context, { installed });
-      const before = snapshotTree(root);
-      const { answer, calls, text } = runFlow(adoption.previewAdopt, { root });
+  for (const { label, printed, checkPattern, npmModes } of checkPlacements) {
+    it(`prints install, check and apply in order with the check ${label}, writing nothing`, testAdoption(({ previewAdopt }, context) => {
+      const root = createReadyProject(context);
+      removeNeededPin(root);
+      write(root, { path: FLAT_CONFIG, body: ownConfigBody });
+      if (printed) placeNpmLockfile(root);
+      const { answer, calls, text } = runAndAssertTreeUnchanged(previewAdopt, { root, npmModes });
       assert.equal(answer.code, SUCCESS_EXIT, text);
-      assertTreeUnchanged(root, before);
-      assert.deepEqual(selectEslintModes(calls), installed ? [COUNT_MODE] : []);
-      if (installed) assert.ok(answer.lines.at(LAST_INDEX).includes(composeExpectedApplyLine(root)), text);
+      assert.match(answer.lines[FIRST_INDEX], NO_WRITES_PATTERN);
+      const applyLine = composeExpectedApplyLine(root);
+      assertCheckPlacement(answer.lines, { installLine: composeNpmInstallLine([selectImportPin()]), applyLine, printed, checkPattern });
+      assert.ok(answer.lines.at(LAST_INDEX).includes(applyLine), text);
+      assert.match(text, NOT_COMPARED_PATTERN);
+      assert.ok(answer.lines.some((line) => DEFER_COUNTS_PATTERN.test(line)), text);
+      assert.ok(answer.lines.includes(TRUST_CHAIN_DISCLOSURE), text);
+      for (const pattern of installEffects) assert.match(text, pattern);
+      assert.ok(answer.lines.some((line) => INSTALL_CHANGE_PATTERNS.every((pattern) => pattern.test(line))), text);
+      assert.deepEqual(selectEslintModes(calls), []);
     }));
   }
-
-  it('prints the install line before the apply line with its tracked changes, its network and that they stay', testAdoption(async (adoption, context) => {
-    const root = createReadyProject(context, { installed: false });
-    const { answer, text } = runFlow(adoption.previewAdopt, { root });
-    const installPosition = answer.lines.findIndex((line) => line.includes(composeNpmInstallLine(selectAllScopePins())));
-    const applyPosition = answer.lines.findIndex((line) => line.includes(composeExpectedApplyLine(root)));
-    assert.ok(installPosition >= FIRST_INDEX, text);
-    assert.ok(applyPosition > installPosition, text);
-    assert.match(answer.lines[applyPosition], /, after the install line:/);
-    assert.ok(answer.lines.at(LAST_INDEX).includes(composeExpectedApplyLine(root)), text);
-    assert.ok(answer.lines.indexOf(TRUST_CHAIN_DISCLOSURE) >= FIRST_INDEX && answer.lines.indexOf(TRUST_CHAIN_DISCLOSURE) < applyPosition, text);
-    for (const pattern of [manifestNamePattern, LOCKFILE_PATTERN, /network|registry/i, STAYS_PATTERN]) assert.match(text, pattern);
-  }));
 
   it('names the guarantee, the guard, both limits, the inline-disables note, the three places and both file lists', testAdoption(async (adoption, context) => {
     const root = createReadyProject(context, { installed: false });
@@ -132,40 +138,37 @@ describe('spec:kit-lint-adopt/S10 adopt preview', () => {
     for (const path of [UNCOMMITTED, LEFT_OUT]) write(root, { path, body: VIOLATIONS });
     write(root, { path: join(HOOKS, PRE_COMMIT), body: `node "${guardTool}" --check\n` });
     const { text } = runFlow(adoption.previewAdopt, { root, files });
-    for (const pattern of [COMMIT_GUARD_PATTERN, COMMIT_GUARD_ITEM_PATTERN, /commit guard: armed here/i, /suppress/i, DIFF_REVIEW_PATTERN, HIDDEN_DEPLOYMENT_PATTERN, UNDEPLOYED_HOST_PATTERN, INLINE_PATTERN, /disable/i, /tries to restore what the run changed and names each restore that fails/]) {
+    for (const pattern of [COMMIT_GUARD_PATTERN, COMMIT_GUARD_ITEM_PATTERN, /commit guard: armed here/i, /only\b.*\bsuppress step/i, DIFF_REVIEW_PATTERN, HIDDEN_DEPLOYMENT_PATTERN, UNDEPLOYED_HOST_PATTERN, INLINE_PATTERN, /disable/i, /tries to restore what the run changed and names each restore that fails/]) {
       assert.match(text, pattern);
     }
     for (const named of [UNCOMMITTED, LEFT_OUT, SUPPRESSIONS_PATH, STATE_PATH, GATES]) assert.ok(text.includes(named), named);
   }));
 
-  it('prints the count per id, the files that do not parse and the directives without effect when every needed pin is installed', testAdoption(async (adoption, context) => {
+  it('prints counts, parse failures and inline directives when every pin is installed, with no install or check', testAdoption(({ previewAdopt }, context) => {
     const root = createReadyProject(context);
+    placeNpmLockfile(root);
     write(root, { path: BAD_SOURCE, body: BAD_SOURCE_BODY });
-    const { answer, text } = runFlow(adoption.previewAdopt, { root, files: createRunFiles([BAD_SOURCE, DEFAULT_SOURCE]), answers: { [COUNT_MODE]: createCountAnswer } });
+    const { answer, calls, text } = runAndAssertTreeUnchanged(previewAdopt, { root, files: createRunFiles([BAD_SOURCE, DEFAULT_SOURCE]), answers: { [COUNT_MODE]: createCountAnswer } });
     assert.equal(answer.code, SUCCESS_EXIT, text);
     assert.ok(answer.lines.some((line) => line.includes(noVarIdentifier) && DOUBLE_VIOLATION_PATTERN.test(line)), text);
     assert.ok(answer.lines.some((line) => line.includes(BAD_SOURCE)), text);
     assert.ok(answer.lines.some((line) => /directive/i.test(line) && /\b1\b/.test(line)), text);
+    assert.ok(answer.lines.at(LAST_INDEX).includes(composeExpectedApplyLine(root)), text);
+    assert.doesNotMatch(text, installLinePattern);
+    assertNoInstallCheck(text);
+    assert.deepEqual(selectEslintModes(calls), [COUNT_MODE]);
   }));
 
-  it('defers the counts to the apply while a needed pin is not installed', testAdoption(async (adoption, context) => {
-    const root = createReadyProject(context);
-    const [pin] = selectAllScopePins();
-    rmSync(join(root, NODE_MODULES, pin.name), { recursive: true });
-    write(root, { path: FLAT_CONFIG, body: ownConfigBody });
-    const { answer, calls, text } = runFlow(adoption.previewAdopt, { root });
-    assert.deepEqual(selectEslintModes(calls), []);
-    assert.ok(answer.lines.some((line) => /apply/i.test(line) && /count/i.test(line) && /before/i.test(line)), text);
-    const note = answer.lines.find((line) => NOT_COMPARED_PATTERN.test(line));
-    assert.ok(note, text);
-  }));
-
-  it('names each unmet precondition, the rules not yet applied here and why, and exits 1 with no apply line', testAdoption(async (adoption, context) => {
+  it('names each unmet precondition, the rules not yet applied here and why, and exits 1 with no install line, check or apply line over a missing pin', testAdoption(async (adoption, context) => {
     const root = createReadyProject(context);
     write(root, { path: WORKFLOW_STAMP, body: OLD_STAMP });
     placeRecord(root);
+    removeNeededPin(root);
+    placeNpmLockfile(root);
     const { answer, calls, text } = runFlow(adoption.previewAdopt, { root });
     assertNoDeclaration(answer);
+    assert.doesNotMatch(text, installLinePattern);
+    assertNoInstallCheck(text);
     assert.match(text, WORKFLOW_STAMP_PATTERN);
     assert.ok(text.includes(STATE_PATH), text);
     assert.ok(!text.includes(composeExpectedApplyLine(root)), text);
@@ -187,10 +190,10 @@ const createRealProject = (context, gates) => {
 };
 const emptyTypedLayerPattern = new RegExp(`^typed layer: empty .*options\\.tsconfig in ${escapeRegExp(KIT_LINT_SETTINGS)} .*else .*root ${escapeRegExp(TSCONFIG)}`);
 const runRealAdopt = ({ applyAdopt }, root) => {
-  const { calls, spawnSync } = createRealEslintSpawn();
+  const { calls, answers, spawnSync } = createRealEslintSpawn();
   const lstat = createFailingRead({ file: join(root, TSCONFIG), read: lstatSync });
   const answer = applyAdopt({ root, seams: createSeams(root, { spawnSync, readProjectRunFiles: () => realRunFiles, lstat }) });
-  return { answer, calls, text: answer.lines.join(LINE_SEPARATOR) };
+  return { answer, calls, answers, text: answer.lines.join(LINE_SEPARATOR) };
 };
 const composeEntry = async () => {
   const { KIT_LINT_TITLE: title, KIT_LINT_GATE_ID: identifier, KIT_LINT_BODY: body } = await import('./gate.mjs');
@@ -200,10 +203,10 @@ const composeEntry = async () => {
 describe('spec:kit-lint-adopt/S11 adopt apply', () => {
   it('counts, suppresses once, passes the gate, lists the contradiction, records and declares kit-lint before the trailing checker', { timeout: REAL_ESLINT_TIMEOUT }, testAdoption(async (adoption, context) => {
     const root = createRealProject(context, [PRODUCER, coverageEntry]);
-    const { answer, calls, text } = runRealAdopt(adoption, root);
+    const { answer, calls, answers, text } = runRealAdopt(adoption, root);
     assert.equal(answer.code, SUCCESS_EXIT, text);
     assert.deepEqual(selectEslintModes(calls).filter((mode) => mode !== PRINT_CONFIG_MODE), [COUNT_MODE, SUPPRESS_ALL_MODE, GATE_MODE]);
-    assert.equal(calls.find((call) => selectEslintMode(call) === GATE_MODE).result.status, SUCCESS_EXIT);
+    assert.equal(answers[calls.findIndex((call) => selectEslintMode(call) === GATE_MODE)].status, SUCCESS_EXIT);
     assert.ok(answer.lines.some((line) => line.includes(noVarIdentifier) && DOUBLE_VIOLATION_PATTERN.test(line) && !OWN_CONFIGURATION_PATTERN.test(line)), text);
     assert.ok(answer.lines.some((line) => OWN_CONFIGURATION_PATTERN.test(line) && line.includes(noVarIdentifier)), text);
     assert.deepEqual(JSON.parse(readFileSync(join(root, STATE_PATH), UTF8)), await createRecord({ root, files: realRunFiles }));
@@ -216,10 +219,11 @@ describe('spec:kit-lint-adopt/S11 adopt apply', () => {
     assert.match(text, COMMIT_GUARD_ITEM_PATTERN);
   }));
 
-  it('leaves an equal kit-lint entry already declared as it stands', testAdoption(async (adoption, context) => {
+  it('leaves an equal kit-lint entry as it stands with flat config disabled under ESLint 10 and runs no npm check', testAdoption(async (adoption, context) => {
     const root = createReadyProject(context, { gates: [await composeEntry()] });
+    placeNpmLockfile(root);
     const declaration = readFileSync(join(root, GATES));
-    const { answer, text } = runFlow(adoption.applyAdopt, { root });
+    const { answer, text } = runFlow(adoption.applyAdopt, { root, seams: { env: FLAT_CONFIG_OFF } });
     assert.equal(answer.code, SUCCESS_EXIT, text);
     assert.deepEqual(readFileSync(join(root, GATES)), declaration);
     assert.ok(existsSync(join(root, STATE_PATH)));
@@ -266,24 +270,30 @@ describe('spec:kit-lint-adopt/S11 adopt apply', () => {
     }));
   }
 
-  it('stops naming the install line while a needed pin is missing, nothing written', testAdoption(async (adoption, context) => {
+  it('stops naming the install line while a needed pin is missing, with no check or write despite a lockfile', testAdoption(async (adoption, context) => {
     const root = createReadyProject(context, { installed: false });
-    const before = snapshotTree(root);
-    const { answer, calls, text } = runFlow(adoption.applyAdopt, { root });
+    placeNpmLockfile(root);
+    const { answer, calls, text } = runAndAssertTreeUnchanged(adoption.applyAdopt, { root });
     assert.equal(answer.code, STOP_EXIT, text);
     assert.ok(text.includes(composeNpmInstallLine(selectAllScopePins())), text);
+    assertNoInstallCheck(text);
     assert.deepEqual(selectEslintModes(calls), []);
-    assertTreeUnchanged(root, before);
   }));
 });
 
 const DIFFERING_GATE = Object.freeze({ title: 'Lint', cmd: 'npm run lint' });
 const ABSENT_LINK_TARGET = 'absent-target';
 const FIFO_COMMAND = 'mkfifo';
-const offerVariantPattern = new RegExp(VARIANTS.offer);
 const declarationNamePattern = buildFileNamePattern(GATES);
 const declarationParseStop = new RegExp(`${declarationNamePattern.source}.*malformed JSON`, REGEXP_IGNORE_CASE);
 const rulesTableNamePattern = buildFileNamePattern(RULES_TABLE_FILE);
+const differingEntryStop = new RegExp(`${declarationNamePattern.source}.*differs`, REGEXP_IGNORE_CASE);
+const placeUnsupportedBesideMissing = (root) => {
+  removeNeededPin(root);
+  return placeUnsupportedStop(root);
+};
+const refuseRecordRead = (root) => ({ lstat: createFailingRead({ file: join(root, STATE_PATH), read: lstatSync }) });
+const recordReadPattern = new RegExp(`${recordNamePattern.source}.*cannot be read.*${ACCESS_ERROR}`);
 const prepareManifestAndDeclarationStop = (prepareManifest, manifestCause) => prepareNamedStop([manifestCause, declarationParseStop], (root) => {
   removeManifest(root);
   prepareManifest(root);
@@ -298,17 +308,22 @@ const preconditions = [
     write(root, { path: PLUG_AND_PLAY_LOADER, body: EMPTY_FILE_BODY });
     write(root, { path: GATES, body: BROKEN_OBJECT });
   })],
-  ['an outside needed pin', placeOutsidePin, runFiles, true],
+  ['a needed movable pin', placeMovableStop, runFiles, true],
+  ['flat config disabled under ESLint 9', placeFlatConfigStop, runFiles, true, () => ({ env: FLAT_CONFIG_OFF })],
+  ['a needed unsupported TypeScript beside a missing undeclared plugin', placeUnsupportedBesideMissing, typescriptRunFiles, true],
   ['a declared pin not installed', declareNotInstalled],
   [DEPENDENCIES_WITHOUT_MODULES_LABEL, declareDependenciesWithoutModules],
   ['an unreadable gate declaration', prepareNamedStop([declarationNamePattern], (root) => write(root, { path: GATES, body: BROKEN_OBJECT }))],
-  ['a differing kit-lint entry', prepareNamedStop([offerVariantPattern], (root) => write(root, { path: GATES, body: { gates: [{ id: VARIANTS.offer, ...DIFFERING_GATE }] } }))],
+  ['a differing kit-lint entry', prepareNamedStop([differingEntryStop], (root) => write(root, { path: GATES, body: { gates: [{ id: VARIANTS.offer, ...DIFFERING_GATE }] } }))],
   ['a merged declaration the validators refuse', prepareNamedStop([COVERAGE_PRODUCER_PATTERN], (root) => write(root, { path: GATES, body: { gates: [coverageEntry] } }))],
   ['an equal kit-lint entry in a declaration the validators refuse', async (root) => {
     write(root, { path: GATES, body: { gates: [await composeEntry(), coverageEntry] } });
     return [COVERAGE_PRODUCER_PATTERN];
   }],
-  ['a stamp behind the head', prepareNamedStop([WORKFLOW_STAMP_PATTERN], (root) => write(root, { path: WORKFLOW_STAMP, body: OLD_STAMP }))],
+  ['a stamp behind the head beside a missing pin', prepareNamedStop([WORKFLOW_STAMP_PATTERN], (root) => {
+    write(root, { path: WORKFLOW_STAMP, body: OLD_STAMP });
+    removeNeededPin(root);
+  })],
   ['a kit lint file that differs from the mirror', prepareNamedStop([rulesTableNamePattern, UPGRADE_PATTERN], changeDeployment)],
   ['a kit lint file that is absent', prepareNamedStop([deployedFileNamePattern], removeDeployment)],
   ['a suppressions file standing', prepareNamedStop([suppressionsNamePattern], (root) => write(root, { path: SUPPRESSIONS_PATH, body: {} }))],
@@ -317,31 +332,20 @@ const preconditions = [
     assert.equal(runProcess(FIFO_COMMAND, [join(root, SUPPRESSIONS_PATH)]).status, SUCCESS_EXIT);
   })],
   ['a record standing', prepareNamedStop([recordNamePattern], (root) => placeRecord(root))],
+  ['a record path that cannot be read', () => [recordReadPattern], runFiles, false, refuseRecordRead],
 ];
 
 describe('spec:kit-lint-adopt/S12 adopt preconditions', () => {
-  it('stops before any write naming a record path that cannot be read', testAdoption(async (adoption, context) => {
-    const root = createReadyProject(context);
-    const before = snapshotTree(root);
-    const lstat = createFailingRead({ file: join(root, STATE_PATH), read: lstatSync });
-    const { answer, calls, text } = runFlow(adoption.applyAdopt, { root, seams: { lstat } });
-    assertNoDeclaration(answer);
-    assert.ok(text.includes(STATE_PATH) && text.includes(`cannot be read (${ACCESS_ERROR})`), text);
-    assert.deepEqual(selectEslintModes(calls), []);
-    assertTreeUnchanged(root, before);
-  }));
-
-  for (const [label, setUp, files = runFiles, noSpawn = false] of preconditions) {
+  for (const [label, setUp, files = runFiles, noSpawn = false, prepareSeams = () => ({})] of preconditions) {
     it(`stops on ${label} before any write`, testAdoption(async (adoption, context) => {
       const root = createReadyProject(context);
       const patterns = await setUp(root);
-      const before = snapshotTree(root);
-      const { answer, calls, text } = runFlow(adoption.applyAdopt, { root, files });
+      const { answer, calls, text } = runAndAssertTreeUnchanged(adoption.applyAdopt, { root, files, seams: prepareSeams(root) });
       assertNoDeclaration(answer);
+      assert.doesNotMatch(text, installLinePattern);
       for (const pattern of patterns) assert.match(text, pattern);
       assert.deepEqual(selectEslintModes(calls), []);
       if (noSpawn) assert.deepEqual(calls, []);
-      assertTreeUnchanged(root, before);
     }));
   }
 });
@@ -376,26 +380,22 @@ describe('spec:kit-lint-adopt/S13 adopt rollback', () => {
   for (const [step, label, failure, cause, modes] of stepFailures) {
     it(`restores every artifact when the ${step} run fails on ${label}`, testAdoption(async (adoption, context) => {
       const root = createReadyProject(context, { gates: [PRODUCER] });
-      const before = snapshotTree(root);
-      const { answer, calls, text } = runFlow(adoption.applyAdopt, { root, answers: { [COUNT_MODE]: createParsedAnswer, [step]: failure } });
+      const { answer, calls, text } = runAndAssertTreeUnchanged(adoption.applyAdopt, { root, answers: { [COUNT_MODE]: createParsedAnswer, [step]: failure } });
       assert.equal(answer.code, STOP_EXIT, text);
       assert.deepEqual(selectEslintModes(calls), modes);
       assert.ok(text.includes(step), text);
       assert.match(text, cause);
-      assertTreeUnchanged(root, before);
     }));
   }
 
   for (const [label, prepareSeams, cause, expectedModes] of writeFailures) {
     it(`restores every artifact when ${label}`, testAdoption(async (adoption, context) => {
       const root = createReadyProject(context, { gates: [PRODUCER] });
-      const before = snapshotTree(root);
-      const { answer, calls, text, hits } = runFlow(adoption.applyAdopt, { root, prepareSeams });
+      const { answer, calls, text, hits } = runAndAssertTreeUnchanged(adoption.applyAdopt, { root, prepareSeams });
       assert.equal(answer.code, STOP_EXIT, text);
       assert.ok(hits.length, text);
       assert.match(text, cause);
       assert.deepEqual(selectEslintModes(calls), expectedModes);
-      assertTreeUnchanged(root, before);
     }));
   }
 
@@ -420,12 +420,10 @@ describe('spec:kit-lint-adopt/S13 adopt rollback', () => {
   it('stops on a file that does not parse, lists it, names the settings ignores and declares nothing', testAdoption(async (adoption, context) => {
     const root = createReadyProject(context, { gates: [PRODUCER] });
     write(root, { path: BAD_SOURCE, body: BAD_SOURCE_BODY });
-    const before = snapshotTree(root);
-    const { answer, calls, text } = runFlow(adoption.applyAdopt, { root, files: createRunFiles([BAD_SOURCE, DEFAULT_SOURCE]), answers: { [COUNT_MODE]: createCountAnswer } });
+    const { answer, calls, text } = runAndAssertTreeUnchanged(adoption.applyAdopt, { root, files: createRunFiles([BAD_SOURCE, DEFAULT_SOURCE]), answers: { [COUNT_MODE]: createCountAnswer } });
     assert.equal(answer.code, STOP_EXIT, text);
     assert.ok(answer.lines.some((line) => line.includes(BAD_SOURCE)), text);
     assert.match(text, /ignores/i);
     assert.deepEqual(selectEslintModes(calls), [COUNT_MODE]);
-    assertTreeUnchanged(root, before);
   }));
 });

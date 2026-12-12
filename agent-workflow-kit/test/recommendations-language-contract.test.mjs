@@ -449,7 +449,7 @@ describe('recommendations contract — the full-flow-profile capability (spec:ga
     const declarations = [...UPGRADE_DOC.matchAll(/^<!-- opt-in-capability: ([a-z-]+) -->$/gmu)].map((match) => match[1]);
     assert.deepEqual(declarations, ['family-freshness', 'spec-adoption', 'full-flow-profile']);
     const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '').replace(/^.*`core-seeds`.*\n/mu, '');
-    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48015, '0d98b9ef81f44fbd7228b023f90cfe8f2f7d9ad96f466f179f52e7ed7caac7af'], 'the bytes carry the approved-plan sentence of the project-rules paragraph');
+    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48776, '47eecdef4c3020e20346e2cbeade61e08ae9635b2e0a540f569c0fe1f164d828'], 'the bytes carry the approved-plan sentence of the project-rules paragraph');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {
     assert.deepEqual(OPT_IN_CAPABILITIES.filter(({ id }) => id === 'full-flow-profile'), [{ id: 'full-flow-profile', mode: 'upgrade', advisorKey: 'profile-gap' }]);

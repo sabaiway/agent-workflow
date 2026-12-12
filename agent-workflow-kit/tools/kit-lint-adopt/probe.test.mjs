@@ -6,12 +6,13 @@ import { after, describe, it } from 'node:test';
 
 import {
   OTHER_FINGERPRINT, breakInstalledManifest, breakRecord, breakSettings, placeBunLockfile, composeExpectedCommandLine,
-  createProjectCopies, createModuleTest, addRetiredIdentifier, writeRecord, writeOutsidePin, CURRENT, REFRESH_FLAG,
+  createProjectCopies, createModuleTest, addRetiredIdentifier, writeRecord, writeMovablePin, CURRENT, REFRESH_FLAG,
   breakManifest, linkManifest, placeRecord, refuseSuppressions, removeDeployment, removeManifest, removeNeededPin,
   VARIANTS, SKIP, VARIANT, NO_MANIFEST, NO_FILES, describeRunFilesStop, refuseRunFiles, doNothing, createTrackedRun,
-  createEmptyRun, createEmptyTrackedRun, READ_STATE, FIXTURE_NAME, MIGRATE_FLAG, selectFirstPin, describeOutsideFacts,
+  createEmptyRun, createEmptyTrackedRun, READ_STATE, FIXTURE_NAME, MIGRATE_FLAG,
+  selectImportPin, typescriptRunFiles, placeMovablePin, placeUnsupportedTypescript,
   assertStop, describeSettingsStop, describeManifestStop, describeInstalledStop, describeBunStop, DEPLOYED_FILE,
-  STATE_PATH, SUPPRESSIONS_PATH, EMPTY_TRACKED_CAUSE, prepareInstalledProject, LINE_SEPARATOR,
+  STATE_PATH, SUPPRESSIONS_PATH, EMPTY_TRACKED_CAUSE, prepareInstalledProject,
   accessErrorPattern, BUN_PATTERN, FIRST_INDEX, JSON_PATTERN, manifestNamePattern, recordNamePattern, suppressionsNamePattern
 } from './project-harness.test.mjs';
 import { recordSpawn } from './spawn-harness.test.mjs';
@@ -19,6 +20,7 @@ import { createGitEnvironment } from './git-harness.test.mjs';
 
 const FUNCTION_TYPE = 'function';
 const EXPECTED_SKIP_COUNT = 1;
+const BELOW_LOWEST_PATTERN = /below the lowest version the kit's lint runs on/;
 const testProbe = createModuleTest(() => import('./probe.mjs'));
 const runFiles = createTrackedRun();
 const kitLintItem = VARIANTS.offer;
@@ -107,17 +109,24 @@ describe('spec:kit-lint-adopt/S16 judgeProject causes, ordered skips and rendere
     assert.equal(answer.variant, kitLintItem);
   }));
 
-  it('renders kit-lint.lost over a record whose suppressions file does not stand, ahead of an outside pin', testProbe(({ probeKitLint, LOST_VARIANT: lostVariant }, context) => {
-    const root = copyProject(context);
-    placeRecord(root);
-    writeOutsidePin(root);
-    assert.equal(lostVariant, VARIANTS.lost);
-    assert.deepEqual(renderProbe(probeKitLint, { root }).variants, [lostVariant]);
-  }));
+  for (const [label, prepare, files] of [
+    ['a movable pin', writeMovablePin, runFiles],
+    ['an unsupported TypeScript', placeUnsupportedTypescript, typescriptRunFiles],
+  ]) {
+    it(`renders kit-lint.lost over a record whose suppressions file does not stand, ahead of ${label}`, testProbe(({ probeKitLint, LOST_VARIANT: lostVariant }, context) => {
+      const root = copyProject(context);
+      placeRecord(root);
+      prepare(root);
+      assert.equal(lostVariant, VARIANTS.lost);
+      const { variants, skipped } = renderProbe(probeKitLint, { root, files });
+      assert.deepEqual(variants, [lostVariant]);
+      assert.deepEqual(skipped, []);
+    }));
+  }
 
-  it('renders kit-lint.versions over a needed pin outside, naming the package, its version and the range, with the --migrate preview as its apply', testProbe(({ probeKitLint, judgeProject, VERSIONS_VARIANT: versionsVariant }, context) => {
+  it('renders kit-lint.versions over a needed movable pin, with its notice and the --migrate preview as its apply', testProbe(({ probeKitLint, judgeProject, VERSIONS_VARIANT: versionsVariant, KIT_LINT_BENEFITS: benefits }, context) => {
     const root = copyProject(context);
-    writeOutsidePin(root);
+    const patterns = placeMovablePin(root);
     assert.equal(versionsVariant, VARIANTS.versions);
     const judgement = judge(judgeProject, { root });
     assert.equal(judgement.state, VARIANT);
@@ -126,16 +135,17 @@ describe('spec:kit-lint-adopt/S16 judgeProject causes, ordered skips and rendere
     const { added, skipped, variants } = renderProbe(probeKitLint, { root });
     assert.deepEqual(variants, [versionsVariant]);
     assert.deepEqual(skipped, []);
-    const text = [added[FIRST_INDEX].what, added[FIRST_INDEX].apply, added[FIRST_INDEX].detail].join(LINE_SEPARATOR);
-    const pin = selectFirstPin();
-    for (const fact of describeOutsideFacts(pin)) assert.ok(text.includes(fact), fact);
-    assert.equal(added[FIRST_INDEX].apply, composeExpectedCommandLine([MIGRATE_FLAG], root));
+    const [{ what, detail, apply }] = added;
+    assert.match(what, BELOW_LOWEST_PATTERN);
+    assert.match(benefits[versionsVariant], BELOW_LOWEST_PATTERN);
+    for (const pattern of patterns) assert.match(detail, pattern);
+    assert.equal(apply, composeExpectedCommandLine([MIGRATE_FLAG], root));
   }));
 
   it('renders kit-lint.versions ahead of a changed record', testProbe(async ({ probeKitLint }, context) => {
     const root = copyProject(context);
     await writeCurrentRecord(root, changeFirst);
-    writeOutsidePin(root);
+    writeMovablePin(root);
     assert.deepEqual(renderProbe(probeKitLint, { root }).variants, [VARIANTS.versions]);
   }));
 
@@ -170,13 +180,17 @@ describe('spec:kit-lint-adopt/S16 judgeProject causes, ordered skips and rendere
     }));
   }
 
-  it('relays the named judgement skip without rendering an item', testProbe(({ probeKitLint }, context) => {
+  it('relays one skip with its notice, no item and no word of the movable plugin, over a needed unsupported TypeScript beside it', testProbe(({ probeKitLint }, context) => {
     const root = copyProject(context);
-    const patterns = breakSettings(root);
-    const { added, skipped } = renderProbe(probeKitLint, { root });
+    const importPluginPin = selectImportPin();
+    writeMovablePin(root, importPluginPin);
+    const patterns = placeUnsupportedTypescript(root);
+    const { added, skipped } = renderProbe(probeKitLint, { root, files: typescriptRunFiles });
     assert.deepEqual(added, []);
     assert.equal(skipped.length, EXPECTED_SKIP_COUNT);
-    assert.equal(skipped[FIRST_INDEX].key, kitLintItem);
-    for (const pattern of patterns) assert.match(skipped[FIRST_INDEX].message, pattern);
+    const [{ key, message }] = skipped;
+    assert.equal(key, kitLintItem);
+    for (const pattern of patterns) assert.match(message, pattern);
+    assert.ok(!message.includes(importPluginPin.name), message);
   }));
 });

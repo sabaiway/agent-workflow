@@ -1,5 +1,5 @@
 import { KIT_LINT_GATE_ID } from './gate.mjs';
-import { composeCommandLine, MIGRATE_FLAG, REFRESH_FLAG } from './command-line.mjs';
+import { composeCommandLine, EMPTY_TEXT, MIGRATE_FLAG, REFRESH_FLAG } from './command-line.mjs';
 import { PROJECT_STATES, selectNeeded, surveyProject, VERSION_STATES } from './project/index.mjs';
 import { checkLintDeployment, DEPLOYMENT_STATES, describeUnknownRecordState, describeUnknownSuppressionsState, fingerprintIds, readKitLintState, readSuppressionsStanding, RECORD_STATES, selectChangedIds, selectRemovedIds, SUPPRESSIONS_STATES } from './state/index.mjs';
 
@@ -7,19 +7,21 @@ export const STALE_VARIANT = `${KIT_LINT_GATE_ID}.stale`;
 export const VERSIONS_VARIANT = `${KIT_LINT_GATE_ID}.versions`;
 export const LOST_VARIANT = `${KIT_LINT_GATE_ID}.lost`;
 export const JUDGEMENT_STATES = Object.freeze({ noManifest: 'no-manifest', noFiles: 'no-files', current: 'current', skip: 'skip', variant: 'variant' });
-const NO_USER_COMMAND = '';
+export const PREVIEW_NO_WRITES = 'the kit writes nothing';
+export const BELOW_LOWEST_VERSION = "below the lowest version the kit's lint runs on";
+const MOVE_REQUIRED = 'Adopt and refresh stop until it moves.';
 
 export const KIT_LINT_WHATS = Object.freeze({
-  [KIT_LINT_GATE_ID]: "no kit lint gate is declared — the kit's JS and TS checks run nowhere here; the apply PREVIEWS the adopt and writes nothing",
-  [STALE_VARIANT]: "the kit's lint checks moved since old violations were recorded — the refresh records them for the changed checks; the apply PREVIEWS",
-  [VERSIONS_VARIANT]: 'a pinned lint package is installed outside the range the kit needs — the apply PREVIEWS its move and installs nothing',
+  [KIT_LINT_GATE_ID]: `no kit lint gate is declared, so the kit's JS and TS checks run nowhere here. The apply previews the adopt, where ${PREVIEW_NO_WRITES}`,
+  [STALE_VARIANT]: "kit lint checks changed since old violations were recorded, or a package is missing — the refresh records what changed; the apply PREVIEWS",
+  [VERSIONS_VARIANT]: `a package is ${BELOW_LOWEST_VERSION}. ${MOVE_REQUIRED} In the preview ${PREVIEW_NO_WRITES}.`,
   [LOST_VARIANT]: 'the kit lint record stands but its suppressions file does not — the gate cannot run until it is restored or adopted anew',
 });
 
 export const KIT_LINT_BENEFITS = Object.freeze({
   [KIT_LINT_GATE_ID]: 'code rules — JS/TS lint gate; old violations recorded once; with the commit guard armed, counts grow only on a suppress step',
   [STALE_VARIANT]: 'currency — only the checks the kit added or changed record their old violations, so the gate stays green on code nobody touched',
-  [VERSIONS_VARIANT]: "code rules — with each pinned package in the kit's range, the adopt or refresh runs and the kit's lint gate stays current",
+  [VERSIONS_VARIANT]: `code rules — a package is ${BELOW_LOWEST_VERSION}. ${MOVE_REQUIRED}`,
   [LOST_VARIANT]: 'code rules — the lint gate runs again over its recorded old violations instead of stopping on a missing file',
 });
 
@@ -47,8 +49,14 @@ const judgeVariant = ({ root, survey, record, seams }) => {
     const suppressionJudgement = judgeSuppressionEntry(root, seams);
     if (suppressionJudgement !== undefined) return suppressionJudgement;
   }
-  if (survey.outsideNotice) return {
-    state: JUDGEMENT_STATES.variant, variant: VERSIONS_VARIANT, detail: survey.outsideNotice, apply: composeCommandLine([MIGRATE_FLAG], root), survey, recorded,
+  if (survey.unsupportedNotice) return composeSkip(survey.unsupportedNotice);
+  if (survey.movableNotice) return {
+    state: JUDGEMENT_STATES.variant,
+    variant: VERSIONS_VARIANT,
+    detail: survey.movableNotice,
+    apply: composeCommandLine([MIGRATE_FLAG], root),
+    survey,
+    recorded,
   };
   if (!recorded) return { state: JUDGEMENT_STATES.variant, variant: KIT_LINT_GATE_ID, apply: composeCommandLine([], root) };
   if (isRecordStale({ record: record.record, pins: survey.versions.pins, runFiles: survey.run.runFiles, seams })) {
@@ -87,9 +95,11 @@ export const probeKitLint = ({ root, deps = {}, add, skip }) => {
       case JUDGEMENT_STATES.noManifest:
       case JUDGEMENT_STATES.noFiles:
       case JUDGEMENT_STATES.current: return;
-      case JUDGEMENT_STATES.skip: skip(KIT_LINT_GATE_ID, new Error(answer.stop)); return;
+      case JUDGEMENT_STATES.skip:
+        skip(KIT_LINT_GATE_ID, new Error(answer.stop));
+        return;
       case JUDGEMENT_STATES.variant:
-        add(KIT_LINT_GATE_ID, KIT_LINT_WHATS[answer.variant], answer.apply ?? NO_USER_COMMAND, answer.variant, answer.detail);
+        add(KIT_LINT_GATE_ID, KIT_LINT_WHATS[answer.variant], answer.apply ?? EMPTY_TEXT, answer.variant, answer.detail);
         return;
       default: skip(KIT_LINT_GATE_ID, new Error(`${root}: unknown lint judgement state ${answer.state}`));
     }

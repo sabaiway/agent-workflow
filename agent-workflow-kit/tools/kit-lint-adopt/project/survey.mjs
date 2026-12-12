@@ -4,7 +4,7 @@ import { lstatNoFollow } from '../../atomic-write.mjs';
 import { LIST_SEPARATOR } from '../command-line.mjs';
 import { PROJECT_STATES, readProjectManifest } from './manifest.mjs';
 import { readLayout } from './layout.mjs';
-import { describeOutside, readVersions } from './versions.mjs';
+import { describeMovable, describeUnsupported, readVersions } from './versions.mjs';
 
 const EMPTY_TRACKED_RUN = "the run file set is empty, so nothing is linted: the settings' ignores or the kit's own folders take every tracked JS or TS file out of the kit's lint run";
 const EMPTY_RUN = "the project holds nothing the kit's rules lint";
@@ -26,7 +26,7 @@ export const describeEmptyRun = (runFiles) => runFiles.tracked.length ? EMPTY_TR
 export const describeFiles = (runFiles) => {
   const leftOut = runFiles.tracked.filter((file) => !runFiles.files.includes(file));
   return [
-    ...(runFiles.uncommitted.length ? [`uncommitted run files, whose violations the suppress records as old: ${runFiles.uncommitted.join(LIST_SEPARATOR)}`] : []),
+    ...(runFiles.uncommitted.length ? [`uncommitted run files (a step that records old violations would record theirs too): ${runFiles.uncommitted.join(LIST_SEPARATOR)}`] : []),
     ...(leftOut.length ? [`tracked JS or TS files the run leaves out (an inventory of tracked files, never an ESLint result): ${leftOut.join(LIST_SEPARATOR)}`] : []),
   ];
 };
@@ -41,6 +41,6 @@ export const surveyProject = ({ root, seams = {} }) => {
   const layout = readLayout({ root, manifest, seams });
   if (manifest.state === PROJECT_STATES.stopped) return { manifest, run, emptyRunNotice, layout };
   const versions = readVersions({ root, manifest, runFiles, seams });
-  const outsideNotice = versions.state === PROJECT_STATES.read ? describeOutside(versions.pins) : undefined;
-  return { manifest, run, emptyRunNotice, layout, versions, outsideNotice };
+  const pins = versions.state === PROJECT_STATES.read ? versions.pins : [];
+  return { manifest, run, emptyRunNotice, layout, versions, unsupportedNotice: describeUnsupported(pins) || undefined, movableNotice: describeMovable(pins) || undefined };
 };

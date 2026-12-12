@@ -9,22 +9,25 @@ import {
   OTHER_FINGERPRINT, RETIRED_IDENTIFIER, STATE_PATH, SUPPRESSIONS_PATH, breakInstalledManifest, buildFileNamePattern,
   breakRecord, breakSettings, placeBunLockfile, composeExpectedCommandLine, declareNotInstalled,
   declareDependenciesWithoutModules, createFailingSeams, createFileSystemError, createConditionalReadFailure,
-  createEffectiveRenameFailure, prepareNamedStop, createProjectCopies,
-  composeNpmInstallLine, createRunFiles, serializeRecord, snapshotTree, createModuleTest, addRetiredIdentifier, write,
-  writeRecord, ACCESS_ERROR, CURRENT, DEFAULT_SOURCE, DEPLOYED_FILE, FLAT_CONFIG, FLAT_CONFIG_BODY, GATE_VIOLATION, IO_ERROR,
-  LEFT_OUT, NOT_ADOPTED, REFRESH_APPLY_FLAGS, UNCOMMITTED, UTF8, keptSuppressions, prunedSuppressions,
-  STOPPED_STATE, assertTreeUnchanged, selectImportPin, removeManifest, breakManifest, refuseSuppressions,
-  placeOutsidePin, PERMISSION_ERROR, changeDeployment, LINT_CONFIG_FILE, prepareInstalledProject,
-  LINE_SEPARATOR, EMPTY_RUN_CAUSE, EMPTY_TRACKED_CAUSE, createEmptyRun, mirrorDirectory, removeNeededPin, refuseRunFiles, describeRunFilesStop, SUCCESS_EXIT, STOP_EXIT, ESLINT_VIOLATIONS_EXIT,
-  ABSENT_MANIFEST_LABEL, DEPENDENCIES_WITHOUT_MODULES_LABEL, FAILED_SUPPRESSIONS_ENTRY_LABEL, FIRST_INDEX,
-  KILL_SIGNAL, OWN_CONFIGURATION_PATTERN, PLUGIN_PREFIX,
-  RESTORE_PATTERN, SIGNAL_LABEL, UPGRADE_PATTERN, killOrSignalPattern,
-  lostVariantPattern, manifestNamePattern, MODULE_EXTENSION, REGEXP_IGNORE_CASE, suppressionsNamePattern, accessErrorPattern, ioErrorPattern, missingFilePattern, permissionErrorPattern
+  createEffectiveRenameFailure, prepareNamedStop, createProjectCopies, composeNpmInstallLine, createRunFiles,
+  serializeRecord, createModuleTest, addRetiredIdentifier, write, writeRecord, ACCESS_ERROR, CURRENT, DEFAULT_SOURCE,
+  DEPLOYED_FILE, FLAT_CONFIG, FLAT_CONFIG_BODY, GATE_VIOLATION, IO_ERROR, LEFT_OUT, NOT_ADOPTED, REFRESH_APPLY_FLAGS,
+  UNCOMMITTED, UTF8, keptSuppressions, prunedSuppressions, STOPPED_STATE, selectImportPin, removeManifest,
+  breakManifest, refuseSuppressions, PERMISSION_ERROR, changeDeployment, LINT_CONFIG_FILE, prepareInstalledProject,
+  LINE_SEPARATOR, EMPTY_RUN_CAUSE, EMPTY_TRACKED_CAUSE, createEmptyRun, mirrorDirectory, removeNeededPin,
+  refuseRunFiles, describeRunFilesStop, SUCCESS_EXIT, STOP_EXIT, ESLINT_VIOLATIONS_EXIT, ABSENT_MANIFEST_LABEL,
+  DEPENDENCIES_WITHOUT_MODULES_LABEL, FAILED_SUPPRESSIONS_ENTRY_LABEL, FIRST_INDEX, KILL_SIGNAL,
+  OWN_CONFIGURATION_PATTERN, PLUGIN_PREFIX, typescriptRunFiles, RULES_NOT_APPLIED_PATTERN, placeNpmLockfile,
+  RESTORE_PATTERN, SIGNAL_LABEL, UPGRADE_PATTERN, killOrSignalPattern, lostVariantPattern, manifestNamePattern,
+  MODULE_EXTENSION, REGEXP_IGNORE_CASE, suppressionsNamePattern, accessErrorPattern, ioErrorPattern,
+  missingFilePattern, permissionErrorPattern, placeMovableStop, placeUnsupportedStop, placeFlatConfigStop,
+  FLAT_CONFIG_OFF, createUnchangedTreeRun,
 } from './project-harness.test.mjs';
 import {
   createSignalledSpawn, selectEslintMode, selectEslintModes, createEslintSpawn, isKitCall, createPrintAnswer,
   createSpawnAnswer, writeSuppressions, createPartialFailure, readShellCommand, SUPPRESS_ALL_MODE, GATE_MODE,
-  PRUNE_MODE, SUPPRESS_RULE_MODE, PRINT_CONFIG_MODE, ERROR_SEVERITY, WARNING_SEVERITY, SUPPRESS_RULE_FLAG, ERROR_WORD,
+  PRUNE_MODE, SUPPRESS_RULE_MODE, PRINT_CONFIG_MODE, ERROR_SEVERITY, WARNING_SEVERITY, SUPPRESS_RULE_FLAG,
+  ERROR_WORD, createNpmAnswers, selectNpmModes, checkPlacements, assertCheckPlacement, assertNoInstallCheck,
 } from './spawn-harness.test.mjs';
 import { createGitEnvironment, readNoWorkTree } from './git-harness.test.mjs';
 
@@ -50,10 +53,11 @@ const createAdoptedProject = async (context, edit = (checked) => checked) => {
   const record = await writeRecord(root, { files: runFiles, edit, suppressions: keptSuppressions });
   return { root, record, changed: selectPlainIdentifiers(record.checked) };
 };
-const runRefresh = (flow, { root, files = runFiles, answers = {}, seams = {} }) => {
-  const { calls, spawnSync } = createEslintSpawn({ [PRINT_CONFIG_MODE]: answerContradiction, [PRUNE_MODE]: writeSuppressions(prunedSuppressions),
+const runRefresh = (flow, { root, files = runFiles, answers = {}, seams: { env, ...seams } = {}, npmModes = [] }) => {
+  const { calls, spawnSync } = createEslintSpawn({ ...createNpmAnswers(), [PRINT_CONFIG_MODE]: answerContradiction, [PRUNE_MODE]: writeSuppressions(prunedSuppressions),
     ...answers });
-  const answer = flow({ root, seams: { spawnSync, env: createGitEnvironment(root), readWorkTree: readNoWorkTree, readProjectRunFiles: () => files, ...seams } });
+  const answer = flow({ root, seams: { spawnSync, env: { ...createGitEnvironment(root), ...env }, readWorkTree: readNoWorkTree, readProjectRunFiles: () => files, ...seams } });
+  assert.deepEqual(selectNpmModes(calls), npmModes);
   assert.ok(!selectEslintModes(calls).includes(SUPPRESS_ALL_MODE), NO_SUPPRESS_ALL);
   return { answer, calls, modes: selectEslintModes(calls).filter((mode) => mode !== PRINT_CONFIG_MODE), text: answer.lines.join(LINE_SEPARATOR) };
 };
@@ -89,7 +93,9 @@ const stops = [
   })],
   ['a needed pin declared but not installed', declareNotInstalled],
   [DEPENDENCIES_WITHOUT_MODULES_LABEL, declareDependenciesWithoutModules],
-  ['a needed pin outside', placeOutsidePin],
+  ['a needed movable pin', placeMovableStop, undefined, RULES_NOT_APPLIED_PATTERN],
+  ['a needed unsupported TypeScript', placeUnsupportedStop, () => ({ readProjectRunFiles: () => typescriptRunFiles }), RULES_NOT_APPLIED_PATTERN],
+  ['flat config disabled under ESLint 9', placeFlatConfigStop, () => ({ env: FLAT_CONFIG_OFF }), RULES_NOT_APPLIED_PATTERN],
   ['a layout readLayout stops on', placeBunLockfile],
   ['the kit lint files not placed', prepareNamedStop([buildFileNamePattern(LINT_CONFIG_FILE), UPGRADE_PATTERN], (root) => changeDeployment(root, LINT_CONFIG_FILE))],
 ];
@@ -97,60 +103,64 @@ const PREVIEW_FLOW = 'previewRefresh';
 const APPLY_FLOW = 'applyRefresh';
 const FLOW_CASES = Object.freeze([{ flow: PREVIEW_FLOW, diagnostics: true }, { flow: APPLY_FLOW, diagnostics: false }]);
 
+const runAndAssertTreeUnchanged = createUnchangedTreeRun(runRefresh);
+
 describe('spec:kit-lint-adopt/S14 refresh outcomes', () => {
   for (const { flow } of FLOW_CASES) {
     it(`${flow} answers not adopted over no record, running and writing nothing`, testRefresh(async (refreshing, context) => {
       const root = copyProject(context);
-      const before = snapshotTree(root);
-      const { answer, calls } = runRefresh(refreshing[flow], { root });
+      const { answer, calls } = runAndAssertTreeUnchanged(refreshing[flow], { root });
       assertOutcome(answer, { outcome: NOT_ADOPTED, code: SUCCESS_EXIT });
       assert.deepEqual(selectEslintModes(calls), []);
-      assertTreeUnchanged(root, before);
     }));
 
   }
   for (const [flow, rows] of [[PREVIEW_FLOW, stops], [APPLY_FLOW, [recordStop, fingerprintStop]]]) {
-    for (const [label, setUp, prepareSeams = () => ({})] of rows) {
+    for (const [label, setUp, prepareSeams = () => ({}), excluded] of rows) {
       it(`${flow} answers stopped on ${label} with its cause line at exit 1`, testRefresh(async (refreshing, context) => {
         const { root } = await createAdoptedProject(context);
         const patterns = setUp(root);
-        const before = snapshotTree(root);
-        const { answer, calls, text } = runRefresh(refreshing[flow], { root, seams: prepareSeams(root) });
+        const { answer, calls, text } = runAndAssertTreeUnchanged(refreshing[flow], { root, seams: prepareSeams(root) });
         assertOutcome(answer, { outcome: STOPPED_STATE, code: STOP_EXIT });
         for (const pattern of patterns) assert.match(text, pattern);
+        if (excluded) assert.doesNotMatch(text, excluded);
         assert.deepEqual(calls, []);
-        assertTreeUnchanged(root, before);
       }));
     }
 
   }
 
-  it('answers changed over a missing undeclared needed pin with the install line before the apply line, and its apply stops', testRefresh(async (refreshing, context) => {
+  for (const { label, printed, checkPattern, npmModes } of checkPlacements) {
+    it(`answers changed over a missing pin with install, check and apply in order, with the check ${label}`, testRefresh(async ({ previewRefresh }, context) => {
+      const { root } = await createAdoptedProject(context);
+      removeNeededPin(root);
+      if (printed) placeNpmLockfile(root);
+      const { answer } = runAndAssertTreeUnchanged(previewRefresh, { root, npmModes });
+      assertOutcome(answer, { outcome: CHANGED, code: SUCCESS_EXIT });
+      const installLine = composeNpmInstallLine([selectImportPin()]);
+      assertCheckPlacement(answer.lines, { installLine, applyLine: composeExpectedCommandLine(REFRESH_APPLY_FLAGS, root), printed, checkPattern });
+    }));
+  }
+
+  it('stops applying over a missing pin with the install line and no check despite a lockfile', testRefresh(async ({ applyRefresh }, context) => {
     const { root } = await createAdoptedProject(context);
-    const pin = selectImportPin();
     removeNeededPin(root);
-    const before = snapshotTree(root);
-    const preview = runRefresh(refreshing.previewRefresh, { root });
-    assertOutcome(preview.answer, { outcome: CHANGED, code: SUCCESS_EXIT });
-    const installPosition = preview.answer.lines.findIndex((line) => line.includes(composeNpmInstallLine([pin])));
-    const applyPosition = preview.answer.lines.findIndex((line) => line.includes(composeExpectedCommandLine(REFRESH_APPLY_FLAGS, root)));
-    assert.ok(installPosition >= FIRST_INDEX && applyPosition > installPosition, preview.text);
-    assert.match(preview.answer.lines[applyPosition], /after the install line/);
-    const applied = runRefresh(refreshing.applyRefresh, { root });
-    assertOutcome(applied.answer, { outcome: STOPPED_STATE, code: STOP_EXIT });
-    assert.ok(applied.text.includes(composeNpmInstallLine([pin])), applied.text);
-    assert.deepEqual(applied.modes, []);
-    assertTreeUnchanged(root, before);
+    placeNpmLockfile(root);
+    const { answer, modes, text } = runAndAssertTreeUnchanged(applyRefresh, { root });
+    assertOutcome(answer, { outcome: STOPPED_STATE, code: STOP_EXIT });
+    assert.ok(text.includes(composeNpmInstallLine([selectImportPin()])), text);
+    assertNoInstallCheck(text);
+    assert.deepEqual(modes, []);
   }));
 
   for (const { flow, diagnostics } of FLOW_CASES) {
     it(`${flow} answers current with no writing run`, testRefresh(async (refreshing, context) => {
       const { root } = await createAdoptedProject(context);
-      const before = snapshotTree(root);
-      const answered = runRefresh(refreshing[flow], { root });
+      placeNpmLockfile(root);
+      const answered = runAndAssertTreeUnchanged(refreshing[flow], { root });
       assertOutcome(answered.answer, { outcome: CURRENT, code: SUCCESS_EXIT });
       assert.deepEqual(answered.modes, []);
-      assertTreeUnchanged(root, before);
+      assertNoInstallCheck(answered.text);
       if (diagnostics) assertDiagnostics(answered);
     }));
   }
@@ -158,16 +168,16 @@ describe('spec:kit-lint-adopt/S14 refresh outcomes', () => {
   for (const [label, edit, changedNamed, removedNamed] of [['a changed id', changeTwoIdentifiers, true, false], ['a removed id', addRetiredIdentifier, false, true], ['both', (checked) => addRetiredIdentifier(changeTwoIdentifiers(checked)), true, true]]) {
     it(`previews ${label} as changed, naming each in table order with the exact apply line, writing nothing`, testRefresh(async (refreshing, context) => {
       const { root, changed } = await createAdoptedProject(context, edit);
-      const before = snapshotTree(root);
-      const answered = runRefresh(refreshing.previewRefresh, { root });
+      placeNpmLockfile(root);
+      const answered = runAndAssertTreeUnchanged(refreshing.previewRefresh, { root });
       assertOutcome(answered.answer, { outcome: CHANGED, code: SUCCESS_EXIT });
       const positions = (changedNamed ? changed : []).map((identifier) => answered.text.indexOf(identifier));
       assert.ok(positions.every((position) => position >= FIRST_INDEX), answered.text);
       assert.deepEqual(positions, [...positions].sort((left, right) => left - right));
       assert.equal(answered.text.includes(RETIRED_IDENTIFIER), removedNamed, answered.text);
       assert.ok(answered.text.includes(composeExpectedCommandLine(REFRESH_APPLY_FLAGS, root)), answered.text);
+      assertNoInstallCheck(answered.text);
       assert.deepEqual(answered.modes, []);
-      assertTreeUnchanged(root, before);
       assertDiagnostics(answered);
     }));
   }
@@ -182,6 +192,7 @@ describe('spec:kit-lint-adopt/S14 refresh outcomes', () => {
 
   it('applies changed ids as the prune, one --suppress-rule run carrying every changed id, then the gate run, and rewrites the record', testRefresh(async (refreshing, context) => {
     const { root, record, changed } = await createAdoptedProject(context, (checked) => addRetiredIdentifier(changeTwoIdentifiers(checked)));
+    placeNpmLockfile(root);
     const { answer, calls, modes } = runRefresh(refreshing.applyRefresh, { root });
     assertOutcome(answer, { outcome: REFRESHED, code: SUCCESS_EXIT });
     assert.deepEqual(modes, [PRUNE_MODE, SUPPRESS_RULE_MODE, GATE_MODE]);
@@ -201,46 +212,40 @@ describe('spec:kit-lint-adopt/S14 refresh outcomes', () => {
   for (const [step, label, failure, cause, expectedModes, printsOutput = false] of failures) {
     it(`restores the suppressions file and keeps the record when the ${step} run fails on ${label}`, testRefresh(async (refreshing, context) => {
       const { root } = await createAdoptedProject(context, changeTwoIdentifiers);
-      const before = snapshotTree(root);
-      const { answer, modes, text } = runRefresh(refreshing.applyRefresh, { root, answers: { [step]: failure } });
+      const { answer, modes, text } = runAndAssertTreeUnchanged(refreshing.applyRefresh, { root, answers: { [step]: failure } });
       assertOutcome(answer, { outcome: STOPPED_STATE, code: STOP_EXIT });
       assert.deepEqual(modes, expectedModes);
       assert.ok(text.includes(step), text);
       assert.match(text, cause);
       if (printsOutput) assert.match(text, new RegExp(GATE_VIOLATION));
-      assertTreeUnchanged(root, before);
     }));
   }
 
   for (const [kept, keepRead] of [[SUPPRESSIONS_PATH, KEEP_READ_NUMBERS.suppressions], [STATE_PATH, KEEP_READ_NUMBERS.state]]) {
     it(`answers stopped, running and writing nothing, when keeping ${kept} fails`, testRefresh(async (refreshing, context) => {
       const { root } = await createAdoptedProject(context, changeTwoIdentifiers);
-      const before = snapshotTree(root);
       const { seams } = createConditionalReadFailure({ file: join(root, kept), refuses: (readNumber) => readNumber === keepRead });
       const writes = [];
       const refuseWrite = (path, ...rest) => {
         writes.push([path, ...rest]);
         throw createFileSystemError(IO_ERROR);
       };
-      const { answer, calls, text } = runRefresh(refreshing.applyRefresh, { root, seams: { ...seams, writeFile: refuseWrite, rename: refuseWrite, rm: refuseWrite } });
+      const { answer, calls, text } = runAndAssertTreeUnchanged(refreshing.applyRefresh, { root, seams: { ...seams, writeFile: refuseWrite, rename: refuseWrite, rm: refuseWrite } });
       assertOutcome(answer, { outcome: STOPPED_STATE, code: STOP_EXIT });
       assert.match(text, new RegExp(`keep.*${IO_ERROR}|${IO_ERROR}.*keep`, REGEXP_IGNORE_CASE));
       assert.ok(text.includes(kept), text);
       assert.deepEqual(calls, []);
       assert.deepEqual(writes, []);
-      assertTreeUnchanged(root, before);
     }));
   }
 
   it('restores the record and the suppressions file when the record\'s rename takes effect and then reports an error', testRefresh(async (refreshing, context) => {
     const { root } = await createAdoptedProject(context, changeTwoIdentifiers);
-    const before = snapshotTree(root);
     const { hits, seams } = createEffectiveRenameFailure({ file: join(root, STATE_PATH), code: IO_ERROR });
-    const { answer, text } = runRefresh(refreshing.applyRefresh, { root, seams });
+    const { answer, text } = runAndAssertTreeUnchanged(refreshing.applyRefresh, { root, seams });
     assertOutcome(answer, { outcome: STOPPED_STATE, code: STOP_EXIT });
     assert.equal(hits.length, RECORD_RENAME_COUNT_WITH_RESTORE);
     assert.match(text, ioErrorPattern);
-    assertTreeUnchanged(root, before);
   }));
 
   it('reports a failed restore of the suppressions file on its own line, the record kept', testRefresh(async (refreshing, context) => {

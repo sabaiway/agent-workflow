@@ -3,9 +3,10 @@ import { describe, it } from 'node:test';
 import * as kitLint from '../../../references/scripts/kit-lint/index.mjs';
 import {
   READ_STATE as READ, breakInstalledManifest, createCheckedManifest, createRoot, createRunFiles, incrementPatchVersion,
-  createModuleTest, writeInstalled, ALL_SCOPE, DEFAULT_SOURCE, FITS, MISSING, OUTSIDE, TYPESCRIPT_SOURCE,
-  TYPESCRIPT_SCOPE, createPinAnswer, parseVersion, DEPENDENCIES, DEVELOPMENT_DEPENDENCIES, assertStop,
-  describeInstalledStop, describeOutsideFacts, selectFirstPin, selectImportPin,
+  createModuleTest, writeInstalled, ALL_SCOPE, DEFAULT_SOURCE, FITS, MISSING, MOVABLE, UNSUPPORTED, TYPESCRIPT_SOURCE,
+  TYPESCRIPT_PACKAGE, TYPESCRIPT_ESLINT_PACKAGE, ESLINT_PACKAGE, IMPORT_PACKAGE, RESOLVER_PACKAGE,
+  createPinAnswer, parseVersion, DEPENDENCIES, DEVELOPMENT_DEPENDENCIES, assertStop,
+  describeInstalledStop, describeNoticeFacts, selectFirstPin, selectImportPin, NO_MOVE_PATTERN,
   FIRST_INDEX, VERSION_PART_STEP, VERSION_SEPARATOR
 } from '../project-harness.test.mjs';
 
@@ -13,32 +14,34 @@ import {
 const testVersions = createModuleTest(() => import('./versions.mjs'));
 const JS_FILES = Object.freeze([DEFAULT_SOURCE]);
 const TS_FILES = Object.freeze([TYPESCRIPT_SOURCE]);
-const VERSION_STATES = Object.freeze({ missing: MISSING, fits: FITS, outside: OUTSIDE });
+const VERSION_STATES = Object.freeze({ missing: MISSING, fits: FITS, movable: MOVABLE, unsupported: UNSUPPORTED });
 const DEVELOPMENT_RANGE = '^1.0.0';
 const DEPENDENCY_RANGE = '^2.0.0';
-const RANGE_VERSION_START_INDEX = 1;
 const ZERO_VERSION_PART = 0;
-const selectFloor = (pin) => pin.range.slice(RANGE_VERSION_START_INDEX);
-const selectBelowFloor = (pin) => {
-  const [major, minor, patch] = parseVersion(selectFloor(pin));
+const TYPESCRIPT_INSIDE = '5.9.3';
+const PRERELEASE_SUFFIX = '-rc.1';
+const NO_EXACT_RELEASE_PATTERN = /no exact release/;
+const LAST_VERSION_PART = 99;
+const selectLowest = (pin) => pin.lowest;
+const selectFirstUnsupported = (pin) => pin.firstUnsupported;
+const selectVersionBefore = (boundary) => {
+  const [major, minor, patch] = parseVersion(boundary);
   if (patch > ZERO_VERSION_PART) return [major, minor, patch - VERSION_PART_STEP].join(VERSION_SEPARATOR);
-  if (minor > ZERO_VERSION_PART) return [major, minor - VERSION_PART_STEP, ZERO_VERSION_PART].join(VERSION_SEPARATOR);
-  return [major - VERSION_PART_STEP, ZERO_VERSION_PART, ZERO_VERSION_PART].join(VERSION_SEPARATOR);
+  if (minor > ZERO_VERSION_PART) return [major, minor - VERSION_PART_STEP, LAST_VERSION_PART].join(VERSION_SEPARATOR);
+  return [major - VERSION_PART_STEP, LAST_VERSION_PART, LAST_VERSION_PART].join(VERSION_SEPARATOR);
 };
-const selectVersionAtMajorOffset = (pin, offset) => {
-  const major = parseVersion(selectFloor(pin))[FIRST_INDEX];
-  return [major + offset, ZERO_VERSION_PART, ZERO_VERSION_PART].join(VERSION_SEPARATOR);
-};
-const selectBelowMajor = (pin) => selectVersionAtMajorOffset(pin, -VERSION_PART_STEP);
-const selectAboveMajor = (pin) => selectVersionAtMajorOffset(pin, VERSION_PART_STEP);
+const selectBelowLowest = (pin) => selectVersionBefore(selectLowest(pin));
+const selectInside = (pin) => pin.name === TYPESCRIPT_PACKAGE ? TYPESCRIPT_INSIDE : incrementPatchVersion(pin.version);
+const selectLastSupported = (pin) => selectVersionBefore(selectFirstUnsupported(pin));
+const selectPrerelease = (pin) => `${pin.version}${PRERELEASE_SUFFIX}`;
+const selectBelowState = (pin) => pin.name === TYPESCRIPT_PACKAGE ? UNSUPPORTED : MOVABLE;
 const pinCases = [
-  [MISSING, MISSING, () => undefined],
-  [FITS, 'floor', selectFloor],
-  [FITS, 'inside', (pin) => incrementPatchVersion(pin.version)],
-  [OUTSIDE, 'below floor', selectBelowFloor],
-  [OUTSIDE, 'below', selectBelowMajor],
-  [OUTSIDE, 'above', selectAboveMajor],
-  [OUTSIDE, 'not exact', (pin) => pin.range],
+  ['at lowest', selectLowest, () => FITS],
+  ['inside', selectInside, () => FITS],
+  ['the last version before firstUnsupported', selectLastSupported, () => FITS],
+  ['below lowest', selectBelowLowest, selectBelowState],
+  ['at firstUnsupported', selectFirstUnsupported, () => UNSUPPORTED],
+  ['prerelease', selectPrerelease, () => UNSUPPORTED],
 ];
 const declarationCases = [
   [DEVELOPMENT_DEPENDENCIES, (name) => ({ devDependencies: { [name]: DEVELOPMENT_RANGE } }), DEVELOPMENT_RANGE, DEVELOPMENT_DEPENDENCIES],
@@ -47,8 +50,30 @@ const declarationCases = [
   ['neither section', () => ({}), undefined, undefined],
 ];
 
-describe('spec:kit-lint-adopt/S3 readVersions classifies each pin in order over the checked manifest and describes needed outside pins', () => {
-  it('exports a frozen record of the three version states', testVersions(({ VERSION_STATES: states }) => {
+const noticeCases = [
+  { describeName: 'describeMovable', state: MOVABLE, otherState: UNSUPPORTED, label: 'below lowest', selectVersion: selectBelowLowest },
+  { describeName: 'describeUnsupported', state: UNSUPPORTED, otherState: MOVABLE, label: 'at firstUnsupported', selectVersion: selectFirstUnsupported },
+  { describeName: 'describeUnsupported', state: UNSUPPORTED, otherState: MOVABLE, label: 'at prereleases', selectVersion: selectPrerelease, inexact: true },
+];
+const NOTICE_PIN_NAMES = Object.freeze({
+  selected: [ESLINT_PACKAGE, IMPORT_PACKAGE], unneeded: TYPESCRIPT_ESLINT_PACKAGE, other: RESOLVER_PACKAGE, fitting: TYPESCRIPT_PACKAGE,
+});
+const createNoticePins = ({ state, otherState, selectVersion }) => kitLint.readPins().map((pin) => {
+  if (NOTICE_PIN_NAMES.selected.includes(pin.name)) return createPinAnswer(pin, { state, installed: selectVersion(pin) });
+  if (pin.name === NOTICE_PIN_NAMES.unneeded) return createPinAnswer(pin, { state, installed: selectVersion(pin), needed: false });
+  if (pin.name === NOTICE_PIN_NAMES.other) return createPinAnswer(pin, { state: otherState });
+  return createPinAnswer(pin);
+});
+const assertNoticePin = (notice, pin) => {
+  for (const fact of describeNoticeFacts(pin, pin.installed)) assert.ok(notice.includes(fact), fact);
+};
+const assertNoticePattern = (notice, { pattern, expected }) => {
+  if (expected) return assert.match(notice, pattern);
+  assert.doesNotMatch(notice, pattern);
+};
+
+describe('spec:kit-lint-adopt/S3 readVersions classifies each pin in order over the checked manifest and describes needed movable and unsupported pins', () => {
+  it('exports a frozen record of the four version states', testVersions(({ VERSION_STATES: states }) => {
     assert.deepEqual(states, VERSION_STATES);
     assert.ok(Object.isFrozen(states));
   }));
@@ -58,21 +83,21 @@ describe('spec:kit-lint-adopt/S3 readVersions classifies each pin in order over 
     const pins = kitLint.readPins();
     const first = selectFirstPin();
     const second = selectImportPin();
-    const manifest = createCheckedManifest(root, { dependencies: { [first.name]: first.range }, devDependencies: { [second.name]: second.version } });
-    const declarations = { [first.name]: first.range, [second.name]: second.version };
+    const manifest = createCheckedManifest(root, { dependencies: { [first.name]: DEPENDENCY_RANGE }, devDependencies: { [second.name]: second.version } });
+    const declarations = { [first.name]: DEPENDENCY_RANGE, [second.name]: second.version };
     const declarationSections = { [first.name]: DEPENDENCIES, [second.name]: DEVELOPMENT_DEPENDENCIES };
     const expected = pins.map((pin) => createPinAnswer(pin, { needed: pin.scope === ALL_SCOPE, installed: undefined, declared: declarations[pin.name], section: declarationSections[pin.name], state: MISSING }));
     assert.deepEqual(readVersions({ root, manifest, runFiles: createRunFiles(JS_FILES) }), { state: READ, pins: expected });
   }));
 
-  for (const [state, label, selectVersion] of pinCases) {
-    it(`reads each installed pin: ${label}`, testVersions(({ readVersions, VERSION_STATES: states }, context) => {
+  for (const [label, selectVersion, selectState] of pinCases) {
+    it(`reads each pin: ${label}`, testVersions(({ readVersions }, context) => {
       const root = createRoot(context);
       const manifest = createCheckedManifest(root, {});
       const expected = kitLint.readPins().map((pin) => {
         const installed = selectVersion(pin);
-        if (installed !== undefined) writeInstalled(root, { name: pin.name, version: installed });
-        return createPinAnswer(pin, { installed, state: states[state] });
+        writeInstalled(root, { name: pin.name, version: installed });
+        return createPinAnswer(pin, { installed, state: selectState(pin) });
       });
       assert.deepEqual(readVersions({ root, manifest, runFiles: createRunFiles(TS_FILES) }), { state: READ, pins: expected });
     }));
@@ -106,15 +131,21 @@ describe('spec:kit-lint-adopt/S3 readVersions classifies each pin in order over 
     }));
   }
 
-  it('names every needed outside pin and excludes unneeded outside pins', testVersions(({ describeOutside }) => {
-    const pins = kitLint.readPins().map((pin) => ({ ...pin, needed: pin.scope !== TYPESCRIPT_SCOPE, installed: selectAboveMajor(pin), state: OUTSIDE }));
-    const neededPins = pins.filter((pin) => pin.needed);
-    const notice = describeOutside(pins);
-    for (const pin of neededPins) {
-      for (const fact of describeOutsideFacts(pin, pin.installed)) assert.ok(notice.includes(fact), fact);
-    }
-    for (const pin of pins.filter((pin) => !pin.needed)) assert.ok(!notice.includes(pin.name), pin.name);
-  }));
+  for (const noticeCase of noticeCases) {
+    const { describeName, label, state, inexact = false } = noticeCase;
+    it(`${describeName} names only the needed ${state} pins ${label}`, testVersions((versions) => {
+      const describeNotice = versions[describeName];
+      assert.ok(describeNotice, describeName);
+      const pins = createNoticePins(noticeCase);
+      const notice = describeNotice(pins);
+      for (const pin of pins.filter(({ name }) => NOTICE_PIN_NAMES.selected.includes(name))) assertNoticePin(notice, pin);
+      assert.ok(!notice.includes(NOTICE_PIN_NAMES.unneeded), notice);
+      assert.ok(!notice.includes(NOTICE_PIN_NAMES.other), notice);
+      assert.ok(!notice.includes(NOTICE_PIN_NAMES.fitting), notice);
+      assertNoticePattern(notice, { pattern: NO_MOVE_PATTERN, expected: state === UNSUPPORTED });
+      assertNoticePattern(notice, { pattern: NO_EXACT_RELEASE_PATTERN, expected: inexact });
+    }));
+  }
 
   for (const state of Object.keys(VERSION_STATES)) {
     it(`selectNeeded selects only needed ${state} pins`, testVersions(({ selectNeeded }) => {
@@ -126,10 +157,9 @@ describe('spec:kit-lint-adopt/S3 readVersions classifies each pin in order over 
   }
 
   for (const [label, entries, expected] of [
-    ['every needed pin fits', [[FITS, true], [FITS, true], [OUTSIDE, false]], true],
-    ['a needed pin is missing', [[FITS, true], [MISSING, true]], false],
-    ['a needed pin is outside', [[FITS, true], [OUTSIDE, true]], false],
-    ['no pin is needed', [[MISSING, false], [OUTSIDE, false]], true],
+    ['every needed pin fits', [[FITS, true], [FITS, true], [MOVABLE, false], [UNSUPPORTED, false]], true],
+    ...[MISSING, MOVABLE, UNSUPPORTED].map((state) => [`a needed pin is ${state}`, [[FITS, true], [state, true]], false]),
+    ['no pin is needed', [[MISSING, false], [MOVABLE, false], [UNSUPPORTED, false]], true],
   ]) {
     it(`hasEveryNeededFit answers when ${label}`, testVersions(({ hasEveryNeededFit }) => {
       const pins = entries.map(([state, needed]) => ({ needed, state }));

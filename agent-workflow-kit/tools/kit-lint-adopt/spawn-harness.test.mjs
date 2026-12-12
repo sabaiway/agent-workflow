@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { spawnSync as realSpawn } from 'node:child_process';
 import { join } from 'node:path';
 import { KIT_LINT_CONFIG } from '../../references/scripts/shared/index.mjs';
+import { GIT_MAX_BUFFER } from '../git-env.mjs';
+import { escapeRegExp } from '../repo-lex.mjs';
 import {
   SUPPRESSIONS_PATH, quoteShellArgument, write, createFileSystemError, RUN_IDENTIFIERS,
   prunedSuppressions, ACCESS_ERROR, PERMISSION_ERROR, ESLINT_PACKAGE, FAILED_STATE, NPM, SUCCESS_EXIT, COMMAND_SEPARATOR, EMPTY_COMMAND_PART, PNPM, YARN,
-  KILL_SIGNAL, MISSING_FILE, SIGNAL_LABEL, killOrSignalPattern, accessErrorPattern, missingFilePattern, permissionErrorPattern
+  KILL_SIGNAL, MISSING_FILE, SIGNAL_LABEL, killOrSignalPattern, accessErrorPattern, missingFilePattern, permissionErrorPattern,
+  NETWORK_OFF, LINE_SEPARATOR, UTF8, FIRST_INDEX
 } from './project-harness.test.mjs';
 
 export const SHELL = 'bash';
@@ -35,8 +38,23 @@ export const WARN_WORD = 'warn';
 export const ERROR_WORD = 'error';
 export const OFF_WORD = 'off';
 export const JSON_ANSWER = '[]';
+const NPM_VERSION_MODE = 'npm-version';
+const NPM_DRY_RUN_MODE = 'npm-dry-run';
+export const NPM_VERSION_COMMAND = `${NETWORK_OFF} npm --version`;
+export const NPM_DRY_RUN_COMMAND = `${NETWORK_OFF} npm ci --dry-run --offline --ignore-scripts`;
+const NPM_COMMANDS = Object.freeze({ [NPM_VERSION_MODE]: NPM_VERSION_COMMAND, [NPM_DRY_RUN_MODE]: NPM_DRY_RUN_COMMAND });
+export const NPM_CHECK_COMMANDS = Object.freeze([NPM_VERSION_COMMAND, NPM_DRY_RUN_COMMAND]);
+const MINIMUM_NPM_VERSION = '10.6.0';
 
 export const createSpawnAnswer = (patch = {}) => ({ status: SUCCESS_EXIT, signal: null, stdout: EMPTY_STREAM, stderr: EMPTY_STREAM, error: undefined, ...patch });
+
+export const assertSpawnCall = (call, { root, command }) => {
+  assert.equal(call.file, SHELL);
+  assert.deepEqual(call.commandArguments, [SHELL_COMMAND_FLAG, command]);
+  assert.equal(call.options.cwd, root);
+  assert.equal(call.options.encoding, UTF8);
+  assert.equal(call.options.maxBuffer, GIT_MAX_BUFFER);
+};
 
 export const recordSpawn = (answer = () => createSpawnAnswer()) => {
   const calls = [];
@@ -54,10 +72,10 @@ export const SUPPRESS_ALL_MODE = 'suppress-all';
 export const SUPPRESS_RULE_MODE = 'suppress-rule';
 export const PRUNE_MODE = 'prune';
 export const PRINT_CONFIG_MODE = 'print-config';
-export const COUNT_ARGUMENTS = '--format json --stats';
+const COUNT_ARGUMENTS = '--format json --stats';
 export const SUPPRESS_RULE_FLAG = '--suppress-rule';
-export const PRUNE_ARGUMENTS = '--prune-suppressions';
-export const SUPPRESS_ALL_ARGUMENTS = '--suppress-all';
+const PRUNE_ARGUMENTS = '--prune-suppressions';
+const SUPPRESS_ALL_ARGUMENTS = '--suppress-all';
 export const composeExpectedBody = ({ suppressionsPath = SUPPRESSIONS_PATH, arguments: modeArguments = EMPTY_COMMAND_PART } = {}) =>
   [ESLINT_PACKAGE, CONFIG_FLAG, KIT_LINT_CONFIG, SUPPRESSIONS_FLAG, quoteShellArgument(suppressionsPath), modeArguments, PROJECT_FILES].filter(Boolean).join(COMMAND_SEPARATOR);
 export const gateBody = composeExpectedBody();
@@ -72,6 +90,8 @@ export const modeCases = Object.freeze([
 export const readShellCommand = ({ file, commandArguments }) => file === SHELL ? String(commandArguments[COMMAND_INDEX] ?? EMPTY_COMMAND_PART) : EMPTY_COMMAND_PART;
 export const selectEslintMode = (call) => {
   const command = readShellCommand(call);
+  const npmMode = Object.keys(NPM_COMMANDS).find((mode) => NPM_COMMANDS[mode] === command);
+  if (npmMode) return npmMode;
   if (!command.includes(ESLINT_PREFIX) && call.file !== ESLINT_PACKAGE) return OTHER_MODE;
   if (command.includes(PRINT_CONFIG_FLAG)) return PRINT_CONFIG_MODE;
   const mode = modeCases.find(({ flag }) => flag && command.includes(flag))?.mode;
@@ -80,13 +100,9 @@ export const selectEslintMode = (call) => {
   return assert.fail(`unrecognized ESLint command: ${command || [call.file, ...call.commandArguments].join(COMMAND_SEPARATOR)}`);
 };
 
-export const selectEslintModes = (calls) => calls.map(selectEslintMode).filter((mode) => mode !== OTHER_MODE);
-
-const runRealSpawn = (call) => {
-  const spawnResult = realSpawn(call.file, call.commandArguments, call.options);
-  call.result = spawnResult;
-  return spawnResult;
-};
+const isNpmMode = (mode) => Object.hasOwn(NPM_COMMANDS, mode);
+export const selectEslintModes = (calls) => calls.map(selectEslintMode).filter((mode) => mode !== OTHER_MODE && !isNpmMode(mode));
+export const selectNpmModes = (calls) => calls.map(selectEslintMode).filter(isNpmMode);
 
 export const writeSuppressions = (body = {}) => (call) => {
   write(call.options.cwd, { path: SUPPRESSIONS_PATH, body });
@@ -107,20 +123,68 @@ const eslintAnswers = Object.freeze({
   [OTHER_MODE]: (call) => assert.fail(`unexpected subprocess: ${call.file} ${call.commandArguments.join(COMMAND_SEPARATOR)}`),
 });
 
-export const createEslintSpawn = (answers = {}) => recordSpawn((call) => ({ ...eslintAnswers, ...answers })[selectEslintMode(call)](call));
+export const createEslintSpawn = (answers = {}) => recordSpawn((call) => {
+  const mode = selectEslintMode(call);
+  const answer = answers[mode] ?? eslintAnswers[mode] ?? eslintAnswers[OTHER_MODE];
+  return answer(call);
+});
+
+export const createNpmAnswers = ({
+  version = MINIMUM_NPM_VERSION,
+  answerVersion = () => createSpawnAnswer({ stdout: `${version}${LINE_SEPARATOR}` }),
+  answerDryRun = () => createSpawnAnswer(),
+} = {}) => ({
+  [NPM_VERSION_MODE]: answerVersion,
+  [NPM_DRY_RUN_MODE]: answerDryRun,
+});
+
+export const WITHHELD_CHECK_PATTERN = /(?=.*\bpeer\b)(?=.*\b(?:not check(?:ed)?|unchecked|no (?:offline )?check)\b)/i;
+const AFTER_INSTALL_PATTERN = /after the install line/;
+const GREEN_CHECK_PATTERN = /green check/;
+const APPLY_CHECK_PATTERN = /\bcheck\b/i;
+const printedCheckPattern = new RegExp(escapeRegExp(NPM_DRY_RUN_COMMAND));
+export const checkPlacements = Object.freeze([
+  { label: 'withheld without a lockfile', printed: false, checkPattern: WITHHELD_CHECK_PATTERN, npmModes: [] },
+  { label: 'printed with a lockfile and supported npm', printed: true, checkPattern: printedCheckPattern, npmModes: [NPM_VERSION_MODE, NPM_DRY_RUN_MODE] },
+]);
+
+export const assertCheckPlacement = (lines, { installLine, applyLine, printed, checkPattern }) => {
+  const text = lines.join(LINE_SEPARATOR);
+  const installPosition = lines.findIndex((line) => line.includes(installLine));
+  const checkPosition = lines.findIndex((line, position) => position > installPosition && checkPattern.test(line));
+  const applyPosition = lines.findIndex((line) => line.includes(applyLine));
+  assert.ok(installPosition >= FIRST_INDEX, text);
+  assert.ok(checkPosition > installPosition, text);
+  assert.ok(applyPosition > checkPosition, text);
+  assert.match(lines[applyPosition], AFTER_INSTALL_PATTERN);
+  const wordingPattern = printed ? GREEN_CHECK_PATTERN : APPLY_CHECK_PATTERN;
+  assert.equal(wordingPattern.test(lines[applyPosition]), printed, text);
+};
+
+export const assertNoInstallCheck = (text) => {
+  for (const pattern of [printedCheckPattern, WITHHELD_CHECK_PATTERN, AFTER_INSTALL_PATTERN, GREEN_CHECK_PATTERN]) assert.doesNotMatch(text, pattern);
+};
 
 export const createPartialFailure = (failure, body = prunedSuppressions) => (call) => {
   writeSuppressions(body)(call);
   return failure(call);
 };
 
-export const createRealEslintSpawn = () => recordSpawn(runRealSpawn);
+export const createRealEslintSpawn = () => {
+  const answers = [];
+  const recorded = recordSpawn(({ file, commandArguments, options }) => {
+    const answer = realSpawn(file, commandArguments, options);
+    answers.push(answer);
+    return answer;
+  });
+  return { ...recorded, answers };
+};
 
 export const createFailedSpawn = (code) => () => createSpawnAnswer({ status: null, error: createFileSystemError(code, code) });
 
 export const createSignalledSpawn = (signal) => () => createSpawnAnswer({ status: null, signal });
 
-export const throwSpawnError = () => {
+const throwSpawnError = () => {
   throw new Error(RUNNER_THROW_MESSAGE);
 };
 

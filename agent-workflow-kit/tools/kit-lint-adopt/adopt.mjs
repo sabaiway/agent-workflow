@@ -10,22 +10,23 @@ import { lstatNoFollow } from '../atomic-write.mjs';
 import { describeContradictions } from './contradictions.mjs';
 import { KIT_LINT_BODY, KIT_LINT_GATE_ID, KIT_LINT_TITLE } from './gate.mjs';
 import { APPLY_FLAG, composeApplyLine, composeStop, EMPTY_TEXT, EXIT_CODES, ITEM_PREFIX, REFRESH_FLAG } from './command-line.mjs';
+import { PREVIEW_NO_WRITES } from './probe.mjs';
 import { describeCannotBeRead, describeFiles, hasTypeScript, selectNeeded, VERSION_STATES } from './project/index.mjs';
-import { checkLinkedWorkTree, describeInstall, describeMissingInstall, describeUnknownWorkTreeState, ESLINT_MODES, querySuppressionsIgnored, readCount, READINESS_STATES, readGateRed, readWorkTree, RUN_STATES, runEslint, surveyReadiness, WORK_TREE_STATES } from './run/index.mjs';
+import { checkLinkedWorkTree, describeInstall, describeInstallCheck, describeMissingInstall, describeUnknownWorkTreeState, ESLINT_MODES, querySuppressionsIgnored, readCount, READINESS_STATES, readGateRed, readWorkTree, RUN_STATES, runEslint, surveyReadiness, WORK_TREE_STATES } from './run/index.mjs';
 import { describeRestoreReport, describeStepFailure, fingerprintIds, KEEP_STEP, KEEP_STATES, keepFiles, RECORD_STEP, restoreFile, STATE_SCHEMA, writeKitLintState } from './state/index.mjs';
 
 const DECLARE_STEP = 'declare';
 const LOADED = 'loaded';
 const DECLARATION_STATES = Object.freeze({ declared: 'declared', undeclared: 'undeclared', stopped: 'stopped' });
-const HEAD = 'kit-lint adopt:';
-const ABSENT_STAMP = 'absent';
+const HEAD = `${KIT_LINT_GATE_ID} adopt:`;
+const NO_STAMP_READ = 'absent, empty or unreadable';
 const KIT_PREFIX = /^\[agent-workflow-kit\] /u;
 const NOT_APPLIED = "the kit's rules are not yet applied in this project, because:";
 const UNPARSED_SENTENCE = `the kit's rules stay unapplied for each file that does not parse until it is listed in the settings' ignores (${KIT_LINT_SETTINGS})`;
 const GUARANTEE = "guarantee: where the kit's commit guard is armed, the kit's lint gate never lets a commit raise a file's count of violations of one kit check; only a suppress step does, and the diff review reads the suppressions file's change; within one change a fix can offset a new violation of the same check in the same file, which the diff review reads for; where the guard is not armed, the gate runs whenever the gate matrix runs and refuses no commit";
-const LIMITS = 'its two limits: in a hidden deployment the suppressions file is excluded with the docs tree, so no review sees a grown count; a commit from a host without the kit can raise a count that turns the next kit-host commit red on code it did not write';
+const LIMITS_SENTENCE = 'its two limits: in a hidden deployment the suppressions file is excluded with the docs tree, so no review sees a grown count; a commit from a host without the kit can raise a count that turns the next kit-host commit red on code it did not write';
 const INLINE = "inline disables: the project's inline disable comments do not hold in the kit's run, so each violation they hide becomes a count";
-const ON_YES_SENTENCE = 'on the yes the apply counts the violations again, records them once as old (--suppress-all), runs the gate, '
+const ON_YES_SENTENCE = 'on the yes the apply counts the violations, records them once as old (--suppress-all), runs the gate, '
   + `writes the record and declares ${KIT_LINT_GATE_ID} last; after a failure midway it tries to restore what the run changed and names each restore that fails`;
 const DEFERRED = 'the counts: the apply prints the counts per check before the suppressions are recorded, once every needed pinned package is installed';
 const GUARD_ARMED = "commit guard: armed here — a commit needs the green --final receipt of the whole matrix, the kit-lint gate included (the advisor's commit-guard item)";
@@ -80,7 +81,7 @@ const checkPreconditions = ({ root, seams }) => {
   const stops = [
     ...(survey.state === READINESS_STATES.stopped ? survey.stops : []),
     declaration.stop,
-    stamp !== EXPECTED_WORKFLOW_VERSION && `${WORKFLOW_STAMP}: the deployment's stamp is ${stamp ?? ABSENT_STAMP}, but this kit expects ${EXPECTED_WORKFLOW_VERSION}; run the kit upgrade first`,
+    stamp !== EXPECTED_WORKFLOW_VERSION && `${WORKFLOW_STAMP}: the deployment's stamp is ${stamp ?? NO_STAMP_READ}, but this kit expects ${EXPECTED_WORKFLOW_VERSION}; run the kit upgrade first`,
     checkStanding({ root, relativePath: KIT_LINT_STATE, why: `a record stands: an adopted project is the refresh's (${REFRESH_FLAG})`, seams }),
     checkStanding({ root, relativePath: KIT_LINT_SUPPRESSIONS, why: SUPPRESSIONS_STAND, seams }),
   ].filter(Boolean);
@@ -110,22 +111,24 @@ const describePreview = ({ root, survey, seams }) => {
   const installed = !selectNeeded(pins, VERSION_STATES.missing).length;
   const counted = installed ? runEslint({ root, packageManager: layout.packageManager, mode: ESLINT_MODES.count.name, seams }) : undefined;
   if (counted && counted.state !== RUN_STATES.ran) return composeStops([`${ESLINT_MODES.count.name}: ${counted.cause}`]);
+  const installCheck = installLine ? describeInstallCheck({ root, layout, seams }) : undefined;
   return {
     code: EXIT_CODES.success,
     lines: [
-      `${HEAD} preview — nothing is written`,
+      `${HEAD} preview — ${PREVIEW_NO_WRITES}`,
       ON_YES_SENTENCE,
       GUARANTEE,
-      LIMITS,
+      LIMITS_SENTENCE,
       describeGuard(root, seams),
       INLINE,
       ...describeFiles(runFiles),
       PLACES_LINE,
       ...(counted ? describeCount(root, readCount(counted.fileReports)) : [DEFERRED]),
       ...describeContradictions({ root, survey, seams }),
-      ...(installLine ? describeInstall({ line: installLine, pins }) : []),
+      ...(installLine ? describeInstall({ root, line: installLine, pins }) : []),
+      ...(installCheck?.lines ?? []),
       TRUST_CHAIN_DISCLOSURE,
-      composeApplyLine({ flags: [APPLY_FLAG], root, install: installLine }),
+      composeApplyLine({ flags: [APPLY_FLAG], root, installCheck: installCheck?.state }),
     ],
   };
 };
@@ -175,8 +178,8 @@ const runSteps = ({ root, survey, declaration, seams }) => {
     lines: [...lines, `${HEAD} ${describeStepFailure(step, cause)}`, ...details, ...restoreAll({ root, restores, seams })],
   });
   const run = (mode) => runEslint({ root, packageManager: layout.packageManager, mode, seams });
-  const declarationBytes = keepFiles({ root, relativePaths: [GATES], seams });
-  if (declarationBytes.state === KEEP_STATES.stopped) return failStep({ step: KEEP_STEP, cause: declarationBytes.stop });
+  const keptDeclaration = keepFiles({ root, relativePaths: [GATES], seams });
+  if (keptDeclaration.state === KEEP_STATES.stopped) return failStep({ step: KEEP_STEP, cause: keptDeclaration.stop });
   const counted = run(ESLINT_MODES.count.name);
   if (counted.state !== RUN_STATES.ran) return failStep({ step: ESLINT_MODES.count.name, cause: counted.cause });
   const count = readCount(counted.fileReports);
@@ -194,7 +197,7 @@ const runSteps = ({ root, survey, declaration, seams }) => {
   } catch (error) {
     return failStep({ step: RECORD_STEP, cause: stripKitPrefix(error.message) });
   }
-  restores.push({ relativePath: GATES, kept: declarationBytes.keptFiles[GATES] });
+  restores.push({ relativePath: GATES, kept: keptDeclaration.keptFiles[GATES] });
   try {
     if (declaration.state !== DECLARATION_STATES.declared) applyFill({ cwd: root, onlyIds: [KIT_LINT_GATE_ID] }, seams);
   } catch (error) {
@@ -207,8 +210,8 @@ export const applyAdopt = ({ root, seams = {} }) => {
   const linkedStop = checkAdoptLocation({ root, seams });
   if (linkedStop) return linkedStop;
   const { stops, survey, declaration } = checkPreconditions({ root, seams });
-  const missing = survey.installLine ? [describeMissingInstall(survey.installLine)] : [];
-  if (stops.length || missing.length) return composeStops([...stops, ...missing]);
+  if (stops.length) return composeStops(stops);
+  if (survey.installLine) return composeStops([describeMissingInstall(survey.installLine)]);
   const applied = runSteps({ root, survey, declaration, seams });
   if (applied.code !== EXIT_CODES.success) return applied;
   const { cmd: command } = composeEntry(survey.layout.packageManager);

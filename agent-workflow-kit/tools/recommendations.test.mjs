@@ -4068,7 +4068,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
         for (const [index, pin] of neededPins.entries()) {
           const packageDirectory = join(lintRoot, 'node_modules', pin.name);
           mkdirSync(packageDirectory, { recursive: true });
-          writeFileSync(join(packageDirectory, 'package.json'), JSON.stringify({ version: index === 0 ? '99.0.0' : pin.version }));
+          writeFileSync(join(packageDirectory, 'package.json'), JSON.stringify({ version: index === 0 ? '0.0.1' : pin.version }));
         }
       }
       const runFiles = { files: ['entry.js'], ignores: [], tracked: [], uncommitted: ['entry.js'] };

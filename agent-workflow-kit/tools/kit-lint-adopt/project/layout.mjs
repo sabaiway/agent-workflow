@@ -7,8 +7,8 @@ import { PROJECT_STATES, readCheckedManifest } from './manifest.mjs';
 const YARN_MODERN = /^yarn@(\d+)/u;
 const FIRST_MODERN_YARN = 2;
 const MANAGER_SEPARATOR = '@';
-const DEFAULT_PACKAGE_MANAGER = 'npm';
-const SUPPORTED_MANAGERS = Object.freeze([DEFAULT_PACKAGE_MANAGER, 'pnpm', 'yarn']);
+export const NPM = 'npm';
+const SUPPORTED_MANAGERS = Object.freeze([NPM, 'pnpm', 'yarn']);
 const YARN_STOP = 'Yarn 2 or later layout is not supported';
 
 const inspectLayout = ({ root, manifest, exists }) => {
@@ -33,6 +33,6 @@ export const readLayout = ({ root, manifest, seams = {} }) => {
     const workspaceRoot = exists(join(root, PNPM_WORKSPACE)) || checked?.workspaces !== undefined;
     return { state: PROJECT_STATES.ready, packageManager, workspaceRoot };
   } catch (error) {
-    return { state: PROJECT_STATES.stopped, stop: error.message, packageManager: DEFAULT_PACKAGE_MANAGER };
+    return { state: PROJECT_STATES.stopped, stop: error.message, packageManager: NPM };
   }
 };

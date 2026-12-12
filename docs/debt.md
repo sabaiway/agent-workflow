@@ -62,16 +62,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Origin: the judge that a source loads no other module stands in
   `agent-workflow-memory/references/scripts/shared/locations.test.mjs` (`findLoadProblem`) and, weaker, in
   `agent-workflow-memory/references/scripts/kit-lint/rules-table.test.mjs` (its S1 case's two source patterns), each
-  mirrored byte-equal into the kit. Left by S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE with a named fact:
-  no test helper is reachable from both suites by one relative path in both package trees without a new mirror pair.
-  Direction: a shared test helper under `references/scripts/` with its mirror pair. Residual, not live: test code only.
-- **CARET-RANGE-ANSWER-SPELLED-TWICE** — invariant: a value two modules compare has one definition. Origin:
-  `agent-workflow-kit/tools/kit-lint-adopt/project/versions.mjs` `INSIDE_RANGE` spells `'inside'`, the answer that
-  `agent-workflow-memory/references/scripts/kit-lint/pins.mjs` `compareToCaretRange` keeps private as `INSIDE`. Left by
-  S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE because the user decided it: the approved revision 4 of the
-  lint layer's door fixes its names exactly (scenario S12), with no name for the answers. Direction: the door's next
-  revision exports the answers and the adoption module takes them. Residual, not live: a renamed answer turns
-  `project/versions.test.mjs` red.
+  mirrored byte-equal into the kit. Left by S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE. Direction: the
+  judge moves into `agent-workflow-memory/references/scripts/test-support/`, which both suites reach by
+  `../test-support/index.mjs` in both package trees and which the one mirror pair of `references/scripts/` already
+  carries. Residual, not live: test code only.
 - **GIT-LOCATION-STATES-HAVE-NO-NAMES** — invariant: a value has one definition every user takes. Origin:
   `agent-workflow-kit/tools/git-env.mjs:11` exports `GIT_LOCATION_STATES` as a bare list, so
   `agent-workflow-kit/tools/kit-lint-adopt/run/work-tree.mjs` (`WORK_TREE`, `NOT_A_REPOSITORY`) and about fifteen other
@@ -105,61 +99,58 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE keeps them as part of its Preserved printed bytes. Narrow fix: print
   the message where the code is the door's own class, red first with a door stop injected into a restore. Residual,
   not live: the file is named and the run stops; only the cause's words are lost.
-- **MIGRATE-S20-CELLS-REPEAT-ONE-SKIP-BRANCH** — invariant: one case per break no other case catches. Origin:
-  `agent-workflow-kit/tools/kit-lint-adopt/migrate.test.mjs` `stops`, nine rows each handing `previewMigrate` one
-  stubbed `{ state: SKIP, stop }`; `migrate.mjs` answers every skip by one branch, so eight rows repeat the first.
-  Scenario S20 of `docs/ai/specs/kit/kit-lint-adopt/index.md` (revision 4) asks for "one cell per row of judgeProject's
-  table", so S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE keeps them. Narrow fix: S20's next revision names
-  the skip branch once, and the table keeps one skip row beside no-manifest and no-files; each cause stays proven
-  through the real judgement in `probe.test.mjs`. Residual, not live: a slower suite, no lost check.
 - **REREADING-PATTERNS-HAVE-TWO-COPIES** — invariant: one definition of a shared fixture. Origin:
   `agent-workflow-kit/test/upgrade-runlist.test.mjs` (the refresh row's rationale) holds its own copy of the naming
   exceptions re-reading finder and pattern list that `agent-workflow-kit/test/mode-doc-harness.test.mjs` now exports
   for `kit-lint-adopt/docs.test.mjs`. S6 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE edits that suite
   (shared list) and takes the harness's export there. Residual, not live: a change of the sentence is pinned in both
   places, so neither copy can drift unseen.
-- **EMPTY-WORKING-DIRECTORY-READS-THE-CURRENT-ONE** — invariant: an empty `--cwd` is refused, never read as the
-  current directory. Origin: `agent-workflow-kit/tools/kit-lint-adopt/cli.mjs` `checkDirectory` resolves an empty
-  `--cwd` to the current directory, so every mode but the help runs over it without saying so. The behaviour predates
-  S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE, whose Preserved behaviour keeps it. Narrow fix: an empty
-  directory is the usage refusal, red first with one row of the command line's usage table, and the command line's
-  contract (`docs/ai/specs/kit/kit-lint-adopt/index.md`) says it. Residual: every apply line the kit prints carries the
-  project's full path; only a command written by hand with an empty value or a quoted unset variable reaches this, and
-  there `--apply`, `--refresh --apply` and `--prune` run over the current directory's project and can write to it.
+- **INSTALL-CHECK-WAITS-ON-A-SHRINKWRAP-THAT-IS-NO-FILE** — invariant: a preview ends by itself. Origin:
+  `agent-workflow-kit/tools/kit-lint-adopt/run/install-check.mjs:36` checks `package-lock.json` alone before it runs npm,
+  and npm waits without end on a FIFO that stands as `npm-shrinkwrap.json` beside it. Left by S1 of
+  LINT-FITS-THE-VERSIONS-A-PROJECT-HAS. The contract
+  (part lint-install, state 1) names `package-lock.json` alone, nothing is written while it waits, and npm waits on
+  the same path in that project's own `npm ci`. Narrow fix: where the shrinkwrap stands and is no regular file, the
+  check is withheld naming it, by a revision of that state, with one S25 row. Residual: such a preview is stopped by hand.
+- **RUN-LIST-REPEATS-THE-REFRESH-OUTCOMES** — invariant: a value has one definition every user takes. Origin:
+  `agent-workflow-kit/tools/upgrade-runlist.mjs:40` spells the six outcomes that
+  `agent-workflow-kit/tools/kit-lint-adopt/refresh.mjs:10` exports as `REFRESH_OUTCOMES`. Left by S1 of
+  LINT-FITS-THE-VERSIONS-A-PROJECT-HAS with a named fact: the run list imports vocabulary files alone, so that a
+  read-only consumer never reaches a writer, and the contract (part refresh) places the export in `refresh.mjs`.
+  Direction: the outcomes move to a file with no imports by a revision of part refresh, and both take them from it.
+  Residual, not live: the spellings agree, and `upgrade-runlist.test.mjs:441` pins the run list's six.
+- **SURVEY-ANSWERS-FOUR-SHAPES-WITH-NO-TAG** — invariant: variants are one union tagged by a discriminant field.
+  Origin: `agent-workflow-kit/tools/kit-lint-adopt/project/survey.mjs` `surveyProject` answers four shapes that a
+  reader tells apart by the state of their `manifest` and `run` members. Left by S1 of
+  LINT-FITS-THE-VERSIONS-A-PROJECT-HAS because the user decided it: the approved part project describes exactly these
+  answers. Direction: the part's next revision gives the survey a state of its own, and `run/readiness.mjs` and
+  `probe.mjs` switch on it. Residual, not live: every reader checks the members in the order the part states.
 - **ADOPTION-MESSAGES-CLAIM-MORE-THAN-THEY-CHECK** — invariant: a printed line claims only what the run established.
-  Origin: the diff review of S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE. S5 preserves the printed bytes, so
-  it corrected only the empty typed layer line and the lines a failed restore makes false. Each item below is checked
-  against the code by the story that takes this row. Paths under `agent-workflow-kit/tools/kit-lint-adopt/`:
+  Origin: the diff review of S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE, narrowed in kit 28.4.0 by S1 of
+  LINT-FITS-THE-VERSIONS-A-PROJECT-HAS, which corrected the readiness stop, the previews' "nothing is written", the
+  uncommitted files' line and the migration's words. Each item below is checked against the code by the story that
+  takes this row. Paths under `agent-workflow-kit/tools/kit-lint-adopt/`:
   1. `state/restore.mjs:14` "what this run changed stands as it did before it": a restore brings back a file's bytes,
      and the atomic write makes a new file under the process's umask, so the file's mode can change.
-  2. `prune.mjs:29`, `refresh.mjs:126` "pruned", "are rewritten": a writing run that exits 2 is accepted
-     (`run/eslint.mjs:124`, spec part run, decision L5), and only the gate run after it judges, so a write that was
+  2. `prune.mjs:29`, `refresh.mjs:129` "pruned", "are rewritten": a writing run that exits 2 is accepted
+     (`run/eslint.mjs:108`, spec part run, decision L5), and only the gate run after it judges, so a write that was
      refused over an already current file still reads as done.
-  3. `adopt.mjs:23`, `run/readiness.mjs:10` "the kit's rules are not yet applied", `probe.mjs:13` "run nowhere here":
-     said where a precondition stops the adopt or no record stands, though a gate declared by hand may run;
-     `run/readiness.mjs:10` is also printed where the refresh of an adopted project stops on a pin outside its range, its
-     record and gate standing.
-  4. `adopt.mjs:84` "a record stands": said of any node at the record's path, a directory included.
+  3. `adopt.mjs:24` "the kit's rules are not yet applied", `probe.mjs:15` "run nowhere here": said where a
+     precondition stops the adopt or no record stands, though a gate declared by hand may run.
+  4. `adopt.mjs:85` "a record stands": said of any node at the record's path, a directory included.
   5. `refresh.mjs:14` "the advisor's kit-lint item offers the adopt": a project with no `package.json` gets no offer.
-  6. `adopt.mjs:116`, `cli.mjs:20`, `probe.mjs:13` "nothing is written": where every needed pin fits and the
-     project root has a flat config, the preview runs `--print-config` on one file per extension; the config ESLint
-     selects for that file is code, and it may write.
-  7. `adopt.mjs:24` omits fixing the parse error, and `refresh.mjs:17` overlooks that ESLint can suppress an uncommitted
+  6. `adopt.mjs:25` omits fixing the parse error, and `refresh.mjs:17` overlooks that ESLint can suppress an uncommitted
      violation when the current count for the same file and check fits the recorded count.
-  8. `project/survey.mjs:9` blames the ignores or the kit's folders where the only tracked file is deleted from disk;
-     `:29` "whose violations the suppress records as old" is printed by a current or removal-only refresh too, which
-     runs no suppress.
-  9. `refresh.mjs:16` "the record matches every check": an edited exception in the settings can leave the fingerprints
+  7. `project/survey.mjs:9` blames the ignores or the kit's folders where the only tracked file is deleted from disk.
+  8. `refresh.mjs:16` "the record matches every check": an edited exception in the settings can leave the fingerprints
      equal; `:73` "whose entries the prune removes": an entry of an ignored file that still exists can survive.
-  10. `probe.mjs:16`, `:23`: a link to a valid suppressions file reads as lost, though ESLint follows it and the gate runs;
+  9. `probe.mjs:18`, `:25`: a link to a valid suppressions file reads as lost, though ESLint follows it and the gate runs;
       the refresh and the prune stop there too (`refresh.mjs:28`).
-  11. `prune.mjs:17` calls the suppressions file tracked where `git check-ignore` only says it is not ignored;
-      `migrate.mjs:18` advises restoring it from git in a visible deployment, checking neither that nor its tracking.
-  12. `migrate.mjs:20` names the linter's and TypeScript's versions where only a plugin moves; `:16` says the project's
-      own lint stops working, though that lint may already read a flat config outside the root.
-  13. `run/install-line.mjs:57`, `migrate.mjs:19` say the install writes the lockfile, which npm may be set not to write;
-      the first also calls it tracked, which git may not do.
-  14. `run/eslint.mjs:50` can report "ESLint exit <status>" when the package manager failed before ESLint started, and
+  10. `prune.mjs:17` calls the suppressions file tracked where `git check-ignore` only says it is not ignored;
+      `migrate.mjs:19` advises restoring it from git in a visible deployment, checking neither that nor its tracking.
+  11. `run/install-line.mjs:15` says the install writes the lockfile, which npm may be set not to write, and that its
+      change is tracked where the project uses git, though git may ignore the file.
+  12. `run/eslint.mjs:45` can report "ESLint exit <status>" when the package manager failed before ESLint started, and
       `contradictions.mjs:23` labels blank stdout after a successful `--print-config` run as "(ignored file)" without
       establishing the cause.
   Direction: one story over the module's messages, each true item corrected with its contract. Residual: each
@@ -168,7 +159,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   it. Origin: `agent-workflow-kit/tools/git-hooks.mjs:115` `readPreCommitState` answers `armed` from the hook's text and
   never reads its execute bit, and git skips a hook that is not executable. The advisor then makes no offer
   (`agent-workflow-kit/tools/recommendations.mjs:1049`) and the adopt says a commit needs the green receipt
-  (`agent-workflow-kit/tools/kit-lint-adopt/adopt.mjs:31`), while no commit is checked. Found in the diff review of S5 of
+  (`agent-workflow-kit/tools/kit-lint-adopt/adopt.mjs:32`), while no commit is checked. Found in the diff review of S5 of
   NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE, which the user's decision keeps out of `git-hooks.mjs`
   (GIT-HOOKS-STATES-HAVE-NO-NAMES). Narrow fix, both parts together: the reader answers armed only over an executable
   hook, and the installer sets the bit over unchanged content too, since it now returns before its `chmod` where the hook
@@ -2450,6 +2441,22 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   three times.
 
 ## Closed
+
+- **CARET-RANGE-ANSWER-SPELLED-TWICE** — invariant: a value two modules compare has one definition. Origin: the
+  adoption module spelled `'inside'`, an answer the pins reader kept private. Closed in kit 28.4.0 and memory 12.3.0
+  (2026-12-12): `agent-workflow-memory/references/scripts/kit-lint/pins.mjs` exports `VERSION_ANSWERS` beside
+  `compareVersionToBounds`, the kit-lint door re-exports both, and every reader takes the answers from there (spec
+  memory/kit-lint revision 5, S12).
+
+- **MIGRATE-S20-CELLS-REPEAT-ONE-SKIP-BRANCH** — invariant: one case per break no other case catches. Origin: eight of
+  the nine rows of `agent-workflow-kit/tools/kit-lint-adopt/migrate.test.mjs` `stops` repeated the first. Closed in
+  kit 28.4.0 (2026-12-12): the table keeps one skip row beside no-manifest and no-files, and each cause is proven
+  through the real judgement in `probe.test.mjs` (spec kit-lint-adopt revision 5, S20).
+
+- **EMPTY-WORKING-DIRECTORY-READS-THE-CURRENT-ONE** — invariant: an empty `--cwd` is refused, never read as the
+  current directory. Origin: `agent-workflow-kit/tools/kit-lint-adopt/cli.mjs` resolved an empty value to the current
+  directory, so an apply could write there. Closed in kit 28.4.0 (2026-12-12): an empty value is the usage refusal, exit
+  2, red first in `cli.test.mjs` S1's usage table (spec kit-lint-adopt revision 5).
 
 - **KIT-LINT-ADOPT-SUITE-CELLS-THAT-CANNOT-TELL-TWO-PATHS** — invariant: each clause of a scenario has a cell that
   fails on the code that skips it. Origin: in `agent-workflow-kit/tools/kit-lint-adopt/`, `cli.test.mjs`'s `prune`

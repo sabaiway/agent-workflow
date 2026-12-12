@@ -11,21 +11,25 @@ export const PACKAGE_NAMES = Object.freeze({
   TYPESCRIPT: 'typescript',
 });
 
-const SCHEMA = 1;
+export const VERSION_ANSWERS = Object.freeze({ below: 'below', inside: 'inside', above: 'above', inexact: 'inexact' });
+
+const SCHEMA = 2;
 const SCHEMA_KEY = 'schema';
 const PACKAGES_KEY = 'packages';
-const EXACT_VERSION = Object.freeze(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/);
-const CARET_PREFIX = '^';
+const EXACT_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
+const EXACT_VERSION_REQUIRED = 'must be an exact version';
+const LOWEST_ABOVE_VERSION = 'must be at or below version';
+const UNSUPPORTED_AT_OR_BELOW_VERSION = 'must be above version';
+const REASON_REQUIRED = 'must contain text';
 const VERSION_SEPARATOR = '.';
 const NAME_KEY = 'name';
 const SCOPE_KEY = 'scope';
 const VERSION_KEY = 'version';
-const RANGE_KEY = 'range';
-const INEXACT = 'inexact';
-const OTHER_MAJOR = 'other-major';
-const BELOW_FLOOR = 'below-floor';
-const INSIDE = 'inside';
-const PIN_KEYS = Object.freeze([NAME_KEY, VERSION_KEY, RANGE_KEY, SCOPE_KEY]);
+const LOWEST_KEY = 'lowest';
+const FIRST_UNSUPPORTED_KEY = 'firstUnsupported';
+const REASON_KEY = 'reason';
+const VERSION_KEYS = Object.freeze([VERSION_KEY, LOWEST_KEY, FIRST_UNSUPPORTED_KEY]);
+const PIN_KEYS = Object.freeze([NAME_KEY, ...VERSION_KEYS, REASON_KEY, SCOPE_KEY]);
 const packageScopes = Object.freeze({
   [PACKAGE_NAMES.ESLINT]: LAYER_NAMES.ALL,
   [PACKAGE_NAMES.IMPORT_PLUGIN]: LAYER_NAMES.ALL,
@@ -36,22 +40,31 @@ const packageScopes = Object.freeze({
 
 const parseVersion = (version) => version.split(VERSION_SEPARATOR).map(BigInt);
 
-export const compareToCaretRange = (version, range) => {
-  if (!EXACT_VERSION.test(version)) return INEXACT;
-  const [major, minor, patch] = parseVersion(version);
-  const [floorMajor, floorMinor, floorPatch] = parseVersion(range.slice(CARET_PREFIX.length));
-  if (floorMajor !== major) return OTHER_MAJOR;
-  if (floorMinor > minor || (floorMinor === minor && floorPatch > patch)) return BELOW_FLOOR;
-  return INSIDE;
+const isExactVersion = (version) => typeof version === STRING_TYPE && EXACT_VERSION.test(version);
+
+const isEarlierVersion = (parts, boundary) => {
+  const boundaryParts = parseVersion(boundary);
+  for (const [index, part] of parts.entries()) {
+    if (part !== boundaryParts[index]) return part < boundaryParts[index];
+  }
+  return false;
 };
 
-const checkRange = (pin, { field, refuse }) => {
-  const floor = pin.range.slice(CARET_PREFIX.length);
-  const rangeField = `${field}.${RANGE_KEY}`;
-  if (!pin.range.startsWith(CARET_PREFIX) || !EXACT_VERSION.test(floor)) refuse(rangeField, 'must be a caret range on an exact floor');
-  const comparison = compareToCaretRange(pin.version, pin.range);
-  if (comparison === OTHER_MAJOR) refuse(rangeField, 'floor must be in the version major');
-  if (comparison === BELOW_FLOOR) refuse(rangeField, 'floor is above version');
+export const compareVersionToBounds = (version, { lowest, firstUnsupported }) => {
+  if (!isExactVersion(version)) return VERSION_ANSWERS.inexact;
+  const parts = parseVersion(version);
+  if (isEarlierVersion(parts, lowest)) return VERSION_ANSWERS.below;
+  if (firstUnsupported !== undefined && !isEarlierVersion(parts, firstUnsupported)) return VERSION_ANSWERS.above;
+  return VERSION_ANSWERS.inside;
+};
+
+const checkBounds = (pin, { field, refuse }) => {
+  for (const key of VERSION_KEYS) {
+    if (!isExactVersion(pin[key])) refuse(`${field}.${key}`, EXACT_VERSION_REQUIRED);
+  }
+  const comparison = compareVersionToBounds(pin.version, pin);
+  if (comparison === VERSION_ANSWERS.below) refuse(`${field}.${LOWEST_KEY}`, LOWEST_ABOVE_VERSION);
+  if (comparison === VERSION_ANSWERS.above) refuse(`${field}.${FIRST_UNSUPPORTED_KEY}`, UNSUPPORTED_AT_OR_BELOW_VERSION);
 };
 
 const checkPin = (pin, { field, refuse }) => {
@@ -59,8 +72,8 @@ const checkPin = (pin, { field, refuse }) => {
   for (const key of PIN_KEYS) {
     if (typeof pin[key] !== STRING_TYPE) refuse(`${field}.${key}`, REFUSAL_CAUSES.STRING);
   }
-  if (!EXACT_VERSION.test(pin.version)) refuse(`${field}.${VERSION_KEY}`, 'must be an exact version');
-  checkRange(pin, { field, refuse });
+  checkBounds(pin, { field, refuse });
+  if (!pin.reason.trim()) refuse(`${field}.${REASON_KEY}`, REASON_REQUIRED);
   if (![LAYER_NAMES.ALL, LAYER_NAMES.TYPESCRIPT].includes(pin.scope)) refuse(`${field}.${SCOPE_KEY}`, `must be ${LAYER_NAMES.ALL} or ${LAYER_NAMES.TYPESCRIPT}`);
   if (!Object.hasOwn(packageScopes, pin.name)) refuse(`${field}.${NAME_KEY}`, `unexpected package ${pin.name}`);
   if (pin.scope !== packageScopes[pin.name]) refuse(`${field}.${SCOPE_KEY}`, `${pin.name} must have scope ${packageScopes[pin.name]}`);

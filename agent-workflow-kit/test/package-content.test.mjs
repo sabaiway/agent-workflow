@@ -966,15 +966,15 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 527 = 524 + tools/coverage-check/{coverage,attestation,red-proof}.mjs - story S1 of TEST-SUITE-FITS-FIVE-MINUTES.
     // 528 = 527 + tools/coverage-check/mirror-pairs.mjs - story S2 of TEST-SUITE-FITS-FIVE-MINUTES.
     // 530 = 528 + tools/strict-configuration/{index,configuration-file}.mjs - story S2 of TEST-SUITE-FITS-FIVE-MINUTES.
-    // 544 = 530 - four former kit-lint-adopt files + its sixteen sub-module files + command-line.mjs and prune.mjs.
-    const EXPECTED_PACKED_COUNT = 544;
+    // 544 = 530 - four former kit-lint-adopt files + its sixteen sub-module files + command-line.mjs and prune.mjs; 546 = 544 + run/command.mjs and run/install-check.mjs.
+    const EXPECTED_PACKED_COUNT = 546;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));
     const coreSeedsFiles = ['apply.mjs', 'cli.mjs', 'index.mjs', 'plan.mjs', 'run.mjs'];
     const coreSeedsPrefix = 'tools/core-seeds/';
     assert.deepEqual(packed.filter((path) => path.startsWith(coreSeedsPrefix)).sort(), coreSeedsFiles.map((name) => `${coreSeedsPrefix}${name}`));
-    const lintAdoptFiles = ['adopt.mjs', 'cli.mjs', 'command-line.mjs', 'contradictions.mjs', 'gate.mjs', 'index.mjs', 'migrate.mjs', 'probe.mjs', 'project/index.mjs', 'project/layout.mjs', 'project/manifest.mjs', 'project/survey.mjs', 'project/versions.mjs', 'prune.mjs', 'refresh.mjs', 'run/empty-suppressions.json', 'run/eslint.mjs', 'run/index.mjs', 'run/install-line.mjs', 'run/readiness.mjs', 'run/work-tree.mjs', 'state/deployment.mjs', 'state/fingerprint.mjs', 'state/index.mjs', 'state/record.mjs', 'state/restore.mjs'];
+    const lintAdoptFiles = ['adopt.mjs', 'cli.mjs', 'command-line.mjs', 'contradictions.mjs', 'gate.mjs', 'index.mjs', 'migrate.mjs', 'probe.mjs', 'project/index.mjs', 'project/layout.mjs', 'project/manifest.mjs', 'project/survey.mjs', 'project/versions.mjs', 'prune.mjs', 'refresh.mjs', 'run/command.mjs', 'run/empty-suppressions.json', 'run/eslint.mjs', 'run/index.mjs', 'run/install-check.mjs', 'run/install-line.mjs', 'run/readiness.mjs', 'run/work-tree.mjs', 'state/deployment.mjs', 'state/fingerprint.mjs', 'state/index.mjs', 'state/record.mjs', 'state/restore.mjs'];
     const lintAdoptPrefix = 'tools/kit-lint-adopt/';
     assert.deepEqual(packed.filter((path) => path.startsWith(lintAdoptPrefix)).sort(), lintAdoptFiles.map((name) => `${lintAdoptPrefix}${name}`));
     const scriptGateFiles = ['cli.mjs', 'index.mjs', 'probe.mjs', 'read.mjs'];

@@ -4,6 +4,44 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.4.0 — the kit's lint fits the versions a project already has, and npm's own check stands beside the install line it prints (AD-257, AD-258)
+
+**Exact releases of TypeScript 5 and of ESLint 9 from 9.24.0 fit the kit's lint version bounds.** Before, the kit's
+lint asked for the very versions the kit itself was tested with, so a project whose packages take TypeScript 5 only
+was offered TypeScript 6.0.3: the install warned and exited 0, and the next clean install failed. Now each pinned
+package carries the range the lint really runs on, with its reason, and npm's own check judges the install the kit
+prints. MINOR: no file, command or setting of yours changes form, and a project the kit stopped on over one of these
+versions now fits.
+
+- **What fits:** TypeScript from 4.8.4 up to, not including, 6.1.0, the versions the pinned typescript-eslint declares;
+  ESLint from 9.24.0 up to, not including, 11.0.0. The other three packages keep their lowest versions: older ones are
+  not tested. ESLint 9 does not report a component used in JSX above its declaration in a JS file.
+- **Which versions the kit's install line asks for:** never a TypeScript installed at the project root, and never a
+  package above its supported range. Adopt and refresh stop when a needed installed package falls outside the supported
+  exact releases and report the bounds and reason. Only a needed package other than TypeScript at an exact release below
+  its minimum can be offered a move. If the project has TypeScript files and TypeScript is neither installed at the root
+  nor declared in its `dependencies` or `devDependencies`, the kit can offer its tested version, 6.0.3.
+- **npm's check beside the install line:** on an exact npm release from 10.6.0 up, with a readable regular
+  `package-lock.json`, a preview that prints an install line first runs `npm ci --dry-run --offline --ignore-scripts`.
+  Where that is green, the preview prints the same check for after the install. On your one yes the agent keeps
+  `package.json` and the lockfiles, runs the install and runs any printed check only if the install exits 0. After a
+  failed install or a red check it puts the kept files back and the item stays pending; after a red check, once every
+  kept file is back and compared byte for byte, it also runs your own `npm ci` and relays what npm printed. Where the
+  check is already red before the install, or cannot be made (pnpm, Yarn 1, an older npm), the preview says why and
+  nothing is blocked. The answer is npm's under your npm settings: with `legacy-peer-deps` on, npm lets a conflict
+  through.
+- **At an npm workspace root the install line carries `--workspaces=false`:** where your npm settings select a
+  workspace, npm refuses before it writes, and no member's `package.json` changes.
+- **`ESLINT_USE_FLAT_CONFIG=false` under ESLint 9** stops the adopt and the refresh by name, since ESLint then cannot
+  read the kit's config.
+- **An empty `--cwd`** of `kit-lint-adopt/cli.mjs` is a usage refusal, exit 2; before, it ran over the current folder.
+- **Clearer stops:** an unreadable `--cwd` exits 2 naming its cause, a failed keep or a failed read of the kit's own
+  lint files names the file, and a preview says what is true of it, that the kit itself writes nothing.
+- **The first refresh after this upgrade names every lint check as changed, once:** the kit's shared lint files moved.
+  On your yes it records the old violations of each check again, those in uncommitted files too, so read the files the
+  preview names before you say yes.
+- **Inside the kit:** `tools/kit-lint-adopt/` is split into its parts `project/`, `state/` and `run/`.
+
 ## 28.3.0 — a test is written only where no existing test already catches the break, and every text points to one rule (AD-256)
 
 **The agent stops writing tests that check nothing new.** Before, the kit's texts told the agent that every scenario

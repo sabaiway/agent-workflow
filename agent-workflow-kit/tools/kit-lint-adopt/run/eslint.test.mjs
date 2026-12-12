@@ -4,15 +4,15 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { composeLintBody } from '../gate.mjs';
 import { execCmdFor } from '../../gates-init.mjs';
-import { GIT_MAX_BUFFER } from '../../git-env.mjs';
 import { TSCONFIG } from '../../../references/scripts/shared/index.mjs';
 import { RULE_LAYERS } from '../../../references/scripts/kit-lint/index.mjs';
-import { DIRECTIVE, PARSE_ERROR, RUN_IDENTIFIERS, SUPPRESSIONS_PATH, createFileSystemError, createRoot, deploy, linkModules, createModuleTest, write, ACCESS_ERROR, DEFAULT_SOURCE, BAD_SOURCE_BODY, INVALID_JSON, NPM, UTF8, noVarIdentifier, quoteShellArgument, INSTALL_COMMANDS, REAL_ESLINT_TIMEOUT, noLetIdentifier, TYPESCRIPT_LAYER, BAD_SOURCE, SECOND_SOURCE, SUCCESS_EXIT, ESLINT_VIOLATIONS_EXIT, EMPTY_COMMAND_PART,
+import { DIRECTIVE, PARSE_ERROR, RUN_IDENTIFIERS, SUPPRESSIONS_PATH, createFileSystemError, createRoot, deploy, linkModules, createModuleTest, write, ACCESS_ERROR, DEFAULT_SOURCE, BAD_SOURCE_BODY, INVALID_JSON, NPM, noVarIdentifier, quoteShellArgument, INSTALL_COMMANDS, REAL_ESLINT_TIMEOUT, noLetIdentifier, TYPESCRIPT_LAYER, BAD_SOURCE, SECOND_SOURCE, SUCCESS_EXIT, ESLINT_VIOLATIONS_EXIT, EMPTY_COMMAND_PART,
   EMPTY_JSON_OBJECT, FIRST_INDEX, SIGNAL_LABEL, SPAWN_ERROR_LABEL, accessErrorPattern
 } from '../project-harness.test.mjs';
-import { spawnFailures, createEslintMessage, createEslintResult, recordSpawn, createSpawnAnswer, modeCases, COUNT_MODE, GATE_MODE, PRUNE_MODE, SHELL, SHELL_COMMAND_FLAG, WARNING_SEVERITY, gateBody, REFUSED_RUN, FAILED_RUN, JSON_ANSWER } from '../spawn-harness.test.mjs';
+import { spawnFailures, createEslintMessage, createEslintResult, recordSpawn, createSpawnAnswer, modeCases, COUNT_MODE, GATE_MODE, PRUNE_MODE, assertSpawnCall, EMPTY_STREAM, WARNING_SEVERITY, gateBody, REFUSED_RUN, FAILED_RUN, JSON_ANSWER } from '../spawn-harness.test.mjs';
 
 const PASS_SHAPE_PATTERN = /passes|pass/i;
+const ESLINT_SUBJECT_PATTERN = /\bESLint\b/;
 
 const testEslint = createModuleTest(() => import('./eslint.mjs'));
 const RAN = 'ran';
@@ -37,13 +37,6 @@ const DEFAULT_EXPORT_IDENTIFIER = 'agent-workflow/no-default-export';
 const invokeRun = (runEslint, { root, mode, packageManager = NPM, reply = () => createSpawnAnswer({ stdout: JSON_ANSWER }) }) => {
   const { calls, spawnSync } = recordSpawn(reply);
   return { runAnswer: runEslint({ root, packageManager, mode, ids: RUN_IDENTIFIERS, seams: { spawnSync } }), calls };
-};
-const assertSpawnCall = (call, { root, command }) => {
-  assert.equal(call.file, SHELL);
-  assert.deepEqual(call.commandArguments, [SHELL_COMMAND_FLAG, command]);
-  assert.equal(call.options.cwd, root);
-  assert.equal(call.options.encoding, UTF8);
-  assert.equal(call.options.maxBuffer, GIT_MAX_BUFFER);
 };
 const createCountFixture = (root) => {
   const typedLayer = RULE_LAYERS.find(({ name }) => name === TYPED_LAYER);
@@ -145,14 +138,15 @@ describe('spec:kit-lint-adopt/S7 the ESLint launcher, tagged runs, checked count
       assert.equal(runAnswer.state, state, runAnswer.cause);
       if (status !== undefined) assert.equal(runAnswer.status, status);
       if (cause) assert.match(runAnswer.cause, cause);
+      if (state === FAILED_RUN) assert.match(runAnswer.cause, ESLINT_SUBJECT_PATTERN);
     }));
   }
 
   it('withholds an unverified exec form with its note and spawns nothing', testEslint(({ runEslint }, context) => {
     const packageManager = UNVERIFIED_MANAGER;
     const { runAnswer, calls } = invokeRun(runEslint, { root: createRoot(context), mode: COUNT_MODE, packageManager });
-    assert.equal(runAnswer.state, FAILED_RUN);
-    assert.equal(runAnswer.cause, execCmdFor(packageManager, EMPTY_COMMAND_PART).note);
+    const { note } = execCmdFor(packageManager, EMPTY_COMMAND_PART);
+    assert.deepEqual(runAnswer, { status: null, stdout: EMPTY_STREAM, stderr: EMPTY_STREAM, state: FAILED_RUN, cause: note });
     assert.deepEqual(calls, []);
   }));
 

@@ -7,6 +7,26 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-12 — AD-258, AD-257: a lint pin holds the versions its rules run on, and npm judges the install the kit offers (kit 28.4.0 MINOR, memory 12.3.0 MINOR; the engine and the bridges unchanged)
+
+S1 of LINT-FITS-THE-VERSIONS-A-PROJECT-HAS, carrying S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE. Memory's
+**`references/scripts/kit-lint/pins.json`** moves to schema 2 (`version`, `lowest`, `firstUnsupported`, `reason`);
+**`pins.mjs`** answers through `compareVersionToBounds` and `VERSION_ANSWERS`, re-exported by **`index.mjs`**, and
+`compareToCaretRange` is gone; the kit mirrors all three. In the kit's **`tools/kit-lint-adopt/`**, which S5 laid out
+in its parts `project/`, `state/` and `run/`: **`project/versions.mjs`** holds four version states (missing, fits,
+movable, unsupported) and one notice for each of the last two; the new **`run/command.mjs`** is the one child-process
+launcher and the new **`run/install-check.mjs`** npm's own check by its six states; **`run/readiness.mjs`** stops on
+both notices and on a switched-off flat config; when a preview prints an install line, **`adopt.mjs`**,
+**`refresh.mjs`** and **`migrate.mjs`** follow it with the check or the reason it was withheld; **`probe.mjs`** skips
+an unsupported version; **`cli.mjs`** refuses an empty `--cwd`. When a preview prints an install line, the consent
+clause in **`tools/upgrade-runlist.mjs`** and the **`upgrade.md`** and **`recommendations.md`** modes tell the agent
+to keep the files, run the install, and run any printed check only after exit 0. After a failed install or a red
+check, the agent restores the kept files. After a successful install with a green or withheld check, the agent runs
+the apply line or repeats the migration preview. **`gates.md`** names the install, check and apply.
+**`tools/script-priors/kit-folder-catalog.mjs`** gains the five shipped bodies. Memory's **`shared/locations.mjs`**
+names the Yarn settings, the Plug'n'Play loader and the lint config entry. Specs `memory/kit-lint` 5,
+`kit/kit-lint-adopt` 5 with the new part `lint-install`, `memory/locations` 7.
+
 ## 2026-12-11 — AD-256: a test is written only where no existing test catches the break, and every text points to one rule (kit 28.3.0 MINOR, engine 8.1.0 MINOR; memory and the bridges unchanged)
 
 S1 of KIT-WRITES-ONLY-TESTS-THAT-PAY. The kit's **`references/rules/code-rules.md`** Tests section holds seven rules

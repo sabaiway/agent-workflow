@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { LINTER_OPTIONS, REPLACED_IDS, RULE_LAYERS, readPins } from '../../../references/scripts/kit-lint/index.mjs';
 import { FIXTURE_FINGERPRINT as HASH, OTHER_FINGERPRINT, createRunFiles, incrementPatchVersion, mirrorDirectory, createModuleTest, ALL_SCOPE, DEFAULT_SOURCE, DEPLOYED_FILE, SCHEMA, TYPESCRIPT_SOURCE, noVarIdentifier, noLetIdentifier, createPinAnswer, ESLINT_PACKAGE, IMPORT_PACKAGE, RESOLVER_PACKAGE, TYPESCRIPT_LAYER, RULES_TABLE_FILE, LINT_CONFIG_FILE,
-  LINE_SEPARATOR, PLUGIN_PREFIX, STRING_TYPE
+  LINE_SEPARATOR, MOVABLE_VERSION, PLUGIN_PREFIX, STRING_TYPE, UNSUPPORTED_VERSION
 } from '../project-harness.test.mjs';
 
 import { ERROR_WORD, WARN_WORD, ERROR_SEVERITY, WARNING_SEVERITY } from '../spawn-harness.test.mjs';
@@ -27,6 +27,7 @@ const FIXTURE_IDENTIFIERS = Object.freeze({ first: 'first', second: 'second', th
 const fixedLayers = Object.freeze([{ name: JAVASCRIPT_LAYER, extensions: [JAVASCRIPT_EXTENSION], rules: { [noVarIdentifier]: ERROR_WORD } }]);
 const FIXED_VERSIONS = Object.freeze([{ name: ESLINT_PACKAGE, installed: '10.2.3' }]);
 const FIXED_OPTIONS = Object.freeze({ noInlineConfig: true });
+const CHANGED_PIN_REASON = 'Compatibility bounds changed';
 
 const createVersions = (hasTypescript) => readPins().map((pin) => createPinAnswer(pin, { needed: pin.scope === ALL_SCOPE || hasTypescript }));
 const createFingerprintInput = (hasTypescript = true) => ({
@@ -114,9 +115,15 @@ describe('spec:kit-lint-adopt/S6 fingerprints preserve their serialized form and
     }));
   }
 
-  it('moves no id for pin version and range text alone', testFingerprint(({ fingerprintIds }) => {
+  it('moves no id for pin version, bounds and reason text alone', testFingerprint(({ fingerprintIds }) => {
     const input = createFingerprintInput();
-    const versions = input.versions.map((pin) => ({ ...pin, version: incrementPatchVersion(pin.version), range: `^${incrementPatchVersion(pin.version)}` }));
+    const versions = input.versions.map((pin) => ({
+      ...pin,
+      version: incrementPatchVersion(pin.version),
+      lowest: MOVABLE_VERSION,
+      firstUnsupported: UNSUPPORTED_VERSION,
+      reason: CHANGED_PIN_REASON,
+    }));
     assert.deepEqual(fingerprintIds({ ...input, versions }), fingerprintIds(input));
   }));
 

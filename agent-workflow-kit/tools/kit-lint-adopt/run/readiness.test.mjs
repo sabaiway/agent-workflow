@@ -6,17 +6,23 @@ import { KIT_FOLDER, NODE_MODULES, PACKAGE_JSON } from '../../../references/scri
 import { readPins } from '../../../references/scripts/kit-lint/index.mjs';
 import { READY_STATE, STOPPED_STATE, breakInstalledManifest, breakSettings, composeNpmInstallLine, createProjectCopies,
   createRunFiles, installFixtures, placeBunLockfile, selectAllScopePins, createModuleTest, write, DEFAULT_SOURCE,
-  MISSING, NPM, OUTSIDE, TYPESCRIPT_SOURCE, removeDeployment, removeManifest, MANIFEST_READ_COUNT_NOTICE,
-  TYPESCRIPT_SCOPE, createReadyLayout, assertStop, recordReads, refuseRunFiles, describeRunFilesStop,
+  MISSING, NPM, MOVABLE, UNSUPPORTED, TYPESCRIPT_SOURCE, removeDeployment, removeManifest, MANIFEST_READ_COUNT_NOTICE,
+  TYPESCRIPT_PACKAGE, ESLINT_PACKAGE, createReadyLayout, assertStop, recordReads, refuseRunFiles, describeRunFilesStop,
   createEmptyTrackedRun, createEmptyRun, createTrackedRun, EMPTY_TRACKED_CAUSE, EMPTY_RUN_CAUSE, describeSettingsStop,
-  describeBunStop, describeInstalledStop, placeOutsidePin, LINE_SEPARATOR, PACKAGE_MANAGER, TEXT_OR_STRING_PATTERN, DEPLOYED_FILE, UPGRADE_PATTERN,
-  FIRST_INDEX, LAST_INDEX, OWN_INSTALL_PATTERN, PENULTIMATE_INDEX, RUN_FILE_READ_COUNTS
+  describeBunStop, describeInstalledStop, describeNoticeFacts, LINE_SEPARATOR, PACKAGE_MANAGER, TEXT_OR_STRING_PATTERN,
+  DEPLOYED_FILE, UPGRADE_PATTERN, OWN_INSTALL_PATTERN, RUN_FILE_READ_COUNTS, NO_MOVE_PATTERN, READINESS_TAIL_PATTERNS,
+  ESLINT_USE_FLAT_CONFIG, FLAT_CONFIG_DISABLED, selectFirstPin, selectImportPin, selectPinNamed, writeInstalled, VARIANTS,
+  writeMovablePin, MOVABLE_VERSION, UNSUPPORTED_VERSION, ESLINT_NINE_VERSION, FLAT_CONFIG_OFF, flatConfigPattern,
+  RULES_NOT_APPLIED_PATTERN
 } from '../project-harness.test.mjs';
 import { recordSpawn } from '../spawn-harness.test.mjs';
 
 const testReadiness = createModuleTest(() => import('./readiness.mjs'));
 const INVALID_MANAGER = 123;
 const EXEC_NOTE = 'no verified exec form';
+const ESLINT_TEN_VERSION = '10.0.0';
+const FLAT_CONFIG_ENABLED = 'true';
+const BLOCKED_MOVE_PATTERN = /\bunsupported\b[^.]*\bblocks the move\b/i;
 const describeInvalidManagerStop = (root) => ({ file: join(root, PACKAGE_JSON), key: PACKAGE_MANAGER, cause: TEXT_OR_STRING_PATTERN });
 const describeDeploymentStop = (root) => ({ file: join(root, KIT_FOLDER, DEPLOYED_FILE), cause: UPGRADE_PATTERN });
 const describeAbsentManifestStop = (root) => ({ file: join(root, PACKAGE_JSON), cause: /no regular/i });
@@ -52,6 +58,22 @@ const createReadinessSeams = (readProjectRunFiles) => {
   const { calls, spawnSync } = recordSpawn();
   return { calls, seams: { readProjectRunFiles, spawnSync } };
 };
+const assertVersionNotice = (notice, { pin, installed }) => {
+  for (const fact of describeNoticeFacts(pin, installed)) assert.ok(notice.includes(fact), fact);
+  for (const pattern of READINESS_TAIL_PATTERNS) assert.match(notice, pattern);
+  assert.doesNotMatch(notice, RULES_NOT_APPLIED_PATTERN);
+};
+const prepareFlatConfig = (root, version) => {
+  installFixtures(root);
+  if (version === undefined) return rmSync(join(root, NODE_MODULES, ESLINT_PACKAGE), { recursive: true });
+  writeInstalled(root, { name: ESLINT_PACKAGE, version });
+};
+const FLAT_CONFIG_CASES = [
+  { label: 'stops when flat config is disabled under ESLint 9', version: ESLINT_NINE_VERSION, setting: FLAT_CONFIG_DISABLED, stopped: true },
+  { label: 'is ready when flat config is disabled under ESLint 10', version: ESLINT_TEN_VERSION, setting: FLAT_CONFIG_DISABLED },
+  { label: 'is ready when flat config is disabled and ESLint is missing', setting: FLAT_CONFIG_DISABLED },
+  { label: 'is ready when the flat-config variable has another value under ESLint 9', version: ESLINT_NINE_VERSION, setting: FLAT_CONFIG_ENABLED },
+];
 
 describe('surveyReadiness preserves ordered stops and every fact read before them', () => {
   const copyProject = createProjectCopies({ after });
@@ -117,32 +139,50 @@ describe('surveyReadiness preserves ordered stops and every fact read before the
     assert.deepEqual(calls, []);
   }));
 
-  it('orders outside pin notices before the own-install stop and the deployment stop', testReadiness(({ surveyReadiness }, context) => {
+  it('orders unsupported, movable, flat-config, own-install and deployment stops', testReadiness(({ surveyReadiness }, context) => {
     const root = copyProject(context);
     installFixtures(root);
-    const outsidePins = selectAllScopePins();
-    const outsidePatterns = outsidePins.flatMap((pin) => placeOutsidePin(root, pin));
-    const missingPin = readPins().find(({ scope }) => scope === TYPESCRIPT_SCOPE);
+    const unsupportedPin = selectPinNamed(TYPESCRIPT_PACKAGE);
+    writeInstalled(root, { name: unsupportedPin.name, version: UNSUPPORTED_VERSION });
+    const movablePin = selectFirstPin();
+    writeMovablePin(root, movablePin);
+    const missingPin = selectImportPin();
     rmSync(join(root, NODE_MODULES, missingPin.name), { recursive: true });
     write(root, { path: PACKAGE_JSON, body: { devDependencies: { [missingPin.name]: missingPin.version } } });
     removeDeployment(root);
     const runFiles = createRunFiles([DEFAULT_SOURCE, TYPESCRIPT_SOURCE]);
     const { calls, seams } = createReadinessSeams(() => runFiles);
-    const answer = surveyReadiness({ root, seams });
-    assert.equal(answer.state, STOPPED_STATE);
-    const ownInstall = answer.stops.at(PENULTIMATE_INDEX);
-    assert.match(ownInstall, OWN_INSTALL_PATTERN);
+    const answer = surveyReadiness({ root, seams: { ...seams, env: FLAT_CONFIG_OFF } });
+    assertStops(answer, [new RegExp(unsupportedPin.name), new RegExp(movablePin.name), flatConfigPattern, OWN_INSTALL_PATTERN, describeDeploymentStop(root)]);
+    const [unsupportedNotice, movableNotice, , ownInstall] = answer.stops;
+    assertVersionNotice(unsupportedNotice, { pin: unsupportedPin, installed: UNSUPPORTED_VERSION });
+    assertVersionNotice(movableNotice, { pin: movablePin, installed: MOVABLE_VERSION });
+    assert.ok(!unsupportedNotice.includes(VARIANTS.versions), unsupportedNotice);
+    assert.ok(movableNotice.includes(VARIANTS.versions), movableNotice);
+    assert.match(movableNotice, BLOCKED_MOVE_PATTERN);
+    assert.match(unsupportedNotice, NO_MOVE_PATTERN);
+    assert.doesNotMatch(movableNotice, NO_MOVE_PATTERN);
     assert.ok(ownInstall.includes(missingPin.name), ownInstall);
-    assertStop({ state: answer.state, stop: answer.stops.at(LAST_INDEX) }, describeDeploymentStop(root));
-    const notice = answer.stops.slice(FIRST_INDEX, PENULTIMATE_INDEX).join(LINE_SEPARATOR);
-    for (const pattern of outsidePatterns) assert.match(notice, pattern);
-    assert.deepEqual(answer.runFiles, runFiles);
-    assert.deepEqual(answer.layout, createReadyLayout(NPM));
-    assert.deepEqual(answer.pins.filter(({ state }) => state === OUTSIDE).map(({ name }) => name), outsidePins.map(({ name }) => name));
+    assertReadyFacts(answer, runFiles);
+    assert.equal(answer.pins.find(({ name }) => name === unsupportedPin.name).state, UNSUPPORTED);
+    assert.equal(answer.pins.find(({ name }) => name === movablePin.name).state, MOVABLE);
     assert.equal(answer.pins.find(({ name }) => name === missingPin.name).state, MISSING);
     assert.equal(answer.installLine, undefined);
     assert.deepEqual(calls, []);
   }));
+
+  for (const { label, version, setting, stopped } of FLAT_CONFIG_CASES) {
+    it(label, testReadiness(({ surveyReadiness }, context) => {
+      const root = copyProject(context);
+      prepareFlatConfig(root, version);
+      const { calls, seams } = createReadinessSeams(() => createTrackedRun());
+      const env = { [ESLINT_USE_FLAT_CONFIG]: setting };
+      const answer = surveyReadiness({ root, seams: { ...seams, env } });
+      assert.deepEqual(calls, []);
+      if (stopped) return assertStops(answer, [flatConfigPattern]);
+      assert.equal(answer.state, READY_STATE, answer.stops?.join(LINE_SEPARATOR));
+    }));
+  }
 
   it('reads package.json once apart from detection through real readiness and install-line composition', testReadiness(({ surveyReadiness }, context) => {
     const root = copyProject(context);

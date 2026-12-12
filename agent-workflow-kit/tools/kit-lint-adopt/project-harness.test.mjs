@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { readFamily } from '../../references/scripts/family.mjs';
-import { BUN_LOCK, DOCS_TREE, KIT_FOLDER, KIT_LINT_SETTINGS, KIT_LINT_STATE, KIT_LINT_SUPPRESSIONS, NODE_MODULES, PACKAGE_JSON, WORKFLOW_STAMP } from '../../references/scripts/shared/index.mjs';
+import { BUN_LOCK, DOCS_TREE, KIT_FOLDER, KIT_LINT_SETTINGS, KIT_LINT_STATE, KIT_LINT_SUPPRESSIONS, NODE_MODULES, NPM_LOCK, PACKAGE_JSON, WORKFLOW_STAMP } from '../../references/scripts/shared/index.mjs';
 import { EXPECTED_WORKFLOW_VERSION } from '../velocity-profile.mjs';
 import { escapeRegExp, shellQuoteArg as quoteShellArgument } from '../repo-lex.mjs';
 import { FIRST_INDEX, LINE_SEPARATOR } from '../../test/mode-doc-harness.test.mjs';
@@ -45,7 +45,8 @@ export const BAD_SOURCE_BODY = 'const = ;';
 export const SOURCE_BODY = 'export const value = 1;\n';
 export const FITS = 'fits';
 export const MISSING = 'missing';
-export const OUTSIDE = 'outside';
+export const MOVABLE = 'movable';
+export const UNSUPPORTED = 'unsupported';
 export const NONE = 'none';
 export const LINKED = 'linked';
 export const ESLINT_PACKAGE = 'eslint';
@@ -62,6 +63,10 @@ export const IO_ERROR = 'EIO';
 export const SCHEMA = 1;
 export const FLAT_CONFIG = 'eslint.config.mjs';
 export const FLAT_CONFIG_BODY = 'export default [];\n';
+export const ESLINT_USE_FLAT_CONFIG = 'ESLINT_USE_FLAT_CONFIG';
+export const FLAT_CONFIG_DISABLED = 'false';
+export const FLAT_CONFIG_OFF = Object.freeze({ [ESLINT_USE_FLAT_CONFIG]: FLAT_CONFIG_DISABLED });
+export const ESLINT_NINE_VERSION = '9.24.0';
 export const UNCOMMITTED = 'src/new.js';
 export const LEFT_OUT = 'vendor/lib.js';
 export const GATE_VIOLATION = 'Unexpected var';
@@ -74,7 +79,7 @@ export const SKIP = 'skip';
 export const VARIANT = 'variant';
 export const NO_MANIFEST = 'no-manifest';
 export const NO_FILES = 'no-files';
-export const RUN_FILES_STOP = 'run files refused';
+const RUN_FILES_STOP = 'run files refused';
 export const RUN_FILE_READ_COUNTS = Object.freeze({ none: 0, once: 1 });
 export const DEPENDENCIES = 'dependencies';
 export const DEVELOPMENT_DEPENDENCIES = 'devDependencies';
@@ -98,8 +103,7 @@ export const EMPTY_RECORD = Object.freeze({ schema: SCHEMA, checked: Object.free
 export const WORKSPACE_PATTERN = 'packages/*';
 export const NPM_FIELD = 'npm@10.0.0';
 export const TYPESCRIPT_SOURCE = 'src/one.ts';
-export const TYPESCRIPT_SCOPE = 'ts';
-export { TYPESCRIPT_SCOPE as TYPESCRIPT_LAYER };
+export const TYPESCRIPT_LAYER = 'ts';
 export const MANIFEST_READ_COUNT_NOTICE = 'one checked read plus package manager detection';
 export const READ_STATE = 'read';
 export const READY_STATE = 'ready';
@@ -114,10 +118,10 @@ export const BUN_UNSUPPORTED_PATTERN = /bun.*not supported/i;
 export const BUN_PATTERN = /bun/i;
 export const OWN_CONFIGURATION_PATTERN = /your config sets/i;
 export const RESTORE_PATTERN = /restor/i;
-export const OWN_INSTALL_PATTERN = /own install/i;
+export const OWN_INSTALL_PATTERN = /\bown install\b/i;
 export const LOCKFILE_PATTERN = /lockfile/i;
 export const MAIN_WORK_TREE_PATTERN = /main work tree/i;
-export const STAYS_PATTERN = /stay/i;
+const STAYS_PATTERN = /stay/i;
 export const DIFF_REVIEW_PATTERN = /diff review/i;
 export const HIDDEN_DEPLOYMENT_PATTERN = /hidden deployment/i;
 export const UNDEPLOYED_HOST_PATTERN = /host without the kit/i;
@@ -125,6 +129,20 @@ export const NOT_COMPARED_PATTERN = /not compared/i;
 export const OWN_LINT_PATTERN = /own lint/i;
 export const TYPE_CHECK_PATTERN = /type-check/i;
 export const TESTS_PATTERN = /\btests\b/i;
+export const NO_MOVE_PATTERN = /no move is offered/;
+export const INSTALL_CHANGE_PATTERNS = Object.freeze([
+  STAYS_PATTERN,
+  /\b(?:successful install|install succeed\w*|install that succeed\w*)\b/i,
+  /\b(?:unless|except)\b.*\bcheck\b.*\bred\b/i,
+  /\b(?:failed install|install fails)\b/i,
+  /\b(?:put.*back|restor\w*)\b/i,
+]);
+export const RULES_NOT_APPLIED_PATTERN = /rules.*not yet applied/i;
+export const READINESS_TAIL_PATTERNS = Object.freeze([
+  /\b(?:this step stops|stop(?:s|ping)? (?:here|there))\b/i,
+  /\b(?:already declared|declared gate|existing gate)\b/i,
+  /\b(?:nothing is promised|promis\w+ nothing|no promise|does not promise|says nothing)\b/i,
+]);
 export const INSTALL_PATTERN_INSENSITIVE = /install/i;
 export const ABSENT_MANIFEST_LABEL = 'an absent manifest';
 export const DEPENDENCIES_WITHOUT_MODULES_LABEL = 'dependencies declared with no node_modules standing';
@@ -134,7 +152,6 @@ export const SPAWN_ERROR_LABEL = 'spawn error';
 export const EMPTY_FILE_BODY = '';
 export const MISSING_FILE = 'ENOENT';
 export const LAST_INDEX = -1;
-export const PENULTIMATE_INDEX = -2;
 export const EMPTY_MATCH_REPLACEMENT = '';
 export const PLUGIN_PREFIX = 'agent-workflow/';
 export const ESLINTRC_JSON = '.eslintrc.json';
@@ -235,6 +252,7 @@ export const doNothing = () => undefined;
 export const refuseRunFiles = () => { throw new Error(RUN_FILES_STOP); };
 export const describeRunFilesStop = () => ({ cause: new RegExp(RUN_FILES_STOP) });
 export const createTrackedRun = (path = DEFAULT_SOURCE) => createRunFiles([path], { tracked: [path] });
+export const typescriptRunFiles = createTrackedRun(TYPESCRIPT_SOURCE);
 export const createEmptyTrackedRun = () => createRunFiles([], { tracked: [DEFAULT_SOURCE] });
 export const createEmptyRun = () => createRunFiles([]);
 export const recordReads = ({ reads = [], include = () => true } = {}) => {
@@ -251,16 +269,17 @@ export const [noVarIdentifier, noLetIdentifier] = RUN_IDENTIFIERS;
 const SUPPRESSION_COUNTS = Object.freeze({ kept: 2, pruned: 1 });
 export const keptSuppressions = Object.freeze({ [DEFAULT_SOURCE]: { [noVarIdentifier]: { count: SUPPRESSION_COUNTS.kept } } });
 export const prunedSuppressions = Object.freeze({ [DEFAULT_SOURCE]: { [noVarIdentifier]: { count: SUPPRESSION_COUNTS.pruned } } });
-const NETWORK_OFF = 'COREPACK_ENABLE_NETWORK=0';
+export const NETWORK_OFF = 'COREPACK_ENABLE_NETWORK=0';
 export const INSTALL_COMMANDS = Object.freeze({
   npm: 'npm install --save-dev --save-exact --ignore-scripts',
   pnpm: 'pnpm add --save-dev --save-exact --ignore-scripts',
   yarn: 'yarn add --dev --exact --ignore-scripts',
 });
-const INSTALL_WORKSPACE_SWITCHES = Object.freeze({ npm: EMPTY_COMMAND_PART, pnpm: '-w', yarn: '-W' });
+const INSTALL_WORKSPACE_SWITCHES = Object.freeze({ npm: '--workspaces=false', pnpm: '-w', yarn: '-W' });
 export const PARSE_ERROR = 'Parsing error: Unexpected token =';
 export const DIRECTIVE = "'// eslint-disable-next-line no-var' has no effect because you have 'noInlineConfig' setting in your config.";
-export const OUTSIDE_VERSION = '99.0.0';
+export const MOVABLE_VERSION = '0.0.1';
+export const UNSUPPORTED_VERSION = '99.0.0';
 export const RETIRED_IDENTIFIER = 'retired/check';
 export const FIXTURE_FINGERPRINT = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 export const OTHER_FINGERPRINT = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
@@ -344,7 +363,7 @@ export const addRetiredIdentifier = (checked) => ({ ...checked, [RETIRED_IDENTIF
 export const selectPinNamed = (name) => lint.readPins().find((pin) => pin.name === name);
 export const selectFirstPin = () => selectPinNamed(ESLINT_PACKAGE);
 
-export const writeOutsidePin = (root, pin = selectFirstPin()) => writeInstalled(root, { name: pin.name, version: OUTSIDE_VERSION });
+export const writeMovablePin = (root, pin = selectFirstPin()) => writeInstalled(root, { name: pin.name, version: MOVABLE_VERSION });
 
 const prepareBrokenFile = (path, body) => prepareNamedStop([new RegExp(escapeRegExp(path))], (root) => write(root, { path, body }));
 
@@ -353,6 +372,7 @@ export const breakRecord = prepareBrokenFile(STATE_PATH, BROKEN_OBJECT);
 export const breakSettings = prepareBrokenFile(KIT_LINT_SETTINGS, INVALID_JSON);
 
 export const placeBunLockfile = prepareNamedStop([BUN_PATTERN], (root) => write(root, { path: BUN_LOCK, body: EMPTY_FILE_BODY }));
+export const placeNpmLockfile = (root) => write(root, { path: NPM_LOCK, body: EMPTY_JSON_OBJECT });
 
 const selectInstalledManifestPath = () => join(NODE_MODULES, selectFirstPin().name, PACKAGE_JSON);
 export const breakInstalledManifest = (root) => prepareBrokenFile(selectInstalledManifestPath(), INVALID_JSON)(root);
@@ -381,11 +401,25 @@ export const removeDeployment = (root) => rmSync(join(root, KIT_FOLDER, DEPLOYED
 export const changeDeployment = (root, path = RULES_TABLE_FILE) => appendFileSync(join(root, KIT_FOLDER, path), LINE_SEPARATOR);
 export const selectImportPin = () => selectPinNamed(IMPORT_PACKAGE);
 export const removeNeededPin = (root) => rmSync(join(root, NODE_MODULES, selectImportPin().name), { recursive: true });
-export const describeOutsideFacts = (pin, installed = OUTSIDE_VERSION) => [pin.name, installed, pin.range];
-export const placeOutsidePin = (root, pin = selectFirstPin()) => {
-  writeOutsidePin(root, pin);
-  return describeOutsideFacts(pin).map((fact) => new RegExp(escapeRegExp(fact)));
+export const describeNoticeFacts = ({ name, lowest, firstUnsupported, reason }, installed) => [
+  name, installed, `from ${lowest} up to, not including, ${firstUnsupported}`, reason,
+];
+const describeNoticePatterns = (pin, installed) => describeNoticeFacts(pin, installed).map((fact) => new RegExp(escapeRegExp(fact)));
+export const placeMovablePin = (root, pin = selectFirstPin()) => {
+  writeMovablePin(root, pin);
+  return describeNoticePatterns(pin, MOVABLE_VERSION);
 };
+export const placeUnsupportedPin = (root, pin = selectFirstPin()) => {
+  writeInstalled(root, { name: pin.name, version: UNSUPPORTED_VERSION });
+  return [...describeNoticePatterns(pin, UNSUPPORTED_VERSION), NO_MOVE_PATTERN];
+};
+export const placeUnsupportedTypescript = (root) => placeUnsupportedPin(root, selectPinNamed(TYPESCRIPT_PACKAGE));
+const versionsVariantPattern = new RegExp(escapeRegExp(VARIANTS.versions));
+export const placeMovableStop = (root) => [...placeMovablePin(root), ...READINESS_TAIL_PATTERNS, versionsVariantPattern];
+export const placeUnsupportedStop = (root) => [...placeUnsupportedTypescript(root), ...READINESS_TAIL_PATTERNS];
+export const flatConfigPattern = new RegExp(ESLINT_USE_FLAT_CONFIG);
+export const placeFlatConfigStop = prepareNamedStop([flatConfigPattern], (root) =>
+  writeInstalled(root, { name: ESLINT_PACKAGE, version: ESLINT_NINE_VERSION }));
 export const createReadyLayout = (packageManager = NPM, workspaceRoot = false) => ({ state: READY_STATE, packageManager, workspaceRoot });
 export const createFailingRead = ({ file, code = ACCESS_ERROR, read = readFileSync }) => (path, ...rest) => {
   if (path === file) throw createFileSystemError(code);
@@ -434,3 +468,9 @@ export const assertStop = (answer, { state = STOPPED_STATE, ...expectation }) =>
   assertNamedCause(answer.stop, expectation);
 };
 export const assertTreeUnchanged = (root, before) => assert.ok(isDeepStrictEqual(snapshotTree(root), before), TREE_CHANGED);
+export const createUnchangedTreeRun = (run) => (flow, options) => {
+  const before = snapshotTree(options.root);
+  const observed = run(flow, options);
+  assertTreeUnchanged(options.root, before);
+  return observed;
+};

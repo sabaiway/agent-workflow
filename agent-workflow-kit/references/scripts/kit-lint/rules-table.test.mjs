@@ -146,7 +146,7 @@ describe('spec:kit-lint/S12 the index door and the bound run-files reader', () =
     mkdirSync(root);
     return { root, home };
   };
-  it('re-exports precisely the thirteen bindings from their owning files', async () => {
+  it('re-exports precisely the fourteen bindings from their owning files', async () => {
     const kitLintIndex = await import('./index.mjs');
     const rulesTable = await import('./rules-table.mjs');
     const pins = await import('./pins.mjs');
@@ -155,7 +155,7 @@ describe('spec:kit-lint/S12 the index door and the bound run-files reader', () =
       REPLACED_IDS: rulesTable.REPLACED_IDS, LINTER_OPTIONS: rulesTable.LINTER_OPTIONS,
       LAYER_NAMES: rulesTable.LAYER_NAMES, TYPESCRIPT_EXTENSIONS: rulesTable.TYPESCRIPT_EXTENSIONS,
       readPins: pins.readPins, PACKAGE_NAMES: pins.PACKAGE_NAMES, PINS_FILE: pins.PINS_FILE,
-      compareToCaretRange: pins.compareToCaretRange,
+      compareVersionToBounds: pins.compareVersionToBounds, VERSION_ANSWERS: pins.VERSION_ANSWERS,
       readKitLintSettings: (await import('./settings.mjs')).readKitLintSettings,
       readProjectRunFiles: ignoresModule.readProjectRunFiles,
       OPPOSITE_PAIRS: (await import('./opposite-pairs.mjs')).OPPOSITE_PAIRS,

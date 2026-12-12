@@ -437,7 +437,7 @@ describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after
   const entry = {
     id: 'kit-lint',
     command: `node ${SKILL_VAR}/tools/kit-lint-adopt/cli.mjs --refresh --cwd <project>`,
-    consent: 'preview first — only when it answers changed: on an explicit yes run its printed install line, where one stands, once outside the sandbox, then re-run with --refresh --apply',
+    consent: "preview first — only when it answers changed: on an explicit yes, where an install line stands, keep package.json and every root lockfile of the project's package manager, run that line once outside the sandbox and, only if it exited 0, its printed check, where one stands; after a failed install or a red check put the kept files back (after a red check, and only once every one is back and verified byte for byte, run the project's own install), leave the item pending and run no apply; otherwise re-run with --refresh --apply",
     outcomes: ['not adopted', 'current', 'changed', 'refreshed', 'declined', 'stopped'],
   };
   it('places the exact refresh entry after gates-migration', () => {

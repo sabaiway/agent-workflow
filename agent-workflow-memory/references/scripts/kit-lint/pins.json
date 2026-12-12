@@ -1,34 +1,44 @@
 {
-  "schema": 1,
+  "schema": 2,
   "packages": [
     {
       "name": "eslint",
       "version": "10.16.0",
-      "range": "^10.16.0",
+      "lowest": "9.24.0",
+      "firstUnsupported": "11.0.0",
+      "reason": "the bulk suppressions the kit's gate uses start at 9.24.0, and ESLint 11 is not tested",
       "scope": "all"
     },
     {
       "name": "eslint-plugin-import-x",
       "version": "4.18.1",
-      "range": "^4.18.1",
+      "lowest": "4.18.1",
+      "firstUnsupported": "5.0.0",
+      "reason": "the versions below the one the kit pins and the next major are not tested",
       "scope": "all"
     },
     {
       "name": "typescript-eslint",
       "version": "8.74.0",
-      "range": "^8.74.0",
+      "lowest": "8.74.0",
+      "firstUnsupported": "9.0.0",
+      "reason": "the versions below the one the kit pins and the next major are not tested",
       "scope": "ts"
     },
     {
       "name": "eslint-import-resolver-typescript",
       "version": "4.4.5",
-      "range": "^4.4.5",
+      "lowest": "4.4.5",
+      "firstUnsupported": "5.0.0",
+      "reason": "the versions below the one the kit pins and the next major are not tested",
       "scope": "ts"
     },
     {
       "name": "typescript",
       "version": "6.0.3",
-      "range": "^6.0.3",
+      "lowest": "4.8.4",
+      "firstUnsupported": "6.1.0",
+      "reason": "these are the TypeScript versions the pinned typescript-eslint declares it supports",
       "scope": "ts"
     }
   ]

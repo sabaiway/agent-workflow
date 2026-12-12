@@ -4,6 +4,20 @@ All notable changes to the memory substrate. Versions are this **package's** npm
 they are distinct from the **deployment-lineage** stamp written into a project's
 `docs/ai/.memory-version` (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 12.3.0 — each lint pin holds the versions the kit's lint runs on (AD-258)
+
+**The lint scripts say which versions they need, apart from the one they were tested with.** Before,
+`kit-lint/pins.json` held one tested version per package and a caret range over it, so TypeScript 5 and ESLint 9.24
+read as outside though the rules run on them. MINOR: the file's schema changes, and its one reader ships beside it.
+
+- **`kit-lint/pins.json`, schema 2:** each package holds `version` (tested), `lowest`, `firstUnsupported` and `reason`.
+  TypeScript runs from 4.8.4 up to, not including, 6.1.0; ESLint from 9.24.0 up to, not including, 11.0.0.
+- **`kit-lint/pins.mjs`** exports `compareVersionToBounds`, which answers below, inside, above or inexact, with the
+  answers in `VERSION_ANSWERS`; the reader checks the order of the bounds by it, and that the reason holds text. The
+  kit-lint door exports both, beside `LAYER_NAMES`, `TYPESCRIPT_EXTENSIONS`, `PACKAGE_NAMES` and `PINS_FILE`.
+- **`shared/locations.mjs`** names `YARN_SETTINGS`, `PLUG_AND_PLAY_LOADER` and `KIT_LINT_CONFIG`, which the shared door
+  re-exports.
+
 ## 12.2.0 — `shared/locations.mjs` names the mirror pairs file (AD-255)
 
 **`shared/locations.mjs`** names `COVERAGE_MIRRORS` (`docs/ai/coverage-mirrors.json`, the file where a project
