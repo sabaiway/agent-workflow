@@ -18,8 +18,9 @@ import { COVERAGE_DECLARED_REL } from './coverage-declared/index.mjs';
 import { EVIDENCE_BASENAME } from './core-evidence-store-read.mjs';
 import { escapeRegExp } from './repo-lex.mjs';
 import {
-  GIT_COMMAND, GIT_DIRECTORY, GIT_DIRECTORY_VARIABLE, LCOV_VARIABLE, QUIET_INIT_ARGUMENTS, makeCodedError, makeTemporaryDirectory, makeEnvironment, runGit, initializeRepository,
-} from './coverage-check-harness.test.mjs';
+  GIT_COMMAND, GIT_DIRECTORY, GIT_DIRECTORY_VARIABLE, QUIET_INIT_ARGUMENTS, makeTemporaryDirectory, makeEnvironment, runGit, initializeRepository,
+} from '../../scripts/testing/repository-builders/index.mjs';
+import { LCOV_VARIABLE, makeCodedError } from './coverage-check-harness.test.mjs';
 
 const INDIVIDUAL_ATTESTATION_NAMES = Object.freeze({
   ATTESTATION_NONCE_VARIABLE, ATTESTATION_FINGERPRINT_VARIABLE, ATTESTATION_BASE_VARIABLE, ATTESTATION_DECLARED_VARIABLE,

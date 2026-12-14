@@ -4,7 +4,7 @@ import { openSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { fixtures, makeRepo, skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { fixtures, makeRepository, skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 
 const { main, CONTROL_BYTES_GIT_ARGV, READ_CAP } = await import('./control-bytes.mjs').catch(() => ({}));
 const { runCheckerTail } = await import('./checker-block/index.mjs').catch(() => ({}));
@@ -27,11 +27,11 @@ const RECORDED_USAGE = [
 ];
 
 const withRepo = (body, files) => {
-  const r = makeRepo('red-block', files);
+  const r = makeRepository('red-block', files);
   try {
-    return body({ ...r, top: realpathSync(r.dir) });
+    return body({ ...r, top: realpathSync(r.directory) });
   } finally {
-    r.cleanup();
+    r.remove();
   }
 };
 const withFixture = (build, body) => {
@@ -39,10 +39,10 @@ const withFixture = (build, body) => {
   try {
     return body(f);
   } finally {
-    f.cleanup();
+    f.remove();
   }
 };
-const run = (r, deps = {}) => main(['--check'], { cwd: r.cwd, env: r.env, ...deps });
+const run = (r, deps = {}) => main(['--check'], { cwd: r.workingDirectory, env: r.environment, ...deps });
 const failingQuery = (argv) => (cmd, args, opts) => (args.join(' ') === argv.join(' ')
   ? { status: 129, stdout: Buffer.alloc(0), stderr: Buffer.from('boom') }
   : spawnSync(cmd, args, opts));
@@ -85,7 +85,7 @@ const readUnjudged = (result, message) => {
 describe('spec:control-bytes/S8 the red classes through main over temp repositories', { skip: skipWithoutGit }, () => {
   it('each state of the work tree not judged is one finding at . and one remedy line, nothing after', () => {
     const remedies = [];
-    withFixture(fixtures.notARepository, (f) => remedies.push(readUnjudged(main(['--check'], { cwd: f.cwd, env: f.env }), /^\.: the git location is not-a-repository — /u)));
+    withFixture(fixtures.notARepository, (f) => remedies.push(readUnjudged(main(['--check'], { cwd: f.workingDirectory, env: f.environment }), /^\.: the git location is not-a-repository — /u)));
     withRepo((r) => {
       for (const argv of CONTROL_BYTES_GIT_ARGV) {
         remedies.push(readUnjudged(run(r, { spawn: failingQuery(argv) }), `git ${argv.join(' ')} exited 129 (boom)`));
@@ -93,8 +93,8 @@ describe('spec:control-bytes/S8 the red classes through main over temp repositor
     });
     withFixture(fixtures.unmerged, (f) => remedies.push(readUnjudged(run(f), 'the git index is UNMERGED (3 conflict-stage entr(ies)) — resolve the conflict, then re-run')));
     withRepo((r) => {
-      r.must(['rm', '-q', 'f.txt']);
-      r.must(['commit', '-qm', 'empty']);
+      r.checkGit(['rm', '-q', 'f.txt']);
+      r.checkGit(['commit', '-qm', 'empty']);
       remedies.push(readUnjudged(run(r), `the domain is EMPTY — no tracked and no untracked-not-ignored path under ${r.top}`));
     });
     assert.equal(remedies.length, 8);
@@ -102,11 +102,11 @@ describe('spec:control-bytes/S8 the red classes through main over temp repositor
   });
 
   it('control-byte findings and paths not judged, alone and together, in order with the report after them', () => withRepo((r) => {
-    r.write('.gitattributes', '*.bin binary\n');
-    r.write('blob.bin', 'x\0y');
-    r.write('gone.txt', 'g\n');
-    r.must(['add', '-A']);
-    r.must(['commit', '-qm', 'paths']);
+    r.writeFile('.gitattributes', '*.bin binary\n');
+    r.writeFile('blob.bin', 'x\0y');
+    r.writeFile('gone.txt', 'g\n');
+    r.checkGit(['add', '-A']);
+    r.checkGit(['commit', '-qm', 'paths']);
     const report = (findingCount) => [
       `${NAME}: work tree ${r.top}`,
       new RegExp(`^paths judged: \\d+ · skipped by attribute: 1 · skipped by kind: 0 · findings: ${findingCount}$`, 'u'),
@@ -119,22 +119,22 @@ describe('spec:control-bytes/S8 the red classes through main over temp repositor
       assert.match(after[1], counts);
       assert.equal(after[2], skipped);
     };
-    r.write('n.txt', 'a\0');
+    r.writeFile('n.txt', 'a\0');
     const bytes = readBlock(run(r), [FINDINGS], ['n.txt'], [1]);
     assert.deepEqual(bytes.findings, ['n.txt: content offset 1: 0x00']);
     assert.deepEqual(bytes.remedies, [`${REMEDY}rename each path whose name contains a refused byte, retarget each symlink whose target contains a refused byte, replace every refused byte in text content with an escape in source, and mark any affected binary file binary in .gitattributes, then re-run`]);
     readAfter(bytes.after, 1);
-    rmSync(join(r.dir, 'n.txt'));
-    rmSync(join(r.dir, 'gone.txt'));
-    r.write('locked.txt', 'l\n');
-    writeFileSync(join(r.dir, 'big.txt'), Buffer.alloc(READ_CAP + 1, 0x61));
+    rmSync(join(r.directory, 'n.txt'));
+    rmSync(join(r.directory, 'gone.txt'));
+    r.writeFile('locked.txt', 'l\n');
+    writeFileSync(join(r.directory, 'big.txt'), Buffer.alloc(READ_CAP + 1, 0x61));
     const io = lockedOpen('/locked.txt');
     const paths = readBlock(run(r, { io }), [NOT_JUDGED], ['big.txt', 'gone.txt', 'locked.txt'], [3]);
     assert.match(paths.findings[0], new RegExp(`^big\\.txt: over the read cap \\(${READ_CAP} bytes\\)`, 'u'));
     assert.match(paths.findings[1], /^gone\.txt: absent \(tracked but missing from the work tree/u);
     assert.equal(paths.findings[2], 'locked.txt: unreadable (EACCES)');
     readAfter(paths.after, 0);
-    r.write('n.txt', 'a\0');
+    r.writeFile('n.txt', 'a\0');
     const both = readBlock(run(r, { io }), [FINDINGS, NOT_JUDGED], ['n.txt', 'big.txt', 'gone.txt', 'locked.txt'], [1, 3]);
     assert.deepEqual(both.findings, [...bytes.findings, ...paths.findings]);
     assert.deepEqual(both.remedies, [...bytes.remedies, ...paths.remedies]);
@@ -143,7 +143,7 @@ describe('spec:control-bytes/S8 the red classes through main over temp repositor
   }));
 
   it('a surface holding two refused bytes is one finding carrying (+1 more), counted once', () => withRepo((r) => {
-    r.write('x.txt', 'a\x01b\x02c');
+    r.writeFile('x.txt', 'a\x01b\x02c');
     const block = readBlock(run(r), [FINDINGS], ['x.txt'], [1]);
     assert.deepEqual(block.findings, ['x.txt: content offset 1: 0x01 (+1 more)']);
     assert.match(block.after[1], /· findings: 1$/u);
@@ -172,7 +172,7 @@ describe('spec:control-bytes/S8 the red classes through main over temp repositor
 
 describe('spec:control-bytes/S9 the command line spawned', { skip: skipWithoutGit }, () => {
   const cli = (args, r) => {
-    const result = spawnSync(process.execPath, [ENTRY, ...args], { cwd: r.cwd, env: r.env, encoding: 'utf8', windowsHide: true });
+    const result = spawnSync(process.execPath, [ENTRY, ...args], { cwd: r.workingDirectory, env: r.environment, encoding: 'utf8', windowsHide: true });
     assert.equal(result.error, undefined);
     return { code: result.status, stdout: result.stdout, stderr: result.stderr };
   };
@@ -193,7 +193,7 @@ describe('spec:control-bytes/S9 the command line spawned', { skip: skipWithoutGi
   }));
 
   it('a red run prints its block on stdout and nothing on stderr', () => withRepo((r) => {
-    r.write('n.txt', 'a\0');
+    r.writeFile('n.txt', 'a\0');
     const result = cli(['--check'], r);
     assert.deepEqual([result.code, result.stderr], [1, '']);
     readBlock({ code: result.code, lines: result.stdout.replace(/\n$/u, '').split('\n') }, [FINDINGS], ['n.txt'], [1]);
@@ -215,8 +215,8 @@ describe('spec:control-bytes/S9 the command line spawned', { skip: skipWithoutGi
   }));
 
   it('a clean run, plain and under --check, prints the report recorded from d2aef65, exit 0', () => withRepo((r) => {
-    r.write('.gitattributes', '*.bin binary\n');
-    r.write('blob.bin', 'x\0y');
+    r.writeFile('.gitattributes', '*.bin binary\n');
+    r.writeFile('blob.bin', 'x\0y');
     const recorded = `control-bytes: work tree ${r.top}\npaths judged: 3 · skipped by attribute: 1 · skipped by kind: 0 · findings: 0\nskipped by attribute: blob.bin\n`;
     for (const args of [[], ['--check']]) assert.deepEqual(cli(args, r), { code: 0, stderr: '', stdout: recorded });
   }));

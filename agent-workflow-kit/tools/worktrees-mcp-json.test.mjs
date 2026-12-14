@@ -14,7 +14,7 @@ import { basename, dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import { stripGitLocationEnv } from './git-env.mjs';
-import { APPROVED_PLAN_BODY, recordApproval } from './plan-approval/approved-plan-harness.test.mjs';
+import { approvedPlanBody, recordApproval } from './plan-approval/approved-plan-harness.test.mjs';
 // Dynamic import so this spec LOADS against the pre-fix tree (the red-first doctrine).
 const { EXIT, runCli, provisionCopySet, rebaseAbsolutePins } = await import('./worktrees.mjs');
 
@@ -47,7 +47,7 @@ const makeRepo = (name, { mcpJson = 'file', pin = true } = {}) => {
   mkdirSync(join(main, 'docs/ai'), { recursive: true });
   writeFileSync(join(main, 'docs/ai/gates.json'), JSON.stringify({ gates: [] }));
   mkdirSync(join(main, 'docs/plans'), { recursive: true });
-  writeFileSync(join(main, 'docs/plans/SEED-PROMPT-x.md'), APPROVED_PLAN_BODY);
+  writeFileSync(join(main, 'docs/plans/SEED-PROMPT-x.md'), approvedPlanBody);
   mkdirSync(join(main, '.claude'), { recursive: true });
   writeFileSync(join(main, '.claude/settings.json'), JSON.stringify({
     enabledMcpjsonServers: ['agent-workflow', 'someone-elses-server'],

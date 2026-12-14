@@ -14,7 +14,7 @@ import { buildStoryEpic, makeOtherPlan, makeTree, planWith, write } from '../pla
 import { escapeForDisplay } from '../repo-lex.mjs';
 import { getRevisionHomePath } from '../spec-check-ops.mjs';
 import {
-  APPROVED_PLAN_BODY, CONTRACT, FRONTMATTER, SPEC, contractPlan, recordApproval, writeApprovedPlan,
+  approvedPlanBody, CONTRACT, FRONTMATTER, specPath, composeContractPlan, recordApproval, recordApprovalOfEssence, writeApprovedPlan,
 } from './approved-plan-harness.test.mjs';
 
 const CLI = join(import.meta.dirname, 'cli.mjs');
@@ -38,7 +38,7 @@ ${SPEC_SCHEMA.upLinkLine}
 ## Children
 - [guide](./guide.md)
 `;
-const NAV_ROW = `R3 | modify | ${NAVIGATOR} | update the listing | ${SPEC}:1`;
+const navigatorRow = `R3 | modify | ${NAVIGATOR} | update the listing | ${specPath}:1`;
 const cleanEnv = () => {
   const env = stripGitLocationEnv(process.env);
   delete env.NODE_TEST_CONTEXT;
@@ -55,7 +55,7 @@ const makeRoot = (t) => {
   const root = makeTree('plan-approval-cli');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   write(root, 'docs/readme.md', 'Guide.\n');
-  write(root, PLAN, APPROVED_PLAN_BODY);
+  write(root, PLAN, approvedPlanBody);
   return root;
 };
 const makeRepo = (t, initArgs = []) => makeFixtureRepo((argv) => git(argv), makeRoot(t), initArgs);
@@ -88,7 +88,7 @@ const commandsFor = (main, root, file, env = cleanEnv()) => ({
 });
 const raceRecord = (root, plan, file) => new Promise((resolve) => {
   execFile(process.execPath, [CLI, ...recordArgs(plan, file)], { cwd: root, env: cleanEnv(), encoding: 'utf8' },
-    (error, stdout, stderr) => resolve({ status: error?.code ?? 0, stdout, stderr }));
+    (error, stdout, stderr) => resolve({ status: error ? (error.code ?? error.signal) : 0, stdout, stderr }));
 });
 const expect = (result, status, ...names) => {
   const output = outputOf(result);
@@ -114,8 +114,8 @@ const expectWrongApproval = (result, approved) => {
 };
 const putContract = (root, body = CONTRACT) => {
   assert.deepEqual(readSpecDocument(body, 'guide.md').errors, []);
-  write(root, SPEC, body);
-  write(root, PLAN, contractPlan());
+  write(root, specPath, body);
+  write(root, PLAN, composeContractPlan());
 };
 const EPIC_PATH = 'docs/ai/epics/ALPHA.md';
 const CLAIM_PATH = 'docs/readme.md';
@@ -141,12 +141,12 @@ const getEntry = async (root, plan, { legacy = false, from = 'approval' } = {}) 
 };
 
 describe('spec:plan-approval/S4 record command', () => {
-  it('appends exactly the strict nine fields beside review receipts and preserves the essence bytes', (t) => {
+  it('appends exactly the strict nine fields beside review receipts and preserves the essence bytes', async (t) => {
     const gitDirectory = makeTree('plan-approval-git-dir');
     t.after(() => fs.rmSync(gitDirectory, { recursive: true, force: true }));
     const root = makeRepo(t, ['--separate-git-dir', gitDirectory]);
     const essence = '  Caf\u00e9 \u8a08\u753b\r\n\n';
-    recordApproval(root, PLAN, { essence });
+    expect(await raceRecord(root, PLAN, essenceFile(t, essence)), 0);
     const [entry, ...extra] = readRecords(root);
     assert.deepEqual(extra, []);
     assert.deepEqual(Object.keys(entry).sort(), RECORD_KEYS);
@@ -167,15 +167,15 @@ describe('spec:plan-approval/S4 record command', () => {
 
   it('does not write a repeated approval and plan on the same or another date', (t) => {
     const root = makeRepo(t);
-    recordApproval(root, PLAN, { essence: ESSENCE });
+    recordApprovalOfEssence(root, { planPath: PLAN, essence: ESSENCE });
     const path = recordPath(root);
     const initial = fs.readFileSync(path, 'utf8');
-    recordApproval(root, PLAN, { essence: ESSENCE });
+    recordApprovalOfEssence(root, { planPath: PLAN, essence: ESSENCE });
     assert.equal(fs.readFileSync(path, 'utf8'), initial);
     const [entry] = readRecords(root);
     writeRecords(root, [{ ...entry, date: '2000-01-01' }]);
     const older = fs.readFileSync(path, 'utf8');
-    recordApproval(root, PLAN, { essence: ESSENCE });
+    recordApprovalOfEssence(root, { planPath: PLAN, essence: ESSENCE });
     assert.equal(fs.readFileSync(path, 'utf8'), older);
   });
 
@@ -190,9 +190,9 @@ describe('spec:plan-approval/S4 record command', () => {
   it('records the same approval under a renamed plan and the new path matches', async (t) => {
     const root = makeRepo(t);
     const { main } = await import('./cli.mjs');
-    recordApproval(root, PLAN, { essence: ESSENCE });
+    recordApprovalOfEssence(root, { planPath: PLAN, essence: ESSENCE });
     fs.renameSync(join(root, PLAN), join(root, RENAMED));
-    recordApproval(root, RENAMED, { essence: ESSENCE });
+    recordApprovalOfEssence(root, { planPath: RENAMED, essence: ESSENCE });
     const entries = readRecords(root);
     assert.deepEqual(entries.map(({ plan }) => plan), [PLAN, RENAMED]);
     assert.equal(entries[0].approval, entries[1].approval);
@@ -202,7 +202,7 @@ describe('spec:plan-approval/S4 record command', () => {
   it('keeps both distinct plans recorded concurrently', async (t) => {
     const root = makeRepo(t);
     const file = essenceFile(t);
-    write(root, RENAMED, APPROVED_PLAN_BODY.replace('Keep the guide current.', 'Improve the guide.'));
+    write(root, RENAMED, approvedPlanBody.replace('Keep the guide current.', 'Improve the guide.'));
     const results = await Promise.all([raceRecord(root, PLAN, file), raceRecord(root, RENAMED, file)]);
     results.forEach((result) => expect(result, 0));
     const entries = readRecords(root);
@@ -214,12 +214,12 @@ describe('spec:plan-approval/S4 record command', () => {
     const root = makeRepo(t);
     const { main } = await import('./cli.mjs');
     const args = recordArgs(PLAN, essenceFile(t));
-    write(root, PLAN, APPROVED_PLAN_BODY.replace('## Verification', '## Missing verification'));
+    write(root, PLAN, approvedPlanBody.replace('## Verification', '## Missing verification'));
     expect(await invoke(main, root, args), 1, PLAN);
-    write(root, PLAN, contractPlan());
-    expect(await invoke(main, root, args), 1, SPEC);
-    write(root, SPEC, CONTRACT.replace('## Scenarios', '## Missing scenarios'));
-    expect(await invoke(main, root, args), 1, SPEC);
+    write(root, PLAN, composeContractPlan());
+    expect(await invoke(main, root, args), 1, specPath);
+    write(root, specPath, CONTRACT.replace('## Scenarios', '## Missing scenarios'));
+    expect(await invoke(main, root, args), 1, specPath);
     assert.ok(!fs.existsSync(recordPath(root)));
   });
 
@@ -280,7 +280,7 @@ describe('spec:plan-approval/S5 check command', () => {
     expect(await check('--digest', entry.approval), 0);
     const wrong = await check('--digest', 'f'.repeat(64));
     expectWrongApproval(wrong, entry.approval);
-    write(root, PLAN, APPROVED_PLAN_BODY.replace('Keep the guide current.', 'Retire the guide.'));
+    write(root, PLAN, approvedPlanBody.replace('Keep the guide current.', 'Retire the guide.'));
     expectNoEntryStep(await check());
   });
 
@@ -291,14 +291,14 @@ describe('spec:plan-approval/S5 check command', () => {
     putContract(root);
     assert.deepEqual(readSpecDocument(NAV_BODY, SPEC_SCHEMA.navigatorFile).errors, []);
     write(root, NAVIGATOR, NAV_BODY);
-    write(root, PLAN, contractPlan(NAV_ROW));
+    write(root, PLAN, composeContractPlan(navigatorRow));
     recordApproval(root, PLAN);
     const [entry] = readRecords(root);
-    assert.deepEqual(entry.contracts, [SPEC]);
-    assert.equal(entry.contractsDigest, canonicalFlowDigest([[SPEC, digestContract(CONTRACT)]]));
+    assert.deepEqual(entry.contracts, [specPath]);
+    assert.equal(entry.contractsDigest, canonicalFlowDigest([[specPath, digestContract(CONTRACT)]]));
     write(root, NAVIGATOR, NAV_BODY.replace('# Specs', '# Contracts'));
     expect(await invoke(main, root, ['check', PLAN]), 0);
-    write(root, SPEC, CONTRACT.replace('Keep the guide current.', 'Retire the guide.'));
+    write(root, specPath, CONTRACT.replace('Keep the guide current.', 'Retire the guide.'));
     const changed = await invoke(main, root, ['check', PLAN]);
     expectChangedContract(changed);
   });
@@ -309,14 +309,14 @@ describe('spec:plan-approval/S5 check command', () => {
     const { digestContract } = await import('./index.mjs');
     putContract(root, CONTRACT.replace('status: draft', 'status: live'));
     const revision = CONTRACT.replace('Keep the guide current.', 'Improve the guide.').replace('revision: 1', 'revision: 2');
-    const homePath = getRevisionHomePath(PLAN, SPEC);
+    const homePath = getRevisionHomePath(PLAN, specPath);
     write(root, homePath, revision);
     recordApproval(root, PLAN);
     const [entry] = readRecords(root);
-    assert.deepEqual(entry.contracts, [SPEC]);
-    assert.equal(entry.contractsDigest, canonicalFlowDigest([[SPEC, digestContract(revision)]]));
+    assert.deepEqual(entry.contracts, [specPath]);
+    assert.equal(entry.contractsDigest, canonicalFlowDigest([[specPath, digestContract(revision)]]));
     fs.renameSync(join(root, PLAN), join(root, RENAMED));
-    write(root, getRevisionHomePath(RENAMED, SPEC), CONTRACT);
+    write(root, getRevisionHomePath(RENAMED, specPath), CONTRACT);
     expect(await invoke(main, root, ['check', RENAMED]), 0);
     write(root, homePath, revision.replace('Improve the guide.', 'Retire the guide.'));
     const changed = await invoke(main, root, ['check', RENAMED]);
@@ -345,7 +345,7 @@ describe('spec:plan-approval/S5 check command', () => {
     expect(await invoke(main, root, ['check', PLAN]), 0);
     const broken = 'docs/ai/epics/BROKEN.md';
     write(root, broken, '---\ntype: epic\n---\n# Epic: Incomplete\n');
-    assert.equal(fs.readFileSync(join(root, PLAN), 'utf8'), APPROVED_PLAN_BODY);
+    assert.equal(fs.readFileSync(join(root, PLAN), 'utf8'), approvedPlanBody);
     assert.equal(judgePlan(root, readPlanDocument(root, PLAN)).accepted, false);
     const result = await invoke(main, root, ['check', PLAN]);
     expect(result, 1, broken, 'story-store');
@@ -518,9 +518,9 @@ it('spec:plan-approval/S13 checks running claims at record and check, including 
   fs.rmSync(join(root, PLAN));
   expect(await record(RENAMED), 0);
   expect(await check(RENAMED), 0);
-  write(root, PLAN, APPROVED_PLAN_BODY);
+  write(root, PLAN, approvedPlanBody);
   const step = `wait for ${RENAMED}'s Cleanup, or carry the change in ALPHA S1 (revise its plan; the yes is asked again)`;
-  for (const body of [APPROVED_PLAN_BODY, planWith({ ledger: `R1 | modify | ${STORY_PATH} | update | ${STORY_PATH}:1\namendments:\nA1 | modify | ${CLAIM_PATH} | update | ${CLAIM_PATH}:1` })]) {
+  for (const body of [approvedPlanBody, planWith({ ledger: `R1 | modify | ${STORY_PATH} | update | ${STORY_PATH}:1\namendments:\nA1 | modify | ${CLAIM_PATH} | update | ${CLAIM_PATH}:1` })]) {
     write(root, PLAN, body);
     for (const result of [await record(PLAN), await check(PLAN)]) {
       expectStart(result, RENAMED, step);
@@ -533,7 +533,7 @@ it('spec:plan-approval/S13 checks running claims at record and check, including 
   expectStart(await check(PLAN), moved, `wait for ${moved}'s Cleanup`);
   fs.renameSync(join(root, moved), join(root, RENAMED));
   write(root, RENAMED, getStoryPlan().replace('update the story', 'revise the story'));
-  write(root, PLAN, APPROVED_PLAN_BODY);
+  write(root, PLAN, approvedPlanBody);
   expect(await check(PLAN), 0);
 });
 
@@ -591,26 +591,26 @@ it('spec:plan-approval/S15 refused lines carry only the step for their cause', a
   const [accepted] = readRecords(root);
   const wrong = await check(PLAN, '--digest', 'f'.repeat(64));
   expectWrongApproval(wrong, accepted.approval);
-  write(root, SPEC, CONTRACT.replace('Keep the guide current.', 'Retire the guide.'));
+  write(root, specPath, CONTRACT.replace('Keep the guide current.', 'Retire the guide.'));
   const changed = await check();
   expectChangedContract(changed);
   for (const body of [null, 'not a contract']) {
-    if (body === null) fs.rmSync(join(root, SPEC));
-    else write(root, SPEC, body);
+    if (body === null) fs.rmSync(join(root, specPath));
+    else write(root, specPath, body);
     for (const result of [await record(), await check()]) {
-      expect(result, 1, SPEC);
+      expect(result, 1, specPath);
       assert.match(outputOf(result), /fix/i);
       assert.doesNotMatch(outputOf(result), RECORD_COMMAND);
     }
   }
-  write(root, SPEC, CONTRACT);
+  write(root, specPath, CONTRACT);
   write(root, EPIC_PATH, '---\ntype: epic\n---\n# Broken\n');
   const structure = await check();
   expect(structure, 1, EPIC_PATH, 'story-store');
   assert.doesNotMatch(outputOf(structure), RECORD_COMMAND);
   fs.rmSync(join(root, EPIC_PATH));
   putClaimPlans(root);
-  write(root, PLAN, APPROVED_PLAN_BODY);
+  write(root, PLAN, approvedPlanBody);
   recordApproval(root, RENAMED);
   expectStart(await record(), RENAMED, `wait for ${RENAMED}'s Cleanup`);
 });

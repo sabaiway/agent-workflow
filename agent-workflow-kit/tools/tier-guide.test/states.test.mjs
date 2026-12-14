@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { skipWithoutGit } from '../hostile-git-harness.test.mjs';
+import { skipWithoutGit } from '../../../scripts/testing/hostile-git/index.mjs';
 import { shellQuoteArg } from '../repo-lex.mjs';
 import { CELL_NAMES, EPIC, EPIC_STAND_IN, OTHER_PLAN, PLAN_STAND_IN, SHARED_PROMPT, UNRENDERABLE_PLAN, listActions,
   makeStageRepo, toolLine } from '../tier-guide-harness.test.mjs';
@@ -24,11 +24,11 @@ const runCell = (cell, options, argv = ['--json']) => {
   const repo = makeStageRepo(cell, options);
   const out = [];
   try {
-    const code = main(['--dir', repo.dir, ...argv], { log: (text) => out.push(text), error: (text) => out.push(text), env: repo.env, today: TODAY });
+    const code = main(['--dir', repo.directory, ...argv], { log: (text) => out.push(text), error: (text) => out.push(text), env: repo.environment, today: TODAY });
     assert.equal(code, 0, `${cell}: ${out.join(LF)}`);
     return argv.includes('--json') ? JSON.parse(out.join(LF)) : out.join(LF);
   } finally {
-    repo.cleanup();
+    repo.remove();
   }
 };
 const storiesOf = (envelope) => envelope.entries.flatMap((entry) => entry.stories);

@@ -6,7 +6,7 @@ import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
 import { main as runDispatch } from '../dispatch.mjs';
 import { DELEGATION_SCHEMA_VERSION } from '../dispatch-record.mjs';
 import { KIT_OVERRIDE } from './run-harness.test.mjs';
-import { APPROVED_PLAN_BODY } from '../plan-approval/approved-plan-harness.test.mjs';
+import { approvedPlanBody } from '../plan-approval/approved-plan-harness.test.mjs';
 
 const TOOLS = 'agent-workflow-kit/tools/';
 const CHECK = '--check';
@@ -143,6 +143,6 @@ export const GIT_FIXTURES = Object.freeze([
     [BRIEF_PATH]: 'A brief with no title.\n',
   })),
   makeEntry('plan-approval/cli.mjs', ['check', PLAN_PATH], 'approval-record-absent', (project) => makeRepository(project, BASE_FILES, {
-    [PLAN_PATH]: APPROVED_PLAN_BODY,
+    [PLAN_PATH]: approvedPlanBody,
   })),
 ]);

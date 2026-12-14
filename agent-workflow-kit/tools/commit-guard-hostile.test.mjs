@@ -9,17 +9,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { runGuard } from './commit-guard.mjs';
-import { fixtures, skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { fixtures, skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 
 const withFixture = (build, body) => {
   const f = build();
   try {
     return body(f);
   } finally {
-    f.cleanup();
+    f.remove();
   }
 };
-const guard = (f, env = f.env) => runGuard({ cwd: f.cwd, env });
+const guard = (f, env = f.environment) => runGuard({ cwd: f.workingDirectory, env });
 // The fingerprint hex differs per repository; everything else in a refusal must not.
 const shape = (result) => ({ code: result.code, lines: result.lines.map((line) => line.replace(/[0-9a-f]{12}…/gu, '<fingerprint>')) });
 
@@ -67,10 +67,10 @@ describe('commit-guard under hostile git — pinned', { skip: skipWithoutGit }, 
   it('a hook-shaped env passes the location arm, with or without an explicit agreeing GIT_DIR', () => {
     for (const only of [false, true]) {
       withFixture(() => fixtures.hookShapedEnv({ only }), (f) => {
-        const plain = shape(guard(f, f.a.env));
+        const plain = shape(guard(f, f.repository.environment));
         assert.doesNotMatch(plain.lines[0], /the git location is/u, 'the plain env is never a location refusal');
         assert.deepEqual(shape(guard(f)), plain, `the hook env (--only ${only}) answers as the plain env does`);
-        assert.deepEqual(shape(guard(f, { ...f.env, GIT_DIR: join(f.cwd, '.git') })), plain, 'an explicit GIT_DIR that agrees is no redirect');
+        assert.deepEqual(shape(guard(f, { ...f.environment, GIT_DIR: join(f.workingDirectory, '.git') })), plain, 'an explicit GIT_DIR that agrees is no redirect');
       });
     }
   });

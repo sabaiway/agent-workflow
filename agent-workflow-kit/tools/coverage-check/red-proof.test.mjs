@@ -8,7 +8,8 @@ import {
   GREEN_RUN, RED_RUN, NO_TEST_RUN, TIMED_OUT_RUN, SIGNALLED_RUN, NOT_STARTED_RUN, FAILED_RUN,
   RESOLVED_FILE, DELETED_FILE, UNREADABLE_FILE, REFUSED_FILE,
 } from './red-proof.mjs';
-import { makeCodedError, makeTemporaryDirectory } from '../coverage-check-harness.test.mjs';
+import { makeTemporaryDirectory } from '../../../scripts/testing/repository-builders/index.mjs';
+import { makeCodedError } from '../coverage-check-harness.test.mjs';
 
 const RUN_COUNT = 3;
 const HASH_LENGTH = 64;

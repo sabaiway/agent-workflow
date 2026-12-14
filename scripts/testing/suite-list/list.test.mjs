@@ -3,9 +3,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
-import { makeTemporaryDirectory, makeEnvironment, GIT_DIRECTORY } from '../../../agent-workflow-kit/tools/coverage-check-harness.test.mjs';
+import { makeTemporaryDirectory, makeEnvironment, GIT_DIRECTORY, GIT_ADD_ARGUMENTS, GIT_COMMIT_ARGUMENTS } from '../repository-builders/index.mjs';
 import {
-  makeRepository, makeFifo, composeList, GIT_ADD_ARGUMENTS, GIT_COMMIT_ARGUMENTS, SCRIPTS_SUITE, TEST_SOURCE, EMPTY_TEXT,
+  makeRepository, makeFifo, composeList, SCRIPTS_SUITE, TEST_SOURCE, EMPTY_TEXT,
 } from './harness.test.mjs';
 import { writeFixtureText } from '../../../agent-workflow-memory/references/scripts/test-support/index.mjs';
 

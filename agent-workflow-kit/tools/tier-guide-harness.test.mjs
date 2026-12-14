@@ -2,7 +2,7 @@
 // story, per rendered state and per residual cell, over makeRepo. It declares no test and imports nothing under test.
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { makeRepo } from './hostile-git-harness.test.mjs';
+import { makeRepository } from '../../scripts/testing/hostile-git/index.mjs';
 import { shellQuoteArg } from './repo-lex.mjs';
 import { EPIC_VALUES, LF, MODULE, MODULE_ROW, PLAN, TASK_VALUES, addResultLine, landStory, renderLines, renderPlan,
   renderTemplate } from '../test/tier-walk-harness.test.mjs';
@@ -56,10 +56,10 @@ const TWO_ROWS = [MODULE_ROW, SECOND_ROW].join(LF);
 const ROW_VALUES = { M1: {}, M2: { ROW_LINE: SECOND_ROW, FILE_PATH: 'src/farewell.mjs' } };
 
 const createCell = (cell, options) => {
-  const repo = makeRepo(`tier-guide-${cell}`, { [MODULE]: renderLines(["export const greet = () => 'Hello';"]) });
+  const repo = makeRepository(`tier-guide-${cell}`, { [MODULE]: renderLines(["export const greet = () => 'Hello';"]) });
   const paths = [];
   const write = (path, text) => {
-    repo.write(path, text);
+    repo.writeFile(path, text);
     paths.push(path);
   };
   const epicId = options.epic?.EPIC_ID ?? 'WALK-EPIC';
@@ -77,7 +77,7 @@ const createCell = (cell, options) => {
     // A staged index: a change of the module, added, so the index differs from HEAD.
     stage: () => {
       write(MODULE, renderLines(["export const greet = (name) => 'Hello, ' + name;"]));
-      repo.must(['add', '--', MODULE]);
+      repo.checkGit(['add', '--', MODULE]);
     } };
 };
 
@@ -126,7 +126,7 @@ const failingLeftover = (sameEpic, staged) => (c) => {
 
 const BUILDERS = {
   'E1-absent': () => {},
-  'E1-empty': (c) => mkdirSync(join(c.repo.dir, 'docs/ai/epics'), { recursive: true }),
+  'E1-empty': (c) => mkdirSync(join(c.repo.directory, 'docs/ai/epics'), { recursive: true }),
   E2: (c) => c.writeEpic(EPIC_TEMPLATE),
   E3: STORIES.S1,
   E4: (c) => c.writeEpic(landStory(renderEpic())),
@@ -168,11 +168,11 @@ const BUILDERS = {
   'entry-unreadable': (c) => {
     c.writeEpic();
     c.write('docs/ai/epics/LOCKED.md', renderEpic({ EPIC_ID: 'LOCKED' }));
-    chmodSync(join(c.repo.dir, 'docs/ai/epics/LOCKED.md'), 0o000);
+    chmodSync(join(c.repo.directory, 'docs/ai/epics/LOCKED.md'), 0o000);
   },
   'entry-non-regular': (c) => {
     c.writeEpic();
-    symlinkSync('../../../src/greet.mjs', join(c.repo.dir, 'docs/ai/epics/LINK.md'));
+    symlinkSync('../../../src/greet.mjs', join(c.repo.directory, 'docs/ai/epics/LINK.md'));
     c.paths.push('docs/ai/epics/LINK.md');
   },
   'sibling-unclosed': (c) => {
@@ -196,7 +196,7 @@ const BUILDERS = {
   'plan-unreadable': (c) => {
     c.writeEpic();
     c.writePlan();
-    writeFileSync(join(c.repo.dir, c.plan), Buffer.from([0x23, 0x20, 0xff, 0x0a]));
+    writeFileSync(join(c.repo.directory, c.plan), Buffer.from([0x23, 0x20, 0xff, 0x0a]));
   },
   'plan-unparseable': onStory('S2', (c) => c.write(c.plan, c.planText().replace('## Phase: Cleanup', `${FENCE}${LF}## Phase: Cleanup`))),
   'plan-two-stories': (c) => {
@@ -216,10 +216,10 @@ const BUILDERS = {
   'leftover-two-epics-equal-index': failingLeftover(false, false),
   'prompt-unreadable': onStory('S2', (c) => {
     c.writePrompt('M1');
-    chmodSync(join(c.repo.dir, promptPath(c.plan, 'M1')), 0o000);
+    chmodSync(join(c.repo.directory, promptPath(c.plan, 'M1')), 0o000);
   }),
   'prompt-non-regular': onStory('S2', (c) => {
-    symlinkSync('../../src/greet.mjs', join(c.repo.dir, promptPath(c.plan, 'M1')));
+    symlinkSync('../../src/greet.mjs', join(c.repo.directory, promptPath(c.plan, 'M1')));
     c.paths.push(promptPath(c.plan, 'M1'));
   }),
   'prompt-shared-name': (c) => sharedName(c),
@@ -233,9 +233,9 @@ const BUILDERS = {
     c.write(OTHER_PLAN, c.planText({ story: 'Story: S1 of OTHER' }));
     c.stage();
   }),
-  'leftover-unborn': leftover(landStory(renderEpic()), (c) => c.repo.must(['update-ref', '-d', 'HEAD'])),
+  'leftover-unborn': leftover(landStory(renderEpic()), (c) => c.repo.checkGit(['update-ref', '-d', 'HEAD'])),
   'index-unreadable': leftover(landStory(renderEpic()),
-    (c) => writeFileSync(join(c.repo.dir, '.git/index'), 'not an index')),
+    (c) => writeFileSync(join(c.repo.directory, '.git/index'), 'not an index')),
   // A landed plan whose prompt name another plan derives: its leftover would remove the other plan's prompt.
   'leftover-shared-name': (c) => {
     sharedName(c, landStory);
@@ -247,12 +247,12 @@ const BUILDERS = {
     c.writePlan({ next: '- None {{PLAN_NOTE}}.' });
     c.writePrompt('M1', { SCENARIO_LINE: '{{SCENARIO_LINE}}' });
   },
-  'head-unborn': (c) => c.repo.must(['update-ref', '-d', 'HEAD']),
+  'head-unborn': (c) => c.repo.checkGit(['update-ref', '-d', 'HEAD']),
   // HEAD's commit object corrupt: rev-parse exits 128, a refusal, never the unborn HEAD's absent answer.
   'head-unreadable': (c) => {
     c.writeEpic();
-    const oid = c.repo.must(['rev-parse', 'HEAD']);
-    const object = join(c.repo.dir, '.git/objects', oid.slice(0, 2), oid.slice(2));
+    const oid = c.repo.checkGit(['rev-parse', 'HEAD']);
+    const object = join(c.repo.directory, '.git/objects', oid.slice(0, 2), oid.slice(2));
     chmodSync(object, 0o644);
     writeFileSync(object, 'not a zlib stream');
   },
@@ -267,7 +267,7 @@ export const makeStageRepo = (cell, options = {}) => {
   try {
     build(c);
   } catch (error) {
-    c.repo.cleanup();
+    c.repo.remove();
     throw error;
   }
   return { ...c.repo, paths: c.paths, epic: c.epicPath, plan: c.plan, prompt: promptPath(c.plan, 'M1') };

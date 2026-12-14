@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { stripGitLocationEnv } from './git-env.mjs';
-import { fixtures, makeRepo, skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { fixtures, makeRepository, skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 
 const tool = await import('./control-bytes.mjs').catch(() => ({}));
@@ -21,14 +21,14 @@ const MODE_DOC = new URL('../references/modes/control-bytes.md', import.meta.url
 const TOOL_PATH = fileURLToPath(new URL('./control-bytes.mjs', import.meta.url));
 const KIT_REPO_ROOT = dirname(dirname(dirname(TOOL_PATH)));
 
-const run = (f, argv = ['--check'], deps = {}) => main(argv, { cwd: f.cwd, env: f.env, ...deps });
+const run = (f, argv = ['--check'], deps = {}) => main(argv, { cwd: f.workingDirectory, env: f.environment, ...deps });
 const text = (r) => r.lines.join('\n');
 const withRepo = (body, files) => {
-  const r = makeRepo('control-bytes', files);
+  const r = makeRepository('control-bytes', files);
   try {
     return body(r);
   } finally {
-    r.cleanup();
+    r.remove();
   }
 };
 const withFixture = (build, body) => {
@@ -36,7 +36,7 @@ const withFixture = (build, body) => {
   try {
     return body(f);
   } finally {
-    f.cleanup();
+    f.remove();
   }
 };
 const REFUSED = new Set([...Array.from({ length: 9 }, (_, i) => i), 0x0b, 0x0c, ...Array.from({ length: 18 }, (_, i) => 0x0e + i), 0x7f]);
@@ -50,25 +50,25 @@ const ioThrowing = (match, code) => ({
 describe('control-bytes — S1 the domain and the three surfaces', { skip: skipWithoutGit }, () => {
   // spec:control-bytes/S1
   it('S1: tracked plus untracked-not-ignored from the work-tree root, judged from a subdirectory cwd; an ignored byte is outside the domain', () => withRepo((r) => {
-    r.write('.gitignore', 'ignored.bin\n');
-    r.write('ignored.bin', 'x\0y');
-    mkdirSync(join(r.dir, 'sub'));
-    r.write('sub/untracked.txt', 'a\0b');
-    const result = main(['--check'], { cwd: join(r.dir, 'sub'), env: r.env });
+    r.writeFile('.gitignore', 'ignored.bin\n');
+    r.writeFile('ignored.bin', 'x\0y');
+    mkdirSync(join(r.directory, 'sub'));
+    r.writeFile('sub/untracked.txt', 'a\0b');
+    const result = main(['--check'], { cwd: join(r.directory, 'sub'), env: r.environment });
     assert.equal(result.code, 1, text(result));
     assert.match(text(result), /^sub\/untracked\.txt: content offset 1: 0x00$/mu);
     assert.doesNotMatch(text(result), /ignored\.bin/u);
     assert.match(text(result), /paths judged: 3 /u, 'f.txt, .gitignore and the untracked file');
   }));
   it('S1: the name is always judged, a symlink target is judged and never followed, a gitlink is name-only, a never-committable stat class is skipped by kind and counted', () => withRepo((r) => {
-    writeFileSync(join(r.dir, 'na\x01me.txt'), 'clean\n');
-    symlinkSync('tar\x02get-nowhere', join(r.dir, 'link'));
-    const sha = r.must(['rev-parse', 'HEAD']);
-    r.must(['update-index', '--add', '--cacheinfo', `160000,${sha},gi\x03tlink`]);
+    writeFileSync(join(r.directory, 'na\x01me.txt'), 'clean\n');
+    symlinkSync('tar\x02get-nowhere', join(r.directory, 'link'));
+    const sha = r.checkGit(['rev-parse', 'HEAD']);
+    r.checkGit(['update-index', '--add', '--cacheinfo', `160000,${sha},gi\x03tlink`]);
     // git lists no FIFO, socket or device under --others, so the class is reached the way a sandbox
     // mask reaches it: an lstat that reports a never-committable kind for a path git named.
-    writeFileSync(join(r.dir, 'masked.txt'), '\0');
-    writeFileSync(join(r.dir, 'turned.txt'), '\0');
+    writeFileSync(join(r.directory, 'masked.txt'), '\0');
+    writeFileSync(join(r.directory, 'turned.txt'), '\0');
     const lie = { isSymbolicLink: () => false, isFile: () => false };
     const lstat = (path) => (String(path).endsWith('masked.txt') ? { ...lie, isDirectory: () => false } : String(path).endsWith('turned.txt') ? { ...lie, isDirectory: () => true } : lstatSync(path));
     const result = run(r, ['--check'], { io: { lstat } });
@@ -81,9 +81,9 @@ describe('control-bytes — S1 the domain and the three surfaces', { skip: skipW
     assert.match(text(result), /paths judged: 6 · skipped by attribute: 0 · skipped by kind: 1 · findings: 3/u);
   }));
   it('S1: an untracked nested repository is name-only and counted as a skip by kind, never refused', () => withRepo((r) => {
-    const nested = join(r.dir, 'nes\x01ted');
+    const nested = join(r.directory, 'nes\x01ted');
     mkdirSync(nested);
-    makeFixtureRepo((args) => r.must(args, { cwd: nested }), nested, ['-q']);
+    makeFixtureRepo((args) => r.checkGit(args, { workingDirectory: nested }), nested, ['-q']);
     writeFileSync(join(nested, 'inner.txt'), 'x\0');
     const result = run(r);
     assert.equal(result.code, 1);
@@ -92,25 +92,25 @@ describe('control-bytes — S1 the domain and the three surfaces', { skip: skipW
     assert.doesNotMatch(text(result), /inner\.txt|path\(s\) not judged/u);
   }));
   it('S1: a sparse checkout — a tracked skip-worktree path missing from the work tree is a counted skip, never a refusal; present again, its content is judged', () => withRepo((r) => {
-    r.write('sparse.txt', 'clean\n');
-    r.must(['add', 'sparse.txt']);
-    r.must(['commit', '-qm', 'sparse']);
-    r.must(['update-index', '--skip-worktree', 'sparse.txt']);
-    rmSync(join(r.dir, 'sparse.txt'));
+    r.writeFile('sparse.txt', 'clean\n');
+    r.checkGit(['add', 'sparse.txt']);
+    r.checkGit(['commit', '-qm', 'sparse']);
+    r.checkGit(['update-index', '--skip-worktree', 'sparse.txt']);
+    rmSync(join(r.directory, 'sparse.txt'));
     const gone = run(r);
     assert.equal(gone.code, 0, text(gone));
     assert.match(text(gone), /skipped by kind: 1 /u);
-    writeFileSync(join(r.dir, 'sparse.txt'), '\0');
+    writeFileSync(join(r.directory, 'sparse.txt'), '\0');
     const back = run(r);
     assert.equal(back.code, 1);
     assert.match(text(back), /^sparse\.txt: content offset 0: 0x00$/mu);
   }));
   it('S4: an over-cap symlink target names the link remedy, never .gitattributes', () => withRepo((r) => {
-    symlinkSync('f.txt', join(r.dir, 'ln'));
-    r.must(['add', 'ln']);
-    r.must(['commit', '-qm', 'link']);
-    rmSync(join(r.dir, 'ln'));
-    writeFileSync(join(r.dir, 'ln'), 'file-now');
+    symlinkSync('f.txt', join(r.directory, 'ln'));
+    r.checkGit(['add', 'ln']);
+    r.checkGit(['commit', '-qm', 'link']);
+    rmSync(join(r.directory, 'ln'));
+    writeFileSync(join(r.directory, 'ln'), 'file-now');
     const spawn = (cmd, args, opts) => (args[0] === 'config' ? { status: 0, stdout: Buffer.from('false\n'), stderr: Buffer.alloc(0) } : spawnSync(cmd, args, opts));
     const io = { fstat: (fd) => ({ ...tool.defaultIo.fstat(fd), isFile: () => true }), read: (fd, buf, offset, length) => { buf.fill(0x61, offset, offset + length); return length; } };
     const result = run(r, ['--check'], { spawn, io });
@@ -119,11 +119,11 @@ describe('control-bytes — S1 the domain and the three surfaces', { skip: skipW
     assert.doesNotMatch(text(result), /ln: over the read cap .*gitattributes/u);
   }));
   it('S1: a host that materialises symlinks (core.symlinks=false) judges a tracked symlink\'s placeholder file as its target, never refuses it', () => withRepo((r) => {
-    symlinkSync('f.txt', join(r.dir, 'ln'));
-    r.must(['add', 'ln']);
-    r.must(['commit', '-qm', 'link']);
-    rmSync(join(r.dir, 'ln'));
-    writeFileSync(join(r.dir, 'ln'), 'tar\x02get');
+    symlinkSync('f.txt', join(r.directory, 'ln'));
+    r.checkGit(['add', 'ln']);
+    r.checkGit(['commit', '-qm', 'link']);
+    rmSync(join(r.directory, 'ln'));
+    writeFileSync(join(r.directory, 'ln'), 'tar\x02get');
     const spawn = (cmd, args, opts) => (args[0] === 'config' ? { status: 0, stdout: Buffer.from('false\n'), stderr: Buffer.alloc(0) } : spawnSync(cmd, args, opts));
     const result = run(r, ['--check'], { spawn });
     assert.equal(result.code, 1);
@@ -131,11 +131,11 @@ describe('control-bytes — S1 the domain and the three surfaces', { skip: skipW
     assert.doesNotMatch(text(result), /path\(s\) not judged/u);
   }));
   it('S1: the kind is the index mode for a tracked path and the lstat for an untracked one — a tracked symlink replaced by a regular file is unreadable', () => withRepo((r) => {
-    symlinkSync('f.txt', join(r.dir, 'ln'));
-    r.must(['add', 'ln']);
-    r.must(['commit', '-qm', 'link']);
-    spawnSync('rm', [join(r.dir, 'ln')]);
-    writeFileSync(join(r.dir, 'ln'), 'now a file\n');
+    symlinkSync('f.txt', join(r.directory, 'ln'));
+    r.checkGit(['add', 'ln']);
+    r.checkGit(['commit', '-qm', 'link']);
+    spawnSync('rm', [join(r.directory, 'ln')]);
+    writeFileSync(join(r.directory, 'ln'), 'now a file\n');
     const result = run(r);
     assert.equal(result.code, 1);
     assert.match(text(result), /^ln: unreadable \(not a symlink where git named one\)$/mu);
@@ -148,9 +148,9 @@ describe('control-bytes — S2 the byte predicate and the injective render', () 
     for (let byte = 0; byte < 256; byte += 1) assert.equal(lex.isRefusedControlByte(byte), REFUSED.has(byte), `byte 0x${byte.toString(16)}`);
   });
   it('S2: a finding names path, surface, offset and hex; TAB, LF, CR and 0xE9 in content pass', { skip: skipWithoutGit }, () => withRepo((r) => {
-    writeFileSync(join(r.dir, 'ok.txt'), Buffer.from([0x61, 0x09, 0x0a, 0x0d, 0xe9, 0x0a]));
+    writeFileSync(join(r.directory, 'ok.txt'), Buffer.from([0x61, 0x09, 0x0a, 0x0d, 0xe9, 0x0a]));
     assert.equal(run(r).code, 0, text(run(r)));
-    writeFileSync(join(r.dir, 'x.txt'), 'ab\x0bc\x1fd');
+    writeFileSync(join(r.directory, 'x.txt'), 'ab\x0bc\x1fd');
     const result = run(r);
     assert.equal(result.code, 1);
     assert.match(text(result), /^x\.txt: content offset 2: 0x0b \(\+1 more\)$/mu);
@@ -176,12 +176,12 @@ describe('control-bytes — S2 the byte predicate and the injective render', () 
 describe('control-bytes — S3 binary by attribute only', { skip: skipWithoutGit }, () => {
   // spec:control-bytes/S3
   it('S3: a binary or -diff attributed path skips content only and is named; its bad name still refuses; an unattributed NUL is a finding whatever the extension', () => withRepo((r) => {
-    r.write('.gitattributes', 'blob.bin binary\nnodiff.dat -diff\nba*.bin binary\n');
-    r.write('blob.bin', 'x\0y');
-    r.write('nodiff.dat', 'x\0y');
-    r.write('ba\x01d.bin', 'x\0y');
-    r.write('image.png', 'PNG\0');
-    r.write('big.txt', 'a'.repeat(200_000));
+    r.writeFile('.gitattributes', 'blob.bin binary\nnodiff.dat -diff\nba*.bin binary\n');
+    r.writeFile('blob.bin', 'x\0y');
+    r.writeFile('nodiff.dat', 'x\0y');
+    r.writeFile('ba\x01d.bin', 'x\0y');
+    r.writeFile('image.png', 'PNG\0');
+    r.writeFile('big.txt', 'a'.repeat(200_000));
     const result = run(r);
     assert.equal(result.code, 1);
     assert.match(text(result), /skipped by attribute: 3 /u);
@@ -192,15 +192,15 @@ describe('control-bytes — S3 binary by attribute only', { skip: skipWithoutGit
     assert.doesNotMatch(text(result), /blob\.bin: content|nodiff\.dat: content|big\.txt/u);
   }));
   it('S3: an attribute skip covers the content only — a skipped path that vanished is absent, one replaced by a symlink or unreadable refuses, never a silent skip', () => withRepo((r) => {
-    r.write('.gitattributes', '*.bin binary\n');
-    r.write('gone.bin', 'x\0');
-    r.write('link.bin', 'y\0');
-    r.write('locked.bin', 'z\0');
-    r.must(['add', '-A']);
-    r.must(['commit', '-qm', 'binaries']);
-    rmSync(join(r.dir, 'gone.bin'));
-    rmSync(join(r.dir, 'link.bin'));
-    symlinkSync('f.txt', join(r.dir, 'link.bin'));
+    r.writeFile('.gitattributes', '*.bin binary\n');
+    r.writeFile('gone.bin', 'x\0');
+    r.writeFile('link.bin', 'y\0');
+    r.writeFile('locked.bin', 'z\0');
+    r.checkGit(['add', '-A']);
+    r.checkGit(['commit', '-qm', 'binaries']);
+    rmSync(join(r.directory, 'gone.bin'));
+    rmSync(join(r.directory, 'link.bin'));
+    symlinkSync('f.txt', join(r.directory, 'link.bin'));
     const result = run(r, ['--check'], { io: ioThrowing('locked.bin', 'EACCES') });
     assert.equal(result.code, 1);
     assert.match(text(result), /^gone\.bin: absent/mu);
@@ -211,7 +211,7 @@ describe('control-bytes — S3 binary by attribute only', { skip: skipWithoutGit
   it('S3: the attribute answer is git\'s own under the caller\'s env — a global attributes file marking a path binary is honoured and named', () => withRepo((r) => {
     mkdirSync(join(r.home, 'git'), { recursive: true });
     writeFileSync(join(r.home, 'git', 'attributes'), '*.dat binary\n');
-    r.write('raw.dat', 'x\0y');
+    r.writeFile('raw.dat', 'x\0y');
     const result = run(r);
     assert.equal(result.code, 0, text(result));
     assert.match(text(result), /^skipped by attribute: raw\.dat$/mu);
@@ -221,8 +221,8 @@ describe('control-bytes — S3 binary by attribute only', { skip: skipWithoutGit
 describe('control-bytes — S4 the closed refusal table', { skip: skipWithoutGit }, () => {
   // spec:control-bytes/S4
   it('S4: an unreadable path (EACCES) is distinct from an absent one (ENOENT); both refuse', () => withRepo((r) => {
-    r.write('gone.txt', 'g\n');
-    r.write('locked.txt', 'l\n');
+    r.writeFile('gone.txt', 'g\n');
+    r.writeFile('locked.txt', 'l\n');
     const absent = run(r, ['--check'], { io: ioThrowing('gone.txt', 'ENOENT') });
     assert.equal(absent.code, 1);
     assert.match(text(absent), /^gone\.txt: absent \(git named it, it vanished before the read\)$/mu);
@@ -231,7 +231,7 @@ describe('control-bytes — S4 the closed refusal table', { skip: skipWithoutGit
     assert.match(text(unreadable), /^locked\.txt: unreadable \(EACCES\)$/mu);
   }));
   it('S4: a tracked path missing from the work tree is absent with the deletion named, not a read race', () => withRepo((r) => {
-    rmSync(join(r.dir, 'f.txt'));
+    rmSync(join(r.directory, 'f.txt'));
     const result = run(r);
     assert.equal(result.code, 1);
     assert.match(text(result), /^f\.txt: absent \(tracked but missing from the work tree — stage the deletion with git rm or git add -A, or it vanished before the read\)$/mu);
@@ -261,8 +261,8 @@ describe('control-bytes — S4 the closed refusal table', { skip: skipWithoutGit
       assert.match(text(result), /^\.: the git index is UNMERGED/mu);
     });
     withRepo((r) => {
-      r.must(['rm', '-q', 'f.txt']);
-      r.must(['commit', '-qm', 'empty']);
+      r.checkGit(['rm', '-q', 'f.txt']);
+      r.checkGit(['commit', '-qm', 'empty']);
       const result = run(r);
       assert.equal(result.code, 1);
       assert.match(text(result), /^\.: the domain is EMPTY/mu);
@@ -300,21 +300,21 @@ describe('control-bytes — S5 the exit table, --cwd and the seams', { skip: ski
   it('S5: exit 0 clean, 1 a finding, 2 usage — an unknown argument, a valueless --cwd and a --cwd that is not a directory are usage', () => withRepo((r) => {
     assert.equal(run(r).code, 0);
     assert.equal(run(r, []).code, 0, 'the plain run shares the exit table');
-    for (const argv of [['--bogus'], ['--cwd'], ['--cwd', join(r.dir, 'missing')], ['--cwd', join(r.dir, 'f.txt')], ['--check', 'extra']]) {
-      const result = main(argv, { cwd: r.dir, env: r.env });
+    for (const argv of [['--bogus'], ['--cwd'], ['--cwd', join(r.directory, 'missing')], ['--cwd', join(r.directory, 'f.txt')], ['--check', 'extra']]) {
+      const result = main(argv, { cwd: r.directory, env: r.environment });
       assert.equal(result.code, 2, argv.join(' '));
       assert.match(text(result), /^control-bytes: FAIL — [^\n]+\nusage: node control-bytes\.mjs \[--check\] \[--cwd <dir>\]\n/u);
     }
-    r.write('n.txt', '\0');
+    r.writeFile('n.txt', '\0');
     assert.equal(run(r).code, 1);
     assert.equal(run(r, []).code, 1);
   }));
   it('S5: --cwd anchors at that directory\'s work-tree root, whatever the process cwd', () => withRepo((r) => {
-    mkdirSync(join(r.dir, 'deep', 'er'), { recursive: true });
-    r.write('deep/er/n.txt', 'a\0');
-    const result = main(['--check', '--cwd', join(r.dir, 'deep', 'er')], { cwd: '/', env: r.env });
+    mkdirSync(join(r.directory, 'deep', 'er'), { recursive: true });
+    r.writeFile('deep/er/n.txt', 'a\0');
+    const result = main(['--check', '--cwd', join(r.directory, 'deep', 'er')], { cwd: '/', env: r.environment });
     assert.equal(result.code, 1);
-    assert.match(text(result), new RegExp(`^control-bytes: work tree ${r.dir.replaceAll('.', '\\.')}$`, 'mu'));
+    assert.match(text(result), new RegExp(`^control-bytes: work tree ${r.directory.replaceAll('.', '\\.')}$`, 'mu'));
     assert.match(text(result), /^deep\/er\/n\.txt: content offset 1: 0x00$/mu);
   }));
   it('S5: main returns and never exits; spawn, fs and env are injected', () => withRepo((r) => {
@@ -326,7 +326,7 @@ describe('control-bytes — S5 the exit table, --cwd and the seams', { skip: ski
     const exit = process.exit;
     process.exit = () => { throw new Error('process.exit was called'); };
     try {
-      const result = run(r, ['--check'], { spawn, env: { ...r.env, GIT_DIR: join(r.dir, '.git') } });
+      const result = run(r, ['--check'], { spawn, env: { ...r.environment, GIT_DIR: join(r.directory, '.git') } });
       assert.equal(result.code, 0, text(result));
     } finally {
       process.exit = exit;
@@ -339,16 +339,16 @@ describe('control-bytes — S6 read-only, the declared argv, the gate line', { s
   // spec:control-bytes/S6
   const listing = (dir) => readdirSync(dir, { recursive: true }).sort();
   it('S6: the tool writes nothing and spawns only its declared read-only git argv (plus the location leaf\'s rev-parse probes)', () => withRepo((r) => {
-    r.write('n.txt', '\0');
-    const before = listing(r.dir);
+    r.writeFile('n.txt', '\0');
+    const before = listing(r.directory);
     const seen = [];
     const spawn = (cmd, args, opts) => {
       seen.push({ cmd, args });
       return spawnSync(cmd, args, opts);
     };
     run(r, ['--check'], { spawn });
-    assert.deepEqual(listing(r.dir), before, 'no file appeared');
-    assert.equal(r.git(['status', '--porcelain']).stdout.toString('utf8').trim(), '?? n.txt', 'the index moved nothing');
+    assert.deepEqual(listing(r.directory), before, 'no file appeared');
+    assert.equal(r.runGit(['status', '--porcelain']).stdout.toString('utf8').trim(), '?? n.txt', 'the index moved nothing');
     const declared = CONTROL_BYTES_GIT_ARGV.map((args) => JSON.stringify(args));
     for (const { cmd, args } of seen) {
       assert.equal(cmd, 'git');
@@ -361,18 +361,18 @@ describe('control-bytes — S6 read-only, the declared argv, the gate line', { s
     assert.equal(result.code, 0, text(result));
   });
   it('S6: a NUL written into a test source flips the gate from 0 to 1, and the CLI prints the report before its exit code', () => withRepo((r) => {
-    r.write('x.test.mjs', 'const s = String.fromCharCode(0);\n');
-    const cli = (args) => spawnSync(process.execPath, [TOOL_PATH, ...args], { cwd: r.dir, env: r.env, encoding: 'utf8', windowsHide: true });
+    r.writeFile('x.test.mjs', 'const s = String.fromCharCode(0);\n');
+    const cli = (args) => spawnSync(process.execPath, [TOOL_PATH, ...args], { cwd: r.directory, env: r.environment, encoding: 'utf8', windowsHide: true });
     assert.equal(cli(['--check']).status, 0);
-    r.write('x.test.mjs', 'const s = \'\0\';\n');
+    r.writeFile('x.test.mjs', 'const s = \'\0\';\n');
     const red = cli(['--check']);
     assert.equal(red.status, 1);
     assert.match(red.stdout, /^control-bytes: FAIL — [^\n]*\bcontrol-byte finding\(s\)[^\n]*\nx\.test\.mjs: content offset 11: 0x00\n/u);
     assert.equal(cli(['--bogus']).status, 2);
   }));
   it('a raw byte never renders as the literal text \\xNN: a name spelled with the four characters and a name carrying the byte render apart', () => withRepo((r) => {
-    writeFileSync(join(r.dir, 'a\\x01b.txt'), '\0');
-    writeFileSync(join(r.dir, 'a\x01b.txt'), '\0');
+    writeFileSync(join(r.directory, 'a\\x01b.txt'), '\0');
+    writeFileSync(join(r.directory, 'a\x01b.txt'), '\0');
     const lines = text(run(r)).split('\n');
     assert.ok(lines.some((line) => line.startsWith('.: a\\\\x01b.txt: content')), 'the literal text doubles its backslash');
     assert.ok(lines.some((line) => line.startsWith('.: a\\u{1}b.txt: name')), 'the raw byte renders as its code point');

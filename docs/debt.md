@@ -2414,22 +2414,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `scripts/sync-mirrors/text.mjs:6` (fatal decodes). Narrow fix: none (old code, untouched by S2). Direction: each
   copy moves to the module when a story edits its file first-level. Residual exposure, NOT live: each copy keeps its
   own contract (their orders and messages differ); a fix made in one is not made in the others.
-- **TEST-HARNESS-BUILDERS-SERVE-OTHER-SLICES** — invariant: modules nest by meaning, and a shared layer holds what
-  several slices use (project-layout). Origin: TEST-SUITE S2 made the kit's coverage-check harness serve the
-  suite-list slice and the strict-configuration module: `agent-workflow-kit/tools/coverage-check-harness.test.mjs`
-  exports `makeTemporaryDirectory`, `makeEnvironment`, `GIT_DIRECTORY`, `GIT_USER_SETTINGS`,
-  `GIT_CONFIGURATION_COMMAND`, `GIT_ADD_ARGUMENTS` and `GIT_COMMIT_ARGUMENTS`, imported by
-  `scripts/testing/suite-list/{harness,cli,list}.test.mjs` and re-exported at
-  `scripts/testing/suite-list/harness.test.mjs:7`, and its skip helper `skipWhereRootReads` with `OPEN_ACCESS`,
-  `DENIED_ACCESS` and `NO_PERMISSIONS`, imported by
-  `agent-workflow-kit/tools/strict-configuration/configuration-file.test.mjs`; the suite-list and strict-configuration
-  temp folders inherit its `coverage-check-` prefix; the init-then-identity setup is written twice,
-  `scripts/testing/suite-list/harness.test.mjs:25-33` and `agent-workflow-kit/tools/coverage-check-harness.test.mjs:87-95`.
-  Narrow fix: none: story S7 of TEST-SUITE-FITS-FIVE-MINUTES owns the shared test builders ("one repository template
-  per shape"), and moving them now and again in S7 is the same work twice. Direction: S7 moves them to
-  `scripts/testing/`, the shared layer where `fixture-repo.mjs` lives. S7 waits on the maintainer's answer about the
-  epic's time target; if the epic closes without S7, this row stays open for a story of its own. Residual exposure,
-  NOT live: test code only; a fixture prefix names the wrong slice.
 - **LCOV-COMPOSER-HAS-FOUR-COPIES** — invariant: a helper and its constants have one definition every user takes
   (code-rules, Literals). Origin: TEST-SUITE S2 gave the coverage-check harness one lcov composer with named tags
   (`agent-workflow-kit/tools/coverage-check-harness.test.mjs` `composeLcov` and its four `LCOV_*` constants); older
@@ -2439,8 +2423,59 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   KIT-WRITES-ONLY-TESTS-THAT-PAY. Narrow fix: none (old code). Direction: each takes the harness's composer when a
   story edits its file first-level. Residual exposure, NOT live: test code only; a change of the lcov form is made
   three times.
+- **HOSTILE-GIT-PROOFS-OUTSIDE-THEIR-MODULE** — invariant: a module is a directory holding its tests, next to the code
+  they check (project-layout). Origin: TEST-SUITE S7 moved the git fixtures into `scripts/testing/hostile-git/` and
+  left their 19 proofs in `agent-workflow-kit/tools/hostile-git-harness.test.mjs`, outside the module:
+  `agent-workflow-kit/references/robustness-literals.json` names that file the source of sixteen literals,
+  `agent-workflow-kit/tools/robustness-literals.test.mjs:65-73` resolves each source and
+  `agent-workflow-kit/tools/robustness-brief.mjs:44` prints it, so the move ships a kit release, and no release's
+  final run is lawful on this host until the suite fits (the maintainer's ruling of 2026-12-12). Narrow fix: none (a
+  named fact blocks it, the S7 plan's reason). Direction: a story that ships a kit release once the suite fits moves the
+  file into `scripts/testing/hostile-git/` and points the sixteen sources at its new path. Residual exposure, NOT live:
+  test code only; the proofs run and gate as before, and a reader finds them outside the module.
+- **APPROVAL-FIXTURE-SERVES-OTHER-SLICES** — invariant: a module's index is its one door, and a shared layer holds what
+  several slices use (project-layout). Origin: `agent-workflow-kit/tools/plan-approval/approved-plan-harness.test.mjs`
+  serves 28 suites of other slices (`checker-verdict/fixtures-git-harness`, `handoff-return.integration`,
+  `plan-shape-cli`, `session-close-check`, `stage-render/cli` and 23 `worktrees*` suites), each importing it past
+  plan-approval's door. TEST-SUITE S7 rewrote it to record in-process through the entry's `main`; on the maintainer's
+  yes over its amendment 1, `agent-workflow-kit/tools/plan-approval/cli.test.mjs` keeps its own `cleanEnv` (:42) and
+  `invoke` (:75), repeating the helper's `composeCleanEnvironment` and its stream collector. Narrow fix: none: the
+  importers are dependents whose old breaks keep their place (project-layout, Old code), and the move needs
+  plan-approval's door to export `main`. Direction: the helper moves to `scripts/testing/` once that door exports
+  `main`, every importer taking it from there, and `cli.test.mjs` moves onto the helper's environment builder and
+  stream collector. Residual exposure, NOT live: test code only; a change of the clean environment is made in two
+  places.
+- **REPOSITORY-TEMPLATE-BUILD-FLAGS-UNCHECKED** — invariant: each clause of a contract has a case that fails on the
+  code that skips it. Origin: `docs/ai/specs/testing/repository-builders.md:59-60` states that the template build
+  disables git's init templates (`--template=`) and stages the listed paths literally and by force;
+  `scripts/testing/repository-builders/repository-template.mjs:11-12` does both, and no case of
+  `repository-template.test.mjs` goes red when either is dropped. Found by the self-review of TEST-SUITE S7's tests
+  session (2026-12-13). Narrow fix: none (a minor). Direction: a step of S1's case whose file set holds a name an
+  ignore rule or a pathspec wildcard would drop, and a build under an init template holding a file. Residual
+  exposure, NOT live: test code only; a dropped flag shows only on a host whose git init templates or ignore rules
+  change what a build stages.
+- **FIXTURE-SETUP-FAILURE-LEAVES-SCRATCH** — invariant: a fixture whose setup fails removes every scratch directory it
+  made before it throws. Origin: `scripts/testing/hostile-git/fixtures.mjs:157` (`makeRedirectedFixture`: the first
+  repository stays when the second one's build fails), the submodule fixture and the shim fixtures alike (`makePathFixture`,
+  `fixtures.mjs:167`), and the `--only` hook fixture's own setup check. `makeRepository` itself removes its home on a
+  failed build or copy (`scripts/testing/hostile-git/repositories.mjs`, hostile-git S2); a fixture that combines two
+  resources does not. Found by the diff review of TEST-SUITE S7 (2026-12-13), round 2, a repeat of round 1's class at
+  other sites, so routed to subtraction. Proof: the red run of the hook fixture's index-copy check left its home
+  behind (removed by hand). Narrow fix: none per site. Direction: one per-process root under which every hostile-git
+  repository and shim is made, its removal registered at the first allocation; a check that fails the second
+  allocation and proves the process's exit removes the first. Residual exposure, NOT live: until that common cleanup
+  exists, a randomly named directory under the temporary root may remain on disk after the process exits, and only
+  after a setup that already failed its test; no case reads another case's directory.
 
 ## Closed
+
+- **TEST-HARNESS-BUILDERS-SERVE-OTHER-SLICES** — invariant: modules nest by meaning, and a shared layer holds what
+  several slices use (project-layout). Origin: TEST-SUITE S2 made the kit's coverage-check harness serve the
+  suite-list slice and the strict-configuration module with its generic builders, under its `coverage-check-` prefix,
+  and wrote the init-then-identity setup twice. Closed by S7 of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-13, no release):
+  the generic builders live in `scripts/testing/repository-builders/`, with one `initializeRepositoryWithIdentity` and
+  a prefix naming no slice, and the coverage-check suites, the suite-list suites and
+  `strict-configuration/configuration-file.test.mjs` take them through its door (spec testing/repository-builders).
 
 - **CARET-RANGE-ANSWER-SPELLED-TWICE** — invariant: a value two modules compare has one definition. Origin: the
   adoption module spelled `'inside'`, an answer the pins reader kept private. Closed in kit 28.4.0 and memory 12.3.0

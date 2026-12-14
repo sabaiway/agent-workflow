@@ -4,8 +4,8 @@ import { mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { makeTemporaryDirectory, makeEnvironment } from '../../../agent-workflow-kit/tools/coverage-check-harness.test.mjs';
-import { makeRepository, composeList, GIT_ADD_ARGUMENTS, SCRIPTS_SUITE, TEST_SOURCE, EMPTY_TEXT } from './harness.test.mjs';
+import { makeTemporaryDirectory, makeEnvironment, GIT_ADD_ARGUMENTS } from '../repository-builders/index.mjs';
+import { makeRepository, composeList, SCRIPTS_SUITE, TEST_SOURCE, EMPTY_TEXT } from './harness.test.mjs';
 import { writeFixtureText } from '../../../agent-workflow-memory/references/scripts/test-support/index.mjs';
 
 const LIST_PATH = 'scripts/testing/suite-list/suites.json';

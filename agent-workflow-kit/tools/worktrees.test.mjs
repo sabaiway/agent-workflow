@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import {
-  APPROVED_PLAN_BODY, recordApproval, writeApprovedContractPlan, writeApprovedPlan,
+  approvedPlanBody, recordApproval, writeApprovedContractPlan, writeApprovedPlan,
 } from './plan-approval/approved-plan-harness.test.mjs';
 import { stripGitLocationEnv } from './git-env.mjs';
 import { UNREADABLE_PLAN_BYTES } from './plan-shape-harness.test.mjs';
@@ -73,7 +73,7 @@ const makeRepo = (name, { excludes = HIDDEN_EXCLUDES, footprint = true, nodeModu
     writeFileSync(join(main, 'docs/ai/agent-workflow-review-receipts.jsonl'), '{"fixture":1}\n');
     mkdirSync(join(main, 'docs/plans'), { recursive: true });
     writeFileSync(join(main, 'docs/plans/queue.md'), 'index\n');
-    writeFileSync(join(main, SEED_PLAN), APPROVED_PLAN_BODY);
+    writeFileSync(join(main, SEED_PLAN), approvedPlanBody);
     mkdirSync(join(main, '.claude/skills'), { recursive: true });
     writeFileSync(join(main, '.claude/skills/dummy.md'), 'skill\n');
     writeFileSync(join(main, '.claude/skills/run.sh'), '#!/bin/sh\n');
@@ -316,7 +316,7 @@ describe('worktrees — provision (real git)', () => {
     assert.ok(!existsSync(join(WT, 'docs/ai/agent-workflow-review-receipts.jsonl')));
   });
   it('seeds EXACTLY the one feature plan under the bare name', () => {
-    assert.equal(readFileSync(join(WT, 'docs/plans/feature-alpha.md'), 'utf8'), APPROVED_PLAN_BODY);
+    assert.equal(readFileSync(join(WT, 'docs/plans/feature-alpha.md'), 'utf8'), approvedPlanBody);
     assert.ok(!existsSync(join(WT, 'docs/plans/SEED-PROMPT-feature.md')));
     assert.ok(!existsSync(join(WT, 'docs/plans/queue.md')), 'main docs/plans content is never copied wholesale');
   });
@@ -495,7 +495,7 @@ describe('worktrees — resume preserves user work (copy-if-missing everywhere)'
     const userSuffix = '## Progress\n\nreal satellite work notes\n';
     const userHandoff = `${originalHandoff}\n${userSuffix}`;
     writeFileSync(handoffPath, userHandoff);
-    const userPlan = `${APPROVED_PLAN_BODY}\n- User-refined step.\n`;
+    const userPlan = `${approvedPlanBody}\n- User-refined step.\n`;
     writeFileSync(join(wt, 'docs/plans/feature-resp.md'), userPlan);
     const r2 = run(['provision', 'resp', '--resume', '--plan', 'docs/plans/SEED-PROMPT-feature.md', '--as', 'feature-resp.md'], { cwd: repo });
     assert.equal(r2.code, EXIT.ok, r2.errText);
@@ -1115,7 +1115,7 @@ const writeStoriedSeed = (root) => {
   writeFileSync(join(root, epic), ['---', 'type: epic', 'lastUpdated: 2026-11-25', 'scope: permanent', 'staleAfter: 90d',
     'owner: none', 'maxLines: 60', 'state: open', '---', '# Epic: Guide',
     ...EPIC_SECTIONS.flatMap((heading, index) => [heading, bodies[index]])].join('\n'));
-  const body = APPROVED_PLAN_BODY.replace('## Goal and boundary\n', '## Goal and boundary\nStory: S1 of ALPHA\n');
+  const body = approvedPlanBody.replace('## Goal and boundary\n', '## Goal and boundary\nStory: S1 of ALPHA\n');
   writeFileSync(join(root, SEED_PLAN), body);
   recordApproval(root, SEED_PLAN);
   return { epic, body };
@@ -1130,14 +1130,14 @@ describe('spec:plan-approval/S9 worktrees provision checks and carries the plan 
     it(`seeds an approved plan ${as === null ? 'without --as' : 'with --as'} and carries the matching main record`, () => {
       const fixture = makeProvision(as === null ? 'approval-same' : 'approval-renamed', { source: as === null ? 'source.md' : SEED_PLAN, as });
       expectProvisioned(fixture);
-      assert.equal(readFileSync(join(fixture.wt, fixture.plan), 'utf8'), APPROVED_PLAN_BODY);
+      assert.equal(readFileSync(join(fixture.wt, fixture.plan), 'utf8'), approvedPlanBody);
       expectCarried(fixture);
     });
   }
   it('resume carries the missing entry for the instance already placed', () => {
     const fixture = makeProvision('approval-resume');
     createUnprovisioned(fixture);
-    writeFileSync(join(fixture.wt, fixture.plan), APPROVED_PLAN_BODY);
+    writeFileSync(join(fixture.wt, fixture.plan), approvedPlanBody);
     assert.ok(!existsSync(approvalPath(fixture.wt)));
     expectProvisioned(fixture, ['--resume']);
     expectCarried(fixture);
@@ -1153,15 +1153,15 @@ describe('spec:plan-approval/S9 worktrees provision checks and carries the plan 
   it('resume carries MAIN\'s entry for the placed instance after MAIN\'s source plan changed', () => {
     const fixture = makeProvision('approval-resume-source');
     createUnprovisioned(fixture);
-    writeFileSync(join(fixture.wt, fixture.plan), APPROVED_PLAN_BODY);
-    writeFileSync(join(fixture.root, SEED_PLAN), APPROVED_PLAN_BODY.replace('Keep the guide current.', 'Retire the guide.'));
+    writeFileSync(join(fixture.wt, fixture.plan), approvedPlanBody);
+    writeFileSync(join(fixture.root, SEED_PLAN), approvedPlanBody.replace('Keep the guide current.', 'Retire the guide.'));
     expectProvisioned(fixture, ['--resume']);
     expectCarried(fixture);
   });
   it('resume refuses without reading MAIN when the worktree record is unreadable', () => {
     const fixture = makeProvision('approval-resume-unreadable');
     createUnprovisioned(fixture);
-    writeFileSync(join(fixture.wt, fixture.plan), APPROVED_PLAN_BODY);
+    writeFileSync(join(fixture.wt, fixture.plan), approvedPlanBody);
     mkdirSync(approvalPath(fixture.wt));
     const result = provision(fixture, ['--resume']);
     assert.equal(result.code, EXIT.stop, result.errText);
@@ -1203,7 +1203,7 @@ describe('spec:plan-approval/S9 worktrees provision checks and carries the plan 
       const fixture = makeProvision(`approval-override-${resume ? 'resume' : 'fresh'}`);
       if (resume) {
         createUnprovisioned(fixture);
-        writeFileSync(join(fixture.wt, fixture.plan), APPROVED_PLAN_BODY);
+        writeFileSync(join(fixture.wt, fixture.plan), approvedPlanBody);
       }
       const calls = [];
       const previous = process.env.AW_REVIEW_RECEIPTS;
@@ -1248,7 +1248,7 @@ describe('spec:plan-approval/S9 worktrees provision checks and carries the plan 
     const fixture = makeProvision('approval-mismatch');
     expectProvisioned(fixture);
     expectCarried(fixture);
-    const changed = APPROVED_PLAN_BODY.replace('Keep the guide current.', 'Retire the guide.');
+    const changed = approvedPlanBody.replace('Keep the guide current.', 'Retire the guide.');
     writeFileSync(join(fixture.wt, fixture.plan), changed);
     rmSync(join(fixture.wt, 'AGENTS.md'));
     rmSync(join(fixture.wt, 'docs/plans', handoffBasename(fixture.slug)));
@@ -1403,7 +1403,7 @@ describe('spec:stage-render/S7 worktrees provision places the stage slot and car
       expectProvisioned(fixture);
       const slot = readSlot(fixture);
       const otherPlan = 'docs/plans/other-PROMPT.md';
-      if (mismatch === 'plan') writeFileSync(join(fixture.wt, otherPlan), APPROVED_PLAN_BODY);
+      if (mismatch === 'plan') writeFileSync(join(fixture.wt, otherPlan), approvedPlanBody);
       const bytes = JSON.stringify({ ...slot, [mismatch]: mismatch === 'plan' ? otherPlan : 'waiting-on-approval' });
       writeFileSync(join(fixture.wt, SLOT_FILE), bytes);
       const result = provision(fixture, ['--resume']);

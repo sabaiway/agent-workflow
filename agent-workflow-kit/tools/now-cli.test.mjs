@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 import { filesWithout, hashGitDir, makeMutatedRepo, makeNowRepo, withRepos } from './now-facts.test.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), 'now-cli.mjs');
@@ -17,7 +17,7 @@ const runRaw = (cwd, args, env) => {
   delete childEnv.NODE_TEST_CONTEXT;
   return spawnSync(process.execPath, [CLI, ...args], { cwd, env: childEnv, encoding: 'utf8' });
 };
-const run = (repo, args = []) => runRaw(repo.dir, ['--dir', repo.dir, ...args], repo.env);
+const run = (repo, args = []) => runRaw(repo.directory, ['--dir', repo.directory, ...args], repo.environment);
 
 describe('now CLI - argv, the exit table and the write-nothing claim', { skip: skipWithoutGit }, () => {
   // spec:now/S7
@@ -31,7 +31,7 @@ describe('now CLI - argv, the exit table and the write-nothing claim', { skip: s
       noQueue: makeNowRepo('now-cli-no-queue', filesWithout('docs/plans/queue.md')),
     }, (repos) => {
       for (const [label, repo] of Object.entries(repos)) {
-        const gitDir = join(repo.dir, '.git');
+        const gitDir = join(repo.directory, '.git');
         const before = hashGitDir(gitDir);
         const first = run(repo);
         assert.equal(first.status, 0, `${label}: ${first.stderr}`);
@@ -61,15 +61,15 @@ describe('now CLI - argv, the exit table and the write-nothing claim', { skip: s
       assert.equal(configless.status, 0, configless.stderr);
       assert.match(configless.stdout, /CAMPAIGN[\s\S]*state: absent/);
 
-      const nowhere = runRaw(outside, ['--dir', outside], repo.env);
+      const nowhere = runRaw(outside, ['--dir', outside], repo.environment);
       assert.equal(nowhere.status, 1, nowhere.stderr);
       assert.equal(nowhere.stdout, '');
       assert.match(nowhere.stderr, /not a git work tree/);
 
-      const help = runRaw(repo.dir, ['--help'], repo.env);
+      const help = runRaw(repo.directory, ['--help'], repo.environment);
       assert.equal(help.status, 0, help.stderr);
       assert.match(help.stdout, /Usage:[\s\S]*--dir[\s\S]*--format/);
-      assert.equal(runRaw(repo.dir, ['--dir'], repo.env).status, 2);
+      assert.equal(runRaw(repo.directory, ['--dir'], repo.environment).status, 2);
 
       for (const [args, code] of [
         [['--json', '--format=plain'], 2],

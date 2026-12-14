@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { fixtures } from './hostile-git-harness.test.mjs';
+import { fixtures } from '../../scripts/testing/hostile-git/index.mjs';
 import {
   GIT_LOCATION_STATES, GIT_MAX_BUFFER, hermeticGitEnv, resolveGitLocation, stripGitLocationEnv,
 } from './git-env.mjs';

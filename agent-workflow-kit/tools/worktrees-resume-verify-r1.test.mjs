@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import { stripGitLocationEnv } from './git-env.mjs';
-import { APPROVED_PLAN_BODY, writeApprovedPlan } from './plan-approval/approved-plan-harness.test.mjs';
+import { approvedPlanBody, writeApprovedPlan } from './plan-approval/approved-plan-harness.test.mjs';
 // Dynamic import so this spec LOADS against the pre-fix tree (the red-first doctrine).
 const { EXIT, runCli, handoffBasename } = await import('./worktrees.mjs');
 
@@ -484,7 +484,7 @@ describe('D10 — a tracked plans-chain path refuses fail-closed (real git)', ()
     const wt = wtPath(repo, 'div');
     const rel = 'docs/plans/feature-div.md';
     sh(['add', '-f', '--', rel], wt);
-    writeFileSync(join(wt, rel), `${APPROVED_PLAN_BODY}live edit after staging\n`);
+    writeFileSync(join(wt, rel), `${approvedPlanBody}live edit after staging\n`);
     const resumed = run(provisionArgs('div', ['--resume']), repo);
     assert.equal(resumed.code, EXIT.stop);
     assert.match(resumed.errText, /rm --cached/);
@@ -496,9 +496,9 @@ describe('D10 — a tracked plans-chain path refuses fail-closed (real git)', ()
     const show = spawnSync('git', ['show', `:${rel}`], { cwd: wt, encoding: 'utf8' });
     assert.equal(show.status, 0, show.stderr);
     writeFileSync(backup, show.stdout);
-    assert.equal(readFileSync(backup, 'utf8'), APPROVED_PLAN_BODY, 'the STAGED blob is preserved outside the worktree');
+    assert.equal(readFileSync(backup, 'utf8'), approvedPlanBody, 'the STAGED blob is preserved outside the worktree');
     sh(['rm', '--cached', '-f', '-q', '--', `:(literal)${rel}`], wt);
-    assert.equal(readFileSync(join(wt, rel), 'utf8'), `${APPROVED_PLAN_BODY}live edit after staging\n`, 'the live file survives -f untouched');
+    assert.equal(readFileSync(join(wt, rel), 'utf8'), `${approvedPlanBody}live edit after staging\n`, 'the live file survives -f untouched');
     const again = run(provisionArgs('div', ['--resume']), repo);
     assert.equal(again.code, EXIT.ok, `the caveat lane converges: ${again.errText}`);
   });

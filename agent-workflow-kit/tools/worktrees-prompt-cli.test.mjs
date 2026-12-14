@@ -18,7 +18,7 @@ import { join, dirname, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import { stripGitLocationEnv } from './git-env.mjs';
-import { APPROVED_PLAN_BODY, recordApproval } from './plan-approval/approved-plan-harness.test.mjs';
+import { approvedPlanBody, recordApproval } from './plan-approval/approved-plan-harness.test.mjs';
 import { isSeedablePathToken, shellQuoteArg } from './repo-lex.mjs';
 import { runCli, spawnGit } from './worktrees.mjs';
 
@@ -85,7 +85,7 @@ const makeRepo = (name, { packageJson = null, nodeModules = false } = {}) => {
   writeFileSync(join(main, '.git/info/exclude'), ['/docs/ai/', '/docs/plans/', '/.claude/', '/.vscode/', '/node_modules', ''].join('\n'));
   mkdirSync(join(main, 'docs/plans'), { recursive: true });
   writeFileSync(join(main, 'docs/plans/queue.md'), 'index\n');
-  writeFileSync(join(main, SEED_PLAN), APPROVED_PLAN_BODY);
+  writeFileSync(join(main, SEED_PLAN), approvedPlanBody);
   return main;
 };
 

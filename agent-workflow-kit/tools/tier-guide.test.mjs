@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtures, skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { fixtures, skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 import { hashGitDir } from './now-facts.test.mjs';
 import { shellQuoteArg } from './repo-lex.mjs';
 import { COMMANDS, READ_ONLY, commandFor } from './commands.mjs';
@@ -40,7 +40,7 @@ const runMain = (argv, env) => {
   const code = main(argv, { log: (text) => out.push(text), error: (text) => err.push(text), env, today: TODAY });
   return { code, stdout: out.join(LF), stderr: err.join(LF) };
 };
-const render = (cell, argv = []) => runMain(['--dir', cells[cell].dir, ...argv], cells[cell].env);
+const render = (cell, argv = []) => runMain(['--dir', cells[cell].directory, ...argv], cells[cell].environment);
 const envelopeOf = (cell) => JSON.parse(render(cell, ['--json']).stdout);
 const spawnCli = (args) => {
   const env = { ...process.env };
@@ -61,7 +61,7 @@ before(() => {
   for (const cell of CELL_NAMES) cells[cell] = makeStageRepo(cell);
 });
 after(() => {
-  for (const repo of Object.values(cells)) repo.cleanup();
+  for (const repo of Object.values(cells)) repo.remove();
 });
 
 describe('spec:tier-guide/S1 the tier text in every rendered state', { skip: skipWithoutGit }, () => {
@@ -82,7 +82,7 @@ describe('spec:tier-guide/S1 the tier text in every rendered state', { skip: ski
     const taskKeys = ((rest) => rest.slice(0, rest.findIndex((line) => !/^\s/.test(line))))(tier.slice(tier.indexOf('Task template keys:') + 1));
     assert.deepEqual(taskKeys.map((line) => line.trim().split(':')[0]), TASK_KEYS, 'the seven keys, in the template\'s order');
     for (const line of taskKeys) assert.match(line, TASK_MEANINGS[line.trim().split(':')[0]], line);
-    const pointer = `node ${shellQuoteArg(`${TOOLS}/recommendations.mjs`)} --cwd ${shellQuoteArg(cells['E1-absent'].dir)}`;
+    const pointer = `node ${shellQuoteArg(`${TOOLS}/recommendations.mjs`)} --cwd ${shellQuoteArg(cells['E1-absent'].directory)}`;
     assert.equal(tier.filter((line) => line === pointer).length, 1);
   });
 
@@ -92,7 +92,7 @@ describe('spec:tier-guide/S1 the tier text in every rendered state', { skip: ski
     for (const cell of CELL_NAMES) {
       const { tier } = envelopeOf(cell);
       assert.deepEqual(tier.slice(0, -1), fixed, cell);
-      assert.equal(tier.at(-1), head.replace(shellQuoteArg(cells['E1-absent'].dir), shellQuoteArg(cells[cell].dir)), cell);
+      assert.equal(tier.at(-1), head.replace(shellQuoteArg(cells['E1-absent'].directory), shellQuoteArg(cells[cell].directory)), cell);
       assert.deepEqual(render(cell).stdout.split(LF).slice(1, tier.length + 1), tier, cell);
     }
   });
@@ -101,7 +101,7 @@ describe('spec:tier-guide/S1 the tier text in every rendered state', { skip: ski
 describe('spec:tier-guide/S7 read-only in every rendered state', { skip: skipWithoutGit }, () => {
   it('leaves .git and the work tree byte-equal and renders an unchanged tree alike', () => {
     for (const cell of CELL_NAMES) {
-      const { dir } = cells[cell];
+      const { directory: dir } = cells[cell];
       const before = { git: hashGitDir(join(dir, '.git')), tree: snapshotWorkTree(dir) };
       const plain = [render(cell), render(cell)];
       const json = [render(cell, ['--json']), render(cell, ['--json'])];
@@ -118,11 +118,11 @@ describe('spec:tier-guide/S8 the exit table and usage', { skip: skipWithoutGit }
     for (const cell of CELL_NAMES) assert.equal(render(cell).code, 0, cell);
     const outside = fixtures.notARepository();
     try {
-      const result = runMain(['--dir', outside.cwd], outside.env);
+      const result = runMain(['--dir', outside.workingDirectory], outside.environment);
       assert.deepEqual([result.code, result.stdout], [1, '']);
       assert.match(result.stderr, /is not a git work tree \(not-a-repository/);
     } finally {
-      outside.cleanup();
+      outside.remove();
     }
     for (const argv of USAGE) {
       const result = runMain(argv, process.env);
@@ -165,7 +165,7 @@ describe('spec:tier-guide/S11 the JSON envelope carries the facts of the render'
       const envelope = envelopeOf(cell);
       const lines = render(cell).stdout.split(LF);
       assert.deepEqual(Object.keys(envelope), ENVELOPE_KEYS, cell);
-      assert.deepEqual([envelope.schema, envelope.command, envelope.dir], [1, 'tier', cells[cell].dir], cell);
+      assert.deepEqual([envelope.schema, envelope.command, envelope.dir], [1, 'tier', cells[cell].directory], cell);
       assert.equal(typeof envelope.skipped, 'number');
       for (const item of envelope.states) {
         assert.deepEqual(Object.keys(item), STATE_KEYS, cell);

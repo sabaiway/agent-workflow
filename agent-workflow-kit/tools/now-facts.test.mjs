@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hashFileBytes } from './core-evidence.mjs';
-import { makeRepo, skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { makeRepository, skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 import { planWith } from './plan-shape-harness.test.mjs';
 
 // The CLI's own first act (now-cli.mjs): buildSummaryState spawns git under process.env alone.
@@ -68,7 +68,7 @@ export const NOW_FILES = Object.freeze({
 });
 export const filesWithout = (...names) =>
   Object.fromEntries(Object.entries(NOW_FILES).filter(([name]) => !names.includes(name)));
-export const makeNowRepo = (label, files = NOW_FILES) => makeRepo(label, files);
+export const makeNowRepo = (label, files = NOW_FILES) => makeRepository(label, files);
 
 // Every regular file's BYTES in sorted path order: a listing cannot see a byte change to a file already there.
 export const hashGitDir = (gitDir) => {
@@ -83,11 +83,11 @@ export const hashGitDir = (gitDir) => {
 
 export const makeMutatedRepo = (label) => {
   const repo = makeNowRepo(label);
-  repo.write('.git/info/exclude', 'docs/excluded.md\n');
-  repo.write('docs/excluded.md', 'excluded\n');
-  repo.write('src/staged.mjs', 'staged\nagain\n');
-  repo.must(['add', 'src/staged.mjs']);
-  repo.write('src/unstaged.mjs', 'unstaged\nagain\n');
+  repo.writeFile('.git/info/exclude', 'docs/excluded.md\n');
+  repo.writeFile('docs/excluded.md', 'excluded\n');
+  repo.writeFile('src/staged.mjs', 'staged\nagain\n');
+  repo.checkGit(['add', 'src/staged.mjs']);
+  repo.writeFile('src/unstaged.mjs', 'unstaged\nagain\n');
   return repo;
 };
 
@@ -101,7 +101,7 @@ export const withRepos = (repos, body) => {
   try {
     body(repos);
   } finally {
-    for (const repo of Object.values(repos)) repo.cleanup();
+    for (const repo of Object.values(repos)) repo.remove();
   }
 };
 
@@ -121,7 +121,7 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
       one: makeNowRepo('now-one'),
       none: makeNowRepo('now-none', filesWithout('docs/plans/alpha.md', 'docs/plans/queue.md')),
     }, ({ several, one, none }) => {
-      const many = gatherNowFacts({ cwd: several.dir, env: several.env });
+      const many = gatherNowFacts({ cwd: several.directory, env: several.environment });
       assert.deepEqual(paths(many.plans), ['docs/plans/alpha.md', 'docs/plans/beta.md', 'docs/plans/broken.md']);
       const broken = many.plans.entries[2];
       assert.equal(broken.parsed, null);
@@ -130,8 +130,8 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
       assert.equal(alpha.parseError, null);
       assert.equal(alpha.rows.length, 5);
       assert.equal(alpha.phases, undefined);
-      assert.deepEqual(paths(gatherNowFacts({ cwd: one.dir, env: one.env }).plans), ['docs/plans/alpha.md']);
-      const empty = gatherNowFacts({ cwd: none.dir, env: none.env });
+      assert.deepEqual(paths(gatherNowFacts({ cwd: one.directory, env: one.environment }).plans), ['docs/plans/alpha.md']);
+      const empty = gatherNowFacts({ cwd: none.directory, env: none.environment });
       assert.deepEqual(empty.plans.entries, []);
       assert.match(empty.queue.withheld, /queue\.md/);
     });
@@ -141,7 +141,7 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
     const { gatherNowFacts } = await loadFacts();
     assert.equal(typeof gatherNowFacts, 'function');
     withRepos({ repo: makeNowRepo('now-queue') }, ({ repo }) => {
-      const { queue } = gatherNowFacts({ cwd: repo.dir, env: repo.env });
+      const { queue } = gatherNowFacts({ cwd: repo.directory, env: repo.environment });
       assert.equal(queue.path, 'docs/plans/queue.md');
       assert.equal(queue.total, 3);
       const buckets = queue.rows.map((row) => row.buckets);
@@ -162,7 +162,7 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
     const { gatherPlanFacts } = await loadPlanFacts();
     assert.equal(typeof gatherPlanFacts, 'function');
     withRepos({ repo: makeMutatedRepo('now-evidence') }, ({ repo }) => {
-      const facts = gatherPlanFacts({ cwd: repo.dir, env: repo.env });
+      const facts = gatherPlanFacts({ cwd: repo.directory, env: repo.environment });
       assert.deepEqual(facts.changed.staged, ['src/staged.mjs']);
       assert.deepEqual(facts.changed.unstaged, ['src/unstaged.mjs']);
       assert.deepEqual(facts.changed.untracked, []);
@@ -182,10 +182,10 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
     assert.equal(typeof gatherPlanFacts, 'function');
     const renamePlan = planWith({ title: '# Plan: rename', ledger: ['n01 | delete | src/staged.mjs | Retire the staged reader | \u2014', 'n02 | modify | src/** | Sweep the sources (3 files) | src/base.mjs:1'].join('\n') });
     withRepos({ repo: makeNowRepo('now-rename', { ...filesWithout('docs/plans/alpha.md'), 'docs/plans/rename.md': renamePlan }) }, ({ repo }) => {
-      repo.write('moved/staged.mjs', 'staged\n');
-      rmSync(join(repo.dir, 'src/staged.mjs'));
-      repo.must(['add', '-A']);
-      const facts = gatherPlanFacts({ cwd: repo.dir, env: repo.env });
+      repo.writeFile('moved/staged.mjs', 'staged\n');
+      rmSync(join(repo.directory, 'src/staged.mjs'));
+      repo.checkGit(['add', '-A']);
+      const facts = gatherPlanFacts({ cwd: repo.directory, env: repo.environment });
       assert.deepEqual(facts.changed.staged, ['moved/staged.mjs', 'src/staged.mjs']);
       assert.deepEqual(facts.plans[0].rows.map(({ evidence }) => evidence.staged), [true, true]);
     });
@@ -196,11 +196,11 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
     assert.equal(typeof gatherPlanFacts, 'function');
     const spelledPlan = planWith({ title: '# Plan: spelled', ledger: ['n01 | modify | ./src/staged.mjs | Rewrite the staged reader | src/base.mjs:1', 'n02 | modify | src//unstaged.mjs | Rewrite the unstaged reader | src/base.mjs:1', 'n03 | modify | ./docs/excluded.md | Refresh the excluded document | src/base.mjs:1', 'n04 | create | ./src/new.mjs | Add the new reader | src/base.mjs:1', 'n05 | modify | ./src/** | Sweep the sources (4 files) | src/base.mjs:1'].join('\n') });
     withRepos({ repo: makeMutatedRepo('now-spelled') }, ({ repo }) => {
-      repo.write('docs/plans/spelled.md', spelledPlan);
-      rmSync(join(repo.dir, 'docs/plans/alpha.md'));
-      repo.write('src/new.mjs', 'new\n');
-      repo.must(['add', 'src/new.mjs']);
-      const facts = gatherPlanFacts({ cwd: repo.dir, env: repo.env });
+      repo.writeFile('docs/plans/spelled.md', spelledPlan);
+      rmSync(join(repo.directory, 'docs/plans/alpha.md'));
+      repo.writeFile('src/new.mjs', 'new\n');
+      repo.checkGit(['add', 'src/new.mjs']);
+      const facts = gatherPlanFacts({ cwd: repo.directory, env: repo.environment });
       const rows = facts.plans[0].rows;
       assert.deepEqual(rows.map(({ row }) => row.path), ['./src/staged.mjs', 'src//unstaged.mjs', './docs/excluded.md', './src/new.mjs', './src/**']);
       assert.deepEqual(rows.map(({ evidence }) => evidence.pathFact.kind), ['regular', 'regular', 'regular', 'regular', 'sweep']);
@@ -216,9 +216,9 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
     assert.equal(typeof gatherPlanFacts, 'function');
     const midEditPlan = planWith({ title: '# Plan: mid-edit', ledger: ['n01 | modify | src/staged.mjs | Rewrite the staged reader | src/base.mjs:1', 'n02 | modify | src/unstaged.mjs | Rewrite the unstaged reader'].join('\n') });
     withRepos({ repo: makeMutatedRepo('now-mid-edit') }, ({ repo }) => {
-      repo.write('docs/plans/mid-edit.md', midEditPlan);
-      rmSync(join(repo.dir, 'docs/plans/alpha.md'));
-      const facts = gatherPlanFacts({ cwd: repo.dir, env: repo.env });
+      repo.writeFile('docs/plans/mid-edit.md', midEditPlan);
+      rmSync(join(repo.directory, 'docs/plans/alpha.md'));
+      const facts = gatherPlanFacts({ cwd: repo.directory, env: repo.environment });
       const rows = facts.plans[0].rows;
       assert.equal(facts.plans[0].parseError, null);
       assert.deepEqual(rows.map(({ row }) => row.valid), [true, false]);
@@ -233,7 +233,7 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
     assert.equal(typeof gatherNowFacts, 'function');
     withRepos({ repo: makeNowRepo('now-summary-throws') }, ({ repo }) => {
       const deps = { get summary() { throw new Error('the store is on fire'); } };
-      const facts = gatherNowFacts({ cwd: repo.dir, env: repo.env, deps });
+      const facts = gatherNowFacts({ cwd: repo.directory, env: repo.environment, deps });
       assert.match(facts.tree.withheld, /the evidence summary: the store is on fire/);
       assert.deepEqual(paths(facts.plans), ['docs/plans/alpha.md']);
     });
@@ -247,13 +247,13 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
       repo: makeNowRepo('now-withheld'),
       malformed: makeNowRepo('now-malformed', { ...NOW_FILES, 'docs/ai/source-size.json': '{ not json\n' }),
     }, ({ repo, malformed }) => {
-      const nowhere = gatherNowFacts({ cwd: outside, env: repo.env });
+      const nowhere = gatherNowFacts({ cwd: outside, env: repo.environment });
       for (const block of ['plans', 'tree', 'queue', 'campaign']) {
         assert.match(nowhere[block].withheld, /not a git work tree/, block);
       }
       const killed = gatherNowFacts({
-        cwd: repo.dir,
-        env: repo.env,
+        cwd: repo.directory,
+        env: repo.environment,
         deps: {
           spawn: (command, args, options) => args[0] === 'diff'
             ? { status: null, signal: 'SIGKILL', stdout: Buffer.alloc(0), stderr: '' }
@@ -263,13 +263,13 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
       assert.match(killed.plans.withheld, /SIGKILL/);
       assert.equal(killed.queue.total, 3);
       assert.equal(killed.campaign.state, 'minted');
-      const bad = gatherNowFacts({ cwd: malformed.dir, env: malformed.env });
+      const bad = gatherNowFacts({ cwd: malformed.directory, env: malformed.environment });
       assert.match(bad.campaign.withheld, /source-size\.json/);
       assert.match(bad.plans.withheld, /source-size\.json/);
       const spawnAs = (answer) => (command, args, options) => (args[0] === 'diff' ? answer(args) : spawnSync(command, args, options));
-      const exited = gatherNowFacts({ cwd: repo.dir, env: repo.env, deps: { spawn: spawnAs(() => ({ status: 128, signal: null, stdout: '', stderr: 'fatal: boom\n' })) } });
+      const exited = gatherNowFacts({ cwd: repo.directory, env: repo.environment, deps: { spawn: spawnAs(() => ({ status: 128, signal: null, stdout: '', stderr: 'fatal: boom\n' })) } });
       assert.match(exited.plans.withheld, /git diff exited 128 \(fatal: boom\)/);
-      const threw = gatherNowFacts({ cwd: repo.dir, env: repo.env, deps: { spawn: spawnAs(() => { throw new Error('no runner'); }) } });
+      const threw = gatherNowFacts({ cwd: repo.directory, env: repo.environment, deps: { spawn: spawnAs(() => { throw new Error('no runner'); }) } });
       assert.match(threw.plans.withheld, /git diff threw synchronously \(no runner\)/);
     });
   });
@@ -277,7 +277,7 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
   it('keeps a plan the tokenizer refuses as an entry, and maps the summary: verdict lines, the withheld stores, the final run', async () => {
     const { gatherNowFacts } = await loadFacts();
     assert.equal(typeof gatherNowFacts, 'function');
-    const gather = (repo, summary) => gatherNowFacts({ cwd: repo.dir, env: repo.env, deps: { summary: makeSummary(summary) } });
+    const gather = (repo, summary) => gatherNowFacts({ cwd: repo.directory, env: repo.environment, deps: { summary: makeSummary(summary) } });
     withRepos({ repo: makeNowRepo('now-summary', { ...NOW_FILES, 'docs/plans/ambiguous.md': '---\n# Plan: ambiguous\n---\n' }) }, ({ repo }) => {
       const facts = gather(repo, { verdicts: [
         { backend: 'codex', summary: { state: 'current', receipt: { verdict: 'ship', timestamp: '2026-09-05T00:00:00Z' } } },
@@ -315,25 +315,25 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
       ].join('\n'),
     });
     const sweepFiles = { ...filesWithout('docs/plans/alpha.md'), 'docs/plans/sweep.md': sweepPlan };
-    const rowsOf = (repo) => Object.fromEntries(gatherPlanFacts({ cwd: repo.dir, env: repo.env }).plans[0].rows.map(({ row, evidence }) => [row.id, evidence]));
+    const rowsOf = (repo) => Object.fromEntries(gatherPlanFacts({ cwd: repo.directory, env: repo.environment }).plans[0].rows.map(({ row, evidence }) => [row.id, evidence]));
     withRepos({
       edited: makeNowRepo('now-sweep-edited', sweepFiles),
       stagedDeletion: makeNowRepo('now-sweep-staged-rm', sweepFiles),
       lastDeleted: makeNowRepo('now-sweep-last-rm', sweepFiles),
     }, ({ edited, stagedDeletion, lastDeleted }) => {
-      edited.write('src/unstaged.mjs', 'unstaged\nagain\n');
-      edited.write('.git/info/exclude', 'gen/\n');
-      edited.write('gen/out.mjs', 'generated, never tracked\n');
+      edited.writeFile('src/unstaged.mjs', 'unstaged\nagain\n');
+      edited.writeFile('.git/info/exclude', 'gen/\n');
+      edited.writeFile('gen/out.mjs', 'generated, never tracked\n');
       const editedRows = rowsOf(edited);
       assert.deepEqual([editedRows.n06.pathFact.kind, editedRows.n06.pathFact.members, editedRows.n06.unstaged, editedRows.n06.excluded], ['sweep', 4, true, false]);
       assert.deepEqual([editedRows.n07.pathFact.kind, editedRows.n07.untracked, editedRows.n07.excluded], ['sweep', false, true]);
       assert.deepEqual([editedRows.n08.pathFact.kind, editedRows.n08.unstaged, editedRows.n08.excluded], ['absent', false, false]);
-      stagedDeletion.must(['rm', '-q', 'src/staged.mjs']);
+      stagedDeletion.checkGit(['rm', '-q', 'src/staged.mjs']);
       const stagedRows = rowsOf(stagedDeletion);
       assert.deepEqual([stagedRows.n06.pathFact.members, stagedRows.n06.staged, stagedRows.n06.unstaged], [3, true, false]);
-      lastDeleted.must(['rm', '-q', 'src/base.mjs', 'src/landed.mjs', 'src/staged.mjs']);
-      lastDeleted.must(['commit', '-qm', 'drop three']);
-      rmSync(join(lastDeleted.dir, 'src/unstaged.mjs'));
+      lastDeleted.checkGit(['rm', '-q', 'src/base.mjs', 'src/landed.mjs', 'src/staged.mjs']);
+      lastDeleted.checkGit(['commit', '-qm', 'drop three']);
+      rmSync(join(lastDeleted.directory, 'src/unstaged.mjs'));
       const lastRows = rowsOf(lastDeleted);
       assert.deepEqual([lastRows.n06.pathFact.kind, lastRows.n06.unstaged], ['absent', true]);
     });
@@ -343,13 +343,13 @@ describe('now facts - the four blocks over a real repository', { skip: skipWitho
     const { gatherNowFacts } = await loadFacts();
     assert.equal(typeof gatherNowFacts, 'function');
     withRepos({ repo: makeMutatedRepo('now-readonly') }, ({ repo }) => {
-      const gitDir = join(repo.dir, '.git');
+      const gitDir = join(repo.directory, '.git');
       const before = hashGitDir(gitDir);
-      const facts = gatherNowFacts({ cwd: repo.dir, env: repo.env });
+      const facts = gatherNowFacts({ cwd: repo.directory, env: repo.environment });
       assert.equal(hashGitDir(gitDir), before);
       assert.equal(facts.plans.entries.length, 1);
       assert.equal(typeof facts.tree.fingerprint, 'string');
-      gatherNowFacts({ cwd: repo.dir, env: repo.env });
+      gatherNowFacts({ cwd: repo.directory, env: repo.environment });
       assert.equal(hashGitDir(gitDir), before);
     });
   });

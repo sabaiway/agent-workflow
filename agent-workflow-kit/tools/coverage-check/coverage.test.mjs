@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  GIT_DIRECTORY, GIT_DIRECTORY_VARIABLE, LCOV_VARIABLE, makeTemporaryDirectory, makeEnvironment, initializeRepository,
-  PAIRS_PATH, CANON_FILE, MIRROR_FILE, SOURCE_LINES, LINE_FEED, writePairs, MALFORMED_PAIRS_TEXT, composeLcov, makeCommittedRepository, swapEnvironment,
+  GIT_DIRECTORY, GIT_DIRECTORY_VARIABLE, makeTemporaryDirectory, makeEnvironment, initializeRepository, makeCommittedRepository,
+} from '../../../scripts/testing/repository-builders/index.mjs';
+import {
+  LCOV_VARIABLE, PAIRS_PATH, CANON_FILE, MIRROR_FILE, SOURCE_LINES, LINE_FEED, writePairs, MALFORMED_PAIRS_TEXT, composeLcov, swapEnvironment,
 } from '../coverage-check-harness.test.mjs';
 import { resolveLcovPath, composeCoverageKey, checkCoverage } from './coverage.mjs';
 import { readDeclaredList, judgeDeclaredList } from '../coverage-declared/index.mjs';

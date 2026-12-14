@@ -3,8 +3,10 @@ import { chmodSync, rmSync, renameSync, symlinkSync, truncateSync } from 'node:f
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
-  makeTemporaryDirectory, PAIRS_PATH, TREE_PAIR, CANON_FILE, MIRROR_FILE, CANON_FOLDER, MIRROR_FOLDER, composePairsText, writePairs, DENIED_ACCESS, NO_PERMISSIONS, OPEN_ACCESS,
-  skipWhereRootReads,
+  makeTemporaryDirectory, DENIED_ACCESS, NO_PERMISSIONS, OPEN_ACCESS, skipWhereRootReads,
+} from '../../../scripts/testing/repository-builders/index.mjs';
+import {
+  PAIRS_PATH, TREE_PAIR, CANON_FILE, MIRROR_FILE, CANON_FOLDER, MIRROR_FOLDER, composePairsText, writePairs,
 } from '../coverage-check-harness.test.mjs';
 import { writeFixtureText } from '../../references/scripts/test-support/index.mjs';
 

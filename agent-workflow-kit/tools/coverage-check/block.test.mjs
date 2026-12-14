@@ -9,7 +9,8 @@ import { createHash } from 'node:crypto';
 import { computeTreeFingerprint, resolveBase, EVIDENCE_BASENAME } from '../core-evidence.mjs';
 import { faultEnvironment, faultPhrase, readFaultMarks } from '../checker-verdict/fault-harness.test.mjs';
 import { GIT_MAX_BUFFER } from '../git-env.mjs';
-import { makeEnvironment, runGit, makeTemporaryDirectory, composeLcov, SOURCE, SOURCE_LINES, makeCommittedRepository, swapEnvironment, GIT_DIRECTORY, LCOV_VARIABLE, LINE_FEED, makeCodedError, patchFilesystemPath, PAIRS_PATH } from '../coverage-check-harness.test.mjs';
+import { makeEnvironment, runGit, makeTemporaryDirectory, makeCommittedRepository, GIT_DIRECTORY } from '../../../scripts/testing/repository-builders/index.mjs';
+import { composeLcov, SOURCE_TEXT, SOURCE_LINES, swapEnvironment, LCOV_VARIABLE, LINE_FEED, makeCodedError, patchFilesystemPath, PAIRS_PATH } from '../coverage-check-harness.test.mjs';
 
 import { runCommandLine } from '../coverage-check.mjs';
 import { COVERAGE_DECLARED_REL as LIST } from '../coverage-declared/index.mjs';
@@ -170,7 +171,7 @@ const makeRepository = (testContext) => {
   if (template.kind === TEMPLATE_FAILED) throw template.error;
   const root = makeTemporaryDirectory(testContext);
   cpSync(template.root, root, { recursive: true });
-  writeFileSync(join(root, SOURCE_FILE), SOURCE);
+  writeFileSync(join(root, SOURCE_FILE), SOURCE_TEXT);
   swapEnvironment(testContext, makeEnvironment(root));
   return root;
 };
@@ -237,7 +238,7 @@ const readBlock = (commandOutcome, { classes, places }) => {
   assert.deepEqual(judgeBlock(commandOutcome.stdout, { name: NAME, places: ownPlaces }), []);
   return { verdict: lines[0], findings, remedies, after: afterLines };
 };
-const failOnPath = (testContext, { method, path, fault, run }) => patchFilesystemPath(testContext, { method, path, run, onPath: () => {
+const failOnPath = (testContext, { method, path, fault, run }) => patchFilesystemPath(testContext, { method, path, run, reactToPath: () => {
   throw fault;
 } });
 
@@ -267,8 +268,8 @@ const prepareLcovDirectory = (root) => {
   mkdirSync(resolveFixtureLcovPath(root));
 };
 const prepareDeletedTest = (root) => {
-  writeFileSync(join(root, TEST_FILE), SOURCE);
-  writeRecords(root, [composeRedProofRecord(root, { fileHash: hashBytes(SOURCE) })]);
+  writeFileSync(join(root, TEST_FILE), SOURCE_TEXT);
+  writeRecords(root, [composeRedProofRecord(root, { fileHash: hashBytes(SOURCE_TEXT) })]);
   rmSync(join(root, TEST_FILE));
 };
 const prepareMalformedList = (root) => writeList(root, MALFORMED_LIST);
@@ -381,7 +382,7 @@ describe('spec:coverage-check/S2 composes two classes in order', () => {
 it('spec:coverage-check/S3 preserves after-line order and withheld verdict texts', (testContext) => {
   const root = makeRepository(testContext);
   writeFileSync(join(root, HOOK_FILE), HOOK_TEXT);
-  writeFileSync(join(root, COPIED_FILE), SOURCE);
+  writeFileSync(join(root, COPIED_FILE), SOURCE_TEXT);
   const list = composeListText([COPIED_FILE]);
   writeList(root, list);
   writeFileSync(join(root, TEST_FILE), GREEN_TEST_TEXT);
@@ -544,7 +545,7 @@ describe('command-line help and green runs', () => {
 
 it('spec:coverage-check/S7 places hostile paths at the project with their path leading', (testContext) => {
   const root = makeRepository(testContext);
-  for (const file of HOSTILE_PATHS) writeFileSync(join(root, file), SOURCE);
+  for (const file of HOSTILE_PATHS) writeFileSync(join(root, file), SOURCE_TEXT);
   prepareUncoveredLine(root);
   writeRecords(root, BOUND_PATHS.map((file) => composeRedProofRecord(root, { file })));
   const hostilePlaces = HOSTILE_PATHS.map(() => PROJECT_PLACE);

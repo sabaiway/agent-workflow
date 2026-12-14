@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { main } from './review-state.mjs';
 import { READY } from './detect-backends.mjs';
 import { GIT_LOCATION_STATES, resolveGitLocation } from './git-env.mjs';
-import { fixtures, makeRepo, skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { fixtures, makeRepository, skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 
 const detect = () => [{ name: 'codex-cli-bridge', readiness: READY }, { name: 'antigravity-cli-bridge', readiness: READY }];
 const withFixture = (build, body) => {
@@ -19,19 +19,19 @@ const withFixture = (build, body) => {
   try {
     return body(f);
   } finally {
-    f.cleanup();
+    f.remove();
   }
 };
 // A council recipe and a plan in flight under the cwd, so --check reaches the tree arms.
 const armed = (build) => () => {
   const f = build();
-  mkdirSync(join(f.cwd, 'docs', 'ai'), { recursive: true });
-  writeFileSync(join(f.cwd, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { execute: 'solo', review: 'council' } }));
-  mkdirSync(join(f.cwd, 'docs', 'plans'), { recursive: true });
-  writeFileSync(join(f.cwd, 'docs', 'plans', 'plan.md'), '# plan\n');
+  mkdirSync(join(f.workingDirectory, 'docs', 'ai'), { recursive: true });
+  writeFileSync(join(f.workingDirectory, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { execute: 'solo', review: 'council' } }));
+  mkdirSync(join(f.workingDirectory, 'docs', 'plans'), { recursive: true });
+  writeFileSync(join(f.workingDirectory, 'docs', 'plans', 'plan.md'), '# plan\n');
   return f;
 };
-const check = (f, env = f.env) => main(['--check'], { cwd: f.cwd, env, detect });
+const check = (f, env = f.environment) => main(['--check'], { cwd: f.workingDirectory, env, detect });
 
 describe('review-state --check under hostile git — RED-first', { skip: skipWithoutGit }, () => {
   it('a killed git refuses with the cause — never a "not a git work tree" pass', () => withFixture(armed(() => fixtures.killedGit(['rev-parse'])), (f) => {
@@ -61,8 +61,8 @@ describe('review-state --check under hostile git — RED-first', { skip: skipWit
   it('a killed or absent git FROM A SUBDIRECTORY still refuses: an unanchored root never passes as no-plan', () => {
     for (const build of [() => fixtures.killedGit(['rev-parse']), fixtures.absentGit]) {
       withFixture(armed(build), (f) => {
-        mkdirSync(join(f.cwd, 'sub'), { recursive: true });
-        const r = main(['--check'], { cwd: join(f.cwd, 'sub'), env: f.env, detect });
+        mkdirSync(join(f.workingDirectory, 'sub'), { recursive: true });
+        const r = main(['--check'], { cwd: join(f.workingDirectory, 'sub'), env: f.environment, detect });
         assert.equal(r.code, 1, r.stdout);
         assert.match(r.stdout, /the git location is error/u);
         assert.doesNotMatch(r.stdout, /no plan in flight/u);
@@ -70,8 +70,8 @@ describe('review-state --check under hostile git — RED-first', { skip: skipWit
     }
   });
   it('a redirect judged FROM A SUBDIRECTORY still refuses: the plan anchor is the stripped discovery\'s top, never the bare cwd', () => withFixture(armed(fixtures.redirectedGitDir), (f) => {
-    mkdirSync(join(f.cwd, 'sub'), { recursive: true });
-    const r = main(['--check'], { cwd: join(f.cwd, 'sub'), env: f.env, detect });
+    mkdirSync(join(f.workingDirectory, 'sub'), { recursive: true });
+    const r = main(['--check'], { cwd: join(f.workingDirectory, 'sub'), env: f.environment, detect });
     assert.equal(r.code, 1, r.stdout);
     assert.match(r.stdout, /the git location is redirected/u);
     assert.doesNotMatch(r.stdout, /no plan in flight/u, 'the subdirectory cwd never hides the root docs\\/plans');
@@ -95,40 +95,40 @@ describe('review-state --check under hostile git — RED-first', { skip: skipWit
 
 describe('review-state --check under hostile git — pinned', { skip: skipWithoutGit }, () => {
   it('a solo recipe needs no receipt, so git\'s state never decides it: the killed-git fixture passes as solo', () => withFixture(() => fixtures.killedGit(['rev-parse']), (f) => {
-    mkdirSync(join(f.cwd, 'docs', 'ai'), { recursive: true });
-    writeFileSync(join(f.cwd, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { review: 'solo' } }));
+    mkdirSync(join(f.workingDirectory, 'docs', 'ai'), { recursive: true });
+    writeFileSync(join(f.workingDirectory, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { review: 'solo' } }));
     const r = check(f);
     assert.equal(r.code, 0, r.stdout);
     assert.match(r.stdout, /recipe is solo/u);
   }));
   it('a hook-shaped env agrees: the check answers as under the plain env', () => withFixture(armed(fixtures.hookShapedEnv), (f) => {
     const hooked = check(f);
-    const plain = check(f, f.a.env);
+    const plain = check(f, f.repository.environment);
     assert.equal(hooked.code, plain.code);
     assert.doesNotMatch(hooked.stdout, /the git location is/u);
   }));
   it('a redirected cause carrying a newline-bearing repository path stays ONE report line, escaped', { skip: process.platform === 'win32' ? 'POSIX-only fixture (a newline in a path)' : false }, () => {
     const a = armed(fixtures.workTree)();
-    const b = makeRepo('new\nline');
+    const b = makeRepository('new\nline');
     try {
-      const r = main(['--check'], { cwd: a.cwd, env: { ...a.env, GIT_DIR: join(b.dir, '.git') }, detect });
+      const r = main(['--check'], { cwd: a.workingDirectory, env: { ...a.environment, GIT_DIR: join(b.directory, '.git') }, detect });
       assert.equal(r.code, 1, r.stdout);
       assert.match(r.stdout, /the git location is redirected/u);
       assert.doesNotMatch(r.stdout, /new\nline/u, 'the raw newline never reaches the one-line report');
       assert.match(r.stdout, /new\\u000aline/u, 'the path is escaped in place');
     } finally {
-      a.cleanup();
-      b.cleanup();
+      a.remove();
+      b.remove();
     }
   });
   it('a store path carrying a control byte is escaped in the plain report, never emitted raw', { skip: process.platform === 'win32' ? 'POSIX-only fixture (a control byte in a path)' : false }, () => {
-    const f = armed(() => makeRepo('ctl\x01x'))();
+    const f = armed(() => makeRepository('ctl\x01x'))();
     try {
-      const r = main([], { cwd: f.cwd, env: f.env, detect });
+      const r = main([], { cwd: f.workingDirectory, env: f.environment, detect });
       assert.equal(r.stdout.includes('\x01'), false, 'the raw byte never reaches the report');
       assert.match(r.stdout, /receipts: .*ctl\\u0001x/u, 'the receipts path is escaped in place');
     } finally {
-      f.cleanup();
+      f.remove();
     }
   });
   it('an unmerged index still reaches the receipt arms (the fingerprint answers)', () => withFixture(armed(fixtures.unmerged), (f) => {
@@ -141,15 +141,15 @@ describe('review-state --check under hostile git — pinned', { skip: skipWithou
 
 describe('the git location table — pinned cell by cell', { skip: skipWithoutGit }, () => {
   // spec:control-bytes/S7
-  const locate = (f, deps = {}) => resolveGitLocation(f.cwd, { env: f.env, ...deps });
+  const locate = (f, deps = {}) => resolveGitLocation(f.workingDirectory, { env: f.environment, ...deps });
   it('work-tree: the three realpath identities agree — the plain env, a hook-shaped env (plain and --only), an explicit agreeing GIT_DIR', () => {
     withFixture(fixtures.workTree, (f) => {
       const loc = locate(f);
       assert.equal(loc.state, 'work-tree');
-      assert.equal(loc.top, f.cwd);
-      assert.equal(loc.gitDir, join(f.cwd, '.git'));
-      assert.equal(loc.commonDir, join(f.cwd, '.git'));
-      assert.equal(locate(f, { env: { ...f.env, GIT_DIR: join(f.cwd, '.git') } }).state, 'work-tree');
+      assert.equal(loc.top, f.workingDirectory);
+      assert.equal(loc.gitDir, join(f.workingDirectory, '.git'));
+      assert.equal(loc.commonDir, join(f.workingDirectory, '.git'));
+      assert.equal(locate(f, { env: { ...f.environment, GIT_DIR: join(f.workingDirectory, '.git') } }).state, 'work-tree');
     });
     for (const only of [false, true]) withFixture(() => fixtures.hookShapedEnv({ only }), (f) => assert.equal(locate(f).state, 'work-tree', `--only ${only}`));
   });
@@ -201,7 +201,7 @@ describe('the git location table — pinned cell by cell', { skip: skipWithoutGi
       assert.match(loc.cause, /the common dir differs/u);
     });
     withFixture(fixtures.workTree, (f) => {
-      const loc = locate(f, { env: { ...f.env, GIT_DIR: join(f.home, 'nowhere') } });
+      const loc = locate(f, { env: { ...f.environment, GIT_DIR: join(f.home, 'nowhere') } });
       assert.equal(loc.state, 'redirected', 'the ambient env reaches no repository while the cwd discovery does');
       assert.match(loc.cause, /reaches no repository/u);
     });
@@ -219,7 +219,7 @@ describe('the git location table — pinned cell by cell', { skip: skipWithoutGi
     const spawn = (cmd, args, opts) => (args[1] === '--show-toplevel' && opts.env.GIT_MARK === '1'
       ? { status: 128, stdout: '', stderr: 'fatal: this operation must be run in a work tree' }
       : spawnSync(cmd, args, opts));
-    const loc = resolveGitLocation(f.cwd, { env: { ...f.env, GIT_MARK: '1' }, spawn });
+    const loc = resolveGitLocation(f.workingDirectory, { env: { ...f.environment, GIT_MARK: '1' }, spawn });
     assert.equal(loc.state, 'redirected');
     assert.match(loc.cause, /names no work tree .* while the discovery from .* reaches one/u);
   }));

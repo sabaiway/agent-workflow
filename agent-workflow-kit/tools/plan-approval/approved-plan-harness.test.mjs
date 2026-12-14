@@ -1,14 +1,36 @@
 import { spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { EMPTY_TEXT, SUCCESS_EXIT, TEXT_ENCODING } from '../../../scripts/testing/process-text/index.mjs';
+import {
+  removeDirectory, GIT_ABSOLUTE_DIRECTORY_OPTION, GIT_COMMAND, GIT_REVISION_COMMAND,
+} from '../../../scripts/testing/repository-builders/index.mjs';
 import { SPEC_SCHEMA } from '../../references/scripts/spec-schema/index.mjs';
-import { stripGitLocationEnv } from '../git-env.mjs';
+import { RECEIPTS_BASENAME } from '../core-evidence-receipts.mjs';
+import { GIT_MAX_BUFFER, stripGitLocationEnv } from '../git-env.mjs';
 import { makeTree, planWith, write } from '../plan-shape-harness.test.mjs';
 import { getRevisionHomePath } from '../spec-check-ops.mjs';
+import { main } from './cli.mjs';
+import { ESSENCE_FLAG, EXIT_ACCEPT, LINE_ENDING, RECORD } from './record.mjs';
 
-export const APPROVED_PLAN_BODY = planWith({ goal: 'Spec: not adopted. Keep the guide current.' });
+export const GIT_DIRECTORY_ARGUMENTS = Object.freeze([GIT_REVISION_COMMAND, GIT_ABSOLUTE_DIRECTORY_OPTION]);
+export const RECEIPTS_VARIABLE = 'AW_REVIEW_RECEIPTS';
+const TEST_CONTEXT_VARIABLE = 'NODE_TEST_CONTEXT';
+const MISSING_GIT_DIRECTORY = 'git returned no path';
+const TRAILING_LINE_ENDING = /\n$/u;
+const SCRATCH_PREFIX = 'plan-approval-essence';
+const ESSENCE_FILENAME = 'essence.txt';
+const DEFAULT_ESSENCE = 'Keep the guide current.';
+const REVISED_ESSENCE = 'Improve the guide.';
+const APPROVED_PLAN_GOAL = `Spec: not adopted. ${DEFAULT_ESSENCE}`;
+const SPEC_FILENAME = 'guide.md';
+const DRAFT_STATUS = 'status: draft';
+const LIVE_STATUS = 'status: live';
+const INITIAL_REVISION = 'revision: 1';
+const NEXT_REVISION = 'revision: 2';
 
-export const SPEC = SPEC_SCHEMA.storePrefix + 'guide.md';
+export const approvedPlanBody = planWith({ goal: APPROVED_PLAN_GOAL });
+
+export const specPath = SPEC_SCHEMA.storePrefix + SPEC_FILENAME;
 export const FRONTMATTER = `---
 type: spec
 lastUpdated: 2026-11-24
@@ -18,13 +40,13 @@ owner: none
 `;
 export const CONTRACT = `${FRONTMATTER}maxLines: 150
 kind: spec
-status: draft
-revision: 1
+${DRAFT_STATUS}
+${INITIAL_REVISION}
 ---
 # Spec: guide
 
 ## Contract
-- Keep the guide current.
+- ${DEFAULT_ESSENCE}
 
 ## Scenarios
 - S1 the guide is current :: unbound
@@ -35,38 +57,72 @@ revision: 1
 ## Module
 - docs/readme.md
 `;
-const SPEC_ROW = `R2 | modify | ${SPEC} | revise the contract | ${SPEC}:1`;
-export const contractPlan = (...rows) => planWith({
-  goal: `Spec: ${SPEC}`,
-  ledger: [SPEC_ROW, ...rows].join('\n'),
+const specRow = `R2 | modify | ${specPath} | revise the contract | ${specPath}:1`;
+export const composeContractPlan = (...rows) => planWith({
+  goal: `Spec: ${specPath}`,
+  ledger: [specRow, ...rows].join(LINE_ENDING),
 });
 
-export const recordApproval = (root, planRel, { essence = 'Keep the guide current.' } = {}) => {
-  const scratch = makeTree('plan-approval-essence');
+const readGitDirectory = (root, environment) => {
+  const { status: exitCode, signal, stdout, stderr, error } = spawnSync(GIT_COMMAND, GIT_DIRECTORY_ARGUMENTS,
+    { cwd: root, env: environment, encoding: TEXT_ENCODING, maxBuffer: GIT_MAX_BUFFER });
+  const gitDirectory = stdout?.replace(TRAILING_LINE_ENDING, EMPTY_TEXT);
+  if (!error && exitCode === SUCCESS_EXIT && gitDirectory) return gitDirectory;
+
+  const termination = signal ? `was killed by ${signal}` : `exited ${exitCode}`;
+  const diagnostic = stderr || stdout || EMPTY_TEXT;
+  const failureDescription = exitCode === SUCCESS_EXIT ? MISSING_GIT_DIRECTORY : `git ${termination}${LINE_ENDING}${diagnostic}`;
+  throw new Error(`cannot find the git directory at ${root}: ${error?.message ?? failureDescription}`, error ? { cause: error } : undefined);
+};
+
+export const composeCleanEnvironment = (environment) => Object.fromEntries(Object.entries(stripGitLocationEnv(environment))
+  .filter(([name]) => name !== RECEIPTS_VARIABLE && name !== TEST_CONTEXT_VARIABLE));
+
+const resolveApprovalEnvironment = (root) => {
+  const environment = stripGitLocationEnv(process.env);
+  const receiptsOverride = environment[RECEIPTS_VARIABLE];
+  const receiptsPath = receiptsOverride
+    ? resolve(root, dirname(receiptsOverride), RECEIPTS_BASENAME)
+    : join(readGitDirectory(root, environment), RECEIPTS_BASENAME);
+  return { ...environment, [RECEIPTS_VARIABLE]: receiptsPath };
+};
+
+const recordApprovalWithEnvironment = (root, { planPath, essence, environment }) => {
+  const scratch = makeTree(SCRATCH_PREFIX);
   try {
-    const file = join(scratch, 'essence.txt');
-    write(scratch, 'essence.txt', essence);
-    const env = stripGitLocationEnv(process.env);
-    delete env.NODE_TEST_CONTEXT;
-    const { status, stdout, stderr, error } = spawnSync(process.execPath,
-      [join(import.meta.dirname, 'cli.mjs'), 'record', planRel, '--essence-file', file],
-      { cwd: root, env, encoding: 'utf8' });
-    if (status !== 0 || error) {
-      throw Object.assign(new Error(`plan-approval record exited ${status}: ${stderr || error?.message}`), { status, stderr });
+    write(scratch, ESSENCE_FILENAME, essence);
+    const collectedStreams = { stdout: EMPTY_TEXT, stderr: EMPTY_TEXT };
+    const exitCode = main([RECORD, planPath, ESSENCE_FLAG, join(scratch, ESSENCE_FILENAME)], {
+      cwd: root,
+      env: environment,
+      stdout: (text) => { collectedStreams.stdout += text; },
+      stderr: (text) => { collectedStreams.stderr += text; },
+    });
+    if (exitCode !== EXIT_ACCEPT) {
+      throw new Error(`plan-approval record for ${planPath} exited ${exitCode}: ${collectedStreams.stderr}`);
     }
-    return { stdout, stderr };
+    return collectedStreams;
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    removeDirectory(scratch);
   }
 };
 
-export const writeApprovedPlan = (root, planRel, { body = APPROVED_PLAN_BODY, essence } = {}) => {
-  write(root, planRel, body);
-  return recordApproval(root, planRel, { essence });
+export const recordApprovalOfEssence = (root, { planPath, essence }) =>
+  recordApprovalWithEnvironment(root, { planPath, essence, environment: resolveApprovalEnvironment(root) });
+
+export const recordApproval = (root, planPath) => recordApprovalOfEssence(root, { planPath, essence: DEFAULT_ESSENCE });
+
+const writePlanAndRecordApproval = (root, { planPath, body, environment }) => {
+  write(root, planPath, body);
+  return recordApprovalWithEnvironment(root, { planPath, essence: DEFAULT_ESSENCE, environment });
 };
 
-export const writeApprovedContractPlan = (root, planRel) => {
-  write(root, SPEC, CONTRACT.replace('status: draft', 'status: live'));
-  write(root, getRevisionHomePath(planRel, SPEC), CONTRACT.replace('Keep the guide current.', 'Improve the guide.').replace('revision: 1', 'revision: 2'));
-  return writeApprovedPlan(root, planRel, { body: contractPlan() });
+export const writeApprovedPlan = (root, planPath) =>
+  writePlanAndRecordApproval(root, { planPath, body: approvedPlanBody, environment: resolveApprovalEnvironment(root) });
+
+export const writeApprovedContractPlan = (root, planPath) => {
+  const environment = resolveApprovalEnvironment(root);
+  write(root, specPath, CONTRACT.replace(DRAFT_STATUS, LIVE_STATUS));
+  write(root, getRevisionHomePath(planPath, specPath), CONTRACT.replace(DEFAULT_ESSENCE, REVISED_ESSENCE).replace(INITIAL_REVISION, NEXT_REVISION));
+  return writePlanAndRecordApproval(root, { planPath, body: composeContractPlan(), environment });
 };

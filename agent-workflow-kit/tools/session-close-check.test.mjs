@@ -13,7 +13,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { safeLine } from './carriers.mjs';
 import { stripGitLocationEnv } from './git-env.mjs';
-import { APPROVED_PLAN_BODY } from './plan-approval/approved-plan-harness.test.mjs';
+import { approvedPlanBody } from './plan-approval/approved-plan-harness.test.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 
 const loaded = await import('./session-close-check.mjs').catch(() => ({}));
@@ -311,7 +311,7 @@ describe('spec:session-rules/S17 the next-session block accepts on one conjuncti
   });
 
   const { root } = project({ slots: { ...PAUSE_SLOTS, stage: 'tests', plan: PLAN } });
-  writeFileSync(join(root, PLAN), APPROVED_PLAN_BODY);
+  writeFileSync(join(root, PLAN), approvedPlanBody);
   writeFileSync(join(root, 'docs/readme.md'), 'Guide.\n');
   it('accepts the canonical line of a tests slot file whose plan has no approval record', () => {
     assertAccept(check(root));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { DENIED_ACCESS, NO_PERMISSIONS, OPEN_ACCESS, makeTemporaryDirectory, skipWhereRootReads } from '../coverage-check-harness.test.mjs';
+import { DENIED_ACCESS, NO_PERMISSIONS, OPEN_ACCESS, makeTemporaryDirectory, skipWhereRootReads } from '../../../scripts/testing/repository-builders/index.mjs';
 import { writeFixtureText } from '../../references/scripts/test-support/index.mjs';
 import { checkExactKeys, isCleanRepositoryPath, parseStrictConfiguration, readConfigurationFileBytes, stripTreeSuffix } from './configuration-file.mjs';
 

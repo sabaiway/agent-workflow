@@ -12,7 +12,7 @@ import { PLANS_REL } from '../plan-files.mjs';
 import { judgePlan, readPlanDocument } from '../plan-shape-facts.mjs';
 import { makeTree, planWith, UNREADABLE_PLAN_BYTES, write, writeJson } from '../plan-shape-harness.test.mjs';
 import { escapeForDisplay, isSeedablePathToken, shellQuoteArg } from '../repo-lex.mjs';
-import { APPROVED_PLAN_BODY, recordApproval } from '../plan-approval/approved-plan-harness.test.mjs';
+import { approvedPlanBody, recordApproval } from '../plan-approval/approved-plan-harness.test.mjs';
 
 const CLI = join(import.meta.dirname, 'cli.mjs');
 const KIT = resolve(import.meta.dirname, '../..');
@@ -296,7 +296,7 @@ describe('spec:stage-render/S13 writes only validated slots after the live appro
     const planStages = Object.keys(stages).filter((id) => Object.values(stages[id].slots).includes('plan'));
     assert.ok(planStages.includes('waiting-on-approval'), planStages.join(', '));
     fs.rmSync(join(root, EPIC));
-    write(root, PLAN, APPROVED_PLAN_BODY);
+    write(root, PLAN, approvedPlanBody);
     const writeAndRender = (stage) => {
       expect(run(root, ['--write', SLOT, '--stage', stage, '--plan', PLAN]), 0);
       const slots = JSON.parse(fs.readFileSync(join(root, SLOT), 'utf8'));

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { skipWithoutGit } from './hostile-git-harness.test.mjs';
+import { skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
 import { DOTTED_EPIC, EPIC, EPIC_STAND_IN, PLAN_STAND_IN, SCRATCH_EPIC, SECOND_PROMPT, makeStageRepo,
   toolLine } from './tier-guide-harness.test.mjs';
 import { MODULE, PLAN, PROMPT } from '../test/tier-walk-harness.test.mjs';
@@ -62,9 +62,9 @@ const STORY_STAGES = [
 const readCell = (cell) => {
   const repo = makeStageRepo(cell);
   try {
-    return readTierFacts({ cwd: repo.dir, env: { ...repo.env, GIT_OPTIONAL_LOCKS: '0' }, toolsDir: TOOLS, today: TODAY });
+    return readTierFacts({ cwd: repo.directory, env: { ...repo.environment, GIT_OPTIONAL_LOCKS: '0' }, toolsDir: TOOLS, today: TODAY });
   } finally {
-    repo.cleanup();
+    repo.remove();
   }
 };
 const assertActions = (actions, expected, label) => {
