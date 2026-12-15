@@ -75,7 +75,6 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       'bridges/antigravity-cli-bridge/bin/agy-model-posture.test.mjs',
       'bridges/codex-cli-bridge/bin/codex-exec.test.mjs',
       'bridges/codex-cli-bridge/bin/codex-review.test.mjs',
-      'bridges/codex-cli-bridge/bin/codex-await-guard.test.mjs',
       'bridges/codex-cli-bridge/bin/codex-model-posture.test.mjs',
       'bridges/typesafe-jev-bridge/bin/jev-ask.test.mjs',
       'bridges/typesafe-jev-bridge/bin/jev-ask-harness.test.mjs',
@@ -967,7 +966,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 528 = 527 + tools/coverage-check/mirror-pairs.mjs - story S2 of TEST-SUITE-FITS-FIVE-MINUTES.
     // 530 = 528 + tools/strict-configuration/{index,configuration-file}.mjs - story S2 of TEST-SUITE-FITS-FIVE-MINUTES.
     // 544 = 530 - four former kit-lint-adopt files + its sixteen sub-module files + command-line.mjs and prune.mjs; 546 = 544 + run/command.mjs and run/install-check.mjs.
-    const EXPECTED_PACKED_COUNT = 546;
+    // 556 = 546 + eleven Codex bridge test suites and support files, including the Jev harness and wrapper vocabulary - the Codex await guard.
+    const EXPECTED_PACKED_COUNT = 556;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));

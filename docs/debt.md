@@ -3,6 +3,107 @@
 Rows queued out of a review round instead of folded. Each carries a stable id the flow store's
 `queued` disposition binds to. A row leaves this file only when the work lands.
 
+- **KIT-SUITES-COPY-THE-BRIDGE-SOURCE-EXTRACTOR** — invariant: no duplicated logic; reading a definition from a
+  wrapper's source has one definition every suite takes. Origin: S3 of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-14) gave
+  the codex bridge one fail-closed extractor, `codex-cli-bridge/bin/codex-source-extract.test.mjs`, while kit suites
+  keep their own copies: `agent-workflow-kit/tools/bridge-settings-model.test.mjs:90`,
+  `agent-workflow-kit/tools/review-rounds-cli.test.mjs:15`, `agent-workflow-kit/test/settings-reader-parity.test.mjs:39`,
+  `agent-workflow-kit/test/settings-valid-parity.test.mjs:30` and
+  `agent-workflow-kit/test/review-fingerprint-parity.test.mjs:27`. Left by S3 with a named fact: those files are S13's
+  (`review-rounds-cli.test.mjs`), S16's (`bridge-settings-model.test.mjs`) and S18's (the three parity suites), whose
+  whole-file rewrites own them. Narrow fix: none. Direction: one extractor every suite
+  takes, its home settled where the kit tarball can import it. Residual not live: every copy reads the real wrapper
+  source, so a changed definition the copy extracts turns its suite red; a copy that takes the first of two
+  same-named definitions reads it silently, and no wrapper defines one twice today. Proof: the five suites run in the
+  unit-test gate before every commit, each over the live wrapper.
+- **CI-AND-PUBLISH-TEST-JOBS-HAVE-NO-HANG-BOUND** — invariant: a blocked test run ends red within the bound the project
+  sets. Origin: the local gate (`run.mjs`) ends a run past `hangGuardSeconds` (1800) of `docs/ai/test-bounds.json`,
+  while `.github/workflows/ci.yml:48` and `.github/workflows/_publish-one.yml:189-193` run `node --test` with no bound. Left
+  by S3 of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-14) with a named fact: no workflow file is that story's, and its codex
+  suites dropped every fixed per-run timeout (epic D4), never a retry or a longer timeout. Narrow fix: none. Direction:
+  both jobs take the hang bound from the one definition the local gate reads. Residual not live: a blocked run there
+  ends red at the job's platform limit, never green. Proof: the local gate runs the same suites under the bound before
+  every commit, so a hang shows there first.
+- **PACK-LISTING-HAS-SIX-COPIES** — invariant: no duplicated logic; the files a package packs have one definition every
+  test takes. Origin: S3 of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15) gave this repository's tests one pack listing,
+  `scripts/testing/packed-files/` (spec docs/ai/specs/testing/packed-files.md), while six suites keep their own
+  `npm pack --dry-run --json` call: `agent-workflow-kit/test/package-content.test.mjs:33`,
+  `agent-workflow-memory/scripts/package-content.test.mjs:100`, `agent-workflow-engine/test/package-content.test.mjs:43`,
+  `scripts/testing/kit-texts.test.mjs:83`, `agent-workflow-kit/tools/jev-guide.test/surface.test.mjs:95` and
+  `agent-workflow-kit/bin/install.test.mjs:722`. Left by S3 with a named fact: those files are other stories' (the
+  epic's R4 leaves kit-texts alone). Narrow fix: none. Direction: each suite takes the module when the story that owns
+  it rewrites it whole. Residual not live: every copy runs npm's own listing,
+  so none can disagree with npm; they differ only in their options and their reading of the answer. Proof: the six
+  suites run in the unit-test gate before every commit, and a refused or unreadable npm answer turns each red.
+- **PACKED-FILE-IMPORTS-ONLY-PACKED-FILES** — invariant: a file a package packs imports only files that package packs,
+  so an installed package loads. Origin: docs/ai/specs/memory/script-family.md revision 21 (S3 of
+  TEST-SUITE-FITS-FIVE-MINUTES, 2026-12-15) judges, through each workspace's pack listing, only that no packed file
+  imports `test-support/` (`scripts/testing/script-family.test.mjs:145`, `spec:script-family/S11`), and leaves the
+  wider rule to this row. Left by S3 with a named fact: the revision settled what S11's clause meant and no more.
+  Narrow fix: none. Direction: the same listings feed one more judgment, every relative import of a packed file
+  resolving to a packed file of its package. Exposure: inside the reference-script trees S4 holds it for a deployed
+  file importing a file of its own tree (`agent-workflow-kit/references/scripts/family.test.mjs:309-316`), a
+  skill-home file's imports are judged only for `test-support/`, and an import leaving its tree is unjudged; for the kit,
+  `scripts/release/smoke-candidate.mjs` installs the packed candidate and runs its advisor before each kit release, so
+  an unpacked import on the advisor's import graph fails the release; the memory and engine packages and kit files off
+  that graph are unjudged. Proof: S4 runs on the real tree in the unit-test gate before every commit, and the
+  installed advisor runs in each kit release.
+- **ARCHIVE-DECISIONS-ENSURE-HOOK-HAS-NO-CALLER** — invariant: no dead code; a suite's switch has a caller.
+  Origin: `agent-workflow-memory/scripts/archive-decisions-ensure.test.mjs:20-24`, `:464-465` read `AW_ARCHIVE_DECISIONS`
+  to run the suite against a mirror copy; its one caller, the nested ensure run of
+  `agent-workflow-kit/test/scripts-mirror.test.mjs`, left with S3 of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15), since
+  the suite list runs a byte-equal mirror once at its canon (docs/ai/specs/kit/coverage-check.md revision 3). Left by
+  S3 with a named fact: the file is memory's and no S3 row names it. Narrow fix: none. Direction: the story that
+  rewrites the file whole drops the switch and reads the canon. Residual not live: unset, the suite reads its canon,
+  as every run now does. Proof: the suite runs unset in the unit-test gate before every commit.
+- **IMPORT-SPECIFIER-READER-HAS-TWO-COPIES** — invariant: no duplicated logic; reading the import specifiers of a
+  source text has one definition. Origin: `scripts/testing/script-family.test.mjs:22-27` and
+  `agent-workflow-memory/scripts/archive-decisions-ensure.test.mjs:471` each hold the patterns. Left by S3 of
+  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15) with a named fact: the file is memory's and no S3 row names it (as
+  ARCHIVE-DECISIONS-ENSURE-HOOK-HAS-NO-CALLER). Narrow fix: none. Direction: the story that rewrites it whole reads
+  specifiers through one definition. Residual not live: the memory copy reads no `require` and no spaced `import (`,
+  and judges only the deployed rotator's imports, which use neither. Proof: its S14 case runs in the unit-test gate.
+- **IMPORT-THROUGH-A-LINK-JUDGED-BY-ITS-WRITTEN-PATH** — invariant: an import is judged by the file it loads. Origin:
+  `scripts/testing/script-family.test.mjs:113` resolves a specifier by its written path, so an import written
+  through a link of the checkout into a tree is judged by the link's path. S3 of TEST-SUITE-FITS-FIVE-MINUTES
+  (2026-12-15) refuses a workspace entry that is a link (`:90`, `spec:script-family/S11`), so no workspace directory or
+  packed path goes through one. Narrow fix: that refusal. Direction: the judgment resolves each import target's real
+  path. Residual not live: the tree tracks no link (`git ls-files -s` lists no mode 120000). Proof: S11's real-tree
+  case runs in the unit-test gate before every commit.
+- **CONTAINMENT-CHECK-HAS-TWO-COPIES** — invariant: no duplicated logic; the segment-safe "is within" test has one
+  definition. Origin: `scripts/testing/packed-files/packed-files.mjs:78-81` repeats `isWithin` of
+  `agent-workflow-kit/tools/grounding/location/containment.mjs:4`. Left by S3 of TEST-SUITE-FITS-FIVE-MINUTES
+  (2026-12-15) with a named fact: the kit's lint takes a crossing import only through the outermost door, and the
+  grounding door's contract (docs/ai/specs/kit/grounding/index.md, "The door exports exactly") does not name it, a
+  kit contract S3's plan does not revise. Narrow fix: none. Direction: one story gives the helper a shared door (the
+  grounding door's revision or a shared layer) and both take it. Residual not live: both copies hold the same three
+  conditions. Proof: packed-files S2's filesystem-root row and grounding S18 run in the unit-test gate.
+- **SOURCE-EXTRACT-COUNTS-A-DECLARATION-INSIDE-A-TEST** — invariant: the extractor judges a wrapper as bash parses
+  it. Origin: `codex-cli-bridge/bin/codex-source-extract.test.mjs:11` takes `|` inside `[[ … =~ … ]]` for a command
+  separator, so a line `[[ text =~ x|sample() ]]` counts a second `sample` and the extraction is refused. Left by S3 of
+  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15) with a named fact: the extractor is a pattern reader, and telling a
+  conditional's operators from separators needs a bash parser, a new state for each construct. Narrow fix: none; the
+  failure is a loud refusal naming the count, never a wrong extraction. Direction: the extractor reads only lines the
+  wrapper marks as extractable. Residual not live: no line of `codex-exec.sh` or `codex-review.sh` holds `|<name>()`.
+  Proof: the codex suites extract from both wrappers in the unit-test gate before every commit.
+- **FIXTURE-REPO-BUILDER-NAME-ABBREVIATES** — invariant: a name is made of full words. Origin: `makeFixtureRepo` is
+  one exported name of three modules, `scripts/testing/fixture-repo.mjs`,
+  `antigravity-cli-bridge/bin/agy-review-harness.test.mjs:170` and `codex-cli-bridge/bin/codex-fixtures-harness.test.mjs:87`,
+  and `scripts/testing/fixture-scopes.test.mjs:138-144` imports it by that one name from all three. Left by S3 of
+  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15), its plan's approved Goal keeping the codex harness's call, since renaming
+  one module's export splits the shared name. Narrow fix: none. Direction: one story renames it to
+  `makeFixtureRepository` in all three and their importers together. Residual not live: a name only; no behaviour
+  depends on it. Proof: `scripts/testing/fixture-scopes.test.mjs:138` calls the export of all three in the unit-test
+  gate before every commit.
+- **MIRROR-GUARD-POINTERS-NAME-A-REMOVED-SUITE** — invariant: a pointer names a file that exists. Origin:
+  `agent-workflow-kit/test/checker-claim.test.mjs:27`, `agent-workflow-kit/tools/coverage-producer.test.mjs:37` and
+  `docs/ai/specs/kit/tier/checker-gates/checker-claim-tail.md:35` name `test/scripts-mirror.test.mjs` as the guard
+  holding the kit's reference-scripts mirror equal to the memory canon; S3 of TEST-SUITE-FITS-FIVE-MINUTES
+  (2026-12-15) removed that suite, and the guard is now the real-tree `--check` case of
+  `scripts/sync-mirrors/cli.test.mjs` (`spec:script-family/S5`). Left by S3 with a named fact: the two test files are
+  S18's and S10's whole-file rewrites, the spec another story's part. Narrow fix: none. Direction: each pointer names
+  the new holder when its owner rewrites it. Residual not live: the pointers are comments and prose; the guard runs.
+  Proof: the real-tree `--check` case runs in the unit-test gate before every commit.
 - **KIT-LINT-GATE-ENTRY-COMPOSED-TWICE** — invariant: a value has one definition every user takes. Origin:
   `agent-workflow-kit/tools/kit-lint-adopt/adopt.mjs` `composeEntry` and `agent-workflow-kit/tools/gates-init.mjs`
   (its kit-lint candidate) each compose the gate entry `{ id, title, cmd }` from `KIT_LINT_GATE_ID`, `KIT_LINT_TITLE`
@@ -300,13 +401,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **LOAD-SENSITIVE-BRIDGE-AND-SPAWN-CELLS** — invariant: a suite's verdict does not depend on the host's load. Origin:
   under a host load of about 11-16 the unit-tests gate went red on cells of untouched suites, each green when run
-  alone at a quiet host: `antigravity-cli-bridge/bin/agy-review.test.mjs:929,968,1000,1024` (a fed run exits 1),
-  `codex-cli-bridge/bin/codex-exec.test.mjs:2114`, `codex-cli-bridge/bin/codex-review.test.mjs:1180-1245` and
+  alone at a quiet host: `antigravity-cli-bridge/bin/agy-review.test.mjs:929,968,1000,1024` (a fed run exits 1) and
   `scripts/release/shipped-change.test.mjs:153` (`spawnSync` ETIMEDOUT); measured at the S3 landing of
   NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE (2026-12-04, with the `fixture-scopes` cells) and again at the kit
   27.1.0 `--final` (2026-12-05). Beside Issue-039 (`scripts/release/git-process.test.mjs`). Narrow fix: none; the
   release runs `--final` at a quiet host. Direction: find each cell's fixed timeout or race and make it load-free.
-  Residual not live: a red verdict stops a commit; it never passes a defect.
+  Residual not live: a red verdict stops a commit; it never passes a defect. Its codex cells left with S3 of
+  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-14): the codex suites run every wrapper with no wall-clock timeout; one CPU-time
+  bound (`codex-cli-bridge/bin/codex-nested-sandbox.test.mjs:116`).
 - **DIGEST-HELPER-HAS-FOUR-COPIES** — invariant: the kit's sha256-of-bytes helper has one definition every reader
   imports. Origin: `agent-workflow-kit/tools/script-priors/classify.mjs:10` defines `digestOf`, and copies stand at
   `agent-workflow-kit/tools/project-rules/rules-check.mjs:243`, `agent-workflow-kit/tools/jev-facts.mjs:112` and
@@ -1372,11 +1474,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   warning for a control byte. Narrow fix: a separate NUL check on the file before the read (bash
   drops NUL bytes in a command substitution, so the value screen can never see one) that warns once
   and keeps the default; a cell per bridge suite, the parity span kept byte-identical. Raised by codex at the S1 diff council round 2 (2026-10-03).
-- **POSTURE-SUITES-ASSUME-TIMEOUT-BINARY** — `codex-cli-bridge/bin/codex-model-posture.test.mjs:13`
-  and `antigravity-cli-bridge/bin/agy-model-posture.test.mjs:14` resolve only `timeout`; on a host
-  with only `gtimeout` (macOS + coreutils) `REAL_TIMEOUT` is empty and the fake-timeout cells `exec ""`.
-  Narrow fix: resolve `timeout || gtimeout` and skip the bounded-read cells when neither exists.
-  Raised by codex at the S1 diff council round 2 (2026-10-03).
+- **POSTURE-SUITES-ASSUME-TIMEOUT-BINARY** — `antigravity-cli-bridge/bin/agy-model-posture.test.mjs:14`
+  resolves only `timeout`; on a host with only `gtimeout` (macOS + coreutils) `REAL_TIMEOUT` is empty and the
+  fake-timeout cells `exec ""`. Narrow fix: resolve `timeout || gtimeout` and skip the bounded-read cells when neither
+  exists. Raised by codex at the S1 diff council round 2 (2026-10-03). Its codex half left with S3 of
+  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-14): the codex suites write their own fake `timeout`.
 - **POSTURE-KIND-ADMITS-LINE-SEPARATORS** — the `posture` kind (`agent-workflow-kit/tools/manifest/validate.mjs:59`)
   refuses only edge whitespace, so `--set 'AGY_MODEL=Bogus<U+2028>X' --apply` passes; `KEY_LINE_RE`'s `(.*)$`
   (`bridge-settings-read.mjs:27`) cannot cross U+2028, the judgment then sees no key, judges the default and writes an
