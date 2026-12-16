@@ -9,9 +9,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   keep their own copies: `agent-workflow-kit/tools/bridge-settings-model.test.mjs:90`,
   `agent-workflow-kit/tools/review-rounds-cli.test.mjs:15`, `agent-workflow-kit/test/settings-reader-parity.test.mjs:39`,
   `agent-workflow-kit/test/settings-valid-parity.test.mjs:30` and
-  `agent-workflow-kit/test/review-fingerprint-parity.test.mjs:27`. Left by S3 with a named fact: those files are S13's
-  (`review-rounds-cli.test.mjs`), S16's (`bridge-settings-model.test.mjs`) and S18's (the three parity suites), whose
-  whole-file rewrites own them. Narrow fix: none. Direction: one extractor every suite
+  `agent-workflow-kit/test/review-fingerprint-parity.test.mjs:27`. Left by S3 with a named fact: those files are other
+  stories' whole-file rewrites, S4's (`bridge-settings-model.test.mjs`) and S13's (`review-rounds-cli.test.mjs`); the
+  three parity suites' copies have no owner since their story was dropped (2026-12-15) and stay open after the epic.
+  Narrow fix: none. Direction: one extractor every suite
   takes, its home settled where the kit tarball can import it. Residual not live: every copy reads the real wrapper
   source, so a changed definition the copy extracts turns its suite red; a copy that takes the first of two
   same-named definitions reads it silently, and no wrapper defines one twice today. Proof: the five suites run in the
@@ -88,20 +89,28 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Proof: the codex suites extract from both wrappers in the unit-test gate before every commit.
 - **FIXTURE-REPO-BUILDER-NAME-ABBREVIATES** — invariant: a name is made of full words. Origin: `makeFixtureRepo` is
   one exported name of three modules, `scripts/testing/fixture-repo.mjs`,
-  `antigravity-cli-bridge/bin/agy-review-harness.test.mjs:170` and `codex-cli-bridge/bin/codex-fixtures-harness.test.mjs:87`,
-  and `scripts/testing/fixture-scopes.test.mjs:138-144` imports it by that one name from all three. Left by S3 of
+  `antigravity-cli-bridge/bin/agy-review-harness.test.mjs:170` and `codex-cli-bridge/bin/codex-fixtures-harness.test.mjs:97`,
+  and `scripts/testing/fixture-scopes.test.mjs:251` reads it by that one name from all three. Left by S3 of
   TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15), its plan's approved Goal keeping the codex harness's call, since renaming
-  one module's export splits the shared name. Narrow fix: none. Direction: one story renames it to
-  `makeFixtureRepository` in all three and their importers together. Residual not live: a name only; no behaviour
-  depends on it. Proof: `scripts/testing/fixture-scopes.test.mjs:138` calls the export of all three in the unit-test
+  one module's export splits the shared name; the suites S5 rewrote take the export under the full-word alias
+  `makeFixtureRepository` (`scripts/release/shipped-change.test.mjs:8`,
+  `scripts/testing/repository-builders/git-repositories.mjs:7`). The same holds for `QUIET_INIT_ARGUMENTS`
+  (`scripts/testing/repository-builders/git-repositories.mjs:45`, re-exported by its `index.mjs`), which files outside
+  S5 import (`agent-workflow-kit/tools/coverage-check.test.mjs:21`, `scripts/testing/hostile-git/repositories.mjs:12`,
+  `scripts/testing/hostile-git/fixtures.mjs:10`, `scripts/testing/repository-builders/repository-template.mjs:6`), kept
+  by the approved S5 Goal ("the exporters' names kept"). Narrow fix: none. Direction: one story renames
+  `makeFixtureRepo` to `makeFixtureRepository` in all three and `QUIET_INIT_ARGUMENTS` to
+  `QUIET_INITIALIZATION_ARGUMENTS`, with their importers together. Residual not live: a name only; no behaviour
+  depends on it. Proof: `scripts/testing/fixture-scopes.test.mjs:251` reads the export of all three in the unit-test
   gate before every commit.
 - **MIRROR-GUARD-POINTERS-NAME-A-REMOVED-SUITE** — invariant: a pointer names a file that exists. Origin:
   `agent-workflow-kit/test/checker-claim.test.mjs:27`, `agent-workflow-kit/tools/coverage-producer.test.mjs:37` and
   `docs/ai/specs/kit/tier/checker-gates/checker-claim-tail.md:35` name `test/scripts-mirror.test.mjs` as the guard
   holding the kit's reference-scripts mirror equal to the memory canon; S3 of TEST-SUITE-FITS-FIVE-MINUTES
   (2026-12-15) removed that suite, and the guard is now the real-tree `--check` case of
-  `scripts/sync-mirrors/cli.test.mjs` (`spec:script-family/S5`). Left by S3 with a named fact: the two test files are
-  S18's and S10's whole-file rewrites, the spec another story's part. Narrow fix: none. Direction: each pointer names
+  `scripts/sync-mirrors/cli.test.mjs` (`spec:script-family/S5`). Left by S3 with a named fact: `coverage-producer.test.mjs`
+  is S10's whole-file rewrite; the `checker-claim.test.mjs` pointer and the spec part have no owner since their story
+  was dropped (2026-12-15) and stay open after the epic. Narrow fix: none. Direction: each pointer names
   the new holder when its owner rewrites it. Residual not live: the pointers are comments and prose; the guard runs.
   Proof: the real-tree `--check` case runs in the unit-test gate before every commit.
 - **KIT-LINT-GATE-ENTRY-COMPOSED-TWICE** — invariant: a value has one definition every user takes. Origin:
@@ -401,14 +410,16 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **LOAD-SENSITIVE-BRIDGE-AND-SPAWN-CELLS** — invariant: a suite's verdict does not depend on the host's load. Origin:
   under a host load of about 11-16 the unit-tests gate went red on cells of untouched suites, each green when run
-  alone at a quiet host: `antigravity-cli-bridge/bin/agy-review.test.mjs:929,968,1000,1024` (a fed run exits 1) and
-  `scripts/release/shipped-change.test.mjs:153` (`spawnSync` ETIMEDOUT); measured at the S3 landing of
-  NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE (2026-12-04, with the `fixture-scopes` cells) and again at the kit
-  27.1.0 `--final` (2026-12-05). Beside Issue-039 (`scripts/release/git-process.test.mjs`). Narrow fix: none; the
-  release runs `--final` at a quiet host. Direction: find each cell's fixed timeout or race and make it load-free.
-  Residual not live: a red verdict stops a commit; it never passes a defect. Its codex cells left with S3 of
-  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-14): the codex suites run every wrapper with no wall-clock timeout; one CPU-time
-  bound (`codex-cli-bridge/bin/codex-nested-sandbox.test.mjs:116`).
+  alone at a quiet host: `antigravity-cli-bridge/bin/agy-review.test.mjs:929,968,1000,1024` (a fed run exits 1);
+  measured at the S3 landing of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE (2026-12-04) and again at the kit
+  27.1.0 `--final` (2026-12-05). Narrow fix: none; the release runs `--final` at a quiet host. Direction: find each
+  cell's fixed timeout or race and make it load-free. Residual not live: a red verdict stops a commit; it never passes
+  a defect. The row stays open after TEST-SUITE-FITS-FIVE-MINUTES, whose agy story was dropped (2026-12-15). Its codex
+  cells left with S3 of that epic (2026-12-14): the codex suites run every wrapper with no wall-clock timeout; one
+  CPU-time bound (`codex-cli-bridge/bin/codex-nested-sandbox.test.mjs:116`). Its release and fixture-scope cells left
+  with S5 (2026-12-15): the shipped-change, census and fixture-scope suites hold no test timeout, the shipped-change
+  suite's exit-0 and exit-1 children keeping the script's own 30 s git deadline (`scripts/release/git-process.mjs:66`),
+  the plan's stated limit; Issue-039's `git-process` cells wait on readiness and exit events, never on a deadline.
 - **DIGEST-HELPER-HAS-FOUR-COPIES** — invariant: the kit's sha256-of-bytes helper has one definition every reader
   imports. Origin: `agent-workflow-kit/tools/script-priors/classify.mjs:10` defines `digestOf`, and copies stand at
   `agent-workflow-kit/tools/project-rules/rules-check.mjs:243`, `agent-workflow-kit/tools/jev-facts.mjs:112` and
@@ -1245,26 +1256,86 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   KIT-CHECKER-RED-OUTPUT-LEADS-WITH-ITS-FAILURE (2026-11-10).
 
 - **PUBLISHED-VERSION-WITHOUT-A-TAG-IS-REFUSED-ON-MOVED-BYTES** — invariant: a version this repository published is
-  never refused only because its tag push did not happen. Origin: `scripts/release/shipped-change.mjs:118`, a published
+  never refused only because its tag push did not happen. Origin: `scripts/release/shipped-change.mjs:222`, a published
   version with no tag whose fresh pack's integrity differs exits 1 even when this commit published it (a run that
   stopped before its tag push, then npm's pack output moved), since nothing proves which commit was published (spec
   release/shipped-change, Stated limits). Narrow fix: none in code; the recovery is a lightweight tag pushed at the
-  published commit, then a re-run. Proof: the S2 cell `differing integrities with absent tag` (exit 1). Residual exposure,
+  published commit, then a re-run. Proof: the S2 case `differing integrities with absent tag` (exit 1), a row of the
+  judgment table at `scripts/release/shipped-change.test.mjs:257`. Residual exposure,
   not live: the published memory 11.0.1, engine 6.0.3 and kit 23.3.1 carry their tags on origin. Raised by the lens at the S20 spec review
   (2026-11-08).
+- **RELEASE-SCRIPTS-REPEAT-THE-GIT-READER-PIECES** — invariant: no duplicated logic; a helper, constant or block two
+  places need has one definition every user takes. Origin: `scripts/release/shipped-change.mjs` repeats three
+  definitions of its neighbours: the commit-id pattern (`:64`, beside `GIT_OID` of `scripts/release/release-receipt.mjs:20`,
+  which lacks the `i` flag), the git environment cleared of every `GIT_*` variable with `LC_ALL=C` (`:125`, beside
+  `scripts/release/bridge-baseline.mjs:26`) and the realpath check of git's top level (`:150`, beside
+  `bridge-baseline.mjs:91-92`, the rule the shipped-change spec cites). Raised by the review lens at S5's code-session
+  self-review of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15) and left by the user's decision: one definition needs an
+  export from, or a new module beside, `release-receipt.mjs` and `bridge-baseline.mjs`, which would then fall whole
+  under every rule; the plan's amendment of 2026-12-16 names these three repeated definitions as an undone part, and
+  its approval's yes covers it. Narrow fix: none. Direction: one release git
+  reader module the three scripts import, each change of `release-receipt.mjs` and `bridge-baseline.mjs` an unavoidable
+  edit, the case-insensitive flag settled by what git prints. Residual not live: the copies agree today but for the
+  pattern's letter case, which git's lower-case output never meets. Proof: each script's suite in the unit-test gate.
+- **WORKFLOW-SHELL-IS-PINNED-ONLY-BY-ITS-TEXT** — invariant: a test checks this project's code, never the text of a
+  configuration file. Origin: the shell embedded in `.github/workflows/stats.yml` (the collector's call, the branch it
+  writes, the empty first tree, no carried history) is guarded only by the four rows of `WORKFLOW_CASES`
+  (`scripts/stats/snapshot.test.mjs:139`), and the publish shell of `.github/workflows/_publish-one.yml` (undraft, `draft_id_settled`) only by the
+  text pins of `scripts/release/publish-workflow.test.mjs`; checked rows F217 and F218 keep those pins until the shell
+  moves into a tested script or gains an equal check. Left by S5 of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15) with a
+  named fact: moving CI shell is outside its claims. Narrow fix: none. Direction: each workflow's logic moves into a
+  script its suite runs, then the text pins leave. Residual not live: the pins go red on a changed line; they read no
+  behaviour, so a line kept with changed meaning passes. Proof: both suites run in the unit-test gate before every
+  commit.
+- **SNAPSHOT-HISTORY-READ-SWALLOWS-EVERY-ERROR** — invariant: no error is swallowed. Origin:
+  `scripts/stats/snapshot.mjs:179-182` reads `history.csv` and treats every failure as a first run (an empty `catch`),
+  so an unreadable history (a permission or an I/O error) is overwritten with a header and today's row. Left by S5 of
+  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15), whose plan keeps the code file untouched. Narrow fix: accept only `ENOENT`
+  and rethrow the rest, red first through the suite's injected reader. Residual not live: the stats job writes to a
+  fresh checkout of its own branch, where the file is either present and readable or absent. Proof: none today, since
+  the suite's injected storage reader (`scripts/stats/snapshot.test.mjs:178`, used by its `main` cases) throws only a
+  missing file; the narrow fix's case, a reader that throws EACCES, shows the error reaching the caller and the
+  history kept.
+- **SNAPSHOT-UTC-DATE-CASE-HOLDS-ONLY-OFF-UTC** — invariant: the snapshot's default date is the UTC date on every
+  host. Origin: `scripts/stats/snapshot.test.mjs:367` fixes the clock at 2026-08-09T23:34:56Z and expects 2026-08-09,
+  so it catches a local-date default only where the local date at that instant is 2026-08-10 (a zone east of UTC by
+  at least 26 minutes); on a UTC host, CI's included, a local-date default passes. The base case compared with
+  `toISOString` and had the same limit. Raised in the diff review of S5 of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-16).
+  Narrow fix: none. Direction: run the case in a child with an explicit zone east of UTC (`TZ=Asia/Tokyo`) and show a
+  local-date mutation of `scripts/stats/snapshot.mjs:205` red there. Residual exposure: the unit-tests gate sets no
+  zone, so it catches the regression only on a host whose local date at that instant is already 2026-08-10, as on this
+  repository's current host (+05); a gate or CI run on a UTC host passes it.
+- **SHIPPED-CHANGE-IS-A-FLAT-FILE** — invariant: a module is a directory holding its code, its tests and its entry.
+  Origin: `scripts/release/shipped-change.mjs` and its suite stay flat files in `scripts/release/`, and
+  `.github/workflows/_publish-one.yml:209`, `:222` call the script's path. Left by S5 of TEST-SUITE-FITS-FIVE-MINUTES
+  (2026-12-15), its plan's named undone part: the epic's approved Value puts moving flat code into a module outside a
+  cut story, and the workflow lies outside its claims. Narrow fix: none. Direction: one story moves the script and its
+  suite into `scripts/release/shipped-change/` with an index and the workflow's two calls together. Residual not live:
+  layout only; behaviour unchanged. Proof: `scripts/release/publish-workflow.test.mjs` pins the workflow's call path.
 
 - **CODEX-POSTURE-FUNCTIONS-ONE-HOME** — invariant: a posture function both codex wrappers run has one source.
   Origin: `codex-cli-bridge/bin/codex-exec.sh:633-669` and `codex-review.sh:541-584` carry the same posture functions
   by hand (out of scope for S19, spec testing/fixture-isolation). Narrow fix: one sourced file in the bridge's `bin/`
   both wrappers source, mirrored by `scripts/sync-mirrors.mjs`. Proof: the wrapper suites green with one definition and
   a drift cell gone. Residual exposure, not live: the two copies are equal today. Raised at the S19 spec review.
-- **FIXTURE-CENSUS-MISSES-A-GIT-LED-ARGV** — invariant: a literal subcommand that brings a repository into being counts
-  as invoking wherever a literal `'git'` precedes it, in a list as in a call. Origin:
-  `scripts/testing/fixture-scopes.test.mjs:71-77`: an all-literal list `['git', 'init', '-q']` falls to the word-list
-  arm (`:75-76`) as passing, and `:67` passes any one-name call directly inside a bare `assert(`. Narrow fix: the
-  `'git'`-prefix arm for `[` parents in `:71`, `:67` requires a member `assert.`; both shapes join the invoking table,
-  red first. Proof: the S5 cell names a fixture holding each shape. Residual exposure, not live: no tracked source holds
-  either shape today. Raised by the review lens at the S19 diff review (2026-11-07).
+- **CENSUS-PASSES-A-GIT-LED-LIST-WITH-AN-OPERAND** — invariant: a literal `init` or `clone` that a literal `'git'`
+  leads counts as invoking whatever follows it. Origin: `scripts/testing/fixture-scopes.test.mjs:163` takes a git-led
+  list as invoking only when `isCommandShape` holds (an option or the end after `init`, three arguments from `clone`),
+  so `['git', 'init', 'repository']` or `['git', 'clone', 'https://host/x']` falls to the word-list arm (`:166`) as
+  passing; the call form `sh(dir, 'git', 'init', 'repository')` is unclassified, so it fails closed. Raised by the
+  review lens at S5's code-session self-review of TEST-SUITE-FITS-FIVE-MINUTES (2026-12-15); the approved S5 table
+  names no such shape, so no case asks for the branch. Narrow fix: the list arm takes a git-led prefix for `init` and
+  `clone` whatever follows, the operation check kept for `submodule`, with the shape added to the S5 table (a spec
+  revision), red first. Residual not live: no tracked source holds a git-led `init` or `clone` list followed by a
+  non-option literal (lens search, 2026-12-15). Proof: the tracked-tree census case runs in the unit-test gate.
+- **CENSUS-SHAPE-ROWS-THAT-NEVER-REACH-THE-CLASSIFIER** — invariant: a case asserts an outcome a break can change.
+  Origin: the S5 table's passing rows `"assert.ok(ok, 'git init for the move lines')"` and `'/git init .* failed/'`
+  (`scripts/testing/fixture-scopes.test.mjs:197-198`) hold no literal whose whole text is a repository command, so
+  `scanSources` (`:177`) never hands them to the classifier, and with the string or the regex arm of `TOKEN_GRAMMAR`
+  removed they still pass; spec testing/fixture-isolation S5 pins both texts. Raised by the review lens at S5's
+  code-session self-review (2026-12-15). Narrow fix: a spec revision trading each for a source holding a quoted word,
+  such as `/'init' failed/`, so the regex arm's loss turns the row red. Residual not live: the other rows exercise the
+  string arm. Proof: the shape-table case in the unit-test gate.
 - **FIXTURE-HELPER-CONFIG-STATUS-UNREAD** — invariant: a failed `config maintenance.auto false` of the fixture helper
   fails its test. Origin: `agent-workflow-kit/test/tier-walk-harness.test.mjs:114` records the helper's config call
   under the label `init` (the getStep of `tier-walk-e2e.test.mjs:137` reads only the first), and
@@ -2571,6 +2642,16 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 ## Closed
 
+- **FIXTURE-CENSUS-MISSES-A-GIT-LED-ARGV** — invariant: a literal subcommand that brings a repository into being counts
+  as invoking where a literal `'git'` precedes it in the two shapes of the S5 table, a git-led list and a runner call
+  inside a bare `assert(` (the git-led list followed by an operand is open, row
+  CENSUS-PASSES-A-GIT-LED-LIST-WITH-AN-OPERAND). Origin: the census's classifier in
+  `scripts/testing/fixture-scopes.test.mjs` answered an all-literal list `['git', 'init', '-q']` passing (the word-list
+  arm) and any one-name call directly inside a bare `assert(` passing. Closed by S5 of TEST-SUITE-FITS-FIVE-MINUTES
+  (2026-12-15, no release): the list arm takes a git-led prefix through the one definition the call arm uses
+  (`hasGitInvocationPrefix`, `:118`), and an assertion needs the member form `assert.<method>(` (`isAssertion`, `:130`).
+  Proof: both shapes joined the S5 shape table (`:191`), red first in the tests session (answered passing), green with
+  the fix; the tracked-tree census stays clean.
 - **TEST-HARNESS-BUILDERS-SERVE-OTHER-SLICES** — invariant: modules nest by meaning, and a shared layer holds what
   several slices use (project-layout). Origin: TEST-SUITE S2 made the kit's coverage-check harness serve the
   suite-list slice and the strict-configuration module with its generic builders, under its `coverage-check-` prefix,

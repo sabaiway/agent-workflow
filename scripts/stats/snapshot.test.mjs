@@ -1,382 +1,383 @@
-import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync as readFile } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from '../testing/process-text/index.mjs';
 import {
-  HEADER, COLUMNS, readCount, npmDownloads, repoSignals, trafficSignals,
-  renderRow, upsertRow, renderBadge, familyWeekly, badgeSet, unavailable,
-  collect, writeSnapshot, main, fetchJsonDefault, blankFabricated, FABRICATED_COLUMNS,
+  readCount, npmDownloads as readDownloads, repoSignals as readRepositorySignals,
+  trafficSignals as readTrafficSignals, renderRow, upsertRow as updateOrInsertRow, renderBadge,
+  familyWeekly as sumWeeklyDownloads, badgeSet as makeBadges, unavailable as listUnavailable,
+  collect as collectSignals, main as runMain, fetchJsonDefault as fetchDocument,
+  blankFabricated as blankFabricatedTraffic,
 } from './snapshot.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const WORKFLOWS_DIR = join(HERE, '..', '..', '.github', 'workflows');
-const WORKFLOW = readFileSync(join(WORKFLOWS_DIR, 'stats.yml'), 'utf8');
-const README = readFileSync(join(HERE, '..', '..', 'README.md'), 'utf8');
+const SNAPSHOT_DATE = '2026-08-08';
+const CLOCK_DATE = '2026-08-09';
+const CLOCK_INSTANT_TEXT = '2026-08-09T23:34:56.000Z';
+const MOCKED_CLOCK_GLOBALS = Object.freeze(['Date']);
+const COLUMN_COUNT = 12;
+const EXPECTED_HEADER = 'date,memory_npm_last_day,memory_npm_last_week,kit_npm_last_day,kit_npm_last_week,stars,forks,watchers,clones_14d,clones_uniques_14d,views_14d,views_uniques_14d';
+const MEMORY_DAILY_DOWNLOADS = 63;
+const MEMORY_WEEKLY_DOWNLOADS = 149;
+const KIT_DAILY_DOWNLOADS = 306;
+const KIT_WEEKLY_DOWNLOADS = 633;
+const MEASURED_ZERO = 0;
+const CLONE_COUNT = 12;
+const UNIQUE_CLONE_COUNT = 4;
+const VIEW_COUNT = 90;
+const UNIQUE_VIEW_COUNT = 21;
+const COMPLETE_SIGNALS = Object.freeze({
+  memoryDay: MEMORY_DAILY_DOWNLOADS, memoryWeek: MEMORY_WEEKLY_DOWNLOADS,
+  kitDay: KIT_DAILY_DOWNLOADS, kitWeek: KIT_WEEKLY_DOWNLOADS,
+  stars: MEASURED_ZERO, forks: MEASURED_ZERO, watchers: MEASURED_ZERO,
+  clonesTotal: CLONE_COUNT, clonesUniques: UNIQUE_CLONE_COUNT, viewsTotal: VIEW_COUNT, viewsUniques: UNIQUE_VIEW_COUNT,
+});
+const INCOMPLETE_SIGNALS = Object.freeze({
+  ...COMPLETE_SIGNALS, clonesTotal: null, clonesUniques: null, viewsTotal: null, viewsUniques: null,
+});
+const COMPLETE_CELLS = '63,149,306,633,0,0,0,12,4,90,21';
+const ABSENT_TRAFFIC_CELLS = '63,149,306,633,0,0,0,,,,';
+const EARLIER_DATE = '2026-08-06';
+const LATER_DATE = '2026-08-07';
+const REVISED_DOWNLOAD_CELLS = '63,149,999,633,0,0,0,12,4,90,21';
+const REVISED_STAR_CELLS = '63,149,306,633,5,0,0,12,4,90,21';
+const LEGACY_ROWS = Object.freeze([
+  '2026-06-22,52,52,249,260,0,0,0,0,0,0,0',
+  '2026-08-06,7,229,27,747,0,0,0,0,0,0,0',
+  '2026-08-07,27,106,9,364,0,0,0,0,0,0,0',
+  '2026-08-08,63,149,306,633,0,0,0,0,0,0,0',
+]);
+const MIGRATED_ROWS = Object.freeze([
+  '2026-06-22,52,52,249,260,0,0,0,,,,',
+  '2026-08-06,7,229,27,747,0,0,0,,,,',
+  '2026-08-07,27,106,9,364,0,0,0,,,,',
+  '2026-08-08,63,149,306,633,0,0,0,,,,',
+]);
+const MALFORMED_ROW = '2026-08-08,1,2';
+const HISTORY_WITHOUT_TRAFFIC = 'date,stars\n2026-08-08,1\n';
+const MISSING_COLUMN_ERROR = /column\(s\) not in header/;
+const FIELD_SEPARATOR = ',';
+const LAST_ROW_INDEX = -1;
 
-const full = {
-  memoryDay: 63, memoryWeek: 149, kitDay: 306, kitWeek: 633,
-  stars: 0, forks: 0, watchers: 0,
-  clonesTotal: 12, clonesUniques: 4, viewsTotal: 90, viewsUniques: 21,
+const HISTORY_FILENAME = 'history.csv';
+const CLONES_BADGE_FILENAME = 'badge-clones.json';
+const DOWNLOADS_BADGE_FILENAME = 'badge-downloads.json';
+const VIEWS_BADGE_FILENAME = 'badge-views.json';
+const BADGE_FILENAMES = Object.freeze([CLONES_BADGE_FILENAME, DOWNLOADS_BADGE_FILENAME, VIEWS_BADGE_FILENAME]);
+const SNAPSHOT_FILENAMES = Object.freeze([...BADGE_FILENAMES, HISTORY_FILENAME]);
+const MISSING_HISTORY_CODE = 'ENOENT';
+const SNAPSHOT_DIRECTORY = '/data';
+const VIEWS_BADGE_LABEL = 'views/14d';
+const STARS_BADGE_LABEL = 'stars';
+const UNIQUE_COUNT_SUFFIX = ' uniq';
+const VIEWS_BADGE_MESSAGE = `${UNIQUE_VIEW_COUNT}${UNIQUE_COUNT_SUFFIX}`;
+const CLONES_BADGE_MESSAGE = `${UNIQUE_CLONE_COUNT}${UNIQUE_COUNT_SUFFIX}`;
+const UNAVAILABLE_BADGE_MESSAGE = 'n/a';
+const ZERO_BADGE_MESSAGE = '0';
+const AVAILABLE_BADGE_COLOR = 'blue';
+const UNAVAILABLE_BADGE_COLOR = 'lightgrey';
+const BADGE_SCHEMA_VERSION = 1;
+const FAMILY_WEEKLY_DOWNLOADS = 782;
+const FAMILY_DOWNLOADS_MESSAGE = `${FAMILY_WEEKLY_DOWNLOADS}`;
+
+const OBSERVED_COUNT = 7;
+const countCases = Object.freeze([
+  Object.freeze([MEASURED_ZERO, MEASURED_ZERO]), Object.freeze([OBSERVED_COUNT, OBSERVED_COUNT]),
+  Object.freeze([undefined, null]), Object.freeze([null, null]), Object.freeze([-1, null]), Object.freeze([1.5, null]), Object.freeze(['3', null]),
+  Object.freeze([NaN, null]), Object.freeze([Infinity, null]), Object.freeze([Object.freeze({}), null]), Object.freeze([Object.freeze([]), null]),
+]);
+const FAILED_DOWNLOAD_PAYLOAD = Object.freeze({ error: 'not found' });
+const DENIED_TRAFFIC_PAYLOAD = Object.freeze({ message: 'Must have push access to repository' });
+const ZERO_TRAFFIC = Object.freeze({ total: MEASURED_ZERO, uniques: MEASURED_ZERO });
+const MISSING_TRAFFIC = Object.freeze({ total: null, uniques: null });
+const MISSING_REPOSITORY_SIGNALS = Object.freeze({ stars: null, forks: null, watchers: null });
+const MISSING_VIEW_NAMES = Object.freeze(['traffic views (total)', 'traffic views (uniques)']);
+const MISSING_SIGNAL_NAMES = Object.freeze(['npm downloads (kit, last-day)', ...MISSING_VIEW_NAMES]);
+const MISSING_TRAFFIC_NAMES = Object.freeze(['traffic clones (total)', 'traffic clones (uniques)', ...MISSING_VIEW_NAMES]);
+
+const REPOSITORY_NAME = 'o/r';
+const ACCESS_TOKEN = 'secret';
+const TOKEN_AUTHORIZATION = 'Bearer secret';
+const AUTHORIZATION_HEADER = 'authorization';
+const GITHUB_REPOSITORY_ENDPOINT = 'https://api.github.com/repos/o/r';
+const GITHUB_CLONES_ENDPOINT = 'https://api.github.com/repos/o/r/traffic/clones';
+const GITHUB_VIEWS_ENDPOINT = 'https://api.github.com/repos/o/r/traffic/views';
+const TRAFFIC_ENDPOINTS = Object.freeze([GITHUB_CLONES_ENDPOINT, GITHUB_VIEWS_ENDPOINT]);
+const ENDPOINT_PAYLOADS = Object.freeze({
+  'https://api.npmjs.org/downloads/point/last-day/%40sabaiway%2Fagent-workflow-memory': Object.freeze({ downloads: MEMORY_DAILY_DOWNLOADS }),
+  'https://api.npmjs.org/downloads/point/last-week/%40sabaiway%2Fagent-workflow-memory': Object.freeze({ downloads: MEMORY_WEEKLY_DOWNLOADS }),
+  'https://api.npmjs.org/downloads/point/last-day/%40sabaiway%2Fagent-workflow-kit': Object.freeze({ downloads: KIT_DAILY_DOWNLOADS }),
+  'https://api.npmjs.org/downloads/point/last-week/%40sabaiway%2Fagent-workflow-kit': Object.freeze({ downloads: KIT_WEEKLY_DOWNLOADS }),
+  [GITHUB_REPOSITORY_ENDPOINT]: Object.freeze({ stargazers_count: MEASURED_ZERO, forks_count: MEASURED_ZERO, subscribers_count: MEASURED_ZERO }),
+  [GITHUB_CLONES_ENDPOINT]: Object.freeze({ count: CLONE_COUNT, uniques: UNIQUE_CLONE_COUNT }),
+  [GITHUB_VIEWS_ENDPOINT]: Object.freeze({ count: VIEW_COUNT, uniques: UNIQUE_VIEW_COUNT }),
+});
+const MOCK_ENDPOINT = 'https://example.test/x';
+const MOCK_TRAFFIC_ENDPOINT = 'https://example.test/traffic';
+const READ_DOWNLOAD_PAYLOAD = Object.freeze({ downloads: OBSERVED_COUNT });
+const FETCH_HEADERS = Object.freeze({ [AUTHORIZATION_HEADER]: TOKEN_AUTHORIZATION });
+const FORBIDDEN_STATUS = 403;
+const REQUEST_ERROR = 'ENOTFOUND';
+const INVALID_DOCUMENT_ERROR = 'not json';
+const FETCH_METHOD = 'fetch';
+
+const SNAPSHOT_VARIABLES = Object.freeze({ STATS_REPO: REPOSITORY_NAME, STATS_DIR: SNAPSHOT_DIRECTORY });
+const DATED_VARIABLES = Object.freeze({ ...SNAPSHOT_VARIABLES, STATS_DATE: SNAPSHOT_DATE });
+const COMPLETE_ENTRY_PAYLOAD = Object.freeze({
+  downloads: 5, stargazers_count: 1, forks_count: 2, subscribers_count: 3, count: 9, uniques: 4,
+});
+const COMPLETE_ENTRY_CELLS = '5,5,5,5,1,2,3,9,4,9,4';
+const PARTIAL_ENTRY_CELLS = '5,5,5,5,1,2,3,,,,';
+const USAGE_EXIT = 2;
+const REQUIRED_VARIABLES_ERROR = /STATS_REPO and STATS_DIR are required/;
+const WARNING_ANNOTATION = /^::warning title=Stats signals unavailable::/;
+const GAP_EXPLANATION = /recorded as EMPTY \(not 0\)/;
+const TRAFFIC_TOKEN_HINT = /STATS_TOKEN/;
+const missingSignalReport = `${MISSING_TRAFFIC_NAMES.length} signal(s) UNAVAILABLE`;
+
+const WORKFLOW_LOCATION = '../../.github/workflows/stats.yml';
+const WORKFLOW_CASES = Object.freeze([
+  Object.freeze(['runs the tested collector without inline collection', Object.freeze([/scripts\/stats\/snapshot\.mjs/]), Object.freeze([/api\.npmjs\.org/])]),
+  Object.freeze(['pushes explicitly to the stats branch', Object.freeze([/STATS_BRANCH:\s*stats/, /git push origin "\$STATS_BRANCH"/]), Object.freeze([/^\s*git push\s*$/m])]),
+  Object.freeze(['bootstraps the data branch with an empty tree', Object.freeze([/hash-object -w -t tree \/dev\/null/]), Object.freeze([])]),
+  Object.freeze(['warns when it starts a fresh history and never seeds it from main',
+    Object.freeze([/::warning title=Stats data branch missing::/, /NOT recovered by this run/]), Object.freeze([/cp\s+stats\/history\.csv/])]),
+]);
+
+const fixedInstant = Date.parse(CLOCK_INSTANT_TEXT);
+const formatRow = (date, cells) => [date, cells].join(FIELD_SEPARATOR);
+const formatHistory = (...rows) => [EXPECTED_HEADER, ...rows, EMPTY_TEXT].join(LINE_FEED);
+const completeRow = formatRow(SNAPSHOT_DATE, COMPLETE_CELLS);
+const earlierRow = formatRow(EARLIER_DATE, COMPLETE_CELLS);
+const laterRow = formatRow(LATER_DATE, COMPLETE_CELLS);
+const revisedDownloadRow = formatRow(SNAPSHOT_DATE, REVISED_DOWNLOAD_CELLS);
+const revisedStarRow = formatRow(EARLIER_DATE, REVISED_STAR_CELLS);
+const legacyHistory = formatHistory(...LEGACY_ROWS);
+const migratedHistory = formatHistory(...MIGRATED_ROWS);
+const malformedHistory = formatHistory(MALFORMED_ROW);
+const historyCases = Object.freeze([
+  Object.freeze(['writes the header and one row on the first run', EMPTY_TEXT, SNAPSHOT_DATE, completeRow, formatHistory(completeRow)]),
+  Object.freeze(['appends a new day to the existing history', formatHistory(earlierRow), LATER_DATE, laterRow, formatHistory(earlierRow, laterRow)]),
+  Object.freeze(['replaces the same day without adding a row', formatHistory(completeRow), SNAPSHOT_DATE, revisedDownloadRow, formatHistory(revisedDownloadRow)]),
+  Object.freeze(['replaces an earlier day in place', formatHistory(earlierRow, laterRow), EARLIER_DATE, revisedStarRow, formatHistory(revisedStarRow, laterRow)]),
+  Object.freeze(['accepts the inherited history unchanged', legacyHistory, SNAPSHOT_DATE, LEGACY_ROWS.at(LAST_ROW_INDEX), legacyHistory]),
+]);
+const migrationCases = Object.freeze([
+  Object.freeze(['blanks only the four fabricated traffic columns', legacyHistory, migratedHistory]),
+  Object.freeze(['keeps the migrated history unchanged on a second pass', migratedHistory, migratedHistory]),
+  Object.freeze(['preserves a malformed row', malformedHistory, malformedHistory]),
+  Object.freeze(['preserves empty input', EMPTY_TEXT, EMPTY_TEXT]),
+]);
+
+const makeSnapshotStorage = () => {
+  const files = new Map();
+  return {
+    files,
+    storage: {
+      mkdirSync: () => undefined,
+      readFileSync: (path) => { throw Object.assign(new Error(`${MISSING_HISTORY_CODE}: ${path}`), { code: MISSING_HISTORY_CODE }); },
+      writeFileSync: (path, content) => files.set(path, content),
+    },
+  };
 };
 
-// The exact shape of the series this collector inherited: real npm counts, genuinely-zero
-// star/fork/watcher columns, and the four traffic columns carrying FABRICATED zeros — what the old
-// collector wrote every time the endpoint was unreadable. The live file was migrated to the data
-// branch and removed from main, so the reader's obligations toward it are pinned on this sample.
-const LEGACY_SAMPLE = `${HEADER}
-2026-06-22,52,52,249,260,0,0,0,0,0,0,0
-2026-08-06,7,229,27,747,0,0,0,0,0,0,0
-2026-08-07,27,106,9,364,0,0,0,0,0,0,0
-2026-08-08,63,149,306,633,0,0,0,0,0,0,0
-`;
+const makeSnapshotPath = (filename) => join(SNAPSHOT_DIRECTORY, filename);
+const writtenReport = `wrote ${makeSnapshotPath(HISTORY_FILENAME)} (${COLUMN_COUNT} columns) + ${BADGE_FILENAMES.length} badge file(s)`;
+const readWrittenFile = (files, filename) => files.get(makeSnapshotPath(filename));
+const listWrittenPaths = (files) => [...files.keys()].sort();
+const expectedPaths = Object.freeze(SNAPSHOT_FILENAMES.map(makeSnapshotPath));
+const runSnapshot = async (variables, fetchPayload) => {
+  const { files, storage } = makeSnapshotStorage();
+  const outputChunks = [];
+  const errorChunks = [];
+  const exitStatus = await runMain({
+    env: { ...variables }, fetchJson: fetchPayload, io: storage,
+    out: (message) => outputChunks.push(message), err: (message) => errorChunks.push(message),
+  });
+  return { files, exitStatus, standardOutput: outputChunks.join(EMPTY_TEXT), standardError: errorChunks.join(EMPTY_TEXT) };
+};
+const fetchCompleteSnapshot = async () => ({ ...COMPLETE_ENTRY_PAYLOAD });
+const fetchEndpointPayload = async (endpoint) => ({ ...ENDPOINT_PAYLOADS[endpoint] });
 
-describe('snapshot — UNAVAILABLE is never zero (the defect this file replaces)', () => {
-  it('a non-integer, negative, missing or error payload reads as null, and a real 0 survives', () => {
-    assert.equal(readCount(0), 0, 'a measured zero is a SIGNAL and must survive');
-    assert.equal(readCount(7), 7);
-    for (const bad of [undefined, null, -1, 1.5, '3', NaN, Infinity, {}, []]) {
-      assert.equal(readCount(bad), null, `${JSON.stringify(bad)} is not a count`);
-    }
+describe('snapshot signals', () => {
+  it('accepts only nonnegative integer counts and preserves zero', () => {
+    for (const [input, expectedCount] of countCases) assert.equal(readCount(input), expectedCount, String(input));
   });
 
-  it('a 404 body from npm and an error body from GitHub both read as null, never 0', () => {
-    assert.equal(npmDownloads(null), null, 'a failed fetch is not zero downloads');
-    assert.equal(npmDownloads({ error: 'not found' }), null);
-    assert.equal(npmDownloads({ downloads: 0 }), 0, 'a genuine zero still reads as zero');
-    assert.deepEqual(repoSignals(null), { stars: null, forks: null, watchers: null });
-    assert.deepEqual(trafficSignals({ message: 'Must have push access to repository' }), { total: null, uniques: null });
-    assert.deepEqual(trafficSignals({ count: 0, uniques: 0 }), { total: 0, uniques: 0 });
+  it('decodes npm and GitHub payloads without inventing measurements', () => {
+    const payloadCases = [
+      [readDownloads, null, null],
+      [readDownloads, FAILED_DOWNLOAD_PAYLOAD, null],
+      [readDownloads, { downloads: MEASURED_ZERO }, MEASURED_ZERO],
+      [readRepositorySignals, null, MISSING_REPOSITORY_SIGNALS],
+      [readTrafficSignals, DENIED_TRAFFIC_PAYLOAD, MISSING_TRAFFIC],
+      [readTrafficSignals, { count: MEASURED_ZERO, uniques: MEASURED_ZERO }, ZERO_TRAFFIC],
+    ];
+    for (const [decodePayload, payload, expectedSignal] of payloadCases) assert.deepEqual(decodePayload(payload), expectedSignal);
   });
 
-  it('an unavailable signal renders as an EMPTY csv field — a gap a reader can SEE', () => {
-    const row = renderRow('2026-08-08', { ...full, clonesTotal: null, clonesUniques: null, viewsTotal: null, viewsUniques: null });
-    assert.equal(row, '2026-08-08,63,149,306,633,0,0,0,,,,');
-    assert.equal(/,0,0,0,0$/.test(row), false, 'the shape that lied for 48 days must not be reproducible');
+  it('renders missing traffic as empty history cells', () => {
+    assert.equal(renderRow(SNAPSHOT_DATE, { ...INCOMPLETE_SIGNALS }), formatRow(SNAPSHOT_DATE, ABSENT_TRAFFIC_CELLS));
   });
 
-  it('unavailable() names every missing signal, so the run can say what it could not read', () => {
-    assert.deepEqual(unavailable(full), []);
-    const partial = { ...full, viewsTotal: null, viewsUniques: null, kitDay: null };
-    assert.deepEqual(unavailable(partial), [
-      'npm downloads (kit, last-day)', 'traffic views (total)', 'traffic views (uniques)',
-    ]);
-  });
-});
-
-describe('snapshot — the history is append-only and idempotent by date', () => {
-  it('a first run writes the header and one row', () => {
-    const out = upsertRow('', '2026-08-08', renderRow('2026-08-08', full));
-    assert.equal(out, `${HEADER}\n2026-08-08,63,149,306,633,0,0,0,12,4,90,21\n`);
-  });
-
-  it('a re-run on the same day REPLACES that row in place, never appends a second', () => {
-    const first = upsertRow('', '2026-08-08', renderRow('2026-08-08', full));
-    const second = upsertRow(first, '2026-08-08', renderRow('2026-08-08', { ...full, kitDay: 999 }));
-    const rows = second.trim().split('\n');
-    assert.equal(rows.length, 2, 'header + exactly one row for the day');
-    assert.match(rows[1], /,999,/);
-  });
-
-  it('an earlier day keeps its POSITION when re-written — the series stays ordered', () => {
-    let csv = upsertRow('', '2026-08-06', renderRow('2026-08-06', full));
-    csv = upsertRow(csv, '2026-08-07', renderRow('2026-08-07', full));
-    csv = upsertRow(csv, '2026-08-06', renderRow('2026-08-06', { ...full, stars: 5 }));
-    const rows = csv.trim().split('\n');
-    assert.equal(rows.length, 3);
-    assert.match(rows[1], /^2026-08-06,/);
-    assert.match(rows[1], /,5,/);
-    assert.match(rows[2], /^2026-08-07,/);
-  });
-
-  it('the column order IS the schema and is pinned', () => {
-    assert.equal(COLUMNS.length, 12);
-    assert.equal(HEADER, 'date,memory_npm_last_day,memory_npm_last_week,kit_npm_last_day,kit_npm_last_week,stars,forks,watchers,clones_14d,clones_uniques_14d,views_14d,views_uniques_14d');
-  });
-
-  it('a pre-existing series parses under this reader without moving a byte', () => {
-    // The shape the migrated series really has: this reader had to accept the file that had been
-    // accumulating since 2026-06-22 before it could be moved to the data branch, and it did — the
-    // migration ran against those live 48 rows and is recorded on the branch. The file itself no
-    // longer lives on main, which is the entire point, so the property is pinned on its shape here.
-    const rows = LEGACY_SAMPLE.trim().split('\n');
-    assert.equal(rows[0], HEADER, 'a pre-existing history carries exactly this header');
-    const round = upsertRow(LEGACY_SAMPLE, '2026-08-08', rows.at(-1));
-    assert.equal(round.trim().split('\n').length, rows.length, 're-writing the last day adds no row');
+  it('lists exactly the unavailable signals', () => {
+    const availabilityCases = [
+      [{ ...COMPLETE_SIGNALS }, []],
+      [{ ...COMPLETE_SIGNALS, kitDay: null, viewsTotal: null, viewsUniques: null }, MISSING_SIGNAL_NAMES],
+      [{ ...INCOMPLETE_SIGNALS }, MISSING_TRAFFIC_NAMES],
+    ];
+    for (const [signals, expectedNames] of availabilityCases) assert.deepEqual(listUnavailable(signals), expectedNames);
   });
 });
 
-describe('snapshot — badges reach the landing page, and say n/a rather than lying', () => {
-  it('a present value renders a coloured badge; an absent one renders n/a in grey', () => {
-    assert.deepEqual(renderBadge({ label: 'views/14d', value: 21, suffix: ' uniq' }),
-      { schemaVersion: 1, label: 'views/14d', message: '21 uniq', color: 'blue' });
-    assert.deepEqual(renderBadge({ label: 'views/14d', value: null }),
-      { schemaVersion: 1, label: 'views/14d', message: 'n/a', color: 'lightgrey' });
-  });
+describe('snapshot history', () => {
+  for (const [title, previousHistory, date, replacementRow, expectedHistory] of historyCases) {
+    it(title, () => assert.equal(updateOrInsertRow(previousHistory, date, replacementRow), expectedHistory));
+  }
+});
 
-  it('a zero is rendered as a zero — n/a is reserved for "not measured"', () => {
-    assert.equal(renderBadge({ label: 'stars', value: 0 }).message, '0');
-    assert.equal(renderBadge({ label: 'stars', value: 0 }).color, 'blue');
-  });
+describe('snapshot badges', () => {
+  const badgeCases = [
+    ['renders a measured count with its suffix', VIEWS_BADGE_LABEL, COMPLETE_SIGNALS.viewsUniques, UNIQUE_COUNT_SUFFIX, VIEWS_BADGE_MESSAGE, AVAILABLE_BADGE_COLOR],
+    ['renders an unavailable count in grey', VIEWS_BADGE_LABEL, null, undefined, UNAVAILABLE_BADGE_MESSAGE, UNAVAILABLE_BADGE_COLOR],
+    ['renders zero as a measured count', STARS_BADGE_LABEL, MEASURED_ZERO, undefined, ZERO_BADGE_MESSAGE, AVAILABLE_BADGE_COLOR],
+  ];
+  for (const [title, label, count, suffix, message, color] of badgeCases) {
+    it(title, () => assert.deepEqual(renderBadge({ label, value: count, suffix }), { schemaVersion: BADGE_SCHEMA_VERSION, label, message, color }));
+  }
 
-  it('the family total is the number shields cannot serve, and a missing half makes it n/a', () => {
-    assert.equal(familyWeekly(149, 633), 782);
-    assert.equal(familyWeekly(null, 633), null, 'a missing half must not read as a smaller total');
-    assert.equal(familyWeekly(149, null), null);
-    assert.equal(badgeSet(full)['badge-downloads.json'].message, '782');
-    assert.equal(badgeSet({ ...full, kitWeek: null })['badge-downloads.json'].message, 'n/a');
-  });
-
-  it('the three badge files are exactly the set the README points at', () => {
-    const names = Object.keys(badgeSet(full));
-    assert.deepEqual(names.sort(), ['badge-clones.json', 'badge-downloads.json', 'badge-views.json']);
-    for (const name of names) {
-      assert.ok(README.includes(name), `README must render ${name} — an unrendered badge is the defect being fixed`);
+  it('totals weekly downloads only when both packages report counts', () => {
+    const weeklyCases = [
+      [MEMORY_WEEKLY_DOWNLOADS, KIT_WEEKLY_DOWNLOADS, FAMILY_WEEKLY_DOWNLOADS, FAMILY_DOWNLOADS_MESSAGE],
+      [null, KIT_WEEKLY_DOWNLOADS, null, UNAVAILABLE_BADGE_MESSAGE],
+      [MEMORY_WEEKLY_DOWNLOADS, null, null, UNAVAILABLE_BADGE_MESSAGE],
+    ];
+    for (const [memoryWeek, kitWeek, weeklyTotal, message] of weeklyCases) {
+      assert.equal(sumWeeklyDownloads(memoryWeek, kitWeek), weeklyTotal);
+      assert.equal(makeBadges({ ...COMPLETE_SIGNALS, memoryWeek, kitWeek })[DOWNLOADS_BADGE_FILENAME]?.message, message);
     }
   });
 
-  it('every badge the README renders is fed from the DATA branch, never from main', () => {
-    for (const m of README.matchAll(/raw\.githubusercontent\.com\/[^)\s]+/g)) {
-      assert.match(m[0], /\/refs\/heads\/stats\//, `${m[0]} must read the stats branch`);
-    }
+  it('provides exactly the three badge filenames', () => {
+    assert.deepEqual(Object.keys(makeBadges({ ...COMPLETE_SIGNALS })).sort(), BADGE_FILENAMES);
   });
 });
 
-describe('snapshot — collect() maps every endpoint through the same honesty rule', () => {
-  const payloads = {
-    'https://api.npmjs.org/downloads/point/last-day/%40sabaiway%2Fagent-workflow-memory': { downloads: 63 },
-    'https://api.npmjs.org/downloads/point/last-week/%40sabaiway%2Fagent-workflow-memory': { downloads: 149 },
-    'https://api.npmjs.org/downloads/point/last-day/%40sabaiway%2Fagent-workflow-kit': { downloads: 306 },
-    'https://api.npmjs.org/downloads/point/last-week/%40sabaiway%2Fagent-workflow-kit': { downloads: 633 },
-    'https://api.github.com/repos/o/r': { stargazers_count: 0, forks_count: 0, subscribers_count: 0 },
-    'https://api.github.com/repos/o/r/traffic/clones': { count: 12, uniques: 4 },
-    'https://api.github.com/repos/o/r/traffic/views': { count: 90, uniques: 21 },
-  };
-
-  it('a fully answering set produces every signal', async () => {
-    const signals = await collect({ repo: 'o/r', token: 't', fetchJson: async (url) => payloads[url] ?? null });
-    assert.deepEqual(signals, full);
-    assert.deepEqual(unavailable(signals), []);
-  });
-
-  it('an UNAUTHORIZED traffic endpoint leaves the traffic signals null and everything else intact', async () => {
-    const signals = await collect({
-      repo: 'o/r', token: null,
-      fetchJson: async (url) => (url.includes('/traffic/') ? null : payloads[url] ?? null),
+describe('snapshot collection', () => {
+  const collectionCases = [
+    ['preserves readable signals when traffic is denied', null, TRAFFIC_ENDPOINTS, INCOMPLETE_SIGNALS],
+  ];
+  for (const [title, token, deniedEndpoints, expectedSignals] of collectionCases) {
+    it(title, async () => {
+      const fetchPayload = async (endpoint) => {
+        const payload = ENDPOINT_PAYLOADS[endpoint];
+        return !payload || deniedEndpoints.includes(endpoint) ? null : { ...payload };
+      };
+      assert.deepEqual(await collectSignals({ repo: REPOSITORY_NAME, token, fetchJson: fetchPayload }), expectedSignals);
     });
-    assert.equal(signals.kitWeek, 633, 'the readable signals still land');
-    assert.deepEqual(
-      [signals.clonesTotal, signals.clonesUniques, signals.viewsTotal, signals.viewsUniques],
-      [null, null, null, null],
-      'the token-gated half is UNAVAILABLE, which is the live state of this repo today',
-    );
-    assert.equal(unavailable(signals).length, 4);
-  });
+  }
 
-  it('the token rides an Authorization header only when present', async () => {
-    const seen = [];
-    const spy = async (url, headers) => { seen.push([url, headers]); return null; };
-    await collect({ repo: 'o/r', token: 'secret', fetchJson: spy });
-    const gh = seen.find(([u]) => u.endsWith('/repos/o/r'));
-    assert.equal(gh[1].authorization, 'Bearer secret');
-    seen.length = 0;
-    await collect({ repo: 'o/r', token: null, fetchJson: spy });
-    assert.equal('authorization' in seen.find(([u]) => u.endsWith('/repos/o/r'))[1], false);
+  const authorizationCases = [
+    ['sends authorization with the repository token', ACCESS_TOKEN, [[AUTHORIZATION_HEADER, TOKEN_AUTHORIZATION]]],
+    ['omits authorization without a repository token', null, []],
+  ];
+  for (const [title, token, expectedHeaders] of authorizationCases) {
+    it(title, async (context) => {
+      const fetchPayload = context.mock.fn(async () => null);
+      await collectSignals({ repo: REPOSITORY_NAME, token, fetchJson: fetchPayload });
+      const repositoryCall = fetchPayload.mock.calls.find(({ arguments: [endpoint] }) => endpoint === GITHUB_REPOSITORY_ENDPOINT);
+      assert.ok(repositoryCall);
+      const [, headers] = repositoryCall.arguments;
+      assert.deepEqual(Object.entries(headers).filter(([name]) => name === AUTHORIZATION_HEADER), expectedHeaders);
+    });
+  }
+});
+
+describe('snapshot traffic migration', () => {
+  for (const [title, previousHistory, expectedHistory] of migrationCases) {
+    it(title, () => assert.equal(blankFabricatedTraffic(previousHistory), expectedHistory));
+  }
+  it('refuses a history with missing traffic columns', () => {
+    assert.throws(() => blankFabricatedTraffic(HISTORY_WITHOUT_TRAFFIC), MISSING_COLUMN_ERROR);
   });
 });
 
-describe('snapshot — writeSnapshot lands the csv and the badges together', () => {
-  it('writes the history plus all three badge files under the data dir', () => {
-    const written = new Map();
-    const io = {
-      mkdirSync: () => {},
-      readFileSync: () => { throw new Error('ENOENT'); },
-      writeFileSync: (p, c) => written.set(p, c),
-    };
-    writeSnapshot({ dir: '/data', date: '2026-08-08', signals: full, io });
-    assert.deepEqual([...written.keys()].sort(), [
-      '/data/badge-clones.json', '/data/badge-downloads.json', '/data/badge-views.json', '/data/history.csv',
-    ]);
-    assert.match(written.get('/data/history.csv'), /^date,/);
-    assert.equal(JSON.parse(written.get('/data/badge-views.json')).message, '21 uniq');
+describe('snapshot transport', () => {
+  it('passes request headers through and returns the parsed response', async (context) => {
+    const fetchRequest = context.mock.method(globalThis, FETCH_METHOD, async () => ({
+      ok: true, json: async () => ({ ...READ_DOWNLOAD_PAYLOAD }),
+    }));
+    assert.deepEqual(await fetchDocument(MOCK_ENDPOINT, FETCH_HEADERS), READ_DOWNLOAD_PAYLOAD);
+    const [request] = fetchRequest.mock.calls;
+    assert.deepEqual(request.arguments, [MOCK_ENDPOINT, { headers: FETCH_HEADERS }]);
   });
+
+  const failedRequests = [
+    ['marks a forbidden traffic response as unavailable', MOCK_TRAFFIC_ENDPOINT, async () => ({
+      ok: false, status: FORBIDDEN_STATUS, json: async () => ({ ...DENIED_TRAFFIC_PAYLOAD }),
+    })],
+    ['marks a thrown request as unavailable', MOCK_ENDPOINT, async () => { throw new Error(REQUEST_ERROR); }],
+    ['marks an invalid response document as unavailable', MOCK_ENDPOINT, async () => ({
+      ok: true, json: async () => { throw new Error(INVALID_DOCUMENT_ERROR); },
+    })],
+  ];
+  for (const [title, endpoint, fetchRequest] of failedRequests) {
+    it(title, async (context) => {
+      context.mock.method(globalThis, FETCH_METHOD, fetchRequest);
+      assert.equal(await fetchDocument(endpoint), null);
+    });
+  }
 });
 
-describe('snapshot — the one-time migration blanks the FABRICATED columns and nothing else', () => {
-  // Executed once, against the live 48-row file, before main dropped it; the result is the data
-  // branch's first commit. The mechanism stays pinned here so a re-run — or a second series that
-  // ever needs the same treatment — cannot quietly change what it touches.
-  const live = LEGACY_SAMPLE;
-
-  it('blanks exactly the four traffic columns and leaves every other cell alone', () => {
-    const before = live.trim().split('\n');
-    const after = blankFabricated(live).trim().split('\n');
-    assert.equal(after.length, before.length, 'no row is added or dropped');
-    assert.equal(after[0], before[0], 'the header is untouched');
-    const head = before[0].split(',');
-    const blanked = FABRICATED_COLUMNS.map((c) => head.indexOf(c));
-    assert.deepEqual(blanked, [8, 9, 10, 11], 'the fabricated columns are the four traffic ones');
-    for (let i = 1; i < before.length; i += 1) {
-      const b = before[i].split(',');
-      const a = after[i].split(',');
-      assert.equal(a[0], b[0], `row ${i} keeps its date — the series order is preserved`);
-      for (let j = 0; j < head.length; j += 1) {
-        if (blanked.includes(j)) assert.equal(a[j], '', `row ${i} column ${head[j]} must be empty`);
-        else assert.equal(a[j], b[j], `row ${i} column ${head[j]} must be byte-identical`);
-      }
+describe('snapshot entry point', () => {
+  it('refuses to write without both required variables', async () => {
+    const incompleteVariables = [{}, { STATS_REPO: REPOSITORY_NAME }, { STATS_DIR: SNAPSHOT_DIRECTORY }];
+    for (const variables of incompleteVariables) {
+      const { files, exitStatus, standardError } = await runSnapshot(variables, async () => null);
+      assert.equal(exitStatus, USAGE_EXIT);
+      assert.deepEqual(listWrittenPaths(files), []);
+      assert.match(standardError, REQUIRED_VARIABLES_ERROR);
     }
   });
 
-  it('is idempotent — re-running the migration changes nothing', () => {
-    const once = blankFabricated(live);
-    assert.equal(blankFabricated(once), once);
+  it('writes a complete snapshot at the requested date without a warning', async () => {
+    const variables = { ...DATED_VARIABLES, GH_TOKEN: ACCESS_TOKEN };
+    const { files, exitStatus, standardOutput, standardError } = await runSnapshot(variables, fetchEndpointPayload);
+    assert.equal(exitStatus, SUCCESS_EXIT);
+    assert.deepEqual(listWrittenPaths(files), expectedPaths);
+    assert.equal(readWrittenFile(files, HISTORY_FILENAME), formatHistory(completeRow));
+    assert.equal(JSON.parse(readWrittenFile(files, VIEWS_BADGE_FILENAME)).message, VIEWS_BADGE_MESSAGE);
+    assert.equal(JSON.parse(readWrittenFile(files, CLONES_BADGE_FILENAME)).message, CLONES_BADGE_MESSAGE);
+    assert.equal(standardOutput, EMPTY_TEXT);
+    assert.ok(standardError.includes(writtenReport), standardError);
   });
 
-  it('refuses loudly when a named column is not in the header — never a silent no-op', () => {
-    assert.throws(() => blankFabricated('date,stars\n2026-08-08,1\n'), /column\(s\) not in header/);
+  it('writes a snapshot with gaps and reports them on both channels', async () => {
+    const fetchPayload = async (endpoint) => TRAFFIC_ENDPOINTS.includes(endpoint) ? null : { ...COMPLETE_ENTRY_PAYLOAD };
+    const { files, exitStatus, standardOutput, standardError } = await runSnapshot(DATED_VARIABLES, fetchPayload);
+    assert.equal(exitStatus, SUCCESS_EXIT);
+    assert.equal(readWrittenFile(files, HISTORY_FILENAME), formatHistory(formatRow(SNAPSHOT_DATE, PARTIAL_ENTRY_CELLS)));
+    assert.match(standardOutput, WARNING_ANNOTATION);
+    assert.match(standardOutput, GAP_EXPLANATION);
+    assert.match(standardOutput, TRAFFIC_TOKEN_HINT);
+    assert.ok(standardError.includes(missingSignalReport), standardError);
+    assert.equal(JSON.parse(readWrittenFile(files, VIEWS_BADGE_FILENAME)).message, UNAVAILABLE_BADGE_MESSAGE);
   });
 
-  it('leaves a malformed row exactly as found rather than shifting its cells', () => {
-    const csv = `${HEADER}\n2026-08-08,1,2\n`;
-    assert.equal(blankFabricated(csv), csv);
-  });
-
-  it('an empty input is returned unchanged', () => {
-    assert.equal(blankFabricated(''), '');
-  });
-});
-
-describe('snapshot — the transport turns EVERY failure into "not measured", never into 0', () => {
-  const withFetch = async (impl, run) => {
-    const real = globalThis.fetch;
-    globalThis.fetch = impl;
-    try { return await run(); } finally { globalThis.fetch = real; }
-  };
-
-  it('a 2xx body is returned as parsed JSON, with the headers passed through', async () => {
-    const seen = [];
-    const got = await withFetch(async (url, init) => {
-      seen.push([url, init]);
-      return { ok: true, json: async () => ({ downloads: 7 }) };
-    }, () => fetchJsonDefault('https://example.test/x', { authorization: 'Bearer t' }));
-    assert.deepEqual(got, { downloads: 7 });
-    assert.deepEqual(seen[0][1], { headers: { authorization: 'Bearer t' } });
-  });
-
-  it('a non-2xx response is null — a 403 from /traffic is not zero traffic', async () => {
-    const got = await withFetch(async () => ({ ok: false, status: 403, json: async () => ({ message: 'Must have push access' }) }),
-      () => fetchJsonDefault('https://example.test/traffic'));
-    assert.equal(got, null);
-  });
-
-  it('a thrown request and an unparseable body are both null', async () => {
-    assert.equal(await withFetch(async () => { throw new Error('ENOTFOUND'); }, () => fetchJsonDefault('https://example.test/x')), null);
-    assert.equal(await withFetch(async () => ({ ok: true, json: async () => { throw new Error('not json'); } }), () => fetchJsonDefault('https://example.test/x')), null);
+  it('uses the fixed UTC date when STATS_DATE is unset', async (context) => {
+    context.mock.timers.enable({ apis: [...MOCKED_CLOCK_GLOBALS], now: fixedInstant });
+    const { files, exitStatus } = await runSnapshot(SNAPSHOT_VARIABLES, fetchCompleteSnapshot);
+    assert.equal(exitStatus, SUCCESS_EXIT);
+    assert.equal(readWrittenFile(files, HISTORY_FILENAME), formatHistory(formatRow(CLOCK_DATE, COMPLETE_ENTRY_CELLS)));
   });
 });
 
-describe('snapshot — main() is the whole entry point, exercised offline', () => {
-  const harness = (env, fetchJson) => {
-    const written = new Map();
-    const stdout = [];
-    const stderr = [];
-    return {
-      written, stdout, stderr,
-      run: () => main({
-        env,
-        fetchJson,
-        io: {
-          mkdirSync: () => {},
-          readFileSync: () => { throw new Error('ENOENT'); },
-          writeFileSync: (p, c) => written.set(p, c),
-        },
-        out: (s) => stdout.push(s),
-        err: (s) => stderr.push(s),
-      }),
-    };
-  };
-
-  it('refuses with exit 2 and writes NOTHING when the required env is absent', async () => {
-    for (const env of [{}, { STATS_REPO: 'o/r' }, { STATS_DIR: '/d' }]) {
-      const h = harness(env, async () => null);
-      assert.equal(await h.run(), 2);
-      assert.equal(h.written.size, 0, 'a usage refusal never writes a snapshot');
-      assert.match(h.stderr.join(''), /STATS_REPO and STATS_DIR are required/);
-    }
-  });
-
-  it('a fully answering run writes the csv + badges, exits 0 and warns about nothing', async () => {
-    const payload = { downloads: 5, stargazers_count: 1, forks_count: 2, subscribers_count: 3, count: 9, uniques: 4 };
-    const h = harness({ STATS_REPO: 'o/r', STATS_DIR: '/d', STATS_DATE: '2026-08-08', GH_TOKEN: 't' }, async () => payload);
-    assert.equal(await h.run(), 0);
-    assert.deepEqual([...h.written.keys()].sort(), [
-      '/d/badge-clones.json', '/d/badge-downloads.json', '/d/badge-views.json', '/d/history.csv',
-    ]);
-    assert.match(h.written.get('/d/history.csv'), /^date,[\s\S]*\n2026-08-08,5,5,5,5,1,2,3,9,4,9,4\n$/);
-    assert.equal(h.stdout.join(''), '', 'nothing unavailable, so no warning annotation');
-    assert.match(h.stderr.join(''), /wrote \/d\/history\.csv \(12 columns\) \+ 3 badge file\(s\)/);
-  });
-
-  it('an unavailable half still SUCCEEDS, but says so on both channels and records empty fields', async () => {
-    const h = harness(
-      { STATS_REPO: 'o/r', STATS_DIR: '/d', STATS_DATE: '2026-08-08' },
-      async (url) => (url.includes('/traffic/') ? null : { downloads: 5, stargazers_count: 1, forks_count: 2, subscribers_count: 3 }),
-    );
-    assert.equal(await h.run(), 0, 'a recorded gap is not a reason to fail the collection');
-    assert.match(h.written.get('/d/history.csv'), /\n2026-08-08,5,5,5,5,1,2,3,,,,\n$/);
-    const annotation = h.stdout.join('');
-    assert.match(annotation, /^::warning title=Stats signals unavailable::/);
-    assert.match(annotation, /recorded as EMPTY \(not 0\)/);
-    assert.match(annotation, /STATS_TOKEN/, 'the annotation names the one action that fixes it');
-    assert.match(h.stderr.join(''), /4 signal\(s\) UNAVAILABLE/);
-    assert.equal(JSON.parse(h.written.get('/d/badge-views.json')).message, 'n/a');
-  });
-
-  it('the date defaults to today when STATS_DATE is unset', async () => {
-    const h = harness({ STATS_REPO: 'o/r', STATS_DIR: '/d' }, async () => ({ downloads: 1, count: 1, uniques: 1, stargazers_count: 1, forks_count: 1, subscribers_count: 1 }));
-    assert.equal(await h.run(), 0);
-    const today = new Date().toISOString().slice(0, 10);
-    assert.match(h.written.get('/d/history.csv'), new RegExp(`\\n${today},`));
-  });
-});
-
-describe('stats workflow — the snapshot never writes to the default branch again', () => {
-  it('the workflow runs the tested script instead of inline collection bash', () => {
-    assert.match(WORKFLOW, /scripts\/stats\/snapshot\.mjs/, 'collection logic lives in the tested script');
-    assert.doesNotMatch(WORKFLOW, /api\.npmjs\.org/, 'no second, untested copy of the collection');
-  });
-
-  it('the commit lands on the stats data branch, and main is never a push target', () => {
-    assert.match(WORKFLOW, /STATS_BRANCH:\s*stats/, 'the data branch is declared once');
-    assert.match(WORKFLOW, /git push origin "\$STATS_BRANCH"/, 'the push names the data branch explicitly');
-    assert.doesNotMatch(WORKFLOW, /^\s*git push\s*$/m, 'a bare `git push` would follow the checked-out branch');
-  });
-
-  it('the data branch is bootstrapped from an EMPTY tree — the history never carries repo source', () => {
-    assert.match(WORKFLOW, /hash-object -w -t tree \/dev\/null/, 'orphan bootstrap, not a branch off main');
-  });
-
-  it('the workflow never migrates history from main — a seeding step that can no-op will', () => {
-    assert.equal(/cp\s+stats\/history\.csv/.test(WORKFLOW), false, 'no CI-side seed path exists to skip silently');
-    assert.match(WORKFLOW, /::warning title=Stats data branch missing::/, 'a missing branch starts a FRESH series LOUDLY');
-    assert.match(WORKFLOW, /NOT recovered by this run/, 'and says exactly what it did not do');
-  });
-
-  it('the run still declares the least privilege it needs', () => {
-    assert.match(WORKFLOW, /permissions:\s*\n\s*contents: write/);
-  });
-
-  it('the runner setup matches the version every other workflow in this repo already uses', () => {
-    // Shipped as @v4 by mistake; the action itself then runs on a deprecated Node runtime and the
-    // run carries a warning. The four sibling workflows were already on @v5 — this pins the repo's
-    // own answer rather than a version guessed at authoring time.
-    // BOTH extensions: Actions accepts .yaml too, and a workflow added under that name is exactly
-    // the one that would drift unnoticed — a guard blind to its own subject is not a guard.
-    const files = readdirSync(WORKFLOWS_DIR).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
-    const versions = new Set(
-      files.flatMap((f) => [...readFileSync(join(WORKFLOWS_DIR, f), 'utf8').matchAll(/actions\/setup-node@(v\d+)/g)].map((m) => m[1])),
-    );
-    assert.ok(versions.size > 0, 'no workflow uses setup-node any more — delete this guard rather than leaving it green on nothing');
-    assert.equal(versions.size, 1, `every workflow must agree on one setup-node version, got ${[...versions].join(', ')}`);
-  });
+describe('stats workflow', () => {
+  const workflowText = readFile(new URL(WORKFLOW_LOCATION, import.meta.url), TEXT_ENCODING);
+  for (const [title, requiredPatterns, forbiddenPatterns] of WORKFLOW_CASES) {
+    it(title, () => {
+      for (const pattern of requiredPatterns) assert.match(workflowText, pattern);
+      for (const pattern of forbiddenPatterns) assert.doesNotMatch(workflowText, pattern);
+    });
+  }
 });

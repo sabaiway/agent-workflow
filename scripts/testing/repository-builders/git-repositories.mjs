@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync as spawnProcess } from 'node:child_process';
 import { writeFixtureText } from '../../../agent-workflow-kit/references/scripts/test-support/index.mjs';
-import { GIT_MAX_BUFFER, hermeticGitEnv, withGitPath } from '../../../agent-workflow-kit/tools/git-env.mjs';
-import { makeFixtureRepo } from '../fixture-repo.mjs';
+import {
+  GIT_MAX_BUFFER as GIT_MAXIMUM_BUFFER, hermeticGitEnv as makeHermeticGitEnvironment, withGitPath as addInheritedPath,
+} from '../../../agent-workflow-kit/tools/git-env.mjs';
+import { makeFixtureRepo as makeFixtureRepository } from '../fixture-repo.mjs';
 import { SPACE, SUCCESS_EXIT, TEXT_ENCODING } from '../process-text/index.mjs';
 import { makeTemporaryDirectory } from './temporary-directory.mjs';
 
@@ -25,10 +27,19 @@ export const GIT_QUIET_MESSAGE_OPTION = '-qm';
 export const GIT_ABSOLUTE_DIRECTORY_OPTION = '--absolute-git-dir';
 export const GIT_STATUS_ARGUMENTS = Object.freeze(['status', '--porcelain']);
 export const GIT_HIDE_UNTRACKED_SETTING = Object.freeze(['status.showUntrackedFiles', 'no']);
+const GIT_USER_NAME_KEY = 'user.name';
+const GIT_USER_NAME = 'coder-tool';
+const GIT_USER_EMAIL_KEY = 'user.email';
+const GIT_USER_EMAIL = 'coder-tools@proton.me';
+const GIT_SETTING_SEPARATOR = '=';
 export const GIT_USER_SETTINGS = Object.freeze([
-  Object.freeze(['user.name', 'coder-tool']),
-  Object.freeze(['user.email', 'coder-tools@proton.me']),
+  Object.freeze([GIT_USER_NAME_KEY, GIT_USER_NAME]),
+  Object.freeze([GIT_USER_EMAIL_KEY, GIT_USER_EMAIL]),
 ]);
+export const gitIdentityOptions = Object.freeze(GIT_USER_SETTINGS.flatMap(([settingKey, settingValue]) => [
+  GIT_CONFIGURATION_OPTION, settingKey + GIT_SETTING_SEPARATOR + settingValue,
+]));
+export const GIT_IGNORE_FILE = '.gitignore';
 export const GIT_ADD_ARGUMENTS = Object.freeze([GIT_ADD_COMMAND, '--all']);
 export const GIT_COMMIT_ARGUMENTS = Object.freeze([GIT_COMMIT_COMMAND, GIT_QUIET_MESSAGE_OPTION, 'base']);
 export const QUIET_INIT_ARGUMENTS = Object.freeze([GIT_QUIET_OPTION]);
@@ -36,13 +47,13 @@ export const QUIET_INIT_ARGUMENTS = Object.freeze([GIT_QUIET_OPTION]);
 const EMPTY_ENVIRONMENT = Object.freeze({});
 
 export const makeEnvironment = (root, extraEnvironment = EMPTY_ENVIRONMENT) => ({
-  ...withGitPath(hermeticGitEnv(EMPTY_ENVIRONMENT, root)),
+  ...addInheritedPath(makeHermeticGitEnvironment(EMPTY_ENVIRONMENT, root)),
   ...extraEnvironment,
 });
 
 export const runGit = (root, argumentsList) => {
-  const gitOutcome = spawnSync(GIT_COMMAND, argumentsList, {
-    cwd: root, env: makeEnvironment(root), encoding: TEXT_ENCODING, maxBuffer: GIT_MAX_BUFFER,
+  const gitOutcome = spawnProcess(GIT_COMMAND, argumentsList, {
+    cwd: root, env: makeEnvironment(root), encoding: TEXT_ENCODING, maxBuffer: GIT_MAXIMUM_BUFFER,
   });
   const commandDescription = `${GIT_COMMAND} ${argumentsList.join(SPACE)} in ${root}`;
   assert.equal(gitOutcome.error, undefined, `could not start ${commandDescription}: ${gitOutcome.error?.message}`);
@@ -51,10 +62,10 @@ export const runGit = (root, argumentsList) => {
 };
 
 export const initializeRepository = (root, initializationArguments = QUIET_INIT_ARGUMENTS) =>
-  makeFixtureRepo((argumentsList) => runGit(root, argumentsList), root, initializationArguments);
+  makeFixtureRepository((argumentsList) => runGit(root, argumentsList), root, initializationArguments);
 
 export const initializeRepositoryWithIdentity = (runner, root) => {
-  makeFixtureRepo(runner, root, QUIET_INIT_ARGUMENTS);
+  makeFixtureRepository(runner, root, QUIET_INIT_ARGUMENTS);
   for (const setting of GIT_USER_SETTINGS) runner([GIT_WORKING_DIRECTORY_OPTION, root, GIT_CONFIGURATION_COMMAND, ...setting]);
 };
 

@@ -1,404 +1,440 @@
-import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { describe, it } from 'node:test';
+import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from '../testing/process-text/index.mjs';
 import {
-  PROCESS_DEADLINE_MS,
-  KILL_ESCALATION_MS,
-  TERMINATE_SIGNAL,
   FORCE_SIGNAL,
-  NON_INTERACTIVE_ENV,
   GIT_COMMAND,
-  runProcess,
+  KILL_ESCALATION_MS as KILL_ESCALATION_MILLISECONDS,
+  NON_INTERACTIVE_ENV as NON_INTERACTIVE_ENVIRONMENT,
+  PROCESS_DEADLINE_MS as PROCESS_DEADLINE_MILLISECONDS,
+  TERMINATE_SIGNAL,
   runGitProcess,
+  runProcess,
 } from './git-process.mjs';
 
-// ── harness: a stub child + a stub clock, so the deadline arms are observable ──────────
+const STUB_PROCESS_IDENTIFIER = 4242;
+const EXPECTED_DEFAULT_DEADLINE = 30_000;
+const EXPECTED_DEFAULT_ESCALATION = 2_000;
+const OVERRIDE_DEADLINE = 500;
+const STUB_DEADLINE = 10;
+const STUB_ESCALATION = 5;
+const REAL_DEADLINE = 400;
+const REAL_ESCALATION = 250;
+const NO_DEADLINE = 0;
+const DEADLINE_TIMER_POSITION = 0;
+const ESCALATION_TIMER_POSITION = 1;
+const NOT_ANCESTOR_EXIT = 1;
+const LATE_SPAWN_ERROR_NUMBER = -13;
+const INPUT_OUTPUT_ERROR_NUMBER = -5;
+const CLOSE_EVENT = 'close';
+const DATA_EVENT = 'data';
+const ERROR_EVENT = 'error';
+const EXIT_EVENT = 'exit';
+const MISSING_EXECUTABLE_CODE = 'ENOENT';
+const INPUT_OUTPUT_CODE = 'EIO';
+const GROUP_PERMISSION_CODE = 'EPERM';
+const PROCESS_GONE_CODE = 'ESRCH';
+const MISSING_EXECUTABLE_MESSAGE = 'spawn git ENOENT';
+const INPUT_OUTPUT_MESSAGE = 'spawn EIO';
+const GROUP_PERMISSION_MESSAGE = 'kill EPERM';
+const PROCESS_GONE_MESSAGE = 'kill ESRCH';
+const SYSTEM_SPAWN = 'spawn';
+const STATUS_ARGUMENTS = Object.freeze(['status']);
+const REMOTE_FETCH_ARGUMENTS = Object.freeze(['fetch', 'origin', 'main']);
+const VERSION_ARGUMENTS = Object.freeze(['--version']);
+const VERSION_PREFIX = /^git version /u;
+const ANCESTRY_OUTPUT = 'partial out';
+const ANCESTRY_ERROR_OUTPUT = 'fatal: not a valid commit name\n';
+const PARTIAL_FETCH_OUTPUT = 'remote: counting';
+const PARENT_OUTPUT_LINE = `parent done${LINE_FEED}`;
+const PIPED_STREAMS = Object.freeze(['ignore', 'pipe', 'pipe']);
+const INHERITED_OUTPUT = Object.freeze(['ignore', 'inherit', 'inherit']);
+const CALLER_ENVIRONMENT = Object.freeze({ PATH: '/usr/bin', LANG: 'en_US.UTF-8', HOME: '/home/someone' });
+const EXTRA_CONFIGURATION = Object.freeze({ GIT_CONFIG_COUNT: '0' });
+const NON_INTERACTIVE_CASES = Object.freeze([
+  Object.freeze({ variable: 'GIT_TERMINAL_PROMPT', expected: '0', override: '1' }),
+  Object.freeze({ variable: 'GIT_ASKPASS', expected: EMPTY_TEXT, override: '/askpass' }),
+  Object.freeze({ variable: 'SSH_ASKPASS', expected: EMPTY_TEXT, override: '/askpass' }),
+  Object.freeze({ variable: 'GIT_SSH_COMMAND', expected: 'ssh -o BatchMode=yes', override: 'ssh' }),
+]);
+const DEADLINE_CASES = Object.freeze([
+  Object.freeze({ title: 'arms the default deadline when no override is given', options: Object.freeze({}), expected: EXPECTED_DEFAULT_DEADLINE }),
+  Object.freeze({ title: 'arms only the caller deadline when one is given', options: Object.freeze({ deadlineMs: OVERRIDE_DEADLINE }), expected: OVERRIDE_DEADLINE }),
+]);
+const DEADLINE_EVENT = 'deadline';
+const ESCALATION_EVENT = 'escalation';
+const MISSING_DEADLINE_TIMER = 'The deadline timer was never armed';
+const MISSING_ESCALATION_TIMER = 'The escalation timer was never armed';
+const EARLY_CLOSE = 'The run closed before descendant readiness and parent exit';
+const REAL_GROUP_DELIVERY = 'Both signals must be delivered to the leader group before close';
+const REAL_ESCALATION_TITLE = 'kills the pipe-holding descendant after its parent exits successfully';
+const READINESS_LINE = /^[1-9][0-9]*\n/mu;
+const DECIMAL_RADIX = 10;
+const EVALUATE_SCRIPT = '-e';
+const CHILD_PROCESS_MODULE = 'node:child_process';
+const LIVENESS_PROBE_SIGNAL = 0;
+const WATCH_TEST_PROCESS_INTERVAL = 250;
 
-// Overrides are ASSIGNED, never destructured with a default: a failed spawn really does carry
-// `pid: undefined`, and a default parameter would quietly replace exactly that case with a pid.
-const stubChild = (overrides = {}) => Object.assign(new EventEmitter(), {
-  pid: 4242,
+const makeChild = (overrides = {}) => Object.assign(new EventEmitter(), {
+  pid: STUB_PROCESS_IDENTIFIER,
   stdout: new EventEmitter(),
   stderr: new EventEmitter(),
   kill: () => true,
 }, overrides);
 
-// `cleared` records the tokens handed back to clearTimer: disarming the force timer on close is what
-// keeps this leaf from signalling a pid it no longer owns, so the property earns a direct assertion.
-const timerHarness = () => {
-  const armed = [];
-  const cleared = [];
+const recordTimers = () => {
+  const armedTimers = [];
+  const clearedTimers = [];
   return {
-    armed,
-    cleared,
-    setTimer: (fn, ms) => {
-      const token = { fn, ms };
-      armed.push(token);
-      return token;
+    armedTimers,
+    clearedTimers,
+    setTimer: (fire, delay) => {
+      const timer = { fire, delay };
+      armedTimers.push(timer);
+      return timer;
     },
-    clearTimer: (token) => cleared.push(token),
+    clearTimer: (timer) => clearedTimers.push(timer),
   };
 };
 
-const spawnHarness = (child) => {
-  const calls = [];
-  return { calls, spawnImpl: (command, args, options) => { calls.push({ command, args, options }); return child; } };
+const recordKills = (deliver) => {
+  const killCalls = [];
+  const kill = (target, signal) => {
+    const call = { target, signal, delivered: false };
+    killCalls.push(call);
+    deliver?.(target, signal);
+    call.delivered = true;
+  };
+  return { killCalls, kill };
 };
 
-const killHarness = () => {
-  const calls = [];
-  return { calls, kill: (pid, signal) => { calls.push({ pid, signal }); } };
+const fireTimer = (timer, missingMessage) => {
+  assert.ok(timer, missingMessage);
+  timer.fire();
 };
 
-// ── the deadline constant is DECLARED in the module, and it is the one applied ─────────
+const startStub = (options = {}, child = makeChild()) => {
+  const { setTimer, clearTimer, armedTimers, clearedTimers } = recordTimers();
+  const running = runProcess(GIT_COMMAND, STATUS_ARGUMENTS, { spawnImpl: () => child, setTimer, clearTimer, ...options });
+  return { child, running, armedTimers, clearedTimers };
+};
 
-describe('git-process — the named deadline constant', () => {
-  it('declares the deadline as 30_000 MILLISECONDS and the escalation grace as 2_000', () => {
-    assert.equal(PROCESS_DEADLINE_MS, 30_000);
-    assert.equal(KILL_ESCALATION_MS, 2_000);
+const closeChild = (child, { status = SUCCESS_EXIT, signal = null } = {}) => child.emit(CLOSE_EVENT, status, signal);
+const emitOutput = (stream, output) => stream.emit(DATA_EVENT, Buffer.from(output));
+const describeDelivery = (target, signal) => ({ target, signal, delivered: true });
+const describeStubDelivery = (signal) => describeDelivery(-STUB_PROCESS_IDENTIFIER, signal);
+
+describe('git-process deadline intervals', () => {
+  it('pins both public deadline intervals', () => {
+    assert.equal(PROCESS_DEADLINE_MILLISECONDS, EXPECTED_DEFAULT_DEADLINE);
+    assert.equal(KILL_ESCALATION_MILLISECONDS, EXPECTED_DEFAULT_ESCALATION);
   });
 
-  it('arms the DEFAULT deadline constant when the caller passes no override', async () => {
-    const child = stubChild();
-    const clock = timerHarness();
-    const promise = runProcess('git', ['status'], { spawnImpl: spawnHarness(child).spawnImpl, ...clock });
-    child.emit('close', 0, null);
-    await promise;
-    assert.deepEqual(clock.armed.map((t) => t.ms), [PROCESS_DEADLINE_MS]);
+  for (const { title, options, expected } of DEADLINE_CASES) {
+    it(title, async () => {
+      const { child, running, armedTimers } = startStub(options);
+      closeChild(child);
+      await running;
+      assert.deepEqual(armedTimers.map(({ delay }) => delay), [expected]);
+    });
+  }
+});
+
+const captureGitSpawn = async (extraEnvironment = {}) => {
+  const child = makeChild();
+  const spawnCalls = [];
+  const recordSpawn = (...parameters) => {
+    spawnCalls.push(parameters);
+    return child;
+  };
+  const running = runGitProcess(REMOTE_FETCH_ARGUMENTS, {
+    env: { ...CALLER_ENVIRONMENT }, extraEnv: extraEnvironment, spawnImpl: recordSpawn, deadlineMs: NO_DEADLINE,
+  });
+  closeChild(child);
+  await running;
+  const [[command, , options]] = spawnCalls;
+  return { command, options };
+};
+
+describe('git-process non-interactive environment', () => {
+  it('pins all four non-interactive settings after caller overrides', async () => {
+    const overrides = Object.fromEntries(NON_INTERACTIVE_CASES.map(({ variable, override }) => [variable, override]));
+    const expectedSettings = Object.fromEntries(NON_INTERACTIVE_CASES.map(({ variable, expected }) => [variable, expected]));
+    const { options: { env: defaultEnvironment } } = await captureGitSpawn();
+    const { options: { env: overriddenEnvironment } } = await captureGitSpawn(overrides);
+    assert.deepEqual(NON_INTERACTIVE_ENVIRONMENT, expectedSettings);
+    for (const { variable, expected } of NON_INTERACTIVE_CASES) {
+      assert.equal(defaultEnvironment[variable], expected);
+      assert.equal(overriddenEnvironment[variable], expected);
+    }
   });
 
-  it("arms the caller's deadline when one is given, and never the default as well", async () => {
-    const child = stubChild();
-    const clock = timerHarness();
-    const promise = runProcess('git', ['status'], { deadlineMs: 500, spawnImpl: spawnHarness(child).spawnImpl, ...clock });
-    child.emit('close', 0, null);
-    await promise;
-    assert.deepEqual(clock.armed.map((t) => t.ms), [500]);
+  it('preserves unrelated caller and extra environment entries', async () => {
+    const { options: { env: receivedEnvironment } } = await captureGitSpawn({ ...EXTRA_CONFIGURATION });
+    const expectedEnvironment = { ...CALLER_ENVIRONMENT, ...EXTRA_CONFIGURATION };
+    const receivedEntries = Object.keys(expectedEnvironment).map((variable) => [variable, receivedEnvironment[variable]]);
+    assert.deepEqual(Object.fromEntries(receivedEntries), expectedEnvironment);
+  });
+
+  it('spawns git in its own group with stdin ignored', async () => {
+    const { command, options } = await captureGitSpawn();
+    assert.deepEqual(options.stdio, PIPED_STREAMS);
+    assert.equal(options.detached, true);
+    assert.equal(command, GIT_COMMAND);
   });
 });
 
-// ── the run can neither prompt nor read the terminal ───────────────────────────────────
+const makeMissingExecutableError = () => Object.assign(new Error(MISSING_EXECUTABLE_MESSAGE), { code: MISSING_EXECUTABLE_CODE });
+const makeInputOutputError = () => Object.assign(new Error(INPUT_OUTPUT_MESSAGE), {
+  code: INPUT_OUTPUT_CODE, errno: INPUT_OUTPUT_ERROR_NUMBER, syscall: SYSTEM_SPAWN,
+});
 
-describe('git-process — the non-interactive environment (Decision 7)', () => {
-  const runWithEnv = async (env, options = {}) => {
-    const child = stubChild();
-    const spawns = spawnHarness(child);
-    const promise = runGitProcess(['fetch', 'origin', 'main'], { env, spawnImpl: spawns.spawnImpl, ...timerHarness(), ...options });
-    child.emit('close', 0, null);
-    await promise;
-    return spawns.calls[0];
-  };
+const startWithSpawnError = (failure) => {
+  const stub = startStub({}, makeChild({ pid: undefined }));
+  stub.child.emit(ERROR_EVENT, failure);
+  return stub;
+};
 
-  it('sets all four non-interactive variables to their exact expected values', async () => {
-    const call = await runWithEnv({ PATH: '/usr/bin' });
-    assert.equal(call.options.env.GIT_TERMINAL_PROMPT, '0');
-    assert.equal(call.options.env.GIT_ASKPASS, '');
-    assert.equal(call.options.env.SSH_ASKPASS, '');
-    assert.equal(call.options.env.GIT_SSH_COMMAND, 'ssh -o BatchMode=yes');
-    assert.deepEqual({ ...NON_INTERACTIVE_ENV }, {
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_ASKPASS: '',
-      SSH_ASKPASS: '',
-      GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
+const startWithLateClose = (failure) => {
+  const stub = startWithSpawnError(failure);
+  closeChild(stub.child, { status: LATE_SPAWN_ERROR_NUMBER });
+  return stub;
+};
+
+const startWithThrownError = (failure) => startStub({ spawnImpl: () => { throw failure; } });
+
+const spawnFailureCases = Object.freeze([
+  Object.freeze({ title: 'settles a missing executable on its error alone', makeFailure: makeMissingExecutableError, start: startWithSpawnError }),
+  Object.freeze({ title: 'returns a synchronous spawn throw as a process outcome', makeFailure: makeInputOutputError, start: startWithThrownError }),
+  Object.freeze({ title: 'preserves a spawn failure when close later carries an errno', makeFailure: makeMissingExecutableError, start: startWithLateClose }),
+]);
+
+describe('git-process lossless outcomes', () => {
+  it('returns a nonzero exit with both streams intact', async () => {
+    const { child, running } = startStub();
+    emitOutput(child.stdout, ANCESTRY_OUTPUT);
+    emitOutput(child.stderr, ANCESTRY_ERROR_OUTPUT);
+    closeChild(child, { status: NOT_ANCESTOR_EXIT });
+    assert.deepEqual(await running, {
+      status: NOT_ANCESTOR_EXIT, stdout: ANCESTRY_OUTPUT, stderr: ANCESTRY_ERROR_OUTPUT,
+      error: null, signal: null, killedByDeadline: false,
     });
   });
 
-  it("preserves the caller's other environment", async () => {
-    const call = await runWithEnv({ PATH: '/usr/bin', LANG: 'en_US.UTF-8', HOME: '/home/someone' });
-    assert.equal(call.options.env.PATH, '/usr/bin');
-    assert.equal(call.options.env.LANG, 'en_US.UTF-8');
-    assert.equal(call.options.env.HOME, '/home/someone');
-  });
-
-  it('pins the four LAST, so a caller cannot unset one through extraEnv', async () => {
-    const call = await runWithEnv({ PATH: '/usr/bin' }, { extraEnv: { GIT_TERMINAL_PROMPT: '1', GIT_SSH_COMMAND: 'ssh', GIT_CONFIG_COUNT: '0' } });
-    assert.equal(call.options.env.GIT_TERMINAL_PROMPT, '0');
-    assert.equal(call.options.env.GIT_SSH_COMMAND, 'ssh -o BatchMode=yes');
-    assert.equal(call.options.env.GIT_CONFIG_COUNT, '0', 'an unrelated extraEnv entry still reaches the child');
-  });
-
-  it('never inherits stdin — a child that cannot reach the terminal cannot prompt on it', async () => {
-    const call = await runWithEnv({ PATH: '/usr/bin' });
-    assert.deepEqual(call.options.stdio, ['ignore', 'pipe', 'pipe']);
-    assert.equal(call.options.detached, true, 'detached makes the child a group leader, so termination can reach descendants');
-    assert.equal(call.command, GIT_COMMAND);
-  });
+  for (const { title, makeFailure, start } of spawnFailureCases) {
+    it(title, async () => {
+      const spawnFailure = makeFailure();
+      const { running, armedTimers } = start(spawnFailure);
+      const { error: reportedFailure, ...processOutcome } = await running;
+      assert.equal(reportedFailure, spawnFailure);
+      assert.deepEqual(processOutcome, {
+        status: null, stdout: EMPTY_TEXT, stderr: EMPTY_TEXT, signal: null, killedByDeadline: false,
+      });
+      assert.deepEqual(armedTimers, []);
+    });
+  }
 });
 
-// ── the result is lossless on every path ───────────────────────────────────────────────
+const startTimedStub = (deliver) => {
+  const { killCalls, kill } = recordKills(deliver);
+  const options = { deadlineMs: STUB_DEADLINE, escalationMs: STUB_ESCALATION, kill };
+  return { ...startStub(options), killCalls };
+};
 
-describe('git-process — the result stays lossless', () => {
-  it('reports a NON-ZERO exit as a result, never a throw, with stdout and stderr unmangled', async () => {
-    const child = stubChild();
-    const promise = runProcess('git', ['merge-base', '--is-ancestor', 'a', 'b'], { spawnImpl: spawnHarness(child).spawnImpl, ...timerHarness() });
-    child.stdout.emit('data', Buffer.from('partial out'));
-    child.stderr.emit('data', Buffer.from('fatal: not a valid commit name\n'));
-    child.emit('close', 1, null);
-    const res = await promise;
-    assert.equal(res.status, 1);
-    assert.equal(res.stdout, 'partial out');
-    assert.equal(res.stderr, 'fatal: not a valid commit name\n');
-    assert.equal(res.error, null);
-    assert.equal(res.signal, null);
-  });
+const TERMINATED_CASES = Object.freeze([
+  Object.freeze({ title: 'reports forced termination and keeps partial output', status: null, signal: FORCE_SIGNAL, output: PARTIAL_FETCH_OUTPUT }),
+  Object.freeze({ title: 'reports deadline termination even when close carries exit zero', status: SUCCESS_EXIT, signal: TERMINATE_SIGNAL, output: PARENT_OUTPUT_LINE }),
+]);
 
-  it('reports a SPAWN failure with the error object itself, and a null status', async () => {
-    const child = stubChild({ pid: undefined });
-    const spawnError = Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' });
-    const clock = timerHarness();
-    const promise = runProcess('git', ['status'], { spawnImpl: spawnHarness(child).spawnImpl, ...clock });
-    child.emit('error', spawnError);
-    const res = await promise;
-    assert.equal(res.error, spawnError, 'the error object is passed through, never re-wrapped into text');
-    assert.equal(res.error.code, 'ENOENT');
-    assert.equal(res.status, null);
-    assert.equal(res.signal, null);
-    assert.equal(res.stdout, '');
-    assert.equal(res.stderr, '');
-    assert.deepEqual(clock.armed, [], 'without a pid there is no process to bound, so no deadline is armed');
-  });
-
-  // Node defers exactly five spawn errnos to an `error` event (EACCES, EAGAIN, EMFILE, ENFILE,
-  // ENOENT); every other one is thrown straight out of `spawn` — measured here: EIO — and uncaught
-  // it escapes this leaf as a REJECTION. The whole result is pinned, not just the error: a
-  // non-start must answer in the same six fields as every other outcome.
-  it('a spawn that THROWS settles like one that emits — a named cause, never a rejection', async () => {
-    const thrown = Object.assign(new Error('spawn EIO'), { code: 'EIO', errno: -5, syscall: 'spawn' });
-    const clock = timerHarness();
-    const res = await runProcess('git', ['status'], { spawnImpl: () => { throw thrown; }, ...clock });
-    assert.deepEqual(res, { status: null, stdout: '', stderr: '', error: thrown, signal: null, killedByDeadline: false });
-    assert.equal(res.error, thrown, 'the platform error object reaches the caller, never re-wrapped');
-    assert.deepEqual(clock.armed, [], 'no process was created, so no deadline is armed');
-  });
-
-  // Red against the alternative the round-1 review prescribed: waiting for `close` after a spawn
-  // error. Node documents that close "may or may not" follow error, and no deadline is armed without
-  // a pid — so that wait is unbounded in the one leaf that exists to be bounded. Measured live, the
-  // close that DOES arrive carries -13: a negative errno, not the exit status of a process that never
-  // ran, so surfacing it as `status` would report a fiction.
-  it('settles a spawn failure on the error alone, and a LATE close cannot turn an errno into a status', async () => {
-    const child = stubChild({ pid: undefined });
-    const spawnError = Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' });
-    const promise = runProcess('git', ['status'], { spawnImpl: spawnHarness(child).spawnImpl, ...timerHarness() });
-    child.emit('error', spawnError);
-    child.emit('close', -13, null);
-    const res = await promise;
-    assert.equal(res.status, null);
-    assert.equal(res.error, spawnError);
-  });
-
-  it('reports a TIMEOUT as a KILLED PROCESS — a signal, not a message — and keeps the partial output', async () => {
-    const child = stubChild();
-    const clock = timerHarness();
-    const killer = killHarness();
-    const promise = runProcess('git', ['fetch'], { deadlineMs: 10, escalationMs: 5, spawnImpl: spawnHarness(child).spawnImpl, ...clock, kill: killer.kill });
-    child.stdout.emit('data', Buffer.from('remote: counting'));
-    clock.armed[0].fn();
-    assert.deepEqual(killer.calls, [{ pid: -4242, signal: TERMINATE_SIGNAL }], 'the NEGATIVE pid signals the whole group, not the child alone');
-    clock.armed[1].fn();
-    assert.deepEqual(killer.calls[1], { pid: -4242, signal: FORCE_SIGNAL }, 'a soft signal that was ignored escalates to one that cannot be');
-    assert.equal(clock.armed[1].ms, 5);
-    child.emit('close', null, FORCE_SIGNAL);
-    const res = await promise;
-    assert.equal(res.status, null);
-    assert.equal(res.signal, FORCE_SIGNAL, 'the timeout is structurally recognisable: a killed process, never parsed prose');
-    assert.equal(res.stdout, 'remote: counting');
-    assert.equal(res.error, null);
-  });
-
-  // The measured shape a descendant produces: the parent exited 0 long before the deadline, the pipe
-  // stayed open, and `close` therefore carries the parent's ORIGINAL (0, null). Reporting that would
-  // hand the caller a clean success for a run this leaf cut off, and the consumer's timeout rule
-  // (`killedByDeadline`) would never fire.
-  it('reports a run IT terminated as killed, even when close carries the exit code 0', async () => {
-    const child = stubChild();
-    const clock = timerHarness();
-    const promise = runProcess('git', ['fetch'], { deadlineMs: 10, escalationMs: 5, spawnImpl: spawnHarness(child).spawnImpl, ...clock, kill: killHarness().kill });
-    child.stdout.emit('data', Buffer.from('parent done\n'));
-    clock.armed[0].fn();
-    child.emit('close', 0, null);
-    const res = await promise;
-    assert.equal(res.status, null, 'a run the leaf itself terminated is never reported as a clean exit');
-    assert.equal(res.signal, TERMINATE_SIGNAL, 'the signal reported is the one the leaf actually sent');
-    assert.equal(res.stdout, 'parent done\n', 'the bytes that did arrive are still reported');
-  });
-
-  it('names the ESCALATED signal when the grace window also expired', async () => {
-    const child = stubChild();
-    const clock = timerHarness();
-    const promise = runProcess('git', ['fetch'], { deadlineMs: 10, escalationMs: 5, spawnImpl: spawnHarness(child).spawnImpl, ...clock, kill: killHarness().kill });
-    clock.armed[0].fn();
-    clock.armed[1].fn();
-    child.emit('close', 0, null);
-    const res = await promise;
-    assert.equal(res.status, null);
-    assert.equal(res.signal, FORCE_SIGNAL);
-  });
+describe('git-process deadline termination', () => {
+  for (const { title, status, signal, output } of TERMINATED_CASES) {
+    it(title, async () => {
+      const { child, running, armedTimers, killCalls } = startTimedStub();
+      emitOutput(child.stdout, output);
+      fireTimer(armedTimers[DEADLINE_TIMER_POSITION], MISSING_DEADLINE_TIMER);
+      assert.deepEqual(killCalls, [describeStubDelivery(TERMINATE_SIGNAL)]);
+      if (signal === FORCE_SIGNAL) {
+        const escalation = armedTimers[ESCALATION_TIMER_POSITION];
+        fireTimer(escalation, MISSING_ESCALATION_TIMER);
+        assert.equal(escalation.delay, STUB_ESCALATION);
+        assert.deepEqual(killCalls, [describeStubDelivery(TERMINATE_SIGNAL), describeStubDelivery(FORCE_SIGNAL)]);
+      }
+      closeChild(child, { status, signal: status === null ? signal : null });
+      const processOutcome = await running;
+      assert.equal(processOutcome.status, null);
+      assert.equal(processOutcome.signal, signal);
+      assert.equal(processOutcome.stdout, output);
+      assert.equal(processOutcome.error, null);
+    });
+  }
 });
 
-// ── the group-kill fallback: a platform without process groups, and an already-gone target ──
+const refuseGroupKill = () => { throw Object.assign(new Error(GROUP_PERMISSION_MESSAGE), { code: GROUP_PERMISSION_CODE }); };
+const refuseChildKill = () => { throw Object.assign(new Error(PROCESS_GONE_MESSAGE), { code: PROCESS_GONE_CODE }); };
+const fallbackCases = Object.freeze([
+  Object.freeze({ title: 'signals the child when the group refuses both signals', deliver: () => true, status: null, signal: FORCE_SIGNAL }),
+  Object.freeze({ title: 'reports the original exit when the child kill throws', deliver: refuseChildKill, status: SUCCESS_EXIT, signal: null }),
+  Object.freeze({ title: 'reports the original exit when the child kill returns false', deliver: () => false, status: SUCCESS_EXIT, signal: null }),
+]);
 
-describe('git-process — termination degrades honestly when the group cannot be signalled', () => {
-  const refuseGroupKill = () => {
-    throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
-  };
-
-  it('signals the child alone when the process GROUP cannot be signalled', async () => {
-    const child = stubChild();
-    const childSignals = [];
-    child.kill = (signal) => {
-      childSignals.push(signal);
-      return true;
-    };
-    const clock = timerHarness();
-    const promise = runProcess('git', ['fetch'], { deadlineMs: 10, escalationMs: 5, spawnImpl: spawnHarness(child).spawnImpl, ...clock, kill: refuseGroupKill });
-    clock.armed[0].fn();
-    assert.deepEqual(childSignals, [TERMINATE_SIGNAL], 'a platform with no process groups still gets its child signalled');
-    clock.armed[1].fn();
-    assert.deepEqual(childSignals, [TERMINATE_SIGNAL, FORCE_SIGNAL], 'and the escalation reaches it too');
-    child.emit('close', null, FORCE_SIGNAL);
-    assert.equal((await promise).signal, FORCE_SIGNAL);
-  });
-
-  // A run nothing could be signalled is NOT a killed run. The deadline firing is not the fact that
-  // matters — DELIVERY is. If the process had already exited on its own, reporting a timeout would
-  // stop a release over a fetch that actually succeeded, which is the round-1 blocker inverted.
-  it('reports the TRUTH when the kill was never delivered — an already-exited process is not a timeout', async () => {
-    const child = stubChild();
-    child.kill = () => {
-      throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
-    };
-    const clock = timerHarness();
-    const promise = runProcess('git', ['fetch'], { deadlineMs: 10, escalationMs: 5, spawnImpl: spawnHarness(child).spawnImpl, ...clock, kill: refuseGroupKill });
-    clock.armed[0].fn();
-    child.emit('close', 0, null);
-    const res = await promise;
-    assert.equal(res.error, null, 'an ESRCH from our own kill attempt is a race, never the run\'s error');
-    assert.equal(res.status, 0, 'nothing was signalled, so the process really did exit 0 on its own');
-    assert.equal(res.signal, null, 'naming a signal here would be a fiction about a process we never touched');
-  });
-
-  // Measured live: `child.kill()` on an already-exited child RETURNS FALSE, it does not throw, while
-  // `process.kill(-pid, …)` on a dead group DOES throw ESRCH. The two failure shapes differ, so a
-  // try/catch alone would read a false as delivery and re-introduce the fiction one layer down.
-  it('reads a FALSE return from child.kill as "nothing was signalled", not as success', async () => {
-    const child = stubChild();
-    child.kill = () => false;
-    const clock = timerHarness();
-    const promise = runProcess('git', ['fetch'], { deadlineMs: 10, escalationMs: 5, spawnImpl: spawnHarness(child).spawnImpl, ...clock, kill: refuseGroupKill });
-    clock.armed[0].fn();
-    child.emit('close', 0, null);
-    const res = await promise;
-    assert.equal(res.status, 0);
-    assert.equal(res.signal, null);
-  });
+describe('git-process group kill fallback', () => {
+  for (const { title, deliver, status, signal } of fallbackCases) {
+    it(title, async () => {
+      const { child, running, armedTimers } = startTimedStub(refuseGroupKill);
+      const childSignals = [];
+      child.kill = (childSignal) => {
+        childSignals.push(childSignal);
+        return deliver();
+      };
+      fireTimer(armedTimers[DEADLINE_TIMER_POSITION], MISSING_DEADLINE_TIMER);
+      assert.deepEqual(childSignals, [TERMINATE_SIGNAL]);
+      if (signal === FORCE_SIGNAL) {
+        fireTimer(armedTimers[ESCALATION_TIMER_POSITION], MISSING_ESCALATION_TIMER);
+        assert.deepEqual(childSignals, [TERMINATE_SIGNAL, FORCE_SIGNAL]);
+      }
+      closeChild(child, { status, signal });
+      const processOutcome = await running;
+      assert.equal(processOutcome.status, status);
+      assert.equal(processOutcome.signal, signal);
+      assert.equal(processOutcome.error, null);
+    });
+  }
 });
 
-// ── the timers are disarmed, so this leaf never signals a pid it no longer owns ────────
+const DISARM_CASES = Object.freeze([
+  Object.freeze({ title: 'clears the deadline on normal close', status: SUCCESS_EXIT, signal: null }),
+  Object.freeze({ title: 'clears the deadline and pending escalation on close during grace', status: null, signal: TERMINATE_SIGNAL }),
+]);
 
-describe('git-process — the deadline is disarmed once the run is over', () => {
-  it('cancels the armed deadline on a normal close', async () => {
-    const child = stubChild();
-    const clock = timerHarness();
-    const promise = runProcess('git', ['status'], { spawnImpl: spawnHarness(child).spawnImpl, ...clock });
-    child.emit('close', 0, null);
-    await promise;
-    assert.deepEqual(clock.cleared, [clock.armed[0]], 'a deadline left armed would fire against a pid the OS may have reused');
-  });
-
-  it('cancels the FORCE timer when the process closes during the grace window', async () => {
-    const child = stubChild();
-    const clock = timerHarness();
-    const killer = killHarness();
-    const promise = runProcess('git', ['fetch'], { deadlineMs: 10, escalationMs: 5, spawnImpl: spawnHarness(child).spawnImpl, ...clock, kill: killer.kill });
-    clock.armed[0].fn();
-    child.emit('close', null, TERMINATE_SIGNAL);
-    await promise;
-    assert.deepEqual(clock.cleared, [clock.armed[0], clock.armed[1]], 'the pending SIGKILL must be cancelled the moment the child is gone');
-    assert.deepEqual(killer.calls, [{ pid: -4242, signal: TERMINATE_SIGNAL }], 'and it must never actually be sent');
-  });
+describe('git-process timer disarm', () => {
+  for (const { title, status, signal } of DISARM_CASES) {
+    it(title, async () => {
+      const { child, running, armedTimers, clearedTimers, killCalls } = startTimedStub();
+      const deadline = armedTimers[DEADLINE_TIMER_POSITION];
+      assert.ok(deadline, MISSING_DEADLINE_TIMER);
+      if (signal === TERMINATE_SIGNAL) deadline.fire();
+      closeChild(child, { status, signal });
+      await running;
+      const escalation = armedTimers[ESCALATION_TIMER_POSITION];
+      assert.deepEqual(clearedTimers, signal === TERMINATE_SIGNAL ? [deadline, escalation] : [deadline]);
+      assert.deepEqual(killCalls, signal === TERMINATE_SIGNAL ? [describeStubDelivery(TERMINATE_SIGNAL)] : []);
+    });
+  }
 });
 
-// ── Decision 7 acceptance: a REAL hanging process, really reaped ───────────────────────
-
-const IGNORES_SIGTERM = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
-
-// The parent ignores SIGTERM AND leaves a descendant holding the stdout pipe — the exact shape a
-// `git fetch` over ssh can produce, and the one a soft signal to the child alone would not end.
-const HOLDS_THE_PIPE = [
-  "const { spawn } = require('child_process');",
-  `const kid = spawn(process.execPath, ['-e', ${JSON.stringify(IGNORES_SIGTERM)}], { stdio: ['ignore', 'inherit', 'inherit'] });`,
-  "process.stdout.write(String(kid.pid) + '\\n');",
-  IGNORES_SIGTERM,
-].join('\n');
-
-// The blocker's real shape: the parent finishes and exits 0 IMMEDIATELY, but the descendant it left
-// behind inherits the stdout pipe and ignores SIGTERM, so `close` is delayed past the deadline and
-// then arrives carrying the parent's own successful exit.
-const PARENT_EXITS_ZERO_DESCENDANT_HOLDS_PIPE = [
-  "const { spawn } = require('child_process');",
-  `spawn(process.execPath, ['-e', ${JSON.stringify(IGNORES_SIGTERM)}], { stdio: ['ignore', 'inherit', 'inherit'] });`,
-  "process.stdout.write('parent done\\n');",
-  'process.exit(0);',
-].join('\n');
-
-const isAlive = (pid) => {
+const killIfPresent = (target) => {
   try {
-    process.kill(pid, 0);
+    process.kill(target, FORCE_SIGNAL);
     return true;
-  } catch {
+  } catch (failure) {
+    if (failure.code !== PROCESS_GONE_CODE) throw failure;
     return false;
   }
 };
 
-const waitUntilGone = async (pid, budgetMs = 5_000) => {
-  const giveUpAt = Date.now() + budgetMs;
-  while (Date.now() < giveUpAt) {
-    if (!isAlive(pid)) return true;
-    await new Promise((settle) => setTimeout(settle, 25));
-  }
-  return false;
+const descend = ({ testProcessIdentifier, terminateSignal, goneCode, probeSignal, interval, lineFeed }) => {
+  process.on(terminateSignal, () => undefined);
+  setInterval(() => {
+    try {
+      process.kill(testProcessIdentifier, probeSignal);
+    } catch (failure) {
+      if (failure.code !== goneCode) throw failure;
+      process.exit();
+    }
+  }, interval);
+  process.stdout.write(String(process.pid) + lineFeed);
 };
 
-const recordingSpawn = (spawned) => (command, args, options) => {
-  const child = spawn(command, args, options);
-  spawned.push(child);
-  return child;
+const makeParentScript = () => {
+  const descendantOptions = {
+    testProcessIdentifier: process.pid, terminateSignal: TERMINATE_SIGNAL, goneCode: PROCESS_GONE_CODE,
+    probeSignal: LIVENESS_PROBE_SIGNAL, interval: WATCH_TEST_PROCESS_INTERVAL, lineFeed: LINE_FEED,
+  };
+  const descendantScript = `(${descend})(${JSON.stringify(descendantOptions)})`;
+  return `process.getBuiltinModule(${JSON.stringify(CHILD_PROCESS_MODULE)}).spawn(process.execPath,
+    ${JSON.stringify([EVALUATE_SCRIPT, descendantScript])}, { stdio: ${JSON.stringify(INHERITED_OUTPUT)} });
+    process.stdout.write(${JSON.stringify(PARENT_OUTPUT_LINE)}, () => process.exit(${SUCCESS_EXIT}));`;
 };
 
-describe('git-process — a real hanging child is actually reaped, not merely signalled', () => {
-  it('ends a REAL process that ignores SIGTERM, and the promise resolves', async () => {
-    const spawned = [];
-    const res = await runProcess(process.execPath, ['-e', IGNORES_SIGTERM], { deadlineMs: 250, escalationMs: 250, spawnImpl: recordingSpawn(spawned) });
-    assert.equal(res.status, null);
-    assert.equal(res.signal, FORCE_SIGNAL, 'SIGTERM was ignored, so the escalation is what ended it');
-    assert.equal(await waitUntilGone(spawned[0].pid), true, 'the child must be GONE — a deadline that only signals proves nothing about hanging');
+const readReadiness = (leader, descendantIdentifiers) => new Promise((resolve, reject) => {
+  const chunks = [];
+  const readChunk = (chunk) => {
+    chunks.push(chunk);
+    const [readyLine] = Buffer.concat(chunks).toString(TEXT_ENCODING).match(READINESS_LINE) ?? [];
+    if (readyLine === undefined) return;
+    leader.stdout.off(DATA_EVENT, readChunk);
+    descendantIdentifiers.push(Number.parseInt(readyLine, DECIMAL_RADIX));
+    resolve(readyLine);
+  };
+  leader.once(ERROR_EVENT, reject);
+  leader.stdout.on(DATA_EVENT, readChunk);
+});
+
+const rejectEarlyClose = (processOutcome) => {
+  assert.ifError(processOutcome.error);
+  assert.fail(EARLY_CLOSE);
+};
+
+describe('git-process real subprocesses', () => {
+  it(REAL_ESCALATION_TITLE, async (context) => {
+    const children = [];
+    const descendantIdentifiers = [];
+    const events = [];
+    const launchLeader = (...parameters) => {
+      const child = spawn(...parameters);
+      children.push(child);
+      return child;
+    };
+    const killProcess = context.mock.method(process, process.kill.name);
+    const isGroupKilled = (group) => killProcess.mock.calls.some(({ arguments: [target, signal], error: deliveryError }) =>
+      target === group && signal === FORCE_SIGNAL && deliveryError === undefined);
+    context.after(() => {
+      const [leader] = children;
+      if (leader?.pid === undefined) return;
+      const group = -leader.pid;
+      if (events.some(([eventName]) => eventName === CLOSE_EVENT) || isGroupKilled(group)) return;
+      if (!killIfPresent(group)) descendantIdentifiers.forEach(killIfPresent);
+    });
+    const { setTimer, clearTimer, armedTimers } = recordTimers();
+    const running = runProcess(process.execPath, [EVALUATE_SCRIPT, makeParentScript()], {
+      spawnImpl: launchLeader, setTimer, clearTimer, deadlineMs: REAL_DEADLINE, escalationMs: REAL_ESCALATION,
+    });
+    const [leader] = children;
+    assert.ok(leader);
+    leader.once(CLOSE_EVENT, (...closeArguments) => events.push([CLOSE_EVENT, ...closeArguments]));
+    const [[parentStatus], readyLine] = await Promise.race([
+      Promise.all([once(leader, EXIT_EVENT), readReadiness(leader, descendantIdentifiers)]),
+      running.then(rejectEarlyClose),
+    ]);
+    assert.equal(parentStatus, SUCCESS_EXIT);
+    const group = -leader.pid;
+    events.push([DEADLINE_EVENT]);
+    fireTimer(armedTimers[DEADLINE_TIMER_POSITION], MISSING_DEADLINE_TIMER);
+    events.push([ESCALATION_EVENT]);
+    fireTimer(armedTimers[ESCALATION_TIMER_POSITION], MISSING_ESCALATION_TIMER);
+    const killCalls = killProcess.mock.calls.map(({ arguments: [target, signal], error: deliveryError }) => ({
+      ...describeDelivery(target, signal), delivered: deliveryError === undefined,
+    }));
+    assert.deepEqual(killCalls, [
+      describeDelivery(group, TERMINATE_SIGNAL), describeDelivery(group, FORCE_SIGNAL),
+    ], REAL_GROUP_DELIVERY);
+
+    const processOutcome = await running;
+    assert.deepEqual(events, [[DEADLINE_EVENT], [ESCALATION_EVENT], [CLOSE_EVENT, SUCCESS_EXIT, null]]);
+    assert.equal(processOutcome.signal, FORCE_SIGNAL);
+    assert.equal(processOutcome.status, null);
+    assert.equal(processOutcome.killedByDeadline, true);
+    assert.ok(processOutcome.stdout.includes(PARENT_OUTPUT_LINE));
+    assert.ok(processOutcome.stdout.includes(readyLine));
   });
 
-  it('ends a real DESCENDANT that ignores SIGTERM and holds the stdout pipe open', async () => {
-    const spawned = [];
-    const res = await runProcess(process.execPath, ['-e', HOLDS_THE_PIPE], { deadlineMs: 500, escalationMs: 250, spawnImpl: recordingSpawn(spawned) });
-    const descendantPid = Number(res.stdout.trim());
-    assert.ok(Number.isInteger(descendantPid) && descendantPid > 0, `the descendant pid must have been captured, got ${JSON.stringify(res.stdout)}`);
-    assert.equal(await waitUntilGone(descendantPid), true, 'the DESCENDANT must be reaped too — signalling the child alone would leave it running and the pipe open');
-    assert.equal(await waitUntilGone(spawned[0].pid), true);
-  });
-
-  it('reports a REAL run whose parent exited 0 while a descendant held the pipe as KILLED, not as success', async () => {
-    const spawned = [];
-    const res = await runProcess(process.execPath, ['-e', PARENT_EXITS_ZERO_DESCENDANT_HOLDS_PIPE], { deadlineMs: 400, escalationMs: 250, spawnImpl: recordingSpawn(spawned) });
-    assert.equal(res.stdout, 'parent done\n', 'the parent really did finish and really did write');
-    assert.equal(res.status, null, "measured: close carries the parent's original (0, null) — reporting that is a clean success for a run we cut off");
-    assert.ok([TERMINATE_SIGNAL, FORCE_SIGNAL].includes(res.signal), `a kill signal must be named, got ${JSON.stringify(res.signal)}`);
-    assert.equal(await waitUntilGone(spawned[0].pid), true);
-  });
-
-  it('runs real git and returns its real result, unclassified', async () => {
-    const res = await runGitProcess(['--version']);
-    assert.equal(res.status, 0);
-    assert.equal(res.signal, null);
-    assert.equal(res.error, null);
-    assert.match(res.stdout, /^git version /);
+  it('returns the unclassified output of real git', async () => {
+    const processOutcome = await runGitProcess(VERSION_ARGUMENTS, { deadlineMs: NO_DEADLINE });
+    assert.equal(processOutcome.status, SUCCESS_EXIT);
+    assert.equal(processOutcome.signal, null);
+    assert.equal(processOutcome.error, null);
+    assert.match(processOutcome.stdout, VERSION_PREFIX);
   });
 });

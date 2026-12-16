@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync as makeDirectory, readFileSync as readFile, readdirSync as readDirectory, statSync as readStatus } from 'node:fs';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { writeFixtureText } from '../../../agent-workflow-kit/references/scripts/test-support/index.mjs';
 import { EMPTY_TEXT, TEXT_ENCODING } from '../process-text/index.mjs';
-import { GIT_LOCAL_OPTION, GIT_USER_SETTINGS, GIT_WORKING_DIRECTORY_OPTION } from './git-repositories.mjs';
+import { GIT_LOCAL_OPTION, gitIdentityOptions, GIT_WORKING_DIRECTORY_OPTION } from './git-repositories.mjs';
 import {
   copyRepositoryTemplate, makeRepositoryTemplate, makeTemporaryDirectory, runGit, GIT_ADD_ARGUMENTS,
-  GIT_COMMIT_ARGUMENTS, GIT_COMMIT_COMMAND, GIT_CONFIGURATION_COMMAND, GIT_CONFIGURATION_OPTION, GIT_HEAD,
+  GIT_COMMIT_ARGUMENTS, GIT_COMMIT_COMMAND, GIT_CONFIGURATION_COMMAND, GIT_HEAD,
   GIT_LONG_QUIET_OPTION, GIT_REVISION_COMMAND, GIT_SHOW_COMMAND, GIT_STATUS_ARGUMENTS,
 } from './index.mjs';
 
@@ -42,10 +42,7 @@ const MAINTENANCE_DISABLED = 'false';
 const COMMIT_FAILURE = 'injected template commit failure';
 const ZERO_CALL_COUNT = 0;
 
-const makeGitRunner = (home) => {
-  const identityArguments = GIT_USER_SETTINGS.flatMap(([setting, text]) => [GIT_CONFIGURATION_OPTION, `${setting}=${text}`]);
-  return (argumentsList) => runGit(home, [...identityArguments, ...argumentsList]);
-};
+const makeGitRunner = (home) => (argumentsList) => runGit(home, [...gitIdentityOptions, ...argumentsList]);
 
 it('spec:repository-builders/S1 spec:process-text/S1 copies a clean, independent, committed template with its file modes', (context) => {
   const root = makeTemporaryDirectory(context);
@@ -68,7 +65,7 @@ it('spec:repository-builders/S1 spec:process-text/S1 copies a clean, independent
   assert.equal(runInFirstCopy(maintenanceArguments).trim(), MAINTENANCE_DISABLED);
   const templateRevision = runInTemplate(GIT_HEAD_ARGUMENTS);
   assert.equal(runInFirstCopy(GIT_HEAD_ARGUMENTS), templateRevision);
-  assert.equal(statSync(join(firstCopy, EXECUTABLE_PATH)).mode & PERMISSION_BITS, EXECUTABLE_MODE);
+  assert.equal(readStatus(join(firstCopy, EXECUTABLE_PATH)).mode & PERMISSION_BITS, EXECUTABLE_MODE);
 
   const secondCopy = copyRepositoryTemplate({ template, directory: secondDirectory, runner: runTemplateGit });
   assert.equal(secondCopy, secondDirectory);
@@ -80,13 +77,13 @@ it('spec:repository-builders/S1 spec:process-text/S1 copies a clean, independent
   assert.equal(runInSecondCopy(GIT_HEAD_ARGUMENTS), templateRevision);
   assert.equal(runInSecondCopy(GIT_STATUS_ARGUMENTS), EMPTY_TEXT);
   assert.equal(runInSecondCopy([GIT_SHOW_COMMAND, `${GIT_HEAD}:${SOURCE_PATH}`]), SOURCE_TEXT);
-  assert.equal(readFileSync(join(secondCopy, SOURCE_PATH), TEXT_ENCODING), SOURCE_TEXT);
-  assert.equal(readFileSync(join(template, SOURCE_PATH), TEXT_ENCODING), SOURCE_TEXT);
+  assert.equal(readFile(join(secondCopy, SOURCE_PATH), TEXT_ENCODING), SOURCE_TEXT);
+  assert.equal(readFile(join(template, SOURCE_PATH), TEXT_ENCODING), SOURCE_TEXT);
 });
 
 const assertExistingDirectoryUntouched = (existingDirectory, rowName) => {
-  assert.deepEqual(readdirSync(existingDirectory).sort(), [MARKER_PATH], rowName);
-  assert.equal(readFileSync(join(existingDirectory, MARKER_PATH), TEXT_ENCODING), MARKER_TEXT, rowName);
+  assert.deepEqual(readDirectory(existingDirectory).sort(), [MARKER_PATH], rowName);
+  assert.equal(readFile(join(existingDirectory, MARKER_PATH), TEXT_ENCODING), MARKER_TEXT, rowName);
 };
 
 it('spec:repository-builders/S2 refuses unsafe builds and copies and cleans up failed builds', (context) => {
@@ -98,7 +95,7 @@ it('spec:repository-builders/S2 refuses unsafe builds and copies and cleans up f
   };
   const existingDirectory = join(root, EXISTING_DIRECTORY);
   const absolutePath = join(root, ABSOLUTE_PATH_BASENAME);
-  mkdirSync(existingDirectory);
+  makeDirectory(existingDirectory);
   writeFixtureText(existingDirectory, { relativePath: MARKER_PATH, text: MARKER_TEXT });
 
   const rows = [
@@ -120,7 +117,7 @@ it('spec:repository-builders/S2 refuses unsafe builds and copies and cleans up f
       directory,
     );
     assert.equal(runnerCalls.length !== ZERO_CALL_COUNT, runsGit, directory);
-    assert.deepEqual(readdirSync(root).sort(), [EXISTING_DIRECTORY], directory);
+    assert.deepEqual(readDirectory(root).sort(), [EXISTING_DIRECTORY], directory);
     assertExistingDirectoryUntouched(existingDirectory, directory);
   }
 

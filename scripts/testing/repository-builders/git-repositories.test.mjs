@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import filesystem, { existsSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import filesystem, { existsSync as checkPathExists } from 'node:fs';
+import { syncBuiltinESMExports as synchronizeBuiltinModuleExports } from 'node:module';
 import { it } from 'node:test';
 import { TEXT_TYPE } from '../process-text/index.mjs';
-import { GIT_LOCAL_OPTION, GIT_USER_SETTINGS } from './git-repositories.mjs';
+import { gitIdentityOptions, GIT_LOCAL_OPTION, GIT_USER_SETTINGS } from './git-repositories.mjs';
 import {
   makeCommittedRepository, runGit, skipWhereRootReads, DENIED_ACCESS, OPEN_ACCESS, GIT_CONFIGURATION_COMMAND, GIT_HEAD,
   GIT_SHOW_COMMAND,
@@ -18,6 +18,7 @@ const BLOCKED_FILES = Object.freeze([
   Object.freeze({ relativePath: BLOCKING_PATH, text: 'file\n' }),
   Object.freeze({ relativePath: `${BLOCKING_PATH}/b`, text: 'blocked\n' }),
 ]);
+const EXPECTED_IDENTITY_OPTIONS = Object.freeze(['-c', 'user.name=coder-tool', '-c', 'user.email=coder-tools@proton.me']);
 const FIRST_ENTRY_INDEX = 0;
 const ZERO_ENTRY_COUNT = 0;
 const SINGLE_ENTRY = 1;
@@ -48,21 +49,22 @@ it('spec:repository-builders/S3 commits the files with the shared identity and r
   for (const [setting, expectedText] of GIT_USER_SETTINGS) {
     assert.equal(runGit(root, [GIT_CONFIGURATION_COMMAND, GIT_LOCAL_OPTION, setting]).trim(), expectedText, setting);
   }
+  assert.deepEqual(gitIdentityOptions, EXPECTED_IDENTITY_OPTIONS);
   for (const { relativePath, text } of COMMITTED_FILES) {
     assert.equal(runGit(root, [GIT_SHOW_COMMAND, `${GIT_HEAD}:${relativePath}`]), text, relativePath);
   }
   assert.equal(removals.length, SINGLE_ENTRY);
   removeRecordedDirectories(removals);
-  assert.equal(existsSync(root), false);
+  assert.equal(checkPathExists(root), false);
 });
 
 it('registers removal before a repository file write fails', (context) => {
   const { recordingContext, removals } = makeRecordingContext();
   const temporaryDirectorySpy = context.mock.method(filesystem, MAKE_TEMPORARY_DIRECTORY_METHOD);
-  syncBuiltinESMExports();
+  synchronizeBuiltinModuleExports();
   context.after(() => {
     temporaryDirectorySpy.mock.restore();
-    syncBuiltinESMExports();
+    synchronizeBuiltinModuleExports();
     removeRecordedDirectories(removals);
   });
 
@@ -70,9 +72,9 @@ it('registers removal before a repository file write fails', (context) => {
   assert.equal(removals.length, SINGLE_ENTRY);
   assert.equal(temporaryDirectorySpy.mock.calls.length, SINGLE_ENTRY);
   const [{ result: createdDirectory }] = temporaryDirectorySpy.mock.calls;
-  assert.equal(existsSync(createdDirectory), true);
+  assert.equal(checkPathExists(createdDirectory), true);
   removeRecordedDirectories(removals);
-  assert.equal(existsSync(createdDirectory), false);
+  assert.equal(checkPathExists(createdDirectory), false);
 });
 
 it('records the root skip only when access is denied', (context) => {
