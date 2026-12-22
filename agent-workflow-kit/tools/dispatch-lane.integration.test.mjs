@@ -1,310 +1,448 @@
-// dispatch-lane.integration.test.mjs — the delegated EXEC lane end to end (delegation Plan 2,
-// Phase 4.1.c). Every per-arm rule is unit-tested in dispatch.test.mjs; this file is the ONLY place
-// the whole sequence runs as ONE sequence, through the REAL CLIs, against the REAL bridge wrapper —
-// `check → open → codex-exec --nonce → await → return → fold → aggregate` — with a fake `codex` on
-// PATH standing in for the subscription CLI (the flow-dogfood.integration.test.mjs precedent).
-//
-// What only a whole-lane fixture can catch: the two packages agree about WHERE the artifacts live
-// and WHAT they contain, the ledger's own preflight accepts the record chain a real run produces,
-// and the tree the producer measures is the tree the wrapper actually left. A unit test can assert
-// any one of those against bytes it wrote itself; none of them can assert the agreement.
-//
-// Every subprocess runs under a per-fixture isolated git environment (the flow-dogfood pattern):
-// AW_*, GIT_* and XDG_* stripped class-wide, then only the fixture's HOME + config added back, so
-// host config (an inherited excludesFile, a diff.ignoreSubmodules cosmetic) can never move a
-// fingerprint this lane binds or trip the concealing-tree guard.
-//
-// TWO separate failure fixtures, because a terminal-failure return is itself the thread's closure:
-// (i) a wrapper KILLED mid-run leaves only its pre-spend reservation — `await` keeps waiting, the
-// `--no-receipt` absorb closes the thread, and nothing may follow it; (ii) a dispatch that never
-// produced a return at all is closed by `degrade`. Both report at L = 0.
-
-import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, openSync, closeSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { DELEGATION_SCHEMA_VERSION } from './dispatch-record.mjs';
-import { DELEGATION_STORE_BASENAME } from './dispatch-store.mjs';
-import { execReceiptBasename, execReportBasename } from './exec-receipt.mjs';
-import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
-import { composeApprovalBlock, writeStubCheck } from '../../codex-cli-bridge/bin/codex-fixtures-harness.test.mjs';
-
-const TOOLS = dirname(fileURLToPath(import.meta.url));
-const DISPATCH = join(TOOLS, 'dispatch.mjs');
-const WRAPPER = join(resolve(TOOLS, '..', '..'), 'codex-cli-bridge', 'bin', 'codex-exec.sh');
-const MANIFEST = JSON.parse(readFileSync(join(resolve(TOOLS, '..', '..'), 'codex-cli-bridge', 'capability.json'), 'utf8'));
-
-// Synchronous at module load: `skip` options are evaluated when describe() is CALLED. spawnSync
-// reports ENOENT via `.error`, it never throws.
-const present = (bin, args) => {
-  try {
-    return spawnSync(bin, args).status === 0;
-  } catch {
-    return false;
-  }
-};
-const TOOLING = ['git', 'bash', 'timeout'].filter((bin) => !present(bin, ['--version']));
+import { accessSync, constants as fileConstants, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { constants as operatingSystemConstants } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { kill } from 'node:process';
+import { it } from 'node:test';
+import {
+  GIT_COMMAND, GIT_DIRECTORY, copyRepositoryTemplate, makeCommittedRepository, makeEnvironment, makeTemporaryDirectory, runGit,
+} from '../../scripts/testing/repository-builders/index.mjs';
+import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from '../../scripts/testing/process-text/index.mjs';
+import {
+  BASH, MISSING_FILE, composeApprovalBlock, requireSpawnOutcome, writeStubCheck,
+} from '../../codex-cli-bridge/bin/codex-fixtures-harness.test.mjs';
+import {
+  AGENTS_FILE, BINARY_DIRECTORY, CATALOG_SUBCOMMAND, CODEX as FAKE_CLI_FILENAME, CODEX_CLI_NAME,
+  FIXTURE_REPOSITORY_DIRECTORY, HARD_TIMEOUT_SETTING, HIGH_EFFORT, JEV_MINIMUM_VERSION, OUTPUT_FLAG,
+  TEMPORARY_DIRECTORY_ENV, VERSION_FLAG,
+} from '../../codex-cli-bridge/bin/codex-wrapper-vocabulary.test.mjs';
+import {
+  LOGIN_PHASE, SHELL_HEAD, codexManifest, execWrapperPath, formatCatalogEntry, writeExecutable,
+} from '../../codex-cli-bridge/bin/codex-wrapper-harness.test.mjs';
+import { main, mainAwait } from './dispatch.mjs';
+import { DELEGATION_STORE_BASENAME, readDelegationStore } from './dispatch-store.mjs';
+import {
+  CONTRACT_FILENAME, FIRST_ATTEMPT, makeDispatchContract, makePlanPath, renderDispatchContract,
+} from './dispatch.test/dispatch-files.test.mjs';
+import {
+  ARRIVED_TERMINAL, BACKEND, FIRST_SESSION, LANE_CHANGE_PATH, LANE_CHANGE_TEXT, LEDGER_READ_OK,
+  MILLISECONDS_PER_SECOND, NO_WRITER_SLOT, ONE_SECOND, REFUSAL_EXIT, RESERVED_PENDING, STEP_CLASS, UNANSWERED_EXIT,
+  cleanBaselinePattern, makeFoldedThreadPattern, makeLiteralPattern, makeSuccessfulReturnPattern, prependSearchPath,
+  reservedRecoveryPattern, terminalArrivalDetailPattern, terminalSessionPattern, assertExitReasons, assertSuccess,
+  normalizeSpawnOutcome,
+} from './dispatch.test/harness.test.mjs';
+import {
+  DISPATCH_KIND, FOLD_KIND, KILLED_EXIT_STATUS, REGISTRATION_KIND, RETURN_KIND, SUCCESS_OUTCOME, TRANSPORT_FAILURE,
+  WRAPPER_CAP_SECONDS, makeDigest, formatPilotEvidence, formatRetryPrefix,
+} from './dispatch.test/ledger-records.test.mjs';
+import {
+  AGGREGATE_ARGUMENTS, CHECK_VERB, NONCE_FLAG, RESERVED_RECEIPT, WAVE_FLAG, makeArtifactPaths,
+  makeAwaitArguments, makeFoldArguments, makeNoReceiptFlags, makeOpenArguments, makeRegisterArguments,
+  makeReturnArguments, makeTimeoutArguments,
+} from './dispatch.test/verb-drivers.test.mjs';
 
 const WAVE = 'lane-e2e';
-const CAP_S = 600;
-const GRACE_S = 15;
-const DEADLINE_S = 900;
-const REGISTER = ['register', '--wave', WAVE, '--step-classes', 'code', '--pairing-key', 'stepClass',
-  '--min-per-class', '1', '--mean-l-threshold', '1', '--first-pass-num', '0', '--first-pass-den', '1'];
+const SUCCESS_NONCE = 'lane-1';
+const KILLED_NONCE = 'lane-2';
+const RETRY_CAP = 1;
+const PILOT_SAMPLE_COUNT = 1;
+const BRIEF_TITLE = '# A bounded sub-task';
+const APPROVED_PLAN_STEM = 'approved-plan';
+const APPROVED_DIGEST_PAIR = 'cc';
+const AGENTS_TEXT = '# AGENTS\n\nHard Constraints: none (lane fixture).\n';
+const SIDECAR_FILENAME = 'last-session';
+const SESSION_FILE_SETTING = 'CODEX_SESSION_FILE';
+const WRAPPER_LOG = 'wrapper.log';
+const CONTRACT_OPTIONS = Object.freeze({ wave: WAVE });
+const REPOSITORY_FILES = Object.freeze([Object.freeze({ relativePath: AGENTS_FILE, text: AGENTS_TEXT })]);
+const registerArguments = makeRegisterArguments(CONTRACT_OPTIONS);
+const AGGREGATE_LANE_ARGUMENTS = Object.freeze([...AGGREGATE_ARGUMENTS, WAVE_FLAG, WAVE]);
 
-// The delegate: it writes into the repo (cwd is the work tree), reports back through the wrapper's
-// `-o` output file, and prints the thread event the session id is captured from. A heredoc, never
-// `echo` — an unquoted JSON literal hits brace expansion and the thread id is lost.
-const FAKE_CODEX = [
-  '#!/usr/bin/env bash',
-  'set -u',
-  'if [[ "${1:-}" == "login" ]]; then echo "Logged in using ChatGPT"; exit 0; fi',
-  'if [[ "${1:-}" == "--version" ]]; then echo "codex-cli 0.160.0"; exit 0; fi',
-  'out=""',
-  'prev=""',
-  'for a in "$@"; do',
-  '  if [[ "$prev" == "-o" ]]; then out="$a"; fi',
-  '  prev="$a"',
+const TIMEOUT_COMMAND = 'timeout';
+const PYTHON = 'python3';
+const PYTHON_COMMAND_FLAG = '-c';
+const PYTHON_REQUIREMENT = 'python3 with pidfd_open, prctl and /proc';
+const VERSION_ARGUMENTS = Object.freeze([VERSION_FLAG]);
+const SUCCESS_TOOLS = Object.freeze([GIT_COMMAND, BASH, TIMEOUT_COMMAND]);
+const KILLED_TOOLS = Object.freeze([...SUCCESS_TOOLS, PYTHON]);
+const EXECUTABLE_VERSION = `${CODEX_CLI_NAME} ${JEV_MINIMUM_VERSION}`;
+const LOGIN_MESSAGE = 'Logged in using ChatGPT';
+const DELEGATE_REPORT = 'the delegate reports what it changed';
+const FIRST_SHELL_ARGUMENT = '${1:-}';
+const CATALOG_PRIORITY = 1;
+const catalog = JSON.stringify({ models: [formatCatalogEntry({
+  slug: codexManifest.posture.model, priority: CATALOG_PRIORITY, level: HIGH_EFFORT, efforts: [HIGH_EFFORT],
+})] });
+const sessionEvent = JSON.stringify({ type: 'thread.started', thread_id: FIRST_SESSION });
+const preflightScript = [
+  SHELL_HEAD,
+  'set -eu',
+  `case "${FIRST_SHELL_ARGUMENT}" in`,
+  `  ${LOGIN_PHASE}) printf '%s\\n' '${LOGIN_MESSAGE}'; exit ${SUCCESS_EXIT} ;;`,
+  `  ${VERSION_FLAG}) printf '%s\\n' '${EXECUTABLE_VERSION}'; exit ${SUCCESS_EXIT} ;;`,
+  `  ${CATALOG_SUBCOMMAND}) printf '%s\\n' '${catalog}'; exit ${SUCCESS_EXIT} ;;`,
+  'esac',
+  'cat >/dev/null',
+].join(LINE_FEED);
+const successfulDelegate = [
+  preflightScript,
+  'output=',
+  'previous=',
+  'for argument in "$@"; do',
+  `  if [[ "$previous" == "${OUTPUT_FLAG}" ]]; then output="$argument"; fi`,
+  '  previous="$argument"',
   'done',
-  'cat >/dev/null',
-  'printf "the delegate wrote this line\\n" > delegated.txt',
-  'if [[ -n "$out" ]]; then echo "the delegate reports what it changed" >"$out"; fi',
-  'cat <<EOF',
-  '{"type":"thread.started","thread_id":"sess-lane"}',
-  'EOF',
-  'exit 0',
-  '',
-].join('\n');
+  `printf '%s' '${LANE_CHANGE_TEXT}' > ${LANE_CHANGE_PATH}`,
+  `printf '%s\\n' '${DELEGATE_REPORT}' > "$output"`,
+  `printf '%s\\n' '${sessionEvent}'`,
+  EMPTY_TEXT,
+].join(LINE_FEED);
 
-// The delegate that never finishes: the wrapper is SIGKILLed from outside while this one sleeps,
-// which is exactly the state a reaped host leaves — the pre-spend reservation published, the
-// terminal receipt never. It answers the catalog read at once, so the kill lands after the reservation.
-const SLEEPING_CODEX = [
-  '#!/usr/bin/env bash',
-  'set -u',
-  'if [[ "${1:-}" == "login" ]]; then echo "Logged in using ChatGPT"; exit 0; fi',
-  'if [[ "${1:-}" == "--version" ]]; then echo "codex-cli 0.160.0"; exit 0; fi',
-  'if [[ "${1:-}" == "debug" ]]; then cat <<EOF',
-  `{"models":[{"slug":"${MANIFEST.posture.model}","priority":1,"visibility":"list","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"high"}]}]}`,
-  'EOF',
-  'exit 0; fi',
-  'cat >/dev/null',
-  'sleep 30',
-  '',
-].join('\n');
+const READY_DESCRIPTOR = 9;
+const WRAPPER_STATUS_KEY = 'wrapperStatus';
+const GROUP_KEY = 'group';
+const HOLD_DESCRIPTOR = 8;
+const waitingDelegate = [
+  preflightScript,
+  `printf '%s\\n' "$$" >&${READY_DESCRIPTOR}`,
+  `read -r -u ${HOLD_DESCRIPTOR}`,
+  EMPTY_TEXT,
+].join(LINE_FEED);
 
-const made = [];
-after(() => {
-  while (made.length) {
-    try {
-      rmSync(made.pop(), { recursive: true, force: true });
-    } catch { /* best effort */ }
-  }
+const PROCESS_MISSING = 'ESRCH';
+const killedWrapperStatus = -operatingSystemConstants.signals.SIGKILL;
+// A Linux subreaper owns the orphans of the SIGKILLed wrapper, so group absence does not depend on when PID 1 reaps them.
+const SUBREAPER_SUPPORT = `
+import ctypes
+import os
+
+SET_CHILD_SUBREAPER = 36
+ENABLE_SUBREAPER = 1
+NO_FLAGS = 0
+CHILDREN_PATH = "/proc/self/task/{supervisor}/children"
+CHILDREN_ENCODING = "ascii"
+
+def enable_child_subreaper():
+    standard_library = ctypes.CDLL(None, use_errno=True)
+    empty_argument = ctypes.c_ulong(NO_FLAGS)
+    if standard_library.prctl(SET_CHILD_SUBREAPER, ctypes.c_ulong(ENABLE_SUBREAPER),
+                              empty_argument, empty_argument, empty_argument) != ${SUCCESS_EXIT}:
+        message = f"prctl(PR_SET_CHILD_SUBREAPER) failed for supervisor PID {os.getpid()}"
+        raise OSError(ctypes.get_errno(), message)
+
+def get_children_path():
+    return CHILDREN_PATH.format(supervisor=os.getpid())
+`;
+const PYTHON_SUPPORT_CHECK = `${SUBREAPER_SUPPORT}
+enable_child_subreaper()
+os.close(os.pidfd_open(os.getpid()))
+with open(get_children_path(), encoding=CHILDREN_ENCODING) as children:
+    children.read()
+`;
+const PYTHON_SUPPORT_ARGUMENTS = Object.freeze([PYTHON_COMMAND_FLAG, PYTHON_SUPPORT_CHECK]);
+const SUPERVISOR_BOUND_SECONDS = 120;
+const READY_READ_BYTES = 4096;
+const PYTHON_LINE_FEED = 'b"\\n"';
+const SUPERVISOR_SCRIPT = `${SUBREAPER_SUPPORT}
+import json
+import select
+import signal
+import subprocess
+import sys
+import time
+
+LOG_ARGUMENT = 1
+COMMAND_START = 2
+WAIT_FOR_EXIT = 0
+WRITE_BINARY = "wb"
+READ_BINARY = "rb"
+SUPERVISOR_BOUND_SECONDS = ${SUPERVISOR_BOUND_SECONDS}
+READY_READ_BYTES = ${READY_READ_BYTES}
+READY_LINE_END = ${PYTHON_LINE_FEED}
+NO_TIME_LEFT = 0
+
+def start_wrapper(command, log_path):
+    with open(log_path, WRITE_BINARY) as log:
+        return subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            pass_fds=(${READY_DESCRIPTOR}, ${HOLD_DESCRIPTOR}), start_new_session=True,
+        )
+
+def read_delegate_line(wrapper, descriptors):
+    ready_descriptor, wrapper_exit = descriptors
+    deadline = time.monotonic() + SUPERVISOR_BOUND_SECONDS
+    watched_descriptors = [ready_descriptor, wrapper_exit]
+    received = bytearray()
+    remaining = deadline - time.monotonic()
+    while remaining > NO_TIME_LEFT:
+        readable_descriptors, _, _ = select.select(watched_descriptors, [], [], remaining)
+        if not readable_descriptors:
+            break
+        if wrapper_exit in readable_descriptors or wrapper.poll() is not None:
+            raise RuntimeError(f"wrapper PID {wrapper.pid} exited before its delegate readiness was read (status {wrapper.wait()})")
+        received_bytes = os.read(ready_descriptor, READY_READ_BYTES)
+        if not received_bytes:
+            watched_descriptors.remove(ready_descriptor)
+        received.extend(received_bytes)
+        delegate_line, ending, _ = received.partition(READY_LINE_END)
+        if ending:
+            return delegate_line.strip()
+        remaining = deadline - time.monotonic()
+    raise TimeoutError(f"wrapper PID {wrapper.pid} gave no delegate readiness within {SUPERVISOR_BOUND_SECONDS} s")
+
+def wait_for_delegate_group(wrapper, ready):
+    ready_descriptor = ready.fileno()
+    os.set_blocking(ready_descriptor, False)
+    wrapper_exit = os.pidfd_open(wrapper.pid)
+    try:
+        delegate_line = read_delegate_line(wrapper, (ready_descriptor, wrapper_exit))
+    finally:
+        os.close(wrapper_exit)
+    if not delegate_line.isdigit():
+        raise RuntimeError(f"wrapper PID {wrapper.pid} sent an invalid delegate PID: {delegate_line!r}")
+    delegate = int(delegate_line)
+    delegate_group = os.getpgid(delegate)
+    delegate_session = os.getsid(delegate)
+    if delegate_session != wrapper.pid or delegate_group == wrapper.pid:
+        raise RuntimeError(
+            f"delegate PID {delegate} has group {delegate_group} and session {delegate_session}; "
+            f"expected a separate group in wrapper PID {wrapper.pid}'s session and group {wrapper.pid}"
+        )
+    return delegate_group
+
+def reap_descendants():
+    while True:
+        with open(get_children_path(), encoding=CHILDREN_ENCODING) as children:
+            descendants = [int(child) for child in children.read().split()]
+        if not descendants:
+            return
+        for child in descendants:
+            os.kill(child, signal.SIGKILL)
+            os.waitpid(child, WAIT_FOR_EXIT)
+
+def stop_wrapper_tree(wrapper, group):
+    try:
+        wrapper.kill()
+        wrapper_status = wrapper.wait()
+        if group is not None:
+            os.killpg(group, signal.SIGKILL)
+        return wrapper_status
+    finally:
+        reap_descendants()
+
+def watch_wrapper(wrapper, ready_read):
+    group = None
+    try:
+        os.close(${READY_DESCRIPTOR})
+        os.close(${HOLD_DESCRIPTOR})
+        with os.fdopen(ready_read, READ_BINARY) as ready:
+            group = wait_for_delegate_group(wrapper, ready)
+    finally:
+        wrapper_status = stop_wrapper_tree(wrapper, group)
+    return {"${WRAPPER_STATUS_KEY}": wrapper_status, "${GROUP_KEY}": group}
+
+def supervise_wrapper(command, log_path):
+    ready_read, ready_write = os.pipe()
+    hold_read, hold_write = os.pipe()
+    os.dup2(ready_write, ${READY_DESCRIPTOR})
+    os.dup2(hold_read, ${HOLD_DESCRIPTOR})
+    os.close(ready_write)
+    os.close(hold_read)
+    with os.fdopen(hold_write, WRITE_BINARY):
+        wrapper = start_wrapper(command, log_path)
+        return watch_wrapper(wrapper, ready_read)
+
+enable_child_subreaper()
+print(json.dumps(supervise_wrapper(sys.argv[COMMAND_START:], sys.argv[LOG_ARGUMENT])))
+`;
+
+const STARTUP_LEDGER = Object.freeze([REGISTRATION_KIND, DISPATCH_KIND]);
+const RECOVERED_LEDGER = Object.freeze([...STARTUP_LEDGER, RETURN_KIND]);
+const FOLDED_LEDGER = Object.freeze([...RECOVERED_LEDGER, FOLD_KIND]);
+const successForm = makeLiteralPattern(`FORM OK — nonce "${SUCCESS_NONCE}"`);
+const successReceipt = makeLiteralPattern(`exec receipt: nonce=${SUCCESS_NONCE} outcome=${SUCCESS_OUTCOME}`);
+const returnPattern = makeSuccessfulReturnPattern(SUCCESS_NONCE);
+const foldedThread = makeFoldedThreadPattern(SUCCESS_NONCE);
+const ELIGIBLE_LEVERAGE = /L = \d+\.\d{3}/u;
+const eligibleRatio = new RegExp(ELIGIBLE_LEVERAGE.source + / \(\d+ B \/ \d+ B\)/u.source, ELIGIBLE_LEVERAGE.flags);
+const successAggregate = makeLiteralPattern(`${formatRetryPrefix(SUCCESS_NONCE)}folded ${SUCCESS_OUTCOME} · `, {
+  suffixSource: ELIGIBLE_LEVERAGE.source,
 });
+const recoveredAggregate = makeLiteralPattern(
+  `${formatRetryPrefix(KILLED_NONCE)}failure-terminal (${TRANSPORT_FAILURE}) · L = 0.000`,
+);
+const pilotAcceptance = makeLiteralPattern(`acceptance, class "${STEP_CLASS}": ${formatPilotEvidence(PILOT_SAMPLE_COUNT)}`);
+const timeoutPattern = makeLiteralPattern(`TIMEOUT after ${ONE_SECOND}s`);
+const EARLY_WRAPPER_EXIT = 'the wrapper died mid-run';
+const FAILED_FOLD = 'a failure-terminal return closes the thread';
+const MISSING_DISPATCH = 'the fixture must have opened this dispatch';
+const EXTRA_SLEEP = 'the waiter attempted another interval after its timeout';
+const TERMINAL_SLEEP = 'the waiter attempted to sleep despite the terminal receipt';
+const TOOL_SEPARATOR = ', ';
+const NO_MISSING_TOOLS = 0;
+const EXISTENCE_PROBE_SIGNAL = 0;
+const POLL_INTERVAL_MILLISECONDS = ONE_SECOND * MILLISECONDS_PER_SECOND;
 
-const contractFor = (nonce) => ({
-  schema: DELEGATION_SCHEMA_VERSION,
-  nonce,
-  stepClass: 'code',
-  vehicle: { requested: 'codex-exec', selected: 'codex-exec' },
-  scope: 'write delegated.txt',
-  inputs: 'the fixture repository',
-  acceptance: 'the file exists and the report says so',
-  returnShape: 'a diff plus a report',
-  producerContract: 'wrapper-git',
-  deadlineS: DEADLINE_S,
-  retry: { cap: 1, index: 0 },
-});
-
-const gitIn = (cwd, env, ...args) => {
-  const r = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
-  assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`);
-  return r.stdout;
+const isToolMissing = (command) => {
+  const argumentsList = command === PYTHON ? PYTHON_SUPPORT_ARGUMENTS : VERSION_ARGUMENTS;
+  const execution = spawnSync(command, argumentsList, { env: makeEnvironment(import.meta.dirname), encoding: TEXT_ENCODING });
+  if (execution.error?.code === MISSING_FILE) return true;
+  const { status, stderr } = requireSpawnOutcome(command, execution);
+  if (command === PYTHON) return status !== SUCCESS_EXIT;
+  assert.equal(status, SUCCESS_EXIT, `${command}: ${stderr}`);
+  return false;
 };
+const makeSkipReason = (missingTools) =>
+  missingTools.length > NO_MISSING_TOOLS && `requires ${missingTools.join(TOOL_SEPARATOR)} on PATH`;
 
-const makeFixture = (tag, codexScript) => {
-  const home = mkdtempSync(join(tmpdir(), `${tag}-home-`));
-  const root = mkdtempSync(join(tmpdir(), `${tag}-repo-`));
-  // The contract file lives OUTSIDE the repository on purpose: written inside it, it would be an
-  // untracked path and `open` would record a DIRTY baseline, so the eligible lane — the one an
-  // aggregate can compute an L from — could never be exercised at all.
-  const outside = mkdtempSync(join(tmpdir(), `${tag}-briefs-`));
-  made.push(home, root, outside);
-  const bin = join(home, 'bin');
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'codex'), codexScript, { mode: 0o755 });
-  const gcfg = join(home, '.gitconfig');
-  writeFileSync(gcfg, '');
-  const inherited = { ...process.env };
-  for (const key of Object.keys(inherited)) {
-    if (key.startsWith('AW_') || key.startsWith('GIT_') || key.startsWith('XDG_')) delete inherited[key];
-  }
-  delete inherited.NODE_TEST_CONTEXT;
-  delete inherited.NODE_OPTIONS;
-  const env = {
-    ...inherited,
-    PATH: `${bin}:${process.env.PATH}`,
-    HOME: home,
-    XDG_CONFIG_HOME: join(home, 'xdg'),
-    GIT_CONFIG_GLOBAL: gcfg,
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_ATTR_NOSYSTEM: '1',
-    // The wrapper writes its session sidecar to $PWD on a successful run, which would land an
-    // untracked file in the work tree and count the WRAPPER's own bookkeeping into the delegate's
-    // numerator. Redirected out of the repo here so the lane measures the delegate's change set;
-    // the unredirected behaviour is queued as its own row.
-    CODEX_SESSION_FILE: join(home, 'last-session'),
-    // The cap `open` was told about must be the cap the wrapper will ACTUALLY apply: the receipt
-    // records the real one and `return` refuses a receipt whose capS + killGraceS could outlive the
-    // recorded deadline (D8). Declaring the floor from the wrapper's default while the wrapper runs
-    // under another is precisely the mismatch that rule exists to catch — surfaced here by the lane
-    // itself the first time it ran.
-    CODEX_HARD_TIMEOUT: String(CAP_S),
+const runWrapper = ({ root, environment }, { command, argumentsList, timeout }) => normalizeSpawnOutcome(requireSpawnOutcome(
+  command, spawnSync(command, argumentsList, { cwd: root, env: environment, encoding: TEXT_ENCODING, timeout }),
+));
+const runDispatch = ({ root, environment }, argumentsList) => main(argumentsList, { cwd: root, env: environment });
+const runSuccessfulDispatch = (fixture, argumentsList) => assertSuccess(runDispatch(fixture, argumentsList)).stdout;
+const makeWrapperArguments = (nonce, contract) => [execWrapperPath, NONCE_FLAG, nonce, contract];
+
+const copyLaneFixture = (context, { template, delegateScript }) => {
+  const outside = makeTemporaryDirectory(context);
+  const root = join(outside, FIXTURE_REPOSITORY_DIRECTORY);
+  copyRepositoryTemplate({ template, directory: root, runner: (argumentsList) => runGit(outside, argumentsList) });
+  const binaryDirectory = join(outside, BINARY_DIRECTORY);
+  assert.ok(!binaryDirectory.includes(delimiter), `the fake CLI needs a directory PATH can carry whole: ${binaryDirectory}`);
+  mkdirSync(binaryDirectory);
+  const fakeCliPath = join(binaryDirectory, FAKE_CLI_FILENAME);
+  writeExecutable(fakeCliPath, delegateScript);
+  accessSync(fakeCliPath, fileConstants.X_OK);
+  const environment = {
+    ...prependSearchPath(makeEnvironment(root), binaryDirectory),
+    [TEMPORARY_DIRECTORY_ENV]: outside,
+    [SESSION_FILE_SETTING]: join(outside, SIDECAR_FILENAME),
+    [HARD_TIMEOUT_SETTING]: String(WRAPPER_CAP_SECONDS),
   };
-  makeFixtureRepo((args) => gitIn(root, env, ...args), root, ['-q', '-b', 'main']);
-  gitIn(root, env, 'config', 'user.email', 'coder-tools@proton.me');
-  gitIn(root, env, 'config', 'user.name', 'coder-tool');
-  writeFileSync(join(root, 'AGENTS.md'), '# AGENTS\n\nHard Constraints: none (lane fixture).\n');
-  gitIn(root, env, 'add', '-A');
-  gitIn(root, env, 'commit', '-qm', 'base');
-  return { root, home, outside, env, gitDir: join(root, '.git') };
+  const gitDirectory = join(root, GIT_DIRECTORY);
+  return { root, outside, environment, gitDirectory, storePath: join(gitDirectory, DELEGATION_STORE_BASENAME) };
 };
 
-const kit = (fx, argv) => spawnSync(process.execPath, [DISPATCH, ...argv], {
-  cwd: fx.root, env: fx.env, encoding: 'utf8', timeout: 60000,
-});
-
-const brief = (fx, nonce) => {
-  const path = join(fx.outside, `${nonce}.md`);
-  const fence = '```';
-  const approval = composeApprovalBlock({ plan: 'docs/plans/approved-plan.md', approval: 'c'.repeat(64), check: writeStubCheck(fx.outside) });
-  writeFileSync(path, `# a bounded sub-task\n\n${fence}aw-dispatch-contract\n${JSON.stringify(contractFor(nonce), null, 2)}\n${fence}\n${approval}`);
-  return path;
+const LANE_RETRY = Object.freeze({ cap: RETRY_CAP, index: FIRST_ATTEMPT });
+const LANE_CONTRACT_FIELDS = Object.freeze({ retry: LANE_RETRY });
+const writeLaneBrief = ({ outside }, nonce) => {
+  const briefPath = join(outside, CONTRACT_FILENAME);
+  const contract = makeDispatchContract({ nonce, fields: LANE_CONTRACT_FIELDS });
+  const approval = composeApprovalBlock({
+    plan: makePlanPath(APPROVED_PLAN_STEM), approval: makeDigest(APPROVED_DIGEST_PAIR), check: writeStubCheck(outside),
+  });
+  writeFileSync(briefPath, [BRIEF_TITLE, EMPTY_TEXT, renderDispatchContract(contract), approval].join(LINE_FEED));
+  return briefPath;
 };
 
-// The wrapper's own stdio goes to a FILE, never an inherited pipe: the killed fixture orphans a
-// sleeping grandchild, and a shared pipe would make spawnSync wait for IT rather than for the run.
-const runWrapper = (fx, argv, { killAfterS = null } = {}) => {
-  const log = join(fx.home, `wrapper-${argv.join('-').replace(/[^A-Za-z0-9._-]/g, '_')}.log`);
-  const fd = openSync(log, 'w');
-  try {
-    const command = killAfterS === null
-      ? { bin: 'bash', args: [WRAPPER, ...argv] }
-      : { bin: 'timeout', args: ['-s', 'KILL', String(killAfterS), 'bash', WRAPPER, ...argv] };
-    const r = spawnSync(command.bin, command.args, {
-      cwd: fx.root, env: fx.env, timeout: 120000, stdio: ['ignore', fd, fd],
+const readLedger = ({ storePath }) => {
+  const { records, outcome, reason } = readDelegationStore(storePath);
+  assert.equal(outcome, LEDGER_READ_OK, reason ?? storePath);
+  return records;
+};
+const readLedgerKinds = (fixture) => readLedger(fixture).map(({ kind }) => kind);
+
+const verifySuccessfulLane = async (fixture, { nonce, contract }) => {
+  assert.match(runSuccessfulDispatch(fixture, [CHECK_VERB, contract]), successForm);
+  assert.match(runSuccessfulDispatch(fixture, makeOpenArguments(contract, CONTRACT_OPTIONS)), cleanBaselinePattern);
+
+  const wrapperExecution = runWrapper(fixture, {
+    command: BASH, argumentsList: makeWrapperArguments(nonce, contract), timeout: SUPERVISOR_BOUND_SECONDS * MILLISECONDS_PER_SECOND,
+  });
+  assertExitReasons(wrapperExecution, { code: SUCCESS_EXIT, reasons: [successReceipt] });
+  assert.equal(readFileSync(join(fixture.root, LANE_CHANGE_PATH), TEXT_ENCODING), LANE_CHANGE_TEXT);
+
+  const { stdout: arrival } = assertSuccess(await mainAwait(makeAwaitArguments(nonce), {
+    cwd: fixture.root, env: fixture.environment, sleep: () => assert.fail(TERMINAL_SLEEP),
+  }));
+  assert.match(arrival, ARRIVED_TERMINAL);
+  assert.match(arrival, terminalArrivalDetailPattern);
+  assert.deepEqual(readLedgerKinds(fixture), STARTUP_LEDGER);
+
+  const returned = runSuccessfulDispatch(fixture, makeReturnArguments(nonce));
+  assert.match(returned, returnPattern);
+  assert.match(returned, terminalSessionPattern);
+  assert.match(returned, eligibleRatio);
+
+  assert.match(runSuccessfulDispatch(fixture, makeFoldArguments(nonce)), foldedThread);
+  assert.deepEqual(readLedgerKinds(fixture), FOLDED_LEDGER);
+
+  const aggregate = runSuccessfulDispatch(fixture, AGGREGATE_LANE_ARGUMENTS);
+  assert.match(aggregate, successAggregate);
+  assert.match(aggregate, pilotAcceptance);
+};
+
+const killRunningWrapper = (fixture, { nonce, contract }) => {
+  const logPath = join(fixture.outside, WRAPPER_LOG);
+  writeFileSync(logPath, EMPTY_TEXT);
+  const supervision = runWrapper(fixture, {
+    command: PYTHON, argumentsList: [PYTHON_COMMAND_FLAG, SUPERVISOR_SCRIPT, logPath, BASH, ...makeWrapperArguments(nonce, contract)],
+  });
+  const log = readFileSync(logPath, TEXT_ENCODING);
+  assert.equal(supervision.code, SUCCESS_EXIT, supervision.stderr + LINE_FEED + log);
+  const { [WRAPPER_STATUS_KEY]: wrapperStatus, [GROUP_KEY]: group } = JSON.parse(supervision.stdout);
+  assert.equal(wrapperStatus, killedWrapperStatus, EARLY_WRAPPER_EXIT);
+  assert.throws(() => kill(-group, EXISTENCE_PROBE_SIGNAL), { code: PROCESS_MISSING });
+  return log;
+};
+
+const verifyReservedTimeout = async (fixture, nonce) => {
+  const dispatch = readLedger(fixture).find((record) => record.kind === DISPATCH_KIND && record.nonce === nonce);
+  assert.ok(dispatch, MISSING_DISPATCH);
+  const started = Date.parse(dispatch.timestamp);
+  const clock = { instant: started };
+  const awaitOutcome = await mainAwait(makeAwaitArguments(nonce, makeTimeoutArguments(ONE_SECOND)), {
+    cwd: fixture.root,
+    env: fixture.environment,
+    now: () => new Date(clock.instant).toISOString(),
+    sleep: async (milliseconds) => {
+      assert.equal(clock.instant, started, EXTRA_SLEEP);
+      clock.instant += milliseconds;
+    },
+    pollMs: POLL_INTERVAL_MILLISECONDS,
+  });
+  assertExitReasons(awaitOutcome, { code: UNANSWERED_EXIT, reasons: [RESERVED_PENDING, timeoutPattern, NO_WRITER_SLOT] });
+};
+
+const verifyKilledLane = async (fixture, { nonce, contract }) => {
+  runSuccessfulDispatch(fixture, makeOpenArguments(contract, CONTRACT_OPTIONS));
+  const log = killRunningWrapper(fixture, { nonce, contract });
+  const { receiptPath } = makeArtifactPaths(fixture, { backend: BACKEND, nonce });
+  const receipt = JSON.parse(readFileSync(receiptPath, TEXT_ENCODING));
+  assert.equal(receipt.state, RESERVED_RECEIPT.state, log);
+  assert.equal(receipt.sessionId, null);
+
+  await verifyReservedTimeout(fixture, nonce);
+
+  const flags = makeNoReceiptFlags(KILLED_EXIT_STATUS, TRANSPORT_FAILURE);
+  assert.match(runSuccessfulDispatch(fixture, makeReturnArguments(nonce, flags)), reservedRecoveryPattern);
+  assert.equal(runDispatch(fixture, makeFoldArguments(nonce)).code, REFUSAL_EXIT, FAILED_FOLD);
+  assert.deepEqual(readLedgerKinds(fixture), RECOVERED_LEDGER);
+  assert.match(runSuccessfulDispatch(fixture, AGGREGATE_LANE_ARGUMENTS), recoveredAggregate);
+};
+
+const laneCases = Object.freeze([
+  Object.freeze({
+    name: 'check → open → codex-exec --nonce → await → return → fold, and aggregate computes the thread\'s L',
+    nonce: SUCCESS_NONCE, tools: SUCCESS_TOOLS, delegateScript: successfulDelegate, verify: verifySuccessfulLane,
+  }),
+  Object.freeze({
+    name: 'a KILLED wrapper leaves only its reservation: await waits, --no-receipt closes the thread, nothing follows',
+    nonce: KILLED_NONCE, tools: KILLED_TOOLS, delegateScript: waitingDelegate, verify: verifyKilledLane,
+  }),
+]);
+
+const readLaneSkipReason = (tools) => makeSkipReason(tools
+  .filter((command) => command !== GIT_COMMAND && isToolMissing(command))
+  .map((command) => command === PYTHON ? PYTHON_REQUIREMENT : command));
+
+it('the delegated exec lane, end to end', { skip: isToolMissing(GIT_COMMAND) && makeSkipReason([GIT_COMMAND]) }, async (context) => {
+  const template = makeCommittedRepository(context, REPOSITORY_FILES);
+  runSuccessfulDispatch({ root: template, environment: makeEnvironment(template) }, registerArguments);
+  for (const { name, nonce, tools, delegateScript, verify } of laneCases) {
+    await context.test(name, { skip: readLaneSkipReason(tools) }, (caseContext) => {
+      const fixture = copyLaneFixture(caseContext, { template, delegateScript });
+      return verify(fixture, { nonce, contract: writeLaneBrief(fixture, nonce) });
     });
-    return { status: r.status, log: readFileSync(log, 'utf8') };
-  } finally {
-    closeSync(fd);
   }
-};
-
-const openArgv = (contract) => ['open', '--contract', contract, '--wave', WAVE, '--backend', 'codex',
-  '--rationale', 'the lane fixture', '--wrapper-cap-s', String(CAP_S), '--kill-grace-s', String(GRACE_S)];
-
-const ledgerKinds = (fx) => readFileSync(join(fx.gitDir, DELEGATION_STORE_BASENAME), 'utf8')
-  .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l).kind);
-
-describe('the delegated exec lane, end to end', { skip: TOOLING.length === 0 ? false : `requires ${TOOLING.join(', ')} on PATH` }, () => {
-  it('check → open → codex-exec --nonce → await → return → fold, and aggregate computes the thread\'s L', () => {
-    const fx = makeFixture('lane-happy', FAKE_CODEX);
-    const nonce = 'lane-1';
-    const contract = brief(fx, nonce);
-
-    assert.equal(kit(fx, REGISTER).status, 0);
-    const checked = kit(fx, ['check', contract]);
-    assert.equal(checked.status, 0, checked.stderr);
-    assert.match(checked.stdout, /FORM OK — nonce "lane-1"/);
-
-    const opened = kit(fx, openArgv(contract));
-    assert.equal(opened.status, 0, opened.stderr);
-    assert.match(opened.stdout, /baseline CLEAN/, 'the eligible lane needs a clean baseline');
-
-    const dispatched = runWrapper(fx, ['--nonce', nonce, contract]);
-    assert.equal(dispatched.status, 0, dispatched.log);
-    assert.match(dispatched.log, /exec receipt: nonce=lane-1 outcome=success/);
-    assert.equal(readFileSync(join(fx.root, 'delegated.txt'), 'utf8'), 'the delegate wrote this line\n');
-
-    const awaited = kit(fx, ['await', '--nonce', nonce]);
-    assert.equal(awaited.status, 0, awaited.stderr);
-    assert.match(awaited.stdout, /ARRIVED — the TERMINAL exec receipt landed/);
-    assert.match(awaited.stdout, /outcome success · exit 0 · session sess-lane/);
-    assert.deepEqual(ledgerKinds(fx), ['pre-registration', 'dispatch'], 'the waiter writes NOTHING');
-
-    const returned = kit(fx, ['return', '--nonce', nonce]);
-    assert.equal(returned.status, 0, returned.stderr);
-    assert.match(returned.stdout, /thread "lane-1" answered — outcome success/);
-    assert.match(returned.stdout, /session sess-lane/);
-    assert.match(returned.stdout, /L = \d+\.\d{3} \(\d+ B \/ \d+ B\)/, 'the metric is ELIGIBLE — a ratio, never a named ineligibility');
-
-    const folded = kit(fx, ['fold', '--nonce', nonce, '--verdict', 'the delegate wrote what its report claims']);
-    assert.equal(folded.status, 0, folded.stderr);
-    assert.match(folded.stdout, /thread "lane-1" folded and CLOSED/);
-    assert.deepEqual(ledgerKinds(fx), ['pre-registration', 'dispatch', 'return', 'fold']);
-
-    const report = kit(fx, ['aggregate', '--wave', WAVE]);
-    assert.equal(report.status, 0, report.stderr);
-    assert.match(report.stdout, /lane-1 · retry 0 · folded success · L = \d+\.\d{3}/);
-    assert.match(report.stdout, /acceptance, class "code": COMPUTED — PILOT evidence \(n = 1\)/);
-  });
-
-  it('a KILLED wrapper leaves only its reservation: await waits, --no-receipt closes the thread, nothing follows', () => {
-    const fx = makeFixture('lane-killed', SLEEPING_CODEX);
-    const nonce = 'lane-2';
-    const contract = brief(fx, nonce);
-    assert.equal(kit(fx, REGISTER).status, 0);
-    assert.equal(kit(fx, openArgv(contract)).status, 0);
-
-    const killed = runWrapper(fx, ['--nonce', nonce, contract], { killAfterS: 3 });
-    assert.notEqual(killed.status, 0, 'the wrapper died mid-run');
-    const receipt = JSON.parse(readFileSync(join(fx.gitDir, execReceiptBasename('codex', nonce)), 'utf8'));
-    assert.equal(receipt.state, 'reserved', `the pre-spend reservation must be all there is: ${killed.log}`);
-    assert.equal(receipt.sessionId, null);
-
-    const waited = kit(fx, ['await', '--nonce', nonce, '--timeout', '1']);
-    assert.equal(waited.status, 3, waited.stderr);
-    assert.match(waited.stderr, /a RESERVED receipt at /);
-    assert.match(waited.stderr, /TIMEOUT after 1s/);
-    assert.match(waited.stderr, /NO writer slot was released/);
-
-    const closed = kit(fx, ['return', '--nonce', nonce, '--no-receipt', '--exit-status', '137', '--outcome', 'transport-failure']);
-    assert.equal(closed.status, 0, closed.stderr);
-    assert.match(closed.stdout, /absorbed from the RESERVATION, --no-receipt/);
-
-    const after2 = kit(fx, ['fold', '--nonce', nonce, '--verdict', 'nothing to fold']);
-    assert.equal(after2.status, 1, 'a failure-terminal return CLOSES the thread — nothing may follow it');
-    assert.deepEqual(ledgerKinds(fx), ['pre-registration', 'dispatch', 'return']);
-
-    const report = kit(fx, ['aggregate', '--wave', WAVE]);
-    assert.equal(report.status, 0, report.stderr);
-    assert.match(report.stdout, /lane-2 · retry 0 · failure-terminal \(transport-failure\) · L = 0\.000/);
-  });
-
-  it('a dispatch that never produced a return at all is closed by degrade, and reports at L = 0', () => {
-    const fx = makeFixture('lane-degraded', FAKE_CODEX);
-    const nonce = 'lane-3';
-    const contract = brief(fx, nonce);
-    assert.equal(kit(fx, REGISTER).status, 0);
-    assert.equal(kit(fx, openArgv(contract)).status, 0);
-
-    // Nothing was ever dispatched, so neither artifact name is taken and the waiter says so.
-    const waited = kit(fx, ['await', '--nonce', nonce, '--timeout', '1']);
-    assert.equal(waited.status, 3, waited.stderr);
-    assert.match(waited.stderr, new RegExp(`${execReceiptBasename('codex', nonce)} does not exist`));
-
-    const degraded = kit(fx, ['degrade', '--wave', WAVE, '--nonce', nonce, '--step-class', 'code',
-      '--rationale', 'the backend never answered; closed with a recorded degrade']);
-    assert.equal(degraded.status, 0, degraded.stderr);
-    assert.match(degraded.stdout, /and CLOSED the thread/);
-
-    const report = kit(fx, ['aggregate', '--wave', WAVE]);
-    assert.equal(report.status, 0, report.stderr);
-    assert.match(report.stdout, /lane-3 · retry 0 · degrade-closed · L = 0\.000/);
-    assert.equal(kit(fx, ['return', '--nonce', nonce]).status, 1, 'a closed thread absorbs nothing');
-    assert.equal(readFileSync(join(fx.gitDir, DELEGATION_STORE_BASENAME), 'utf8').includes(execReportBasename('codex', nonce)), false);
-  });
 });

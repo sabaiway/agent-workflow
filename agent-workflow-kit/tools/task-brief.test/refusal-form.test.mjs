@@ -1,293 +1,207 @@
-import { after, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
-import { main, parseBrief } from '../task-brief.mjs';
-import { main as checkpointMain } from '../checkpoint.mjs';
-import { hermeticGitEnv } from '../git-env.mjs';
+import { Buffer } from 'node:buffer';
+import { chmodSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import process from 'node:process';
+import { it } from 'node:test';
+import { writeFixtureText } from '../../references/scripts/test-support/index.mjs';
+import { EMPTY_TEXT, LINE_FEED } from '../../../scripts/testing/process-text/index.mjs';
+import { NAMES, parseBrief } from '../task-brief.mjs';
+import {
+  BRIEF_FIELDS, BRIEF_HEADINGS, BRIEF_REFUSALS, DIFFERENT_WIDGET_STORY, BUDGET_HEADING, HEADING_FAULTS,
+  HEADING_PREFIX, GROUPING_FIELD_NAME, IMPLEMENTATION_GROUP, UNKNOWN_WIDGET_ROW, MISSING_GROUPING_BRIEF,
+  MISSING_READS, MISSING_SLICE_BRIEF, WIDGET_CHANGE, widgetFiles, widgetSources, appendWidgetPlanLine,
+  assertBriefRefusal, assertShapeRefusal, formatBullet, formatHeadingDetail, makeBudgetSection, makePlanPath,
+  renderWidgetBrief, reviseWidgetModule, reviseWidgetRead, writeWidgetAttempt, writeWidgetBrief, writeWidgetDocuments,
+  writeWidgetPlan,
+} from '../dispatch.test/dispatch-files.test.mjs';
+import {
+  AI_DIRECTORY, COMMITTED_KIND, EMPTY_LIST, FIRST_BRIEF, PATH_SEPARATOR, PLANS_DIRECTORY, UNBORN_SHAPE, freezeFixture,
+  assertSuccess, makeCheckpointFixture, makeLiteralPattern, makePlainDirectory, makeWholeTextPattern,
+  FIXTURE_PLAN_STEM, BRIEF_NAME_PREFIX,
+} from '../dispatch.test/harness.test.mjs';
+import { CAT_TYPE_ARGUMENTS, NEXT_CHECKPOINT, advanceHead, watchCheckpointGit } from '../dispatch.test/repository-tree.test.mjs';
+import {
+  MINT_VERB, STAMP_VERB, widgetAttemptFlags, mintWidgetCheckpoint, runWidgetBriefWithoutWrite, runTaskBrief,
+} from '../dispatch.test/verb-drivers.test.mjs';
+import { makeDigest } from '../dispatch.test/ledger-records.test.mjs';
 
-const loaded = await import('../task-brief.mjs').catch(() => ({}));
-const NAMES = loaded.NAMES ?? null;
-const LF = String.fromCharCode(10);
-const CR = String.fromCharCode(13);
-const FENCE = String.fromCharCode(96).repeat(3);
-const ACCEPT = 0;
-const REFUSE = 1;
+const bornShape = Object.freeze({ kind: COMMITTED_KIND, files: widgetSources });
+const ABSENT_READ = AI_DIRECTORY + PATH_SEPARATOR + 'missing.md';
+const SCRATCH_PLAN_STEM = BRIEF_NAME_PREFIX + 'stem';
+const scratchPlan = makePlanPath(SCRATCH_PLAN_STEM);
+const BROKEN_PATH_START = 'a';
+const BROKEN_PATH_END = 'b';
+const brokenBriefPath = makePlanPath(BROKEN_PATH_START + LINE_FEED + BROKEN_PATH_END);
+const brokenPathTail = basename(makePlanPath(BROKEN_PATH_END));
+const TREE_FAILURE = 'fatal: injected tree failure';
 const GIT_FAILURE = 128;
-const ROOT_UID = 0;
+const EMPTY_BYTE_COUNT = 0;
+const ZERO_DIGEST_PAIR = '00';
+const wrongDigest = makeDigest(ZERO_DIGEST_PAIR);
+const NON_TEXT_BRIEF = 42;
+const ROOT_USER = 0;
+const ROOT_WRITE_SKIP = 'root bypasses read-only file permissions';
 const READ_ONLY = 0o444;
 const READ_WRITE = 0o644;
-const BUDGET = 100;
-const SHA_LENGTH = 64;
-const NON_STRING = 42;
-const TMP = mkdtempSync(join(tmpdir(), 'aw-refusal-form-'));
-const ENV = hermeticGitEnv(process.env, TMP);
-const STEM = 'story-gamma';
-const PLAN = `docs/plans/${STEM}.md`;
-const BRIEF = `docs/plans/TASK-${STEM}-T1.md`;
-const DISPATCH = `docs/plans/TASK-${STEM}-T1-a0.md`;
-const SCRATCH_PLAN = 'docs/plans/TASK-stem.md';
-const STORY = 'Story: S23 of SYNTHETIC-WIDGETS';
-const TITLE = '# Task: Revise the widget';
-const MODULE = 'src/widget.mjs';
-const TEST = 'src/widget.test.mjs';
-const READ = 'docs/ai/contract.md';
-const BAD_READ = 'docs/ai/missing.md';
-const INITIAL = 'export const value = 1;' + LF;
-const CHANGED = 'export const value = 2;' + LF;
-const FILES = [[TEST, 'test'], [MODULE, 'impl']];
-const BUDGET_LINES = FILES.map(([path]) => `- ${path} :: ${BUDGET}`);
-const SECTIONS = ['title', 'slice', 'reads', 'acceptance', 'negative'];
-const TREE_FAILURE = 'fatal: injected tree failure';
-const STEM_DETAIL = 'expected a readable regular plan directly under docs/plans';
-const CONTRACT = {
-  schema: 1, nonce: 'brief-attempt', stepClass: 'code',
-  vehicle: { requested: 'codex-exec', selected: 'codex-exec' },
-  scope: 'revise the widget', acceptance: 'the requested checks pass',
-  returnShape: 'a diff and report', producerContract: 'record the returned artifacts',
-  deadlineS: 900, retry: { cap: 2, index: 0 },
-};
+const INVALID_TITLE = '# Tusk: ' + WIDGET_CHANGE;
+const STRAY_LINE = 'Note: stray line';
+const FOREIGN_HEADING = HEADING_PREFIX + 'Extra';
+const foreignBullet = formatBullet('extra');
+const NON_BULLET = 'not a bullet';
+const mintRemedy = makeLiteralPattern(MINT_VERB);
+const stampRemedy = makeLiteralPattern(STAMP_VERB);
+const EXPECTED_STEM_DETAIL = 'expected a readable regular plan directly under ' + PLANS_DIRECTORY;
+const NOT_A_REPOSITORY = /^fatal: not a git repository/u;
+const OUTSIDE_SENTENCE = 'fatal: not a git repository (or any of the parent directories): .git';
+const DENIED_WRITE = /^EACCES/u;
+const STAMP_ATTEMPT = Object.freeze({ verb: STAMP_VERB });
 
-after(() => rmSync(TMP, { recursive: true, force: true }));
-
-const renderPlan = () => [
-  '# Plan: Synthetic widget revision', '## Goal and boundary', STORY,
-  'Outcome: revise the widget. Governing spec: not adopted. Non-goals: unrelated files.',
-  '## Module ledger',
-  `M1 | modify | ${MODULE} | Revise the widget | ${MODULE}:1`,
-  '## Verification', `- node --check ${MODULE} exits 0.`,
-  '## Phase: Cleanup', '- Remove the temporary plan.', '## Next steps', '- None.',
-].join(LF + LF) + LF;
-
-const renderBrief = (overrides = {}) => {
-  const data = {
-    title: TITLE, story: STORY, plan: PLAN, row: 'M1', grouping: 'test, impl', files: FILES,
-    reads: [`- ${READ}`], acceptance: [`- node --check ${MODULE} :: exits 0`],
-    negative: ['- wrong row :: refuses row'], ...overrides,
-  };
-  const sections = {
-    title: [data.title, data.story],
-    slice: ['## Slice', `Plan: ${data.plan}`, `Row: ${data.row}`, `Grouping: ${data.grouping}`, 'Files:',
-      ...data.files.map(([path, tag]) => `- ${path} :: ${tag}`)],
-    reads: ['## Reads', ...data.reads],
-    acceptance: ['## Acceptance', ...data.acceptance],
-    negative: ['## Negative cases', ...data.negative],
-  };
-  return SECTIONS.filter((key) => key !== data.omit)
-    .map((key) => sections[key].join(LF)).join(LF + LF) + LF;
-};
-const put = (ws, path, bytes) => {
-  mkdirSync(dirname(join(ws.cwd, path)), { recursive: true });
-  writeFileSync(join(ws.cwd, path), bytes);
-};
-const read = (ws, path = BRIEF) => readFileSync(join(ws.cwd, path));
-const runGit = (ws, args) => {
-  const result = spawnSync('git', args, { cwd: ws.cwd, env: ws.env });
-  assert.equal(result.status, ACCEPT, `git ${args.join(' ')}: ${result.error?.message ?? result.stderr}`);
-  return result.stdout.toString('utf8').trimEnd();
-};
-const makeRepo = ({ brief = renderBrief(), unborn = false } = {}) => {
-  const cwd = mkdtempSync(join(TMP, 'repo-'));
-  const ws = { cwd, env: { ...ENV, AW_DELEGATION_STORE: join(cwd, '.git', 'refusal-ledger.jsonl') } };
-  makeFixtureRepo((args) => runGit(ws, args), ws.cwd, ['-q', '-b', 'main']);
-  runGit(ws, ['config', 'user.email', 'coder-tools@proton.me']);
-  runGit(ws, ['config', 'user.name', 'coder-tool']);
-  for (const path of [MODULE, TEST]) put(ws, path, INITIAL);
-  if (!unborn) {
-    runGit(ws, ['add', '-A']);
-    runGit(ws, ['commit', '-q', '-m', 'initial tree']);
-  }
-  put(ws, '.git/info/exclude', '/docs/ai/' + LF + '/AGENTS.md' + LF);
-  put(ws, READ, '# Synthetic contract' + LF);
-  put(ws, PLAN, renderPlan());
-  put(ws, BRIEF, brief);
-  return ws;
-};
-const accept = (result) => {
-  assert.equal(result.code, ACCEPT, result.stderr);
-  assert.equal(result.stderr, '');
-  return result;
-};
-const mint = (ws) => accept(checkpointMain(['mint', '--plan', PLAN], ws));
-const run = (ws, argv, deps = {}) => main(argv, { cwd: ws.cwd, env: ws.env, ...deps });
-const prepareStamped = () => {
-  const ws = makeRepo();
-  mint(ws);
-  accept(run(ws, ['stamp', BRIEF]));
-  return ws;
-};
-const refuse = (ws, verb, flags = [], deps = {}) => {
-  const before = read(ws);
-  const result = run(ws, [verb, BRIEF, ...flags], deps);
-  assert.equal(result.code, REFUSE, result.stderr);
-  assert.equal(result.stdout, '');
-  assert.deepEqual(read(ws), before);
-  return result;
-};
-const assertForm = (result, name) => {
-  assert.equal(result.code, REFUSE, result.stderr);
-  assert.equal(result.stdout, '');
-  assert.ok(result.stderr.endsWith(LF), result.stderr);
-  const line = result.stderr.slice(0, -LF.length);
-  assert.ok(!line.includes(LF) && !line.includes(CR), result.stderr);
-  assert.match(name, /^[a-z]+(?:-[a-z]+)*$/u);
-  assert.ok(line.startsWith(`${name}: `), result.stderr);
-  const detail = line.slice(name.length + ': '.length);
-  assert.ok(detail.trim().length > 0, result.stderr);
-  assert.ok(!detail.includes('undefined'), result.stderr);
-  return detail;
-};
-const stampMalformed = (overrides) => refuse(makeRepo({ brief: renderBrief(overrides) }), 'stamp');
-const checkChanged = (change, flags = []) => {
-  const ws = prepareStamped();
-  change(ws);
-  return refuse(ws, 'check', flags);
-};
-const writeDispatch = (ws) => {
-  const contract = { ...CONTRACT, inputs: `Read ${BRIEF} at sha256:${'0'.repeat(SHA_LENGTH)}` };
-  put(ws, DISPATCH, [FENCE + 'aw-dispatch-contract', JSON.stringify(contract), FENCE, ''].join(LF));
-};
-const runOutside = () => {
-  const cwd = mkdtempSync(join(TMP, 'outside-'));
-  return main(['stamp', BRIEF], { cwd, env: ENV });
-};
-
-const RECIPES = {
-  shape: () => stampMalformed({ omit: 'reads' }),
-  grouping: () => stampMalformed({ grouping: 'impl' }),
-  row: () => stampMalformed({ row: 'Z9' }),
-  story: () => stampMalformed({ story: 'Story: S24 of SYNTHETIC-WIDGETS' }),
-  reads: () => stampMalformed({ reads: [`- ${BAD_READ}`] }),
-  binding: () => {
-    const ws = makeRepo();
-    mint(ws);
-    return refuse(ws, 'check');
-  },
-  'binding-plan': () => checkChanged((ws) => appendFileSync(join(ws.cwd, PLAN), LF)),
-  'binding-read': () => checkChanged((ws) => put(ws, READ, '# Revised contract' + LF)),
-  'binding-checkpoint': () => checkChanged((ws) => {
-    put(ws, MODULE, CHANGED);
-    mint(ws);
-  }),
-  'checkpoint-stale': () => checkChanged((ws) => put(ws, MODULE, CHANGED)),
-  head: () => {
-    const ws = makeRepo({ unborn: true });
-    mint(ws);
-    return refuse(ws, 'stamp');
-  },
-  'binding-head': () => checkChanged((ws) => runGit(ws, ['commit', '--allow-empty', '-q', '-m', 'advance head'])),
-  'dispatch-inputs': () => checkChanged(writeDispatch, ['--dispatch', DISPATCH]),
-  environment: runOutside,
-};
-
-it('covers every refusal name with one-line detail — spec:checkpoint/S12', async (t) => {
-  await t.test('exported names match the recipe table', () => {
-    if (NAMES === null) throw new Error('NAMES is absent');
-    assert.deepEqual(Object.values(NAMES).sort(), Object.keys(RECIPES).sort());
-  });
-  const names = NAMES === null ? Object.keys(RECIPES) : Object.values(NAMES);
-  for (const name of names) {
-    await t.test(name, () => assertForm(RECIPES[name](), name));
-  }
+const TITLE_RULE = 'the title is not "# Task: <name>"';
+const budgetSection = makeBudgetSection(widgetFiles.map(([path]) => path));
+const shapeCells = freezeFixture([
+  { name: 'title', brief: renderWidgetBrief({ title: INVALID_TITLE }), detail: makeWholeTextPattern(`${TITLE_RULE}: ${INVALID_TITLE}`) },
+  { name: 'stray line', brief: renderWidgetBrief().replace(BRIEF_HEADINGS.slice, STRAY_LINE + LINE_FEED + BRIEF_HEADINGS.slice),
+    detail: makeWholeTextPattern(`a line before ${BRIEF_HEADINGS.slice} is not a Story line: ${STRAY_LINE}`) },
+  { name: 'foreign heading', brief: renderWidgetBrief({ extraSections: [[FOREIGN_HEADING, foreignBullet]] }), detail: makeWholeTextPattern(formatHeadingDetail(FOREIGN_HEADING, HEADING_FAULTS.foreign)) },
+  { name: 'absent Reads', brief: renderWidgetBrief(MISSING_READS), detail: makeWholeTextPattern(formatHeadingDetail(BRIEF_HEADINGS.reads, HEADING_FAULTS.absent)) },
+  { name: 'absent Slice', brief: renderWidgetBrief({ kind: MISSING_SLICE_BRIEF }), detail: makeWholeTextPattern(formatHeadingDetail(BRIEF_HEADINGS.slice, HEADING_FAULTS.absent)) },
+  { name: 'absent Grouping', brief: renderWidgetBrief({ kind: MISSING_GROUPING_BRIEF }), detail: makeWholeTextPattern(`${BRIEF_HEADINGS.slice} field ${GROUPING_FIELD_NAME} ${HEADING_FAULTS.absent} before: ${BRIEF_FIELDS.files}`) },
+  { name: 'Reads line grammar', brief: renderWidgetBrief({ reads: [NON_BULLET] }), detail: makeWholeTextPattern(`a ${BRIEF_HEADINGS.reads} line is not a bullet: ${NON_BULLET}`) },
+  { name: 'Negative cases line grammar', brief: renderWidgetBrief({ negative: [NON_BULLET] }), detail: makeWholeTextPattern(`a ${BRIEF_HEADINGS.negative} line is not a bullet: ${NON_BULLET}`) },
+  { name: 'empty Files', brief: renderWidgetBrief({ files: EMPTY_LIST }), detail: makeWholeTextPattern(`${BRIEF_FIELDS.files} lists no path`) },
+  { name: 'Budget as a foreign fifth heading', brief: renderWidgetBrief({ extraSections: [budgetSection] }), detail: makeWholeTextPattern(formatHeadingDetail(BUDGET_HEADING, HEADING_FAULTS.foreign)) },
+  { name: 'empty Acceptance', brief: renderWidgetBrief({ acceptance: EMPTY_LIST }), detail: makeWholeTextPattern(`${BRIEF_HEADINGS.acceptance} lists no line`) },
+  { name: 'empty Negative cases', brief: renderWidgetBrief({ negative: EMPTY_LIST }), detail: makeWholeTextPattern(`${BRIEF_HEADINGS.negative} lists no line`) },
+]);
+const NON_TEXT_DETAIL = /the brief is not text/u;
+it('identifies every malformed brief with a distinct one-line shape reason', async (context) => {
+  const parsedCells = shapeCells.map(({ name, brief, detail }) => ({ name, detail, parsed: parseBrief(brief) }));
+  for (const { name, detail, parsed } of parsedCells) await context.test(name, () => assertShapeRefusal(parsed, detail));
+  assert.equal(new Set(parsedCells.map(({ parsed }) => parsed.reason)).size, shapeCells.length);
 });
-
-const SHAPE_CELLS = [
-  ['title', () => renderBrief({ title: '# Tusk: Revise the widget' }), ['# Tusk: Revise the widget', 'the title is not']],
-  ['stray line', () => renderBrief().replace('## Slice', 'Note: stray line' + LF + '## Slice'), ['Note: stray line', 'not a Story line']],
-  ['foreign heading', () => renderBrief() + '## Extra' + LF + '- extra' + LF, ['## Extra', 'foreign']],
-  ['absent Reads', () => renderBrief({ omit: 'reads' }), ['## Reads', 'absent']],
-  ['absent Grouping', () => renderBrief().replace('Grouping: test, impl' + LF, ''), ['Grouping', 'absent']],
-  ['Reads line grammar', () => renderBrief({ reads: ['not a bullet'] }), ['not a bullet', '## Reads line']],
-  ['Negative cases line grammar', () => renderBrief({ negative: ['not a bullet'] }), ['not a bullet', '## Negative cases line']],
-  ['empty Files', () => renderBrief({ files: [] }), ['Files:']],
-  ['Budget as a foreign fifth heading', () => renderBrief({ omit: 'budget' }) + ['## Budget', ...BUDGET_LINES, ''].join(LF), ['## Budget', 'foreign']],
-  ['empty Acceptance', () => renderBrief({ acceptance: [] }), ['## Acceptance']],
-  ['empty Negative cases', () => renderBrief({ negative: [] }), ['## Negative cases']],
-];
-
-it('identifies each malformed brief with a distinct shape detail', async (t) => {
-  const lines = [];
-  for (const [name, render, expected] of SHAPE_CELLS) {
-    await t.test(name, () => {
-      const result = refuse(makeRepo({ brief: render() }), 'stamp');
-      lines.push(result.stderr);
-      const detail = assertForm(result, 'shape');
-      for (const text of expected) assert.ok(detail.includes(text), result.stderr);
-    });
-  }
-  await t.test('every stderr line differs', () => {
-    assert.equal(lines.length, SHAPE_CELLS.length);
-    assert.equal(new Set(lines).size, SHAPE_CELLS.length);
-  });
-});
-
 it('gives a colonless shape member the failed rule detail', () => {
-  assert.equal(loaded.parseBrief, parseBrief);
-  const result = loaded.parseBrief(NON_STRING);
-  assert.equal(result.ok, false);
-  assert.match(result.reason, /^shape: \S/u);
+  assertShapeRefusal(parseBrief(NON_TEXT_BRIEF), NON_TEXT_DETAIL);
 });
 
-it('includes mint and stamp in the checkpoint-stale remedy', () => {
-  const detail = assertForm(RECIPES['checkpoint-stale'](), 'checkpoint-stale');
-  assert.match(detail, /mint/iu);
-  assert.match(detail, /stamp/iu);
+const stampMalformed = (workspace, fields) => {
+  writeWidgetBrief(workspace, fields);
+  return runWidgetBriefWithoutWrite(workspace, STAMP_ATTEMPT);
+};
+const mintAndStampBrief = (workspace) => {
+  mintWidgetCheckpoint(workspace);
+  const outcome = runTaskBrief(workspace, { argumentsList: [STAMP_VERB, FIRST_BRIEF] });
+  assertSuccess(outcome);
+  assert.equal(outcome.stderr, EMPTY_TEXT);
+};
+const checkChanged = (workspace, { change, ...attempt }) => {
+  mintAndStampBrief(workspace);
+  change(workspace);
+  return runWidgetBriefWithoutWrite(workspace, attempt);
+};
+const changeCheckpoint = (workspace) => {
+  reviseWidgetModule(workspace);
+  mintWidgetCheckpoint(workspace, NEXT_CHECKPOINT);
+};
+const writeWrongAttempt = (workspace) => writeWidgetAttempt(workspace, { digest: wrongDigest });
+const refuseUnstamped = (workspace) => {
+  mintWidgetCheckpoint(workspace);
+  return runWidgetBriefWithoutWrite(workspace);
+};
+const stampOnUnbornHead = (workspace) => {
+  widgetSources.forEach((entry) => writeFixtureText(workspace.root, entry));
+  mintWidgetCheckpoint(workspace);
+  return runWidgetBriefWithoutWrite(workspace, STAMP_ATTEMPT);
+};
+const runOutside = (context, injections) =>
+  runTaskBrief(makePlainDirectory(context), { argumentsList: [STAMP_VERB, FIRST_BRIEF], ...injections });
+const OUTSIDE_KIND = 'outside';
+const refusalRecipes = freezeFixture({
+  shape: { kind: COMMITTED_KIND, attempt: (workspace) => stampMalformed(workspace, MISSING_READS), detailPatterns: EMPTY_LIST },
+  grouping: { kind: COMMITTED_KIND, attempt: (workspace) => stampMalformed(workspace, { grouping: IMPLEMENTATION_GROUP }), detailPatterns: EMPTY_LIST },
+  row: { kind: COMMITTED_KIND, attempt: (workspace) => stampMalformed(workspace, { row: UNKNOWN_WIDGET_ROW }), detailPatterns: EMPTY_LIST },
+  story: { kind: COMMITTED_KIND, attempt: (workspace) => stampMalformed(workspace, { story: DIFFERENT_WIDGET_STORY }), detailPatterns: EMPTY_LIST },
+  reads: { kind: COMMITTED_KIND, attempt: (workspace) => stampMalformed(workspace, { reads: [formatBullet(ABSENT_READ)] }), detailPatterns: EMPTY_LIST },
+  binding: { kind: COMMITTED_KIND, attempt: refuseUnstamped, detailPatterns: EMPTY_LIST },
+  plan: { kind: COMMITTED_KIND, attempt: (workspace) => checkChanged(workspace, { change: appendWidgetPlanLine }), detailPatterns: EMPTY_LIST },
+  read: { kind: COMMITTED_KIND, attempt: (workspace) => checkChanged(workspace, { change: reviseWidgetRead }), detailPatterns: EMPTY_LIST },
+  checkpoint: { kind: COMMITTED_KIND, attempt: (workspace) => checkChanged(workspace, { change: changeCheckpoint }), detailPatterns: EMPTY_LIST },
+  stale: { kind: COMMITTED_KIND, attempt: (workspace) => checkChanged(workspace, { change: reviseWidgetModule }), detailPatterns: [mintRemedy, stampRemedy] },
+  boundHead: { kind: COMMITTED_KIND, attempt: (workspace) => checkChanged(workspace, { change: advanceHead }), detailPatterns: EMPTY_LIST },
+  dispatch: { kind: COMMITTED_KIND, attempt: (workspace) => checkChanged(workspace, { change: writeWrongAttempt, flags: widgetAttemptFlags }), detailPatterns: EMPTY_LIST },
+  head: { kind: UNBORN_SHAPE.kind, attempt: stampOnUnbornHead, detailPatterns: EMPTY_LIST },
+  environment: { kind: OUTSIDE_KIND, attempt: runOutside, detailPatterns: [NOT_A_REPOSITORY] },
 });
+const { noCheckpoint: handedUpCheckpoint, stem: handedUpStem, ...ownRefusals } = BRIEF_REFUSALS;
+Object.freeze(ownRefusals);
 
-it('keeps the handed-up no-checkpoint name and detail', () => {
-  const result = refuse(makeRepo(), 'stamp');
-  assertForm(result, 'no-checkpoint');
-  assert.equal(result.stderr, `no-checkpoint: ${STEM}${LF}`);
+it('exports each refusal name under its key', () => {
+  assert.deepEqual(NAMES, ownRefusals);
 });
-
-it('keeps the handed-up stem name and detail', () => {
-  const ws = makeRepo({ brief: renderBrief({ plan: SCRATCH_PLAN }) });
-  put(ws, SCRATCH_PLAN, renderPlan());
-  const result = refuse(ws, 'stamp');
-  assertForm(result, 'stem');
-  assert.equal(result.stderr, `stem: ${STEM_DETAIL}${LF}`);
-});
-
-it('wraps the whole non-repository sentence as environment', () => {
-  const result = runOutside();
-  assertForm(result, 'environment');
-  assert.match(result.stderr, /^environment: fatal: not a git repository/u);
-});
-
-it('wraps a nameless tree-object failure as environment', () => {
-  const ws = prepareStamped();
-  const runGit = (args, cwd, input, env) => args[0] === 'cat-file' && args[1] === '-t'
-    ? { status: GIT_FAILURE, stdout: Buffer.alloc(0), stderr: Buffer.from(TREE_FAILURE) }
-    : spawnSync('git', args, { cwd, input, env });
-  const result = refuse(ws, 'check', [], { runGit });
-  assertForm(result, 'environment');
-  assert.match(result.stderr, /^environment: .*injected tree failure/u);
-});
-
-it('wraps a refused brief write and preserves its bytes', (t) => {
-  if (process.getuid?.() === ROOT_UID) {
-    t.skip('root bypasses read-only file permissions');
-    return;
-  }
-  const ws = makeRepo();
-  mint(ws);
-  chmodSync(join(ws.cwd, BRIEF), READ_ONLY);
+const refuseScratchPlan = (workspace) => {
+  writeWidgetPlan(workspace, { relativePath: scratchPlan });
+  return stampMalformed(workspace, { plan: scratchPlan });
+};
+const makeGitFailure = (message) => ({ status: GIT_FAILURE, stdout: Buffer.alloc(EMPTY_BYTE_COUNT), stderr: Buffer.from(message) });
+const respondToTreeType = (argumentsList) => {
+  if (!CAT_TYPE_ARGUMENTS.every((argument, index) => argument === argumentsList[index])) return undefined;
+  return makeGitFailure(TREE_FAILURE);
+};
+const verifyTreeFailure = (workspace) => {
+  mintAndStampBrief(workspace);
+  const { runGit } = watchCheckpointGit({ respond: respondToTreeType });
+  const outcome = runWidgetBriefWithoutWrite(workspace, { runGit });
+  assert.match(assertBriefRefusal(outcome, BRIEF_REFUSALS.environment), makeLiteralPattern(TREE_FAILURE));
+};
+const verifyWriteFailure = (workspace, caseContext) => {
+  if (process.getuid?.() === ROOT_USER) return caseContext.skip(ROOT_WRITE_SKIP);
+  mintWidgetCheckpoint(workspace);
+  const path = join(workspace.root, FIRST_BRIEF);
+  chmodSync(path, READ_ONLY);
   try {
-    const result = refuse(ws, 'stamp');
-    assertForm(result, 'environment');
-    assert.match(result.stderr, /^environment: EACCES/u);
+    const outcome = runWidgetBriefWithoutWrite(workspace, STAMP_ATTEMPT);
+    assert.match(assertBriefRefusal(outcome, BRIEF_REFUSALS.environment), DENIED_WRITE);
   } finally {
-    chmodSync(join(ws.cwd, BRIEF), READ_WRITE);
+    chmodSync(path, READ_WRITE);
   }
-});
-
-it('prints a path containing a line feed as one reads line', () => {
-  const ws = makeRepo();
-  const result = run(ws, ['stamp', 'docs/plans/a' + LF + 'b.md']);
-  const detail = assertForm(result, 'reads');
-  assert.ok(detail.includes('b.md'), result.stderr);
-  assert.equal(result.stderr.split(LF).length, 2);
-});
+};
+const verifyEscapedBreak = (workspace) => {
+  const outcome = runTaskBrief(workspace, { argumentsList: [STAMP_VERB, brokenBriefPath] });
+  const detail = assertBriefRefusal(outcome, BRIEF_REFUSALS.reads);
+  assert.match(detail, makeLiteralPattern(brokenPathTail));
+};
+const verifyRecipe = ([key, name]) => (subject) => {
+  assert.ok(Object.hasOwn(refusalRecipes, key), `no recipe for the refusal name ${key}`);
+  const { attempt, detailPatterns } = refusalRecipes[key];
+  const detail = assertBriefRefusal(attempt(subject), name);
+  for (const pattern of detailPatterns) assert.match(detail, pattern);
+};
+const verifyNoCheckpoint = (workspace) => {
+  const detail = assertBriefRefusal(runWidgetBriefWithoutWrite(workspace, STAMP_ATTEMPT), handedUpCheckpoint);
+  assert.equal(detail, FIXTURE_PLAN_STEM);
+};
+const verifyScratchPlan = (workspace) =>
+  assert.equal(assertBriefRefusal(refuseScratchPlan(workspace), handedUpStem), EXPECTED_STEM_DETAIL);
+const respondOutside = () => makeGitFailure(OUTSIDE_SENTENCE + LINE_FEED);
+const verifyWholeSentence = (context) => {
+  const { runGit } = watchCheckpointGit({ respond: respondOutside });
+  assert.equal(assertBriefRefusal(runOutside(context, { runGit }), BRIEF_REFUSALS.environment), OUTSIDE_SENTENCE);
+};
+const formCells = freezeFixture([
+  ...Object.entries(NAMES).map(([key, name]) => ({ name, kind: refusalRecipes[key]?.kind ?? OUTSIDE_KIND, verify: verifyRecipe([key, name]) })),
+  { name: 'keeps the whole non-repository sentence as the environment detail', kind: OUTSIDE_KIND, verify: verifyWholeSentence },
+  { name: 'keeps the handed-up no-checkpoint name and detail', kind: COMMITTED_KIND, verify: verifyNoCheckpoint },
+  { name: 'keeps the handed-up stem name and detail', kind: COMMITTED_KIND, verify: verifyScratchPlan },
+  { name: 'wraps a nameless tree-object failure as environment', kind: COMMITTED_KIND, verify: verifyTreeFailure },
+  { name: 'wraps a refused brief write and preserves its bytes', kind: COMMITTED_KIND, verify: verifyWriteFailure },
+  { name: 'prints a path containing a line feed as one reads line', kind: COMMITTED_KIND, verify: verifyEscapedBreak },
+]);
+const verifyRepositoryRefusals = (shape) => async (context) => {
+  const { template, checkCopy } = await makeCheckpointFixture(context, shape);
+  writeWidgetDocuments(template);
+  const shapeCases = formCells.filter(({ kind }) => kind === shape.kind);
+  for (const { name, verify } of shapeCases) await checkCopy(name, verify);
+};
+for (const { name, verify } of formCells.filter(({ kind }) => kind === OUTSIDE_KIND)) it(name, verify);
+it('keeps names and details for repository refusals — spec:checkpoint/S12', verifyRepositoryRefusals(bornShape));
+it('keeps the head refusal in an unborn repository', verifyRepositoryRefusals(UNBORN_SHAPE));

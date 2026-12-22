@@ -1,792 +1,799 @@
-import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { describe, it } from 'node:test';
+import { Buffer } from 'node:buffer';
+import { execPath } from 'node:process';
+import { URL } from 'node:url';
+import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from '../../scripts/testing/process-text/index.mjs';
 import {
-  mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, readdirSync, existsSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, isAbsolute } from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+  GIT_HEAD, GIT_QUIET_OPTION, makeEnvironment, makeTemporaryDirectory, runGit,
+} from '../../scripts/testing/repository-builders/index.mjs';
+import { RECEIPTS_BASENAME } from './core-evidence-receipts.mjs';
+import { FLOW_STORE_BASENAME } from './flow-store.mjs';
+import { computeFingerprintPayload, computeTreeFingerprint } from './core-evidence.mjs';
 import {
-  DELEGATION_STORE_BASENAME, DELEGATION_STORE_STOP, DELEGATION_LOCK_SUFFIX,
-  resolveDelegationStorePath, resolveDelegationLockPath, parseDelegationStoreText,
-  readDelegationStore, appendDelegationRecord, delegationThreadState,
-  uncommittedStateFingerprint, UNCOMMITTED_STATE_FINGERPRINT,
-} from './dispatch-store.mjs';
-import {
-  DELEGATION_SCHEMA_VERSION, canonicalDelegationDigest, expectedBundleLength,
-  SESSION_ID_NULLABLE_OUTCOMES,
+  DELEGATION_SCHEMA_VERSION, SESSION_ID_NULLABLE_OUTCOMES, canonicalDelegationDigest,
 } from './dispatch-record.mjs';
-import { computeTreeFingerprint, computeFingerprintPayload } from './core-evidence.mjs';
+import {
+  DELEGATION_LOCK_SUFFIX, DELEGATION_STORE_BASENAME, DELEGATION_STORE_STOP, UNCOMMITTED_STATE_FINGERPRINT,
+  appendDelegationRecord, delegationThreadState, parseDelegationStoreText, readDelegationStore,
+  resolveDelegationLockPath, resolveDelegationStorePath, uncommittedStateFingerprint,
+} from './dispatch-store.mjs';
 import { createStoreAppendLane } from './store-append.mjs';
-import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
+import { FIRST_RETRY } from './dispatch.test/dispatch-files.test.mjs';
+import {
+  BACKEND, BASE_PATH, COMMITTED_BASE_SHAPE, EMPTY_LIST, FIRST_SOURCE, LINK_PATH, NO_STORE_OVERRIDE, PATH_SEPARATOR,
+  STEP_CLASS, TRIAGE_CLASS, WAVE, AGY_BACKEND, MILLISECONDS_PER_SECOND, freezeFixture, makeCheckpointFixture,
+  makeLiteralPattern, makeOutsideWorkspace, makePlainDirectory, storeOverridePaths, STORE_ENVIRONMENT_NAME,
+  makeStoreEnvironment,
+} from './dispatch.test/harness.test.mjs';
+import {
+  ACCEPTANCE_FAILURE, AGGREGATE_THRESHOLDS, CONTRACT_REFUSAL, DEGRADE_KIND, DISPATCH_KIND, FAILED_DELEGATE_EXIT,
+  MODIFIED_COMPONENT_KIND, MALFORMED_LEDGER_LINE, NO_MALFORMED_RECORD_COUNT, NO_OP_DIFF, PARTIAL_EDIT, RECEIPT_FIELDS,
+  REGISTRATION_KIND, SECOND_WAVE, TRANSPORT_FAILURE, STORE_FAILURE, DIRTY_BASELINE, STEP_CLASS_KEY, makeDegradeRecord,
+  makeDigest, makeDispatchRecord, makeFoldRecord, makeRegistrationRecord, makeReturnRecord, formatLedgerLines,
+  makeObservationRecord, makeReturnMetric, makeSuccessFields,
+} from './dispatch.test/ledger-records.test.mjs';
+import {
+  ACCESS_DENIED, makeCodedError, BLOCK_DEVICE, CHAR_DEVICE, DIRECTORY_KIND, FIFO_KIND, FILE_KIND, SOCKET_KIND,
+  makeStat,
+} from './ensure.test/harness.test.mjs';
 
-const TMP = mkdtempSync(join(tmpdir(), 'aw-dispatch-store-'));
-after(() => rmSync(TMP, { recursive: true, force: true }));
-
-const sh = (args, cwd) => {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`);
-  return r.stdout;
+const NO_RECORD_OVERRIDES = Object.freeze({});
+const LINK_WORKTREE = Object.freeze(['worktree', 'add', GIT_QUIET_OPTION, '--detach']);
+const addWorktree = (root, context) => {
+  const linkedRoot = makeTemporaryDirectory(context);
+  runGit(root, [...LINK_WORKTREE, linkedRoot, GIT_HEAD]);
+  return linkedRoot;
 };
 
-let seq = 0;
-const makeRepo = () => {
-  const root = join(TMP, `repo-${seq += 1}`);
-  mkdirSync(root, { recursive: true });
-  makeFixtureRepo((args) => sh(args, root), root, ['-q', '-b', 'main']);
-  sh(['config', 'user.email', 'coder-tools@proton.me'], root);
-  sh(['config', 'user.name', 'coder-tool'], root);
-  writeFileSync(join(root, 'base.txt'), 'base\n');
-  sh(['add', '-A'], root);
-  sh(['commit', '-q', '-m', 'init'], root);
-  return root;
-};
-const addWorktree = (root) => {
-  const wt = join(TMP, `wt-${seq += 1}`);
-  sh(['worktree', 'add', '-q', wt], root);
-  return wt;
-};
+const FIRST_INSTANT = '2026-08-09T00:00:00.000Z';
+const SECOND_INSTANT = '2026-08-09T00:00:01.000Z';
+const THIRD_INSTANT = '2026-08-09T00:00:02.000Z';
+const FIRST_NONCE = 'n1';
+const SECOND_NONCE = 'n2';
+const THIRD_NONCE = 'n3';
+const MISSING_NONCE = 'ghost';
+const RETURN_SESSION = 'sess-1';
+const STALE_RETURN = 'stale-return';
+const MISSING_IDENTITY = 'missing-identity';
+const DRAFT_CLASS = 'draft';
+const OTHER_CLASSES = Object.freeze([STEP_CLASS, DRAFT_CLASS]);
+const UNKNOWN_WAVE = 'wave-x';
+const DIFFERENT_CONTRACT_PAIR = 'c2';
+const THIRD_CONTRACT_PAIR = 'c3';
+const differentContractDigest = makeDigest(DIFFERENT_CONTRACT_PAIR);
+const thirdContractDigest = makeDigest(THIRD_CONTRACT_PAIR);
+const RETURN_NUMERATOR = 400;
+const OBSERVATION_BYTES = 500;
+const RETURN_OBJECT = 'oid-a';
+const OBSERVATION_OBJECT = 'oid-s';
+const OBSERVATION_SCOPE = 'agent-workflow-kit/tools/dispatch-store.mjs';
+const OBSERVATION_COMPONENT = 'tools/dispatch-store.mjs';
+const returnMetric = freezeFixture(makeReturnMetric({
+  kind: MODIFIED_COMPONENT_KIND, path: FIRST_SOURCE, objectId: RETURN_OBJECT, bytes: RETURN_NUMERATOR,
+}));
 
-// A store dir OUTSIDE any git tree — the override seam carries its own lock, so the append lanes
-// stay hermetic (the git-derived resolution has its own tests above them).
-const makeStoreEnv = () => {
-  const dir = join(TMP, `store-${seq += 1}`);
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, DELEGATION_STORE_BASENAME);
-  return { env: { AW_DELEGATION_STORE: path }, path, dir };
-};
-
-const D = (pair) => pair.repeat(32);
-const TS = '2026-08-09T00:00:00.000Z';
-const TS2 = '2026-08-09T00:00:01.000Z';
-const TS3 = '2026-08-09T00:00:02.000Z';
-
-const preRegistration = (over = {}) => ({
-  schema: DELEGATION_SCHEMA_VERSION, kind: 'pre-registration', waveId: 'wave-a',
-  stepClasses: ['code'], pairingKey: 'stepClass', minPerClass: 3, meanLThreshold: 2,
-  firstPassNum: 2, firstPassDen: 3, timestamp: TS, ...over,
+const dirtyMetric = Object.freeze({ ...returnMetric, eligible: false, ineligibleReason: DIRTY_BASELINE });
+const makeRegistration = (fields = NO_RECORD_OVERRIDES) =>
+  makeRegistrationRecord({ timestamp: FIRST_INSTANT, ...AGGREGATE_THRESHOLDS, ...fields });
+const makeDispatch = (fields = NO_RECORD_OVERRIDES) =>
+  makeDispatchRecord({ nonce: FIRST_NONCE, timestamp: FIRST_INSTANT, ...fields });
+const makeSuccess = (fields = NO_RECORD_OVERRIDES) => makeReturnRecord({
+  nonce: FIRST_NONCE, timestamp: SECOND_INSTANT,
+  ...makeSuccessFields({ sessionId: RETURN_SESSION, metric: returnMetric }), ...fields,
 });
-
-const dispatchRecord = (over = {}) => ({
-  schema: DELEGATION_SCHEMA_VERSION, kind: 'dispatch', waveId: 'wave-a', nonce: 'n1',
-  stepClass: 'code', vehicle: { requested: 'codex-exec', selected: 'codex-exec' }, backend: 'codex',
-  contractDigest: D('c1'), preTreeDigest: D('a1'), baselineClean: true, deadlineS: 900,
-  retryOf: null, retryIndex: 0, retryCap: 2, rationale: 'the bounded sub-task', timestamp: TS,
-  ...over,
+const makeFailure = (outcome, fields = NO_RECORD_OVERRIDES) => makeReturnRecord({
+  nonce: FIRST_NONCE, timestamp: SECOND_INSTANT, outcome,
+  sessionId: SESSION_ID_NULLABLE_OUTCOMES.includes(outcome) ? null : RETURN_SESSION, ...fields,
 });
-
-const DIFF_LENGTH = 100;
-const REPORT_LENGTH = 50;
-const BUNDLE_LENGTH = expectedBundleLength(DIFF_LENGTH, REPORT_LENGTH);
-
-const successReturn = (over = {}) => ({
-  schema: DELEGATION_SCHEMA_VERSION, kind: 'return', role: 'execute', backend: 'codex', nonce: 'n1',
-  contractDigest: D('c1'), preTreeDigest: D('a1'), postTreeDigest: D('b2'), diffDigest: D('d3'),
-  diffLength: DIFF_LENGTH, reportDigest: D('e4'), reportLength: REPORT_LENGTH,
-  bundleDigest: D('f5'), bundleLength: BUNDLE_LENGTH,
-  metric: {
-    numeratorBytes: 400, denominatorBytes: BUNDLE_LENGTH,
-    components: [{ kind: 'modified', path: 'src/a.mjs', objectId: 'oid-a', bytes: 400 }],
-    provenance: 'wrapper-git', eligible: true, ineligibleReason: null,
-  },
-  outcome: 'success', exitStatus: 0, sessionId: 'sess-1', wrapperVersion: '3.4.1',
-  posture: { model: 'gpt-5', effort: 'high', tier: 'priority' }, timestamp: TS2, ...over,
+const makeFold = (returned, fields = NO_RECORD_OVERRIDES) =>
+  ({ ...makeFoldRecord({ returned, timestamp: THIRD_INSTANT }), ...fields });
+const makeDegrade = (fields = NO_RECORD_OVERRIDES) =>
+  makeDegradeRecord({ nonce: FIRST_NONCE, timestamp: THIRD_INSTANT, ...fields });
+const OBSERVED_COMPONENT = Object.freeze({
+  kind: MODIFIED_COMPONENT_KIND, path: OBSERVATION_COMPONENT, objectId: OBSERVATION_OBJECT, bytes: OBSERVATION_BYTES,
 });
+const makeObservation = (fields) =>
+  makeObservationRecord({ component: OBSERVED_COMPONENT, scope: OBSERVATION_SCOPE, timestamp: FIRST_INSTANT, ...fields });
 
-// A failure return carries no diff and no report — its metric is ineligible by its OWN numbers.
-// sessionId follows the D4 rule: null ONLY where no session ever existed to identify.
-const EMPTY_BUNDLE_LENGTH = expectedBundleLength(0, 0);
-const failureReturn = (outcome, over = {}) => successReturn({
-  outcome,
-  exitStatus: 1,
-  sessionId: SESSION_ID_NULLABLE_OUTCOMES.includes(outcome) ? null : 'sess-1',
-  diffLength: 0,
-  reportLength: 0,
-  bundleLength: EMPTY_BUNDLE_LENGTH,
-  metric: {
-    numeratorBytes: 0, denominatorBytes: EMPTY_BUNDLE_LENGTH, components: [],
-    provenance: 'wrapper-git', eligible: false, ineligibleReason: 'no-op-diff',
-  },
-  ...over,
-});
-
-const foldRecord = (returnRecord, over = {}) => ({
-  schema: DELEGATION_SCHEMA_VERSION, kind: 'fold', nonce: returnRecord.nonce,
-  returnDigest: canonicalDelegationDigest(returnRecord),
-  treeDigestAtFold: returnRecord.postTreeDigest, verdict: 'folded as returned', timestamp: TS3,
-  ...over,
-});
-
-const degradeRecord = (over = {}) => ({
-  schema: DELEGATION_SCHEMA_VERSION, kind: 'degrade', waveId: 'wave-a', nonce: 'n1',
-  stepClass: 'code', rationale: 'the backend never answered; recorded and closed', timestamp: TS3,
-  ...over,
-});
-
-const observationRecord = (over = {}) => ({
-  schema: DELEGATION_SCHEMA_VERSION, kind: 'observation', waveId: 'wave-a', stepClass: 'code',
-  scope: 'agent-workflow-kit/tools/dispatch-store.mjs',
-  metric: {
-    numeratorBytes: 500, denominatorBytes: 500,
-    components: [{ kind: 'modified', path: 'tools/dispatch-store.mjs', objectId: 'oid-s', bytes: 500 }],
-    provenance: 'solo-construction', eligible: true, ineligibleReason: null,
-  },
-  planId: 'delegation-1-contract-ledger-baseline', phase: 2, timestamp: TS, ...over,
-});
-
-const throwsStop = (fn, re) => assert.throws(fn, (err) => {
-  assert.equal(err.code, DELEGATION_STORE_STOP, `expected a typed delegation-store stop, got: ${err.message}`);
-  assert.match(err.message, re);
+const assertStoreStop = (exercise, reason) => assert.throws(exercise, (error) => {
+  assert.equal(error.code, DELEGATION_STORE_STOP, error.message);
+  assert.match(error.message, reason);
   return true;
 });
 
-// Appends a legal prefix so a test can start from a live thread.
-const append = (env, record) => appendDelegationRecord({ cwd: TMP, record, env });
-const seedWave = (env) => append(env, preRegistration());
-const seedThread = (env) => {
-  seedWave(env);
-  append(env, dispatchRecord());
+const append = ({ root, environment }, record) => appendDelegationRecord({ cwd: root, record, env: environment });
+const seedWave = (workspace) => append(workspace, makeRegistration());
+const seedThread = (workspace) => {
+  seedWave(workspace);
+  append(workspace, makeDispatch());
+};
+const readRecords = (storePath) => readDelegationStore(storePath).records;
+
+const EXPECTED_STORE_NAME = 'agent-workflow-delegation.jsonl';
+const STORE_PATH_FIXTURE = '/fixture/' + EXPECTED_STORE_NAME;
+
+const verifyLinkedStore = ({ root, storePath }, context) => {
+  const mainStore = resolveDelegationStorePath(root, NO_STORE_OVERRIDE);
+  const linkedStore = resolveDelegationStorePath(addWorktree(root, context), NO_STORE_OVERRIDE);
+  assert.ok(isAbsolute(mainStore));
+  assert.equal(mainStore, storePath);
+  assert.equal(linkedStore, mainStore);
 };
 
-const storeRecords = (path) => readDelegationStore(path).records;
+const verifyStoreName = ({ root }) => {
+  const storePath = resolveDelegationStorePath(root, NO_STORE_OVERRIDE);
+  assert.ok(storePath.endsWith(EXPECTED_STORE_NAME));
+  assert.ok(!storePath.endsWith(RECEIPTS_BASENAME));
+  assert.ok(!storePath.endsWith(FLOW_STORE_BASENAME));
+};
 
-describe('dispatch-store — path resolution (common dir + AW_DELEGATION_STORE seam)', () => {
-  it('the main tree and a linked worktree resolve ONE absolute store path in the common git dir', () => {
-    const root = makeRepo();
-    const wt = addWorktree(root);
-    const fromMain = resolveDelegationStorePath(root, {});
-    const fromLinked = resolveDelegationStorePath(wt, {});
-    assert.ok(isAbsolute(fromMain), 'the resolved store path must be absolute');
-    assert.ok(fromMain.endsWith(DELEGATION_STORE_BASENAME));
-    assert.equal(fromLinked, fromMain, 'delegation accounting is worktree-SHARED — one common-dir store');
-  });
+const overrideRows = freezeFixture([
+  { name: 'a relative AW_DELEGATION_STORE is refused in a plain directory',
+    makeOverride: storeOverridePaths.makeRelativePath, reason: /AW_DELEGATION_STORE must be an ABSOLUTE path/u },
+  { name: 'an AW_DELEGATION_STORE ending with a separator is refused', reason: /must not end with a path separator/u,
+    makeOverride: storeOverridePaths.makePathWithTrailingSeparator },
+]);
 
-  it('the delegation store is SEPARATE from the review receipts and flow stores', () => {
-    const root = makeRepo();
-    const path = resolveDelegationStorePath(root, {});
-    assert.equal(path.endsWith('agent-workflow-delegation.jsonl'), true);
-    assert.notEqual(path.endsWith('agent-workflow-review-receipts.jsonl'), true);
-    assert.notEqual(path.endsWith('agent-workflow-flow.jsonl'), true);
+for (const { name, makeOverride, reason } of overrideRows) {
+  it(name, (context) => {
+    const { root } = makePlainDirectory(context);
+    assertStoreStop(() => resolveDelegationStorePath(root, makeStoreEnvironment(makeOverride(root))), reason);
   });
+}
 
-  it('outside a git work tree the resolved path is null (no override)', () => {
-    const dir = join(TMP, 'no-repo');
-    mkdirSync(dir, { recursive: true });
-    assert.equal(resolveDelegationStorePath(dir, {}), null);
-  });
-
-  it('a relative AW_DELEGATION_STORE is refused loudly from ANY cwd', () => {
-    const root = makeRepo();
-    const wt = addWorktree(root);
-    for (const cwd of [root, wt]) {
-      throwsStop(() => resolveDelegationStorePath(cwd, { AW_DELEGATION_STORE: 'rel/delegation.jsonl' }), /AW_DELEGATION_STORE must be an ABSOLUTE path/);
-    }
-  });
-
-  it('an AW_DELEGATION_STORE ending with a path separator is refused loudly — a store is a file', () => {
-    throwsStop(() => resolveDelegationStorePath(TMP, { AW_DELEGATION_STORE: `${join(TMP, 'x')}/` }), /must not end with a path separator/);
-  });
-
-  it('the lock path is derived from the resolved store path as a sibling', () => {
-    const path = join(TMP, 'x', 'delegation.jsonl');
-    assert.equal(resolveDelegationLockPath(path), `${path}${DELEGATION_LOCK_SUFFIX}`);
-  });
+it('outside a git work tree the resolved path is null (no override)', (context) => {
+  const { root, environment } = makeOutsideWorkspace(context);
+  assert.equal(resolveDelegationStorePath(root, environment), null);
 });
 
+it('the lock path is derived from the resolved store path as a sibling', () => {
+  assert.equal(resolveDelegationLockPath(STORE_PATH_FIXTURE), STORE_PATH_FIXTURE + DELEGATION_LOCK_SUFFIX);
+});
+
+const REVIEW_VERDICT = 'ship';
+const UNKNOWN_KIND = 'nope';
+const MISSING_FILE = 'absent.jsonl';
+const REAL_STORE = 'real.jsonl';
+const NO_RECORDS = 0;
+const SINGLE_RECORD = 1;
+const TWO_RECORDS = 2;
+const DIFFERENT_THRESHOLD = 5;
+const RESEARCH_CLASS = 'research';
+const FAILURE_OUTCOMES = Object.freeze([
+  TRANSPORT_FAILURE, CONTRACT_REFUSAL, STORE_FAILURE, MISSING_IDENTITY, PARTIAL_EDIT, STALE_RETURN,
+]);
+const registrationLine = formatLedgerLines([makeRegistration()]);
+const malformedLedger = registrationLine + MALFORMED_LEDGER_LINE
+  + formatLedgerLines([{ schema: DELEGATION_SCHEMA_VERSION, kind: UNKNOWN_KIND }]);
+const reviewReceiptLine = JSON.stringify({
+  schema: DELEGATION_SCHEMA_VERSION, artifact: STEP_CLASS, fresh: true, fingerprint: makeDispatch().preTreeDigest,
+  backend: BACKEND, verdict: REVIEW_VERDICT, grounded: true, factsHash: null, wrapperVersion: RECEIPT_FIELDS.wrapperVersion,
+  timestamp: FIRST_INSTANT,
+}) + LINE_FEED;
+
+const INVALID_JSON_REASON = /line 2: invalid JSON/u;
+const UNKNOWN_KIND_REASON = /line 3: unknown kind/u;
+const RECEIPT_REASON = /line 1: missing field "kind"/u;
+const MALFORMED_RECORD_REFUSAL = /refusing to write a malformed delegation record/u;
+const MALFORMED_LEDGER_REFUSAL = /refusing to append to a delegation store carrying 1 malformed line/u;
+const CANONICAL_DUPLICATE = /canonical duplicate/u;
+const OUTSIDE_APPEND_REFUSAL = /there is no delegation store to append to/u;
+const SYMLINK_REFUSAL = /is a symlink, not a regular file/u;
+const threadAlreadyClosed = makeLiteralPattern(`thread "${FIRST_NONCE}" is already closed`);
+const DIRTY_ELIGIBILITY_REFUSAL = /dispatch recorded baselineClean:false/u;
+const CLEAN_OVERRIDE_REFUSAL = /claims ineligibleReason "dirty-baseline" while its dispatch recorded baselineClean:true/u;
+const DIRTY_REASON_REFUSAL = /refusing to write a malformed delegation record: return: .*dirty-baseline/u;
+const waveAlreadyRegistered = makeLiteralPattern(`wave "${WAVE}" is already registered`);
+const nonceAlreadyDispatched = makeLiteralPattern(`nonce "${FIRST_NONCE}" already carries a dispatch`);
+const dispatchMissing = makeLiteralPattern(`no dispatch for nonce "${FIRST_NONCE}"`);
+const nonceAlreadyReturned = makeLiteralPattern(`nonce "${FIRST_NONCE}" already carries a return`);
+const missingDegradeDispatch = makeLiteralPattern(`no dispatch for nonce "${MISSING_NONCE}"`);
+
+const malformedReads = freezeFixture([
+  { name: 'each malformed line is counted with its reason', text: malformedLedger,
+    count: SINGLE_RECORD, reasons: [INVALID_JSON_REASON, UNKNOWN_KIND_REASON] },
+  { name: 'a review receipt in the delegation ledger is malformed', text: reviewReceiptLine,
+    count: NO_RECORDS, reasons: [RECEIPT_REASON] },
+]);
 describe('dispatch-store — the fail-closed reader', () => {
-  it('an absent store reads as empty — no records yet is not an error', () => {
-    const { path } = makeStoreEnv();
-    const read = readDelegationStore(path);
-    assert.deepEqual(read.records, []);
-    assert.equal(read.malformed, 0);
-    assert.equal(read.readError, undefined);
+  it('an absent store reads as empty — no records yet is not an error', (context) => {
+    const { storePath } = makePlainDirectory(context);
+    const absentStore = readDelegationStore(storePath);
+    assert.deepEqual(absentStore.records, EMPTY_LIST);
+    assert.equal(absentStore.malformed, NO_MALFORMED_RECORD_COUNT);
+    assert.equal(absentStore.readError, undefined);
   });
 
-  it('a malformed line is COUNTED with its reason and never silently dropped', () => {
-    const { path } = makeStoreEnv();
-    writeFileSync(path, `${JSON.stringify(preRegistration())}\nnot json\n${JSON.stringify({ schema: 1, kind: 'nope' })}\n`);
-    const read = readDelegationStore(path);
-    assert.equal(read.records.length, 1);
-    assert.equal(read.malformed, 2);
-    assert.match(read.malformedReasons[0], /line 2: invalid JSON/);
-    assert.match(read.malformedReasons[1], /line 3: unknown kind/);
-  });
-
-  it('a REVIEW receipt line in the delegation store refuses as an unknown kind (negative parity)', () => {
-    const { path } = makeStoreEnv();
-    const receipt = { schema: 1, artifact: 'code', fresh: true, fingerprint: D('a1'), backend: 'codex', verdict: 'ship', grounded: true, factsHash: null, wrapperVersion: '3.4.1', timestamp: TS };
-    writeFileSync(path, `${JSON.stringify(receipt)}\n`);
-    const read = readDelegationStore(path);
-    assert.deepEqual(read.records, [], 'a review receipt is NOT a delegation record');
-    assert.equal(read.malformed, 1);
-    assert.match(read.malformedReasons[0], /line 1: missing field "kind"/);
-  });
+  for (const { name, text, count, reasons } of malformedReads) {
+    it(name, (context) => {
+      const { storePath } = makePlainDirectory(context);
+      writeFileSync(storePath, text);
+      const parsed = readDelegationStore(storePath);
+      assert.equal(parsed.records.length, count);
+      assert.equal(parsed.malformed, reasons.length);
+      for (const [index, reason] of reasons.entries()) assert.match(parsed.malformedReasons[index], reason);
+    });
+  }
 
   it('parseDelegationStoreText skips blank lines only', () => {
-    const parsed = parseDelegationStoreText(`\n${JSON.stringify(preRegistration())}\n\n`);
-    assert.equal(parsed.records.length, 1);
-    assert.equal(parsed.malformed, 0);
+    const parsed = parseDelegationStoreText(LINE_FEED + registrationLine + LINE_FEED);
+    assert.equal(parsed.records.length, SINGLE_RECORD);
+    assert.equal(parsed.malformed, NO_MALFORMED_RECORD_COUNT);
   });
 
-  it('a dangling symlink in place of the store is a readError, never an empty store', () => {
-    const { dir } = makeStoreEnv();
-    const link = join(dir, 'linked.jsonl');
-    symlinkSync(join(dir, 'absent.jsonl'), link);
-    assert.notEqual(readDelegationStore(link).readError, undefined);
+  it('a dangling symlink in place of the store is a readError, never an empty store', (context) => {
+    const { root, storePath } = makePlainDirectory(context);
+    symlinkSync(join(root, MISSING_FILE), storePath);
+    assert.notEqual(readDelegationStore(storePath).readError, undefined);
   });
 });
 
+const leaveStoreAbsent = () => undefined;
+const writeMalformedStore = ({ storePath }) => writeFileSync(storePath, MALFORMED_LEDGER_LINE);
+const linkStore = ({ root, storePath }) => {
+  const target = join(root, REAL_STORE);
+  writeFileSync(target, EMPTY_TEXT);
+  symlinkSync(target, storePath);
+};
+const appendRefusals = freezeFixture([
+  { name: 'a malformed record is refused before any write', prepare: leaveStoreAbsent,
+    record: makeRegistration({ waveId: EMPTY_TEXT }), reason: MALFORMED_RECORD_REFUSAL },
+  { name: 'appending to a malformed ledger names the refusal', prepare: writeMalformedStore,
+    record: makeRegistration(), reason: MALFORMED_LEDGER_REFUSAL },
+  { name: 'a symlinked store leaf refuses before the write', prepare: linkStore,
+    record: makeRegistration(), reason: SYMLINK_REFUSAL },
+]);
 describe('dispatch-store — append: validate, then the semantic preflight on the LOCKED snapshot', () => {
-  it('a valid record appends atomically and the lock is released — no tmp or lock file remains', () => {
-    const { env, path, dir } = makeStoreEnv();
-    const written = append(env, preRegistration());
-    assert.equal(written.writtenPath, path);
-    assert.equal(storeRecords(path).length, 1);
-    assert.deepEqual(readdirSync(dir), [DELEGATION_STORE_BASENAME]);
+  it('a valid record appends atomically and the lock is released — no tmp or lock file remains', (context) => {
+    const workspace = makePlainDirectory(context);
+    const { storePath, root } = workspace;
+    const written = append(workspace, makeRegistration());
+    assert.equal(written.writtenPath, storePath);
+    assert.equal(readRecords(storePath).length, SINGLE_RECORD);
+    assert.deepEqual(readdirSync(root), [DELEGATION_STORE_BASENAME]);
   });
 
-  it('a malformed record is refused before any write', () => {
-    const { env, path } = makeStoreEnv();
-    throwsStop(() => append(env, { ...preRegistration(), waveId: '' }), /refusing to write a malformed delegation record/);
-    assert.equal(readDelegationStore(path).records.length, 0);
+  it('a canonical-digest duplicate refuses — a key-order-permuted replay is the SAME record', (context) => {
+    const workspace = makePlainDirectory(context);
+    const registration = makeRegistration();
+    append(workspace, registration);
+    const permuted = Object.fromEntries(Object.entries(registration).reverse());
+    assert.notEqual(JSON.stringify(permuted), JSON.stringify(registration));
+    assertStoreStop(() => append(workspace, permuted), CANONICAL_DUPLICATE);
   });
 
-  it('appending onto a store carrying malformed lines refuses BY NAME — fail closed in both directions', () => {
-    const { env, path } = makeStoreEnv();
-    writeFileSync(path, 'not json\n');
-    throwsStop(() => append(env, preRegistration()), /refusing to append to a delegation store carrying 1 malformed line/);
+  it('appending outside a git tree without an override is a named refusal', (context) => {
+    const workspace = makeOutsideWorkspace(context);
+    assertStoreStop(() => append(workspace, makeRegistration()), OUTSIDE_APPEND_REFUSAL);
   });
 
-  it('a canonical-digest duplicate refuses — a key-order-permuted replay is the SAME record', () => {
-    const { env } = makeStoreEnv();
-    const first = preRegistration();
-    append(env, first);
-    const permuted = Object.fromEntries(Object.entries(first).reverse());
-    assert.notEqual(JSON.stringify(permuted), JSON.stringify(first), 'the replay must differ BYTE-wise to test the canonical rule');
-    throwsStop(() => append(env, permuted), /canonical duplicate/);
-  });
-
-  it('appending outside a git tree without an override is a named refusal', () => {
-    const dir = join(TMP, 'no-repo-append');
-    mkdirSync(dir, { recursive: true });
-    throwsStop(() => appendDelegationRecord({ cwd: dir, record: preRegistration(), env: {} }), /there is no delegation store to append to/);
-  });
-
-  it('a symlinked store leaf refuses pre-write', () => {
-    const { env, path, dir } = makeStoreEnv();
-    writeFileSync(join(dir, 'real.jsonl'), '');
-    symlinkSync(join(dir, 'real.jsonl'), path);
-    throwsStop(() => append(env, preRegistration()), /is a symlink, not a regular file/);
-  });
+  for (const { name, prepare, record, reason } of appendRefusals) {
+    it(name, (context) => {
+      const workspace = makePlainDirectory(context);
+      prepare(workspace);
+      assertStoreStop(() => append(workspace, record), reason);
+      assert.deepEqual(readRecords(workspace.storePath), EMPTY_LIST);
+    });
+  }
 });
+
+const waveRefusals = freezeFixture([
+  { name: 'a duplicate pre-registration for a wave refuses — registration is immutable per wave',
+    records: [makeRegistration({ minPerClass: DIFFERENT_THRESHOLD })], reason: waveAlreadyRegistered },
+  { name: 'an unregistered wave refuses dispatch, observation and degrade records',
+    records: [makeDispatch({ waveId: UNKNOWN_WAVE }), makeObservation({ waveId: UNKNOWN_WAVE }),
+      makeDegrade({ waveId: UNKNOWN_WAVE, nonce: null })],
+    reason: makeLiteralPattern(`names the UNREGISTERED wave "${UNKNOWN_WAVE}"`) },
+  { name: 'an unregistered class refuses dispatch, observation and degrade records',
+    records: [makeDispatch({ stepClass: DRAFT_CLASS }), makeObservation({ stepClass: TRIAGE_CLASS }),
+      makeDegrade({ stepClass: RESEARCH_CLASS, nonce: null })],
+    reason: makeLiteralPattern(`is not among the classes wave "${WAVE}" registered (${STEP_CLASS})`) },
+]);
 
 describe('dispatch-store — wave rules', () => {
-  it('a duplicate pre-registration for a wave refuses — registration is immutable per wave', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    throwsStop(() => append(env, preRegistration({ minPerClass: 5 })), /wave "wave-a" is already registered/);
+  it('a SECOND wave registers freely — immutability is per wave, never global', (context) => {
+    const workspace = makePlainDirectory(context);
+    const { storePath } = workspace;
+    seedWave(workspace);
+    append(workspace, makeRegistration({ waveId: SECOND_WAVE }));
+    assert.equal(readRecords(storePath).filter((record) => record.kind === REGISTRATION_KIND).length, TWO_RECORDS);
   });
 
-  it('a SECOND wave registers freely — immutability is per wave, never global', () => {
-    const { env, path } = makeStoreEnv();
-    seedWave(env);
-    append(env, preRegistration({ waveId: 'wave-b' }));
-    assert.equal(storeRecords(path).filter((r) => r.kind === 'pre-registration').length, 2);
-  });
+  for (const { name, records, reason } of waveRefusals) {
+    it(name, (context) => {
+      const workspace = makePlainDirectory(context);
+      seedWave(workspace);
+      for (const record of records) assertStoreStop(() => append(workspace, record), reason);
+      append(workspace, makeDispatch());
+      assert.deepEqual(readRecords(workspace.storePath), [makeRegistration(), makeDispatch()]);
+    });
+  }
 
-  it('an unregistered waveId on a dispatch, an observation and a degrade each refuse by name', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    for (const record of [dispatchRecord({ waveId: 'wave-x' }), observationRecord({ waveId: 'wave-x' }), degradeRecord({ waveId: 'wave-x', nonce: null })]) {
-      throwsStop(() => append(env, record), /names the UNREGISTERED wave "wave-x"/);
-    }
-  });
-
-  it('a stepClass the wave never REGISTERED refuses — the registration fixes the acceptance set', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env); // registers stepClasses: ['code']
-    for (const record of [
-      dispatchRecord({ stepClass: 'draft' }),
-      observationRecord({ stepClass: 'triage' }),
-      degradeRecord({ stepClass: 'research', nonce: null }),
-    ]) {
-      throwsStop(() => append(env, record), /is not among the classes wave "wave-a" registered \(code\)/);
-    }
-    append(env, dispatchRecord()); // the registered class still lands
-  });
-
-  it('a wave registering SEVERAL classes admits each of them', () => {
-    const { env, path } = makeStoreEnv();
-    append(env, preRegistration({ stepClasses: ['code', 'draft'] }));
-    append(env, dispatchRecord({ stepClass: 'draft' }));
-    assert.equal(storeRecords(path).filter((r) => r.kind === 'dispatch').length, 1);
+  it('a wave registering SEVERAL classes admits each of them', (context) => {
+    const workspace = makePlainDirectory(context);
+    const { storePath } = workspace;
+    append(workspace, makeRegistration({ stepClasses: OTHER_CLASSES }));
+    append(workspace, makeDispatch());
+    append(workspace, makeDispatch({ nonce: SECOND_NONCE, stepClass: DRAFT_CLASS }));
+    assert.deepEqual(readRecords(storePath).filter((record) => record.kind === DISPATCH_KIND).map(({ stepClass }) => stepClass), OTHER_CLASSES);
   });
 });
+
+const SECOND_RETRY_INDEX = 2;
+const ORIGIN_RETRY_CAP = 1;
+const EXPANDED_RETRY_CAP = 9;
+const SECOND_FAILURE_INSTANT = '2026-08-09T00:00:04.000Z';
+const BUDGET_OVERFLOW_INSTANT = '2026-08-09T00:00:05.000Z';
+const EXTRA_SUCCESSOR_INSTANT = '2026-08-09T00:00:06.000Z';
+const makeRetry = (fields = NO_RECORD_OVERRIDES) => makeDispatch({
+  nonce: SECOND_NONCE, retryOf: FIRST_NONCE, retryIndex: FIRST_RETRY, timestamp: THIRD_INSTANT,
+  contractDigest: differentContractDigest, ...fields,
+});
+const transportFailure = freezeFixture(makeFailure(TRANSPORT_FAILURE));
+const acceptanceFailure = freezeFixture(makeSuccess({ outcome: ACCEPTANCE_FAILURE, exitStatus: FAILED_DELEGATE_EXIT }));
+const registeredWave = freezeFixture(makeRegistration());
+const normalDispatch = freezeFixture(makeDispatch());
+const closedThread = Object.freeze([registeredWave, normalDispatch, transportFailure]);
+const makeSeededLedger = (context, records) => {
+  const workspace = makePlainDirectory(context);
+  records.forEach((record) => append(workspace, record));
+  return workspace;
+};
+
+const normalReturn = freezeFixture(makeSuccess());
+const returnedThread = Object.freeze([registeredWave, normalDispatch, normalReturn]);
+const otherReturn = freezeFixture(makeSuccess({ nonce: SECOND_NONCE, timestamp: THIRD_INSTANT }));
+const MISSING_RETURN_DIGEST_PAIR = '77';
+const DIFFERENT_TREE_DIGEST_PAIR = '66';
+const foldRefusals = freezeFixture([
+  { name: 'a fold before any return refuses', prefix: [registeredWave, normalDispatch], record: makeFold(normalReturn),
+    reason: makeLiteralPattern(`nonce "${FIRST_NONCE}" carries no return`) },
+  { name: 'an unresolved return digest refuses', prefix: returnedThread,
+    record: makeFold(normalReturn, { returnDigest: makeDigest(MISSING_RETURN_DIGEST_PAIR) }), reason: /returnDigest .* matches no record in the store/u },
+  { name: 'a digest naming a dispatch instead of a return refuses', prefix: returnedThread,
+    record: makeFold(normalReturn, { returnDigest: canonicalDelegationDigest(normalDispatch) }),
+    reason: makeLiteralPattern(`returnDigest resolves to a ${DISPATCH_KIND} record, not a return`) },
+  { name: 'a return digest from another thread refuses',
+    prefix: [...returnedThread, makeDispatch({ nonce: SECOND_NONCE, timestamp: SECOND_INSTANT }), otherReturn],
+    record: makeFold(otherReturn, { nonce: FIRST_NONCE }),
+    reason: makeLiteralPattern(`returnDigest resolves to the return of nonce "${SECOND_NONCE}"`) },
+  { name: 'a tree digest different from the folded return refuses', prefix: returnedThread,
+    record: makeFold(normalReturn, { treeDigestAtFold: makeDigest(DIFFERENT_TREE_DIGEST_PAIR) }),
+    reason: /treeDigestAtFold .* does not equal the folded return's postTreeDigest/u },
+]);
+
+const RETURN_BINDING_PREFIX = 'return: ';
+const DEGRADE_BINDING_PREFIX = 'degrade: ';
+const BINDING_SUFFIX = ' .* does not equal its dispatch';
+const WAVE_FIELD = 'waveId';
+const BACKEND_FIELD = 'backend';
+const CONTRACT_DIGEST_FIELD = 'contractDigest';
+const PRE_TREE_DIGEST_FIELD = 'preTreeDigest';
+const FOREIGN_CONTRACT_DIGEST_PAIR = '99';
+const FOREIGN_PRE_TREE_DIGEST_PAIR = '88';
+const degradeWaveMismatch = makeLiteralPattern(DEGRADE_BINDING_PREFIX + WAVE_FIELD, { suffixSource: BINDING_SUFFIX });
+const degradeClassMismatch = makeLiteralPattern(DEGRADE_BINDING_PREFIX + STEP_CLASS_KEY, { suffixSource: BINDING_SUFFIX });
+
+const threadRefusals = freezeFixture([
+  { name: 'a duplicate dispatch nonce refuses', prefix: [registeredWave, normalDispatch],
+    record: makeDispatch({ timestamp: SECOND_INSTANT }), reason: nonceAlreadyDispatched },
+  { name: 'a return without a dispatch refuses', prefix: [registeredWave], record: normalReturn, reason: dispatchMissing },
+  { name: 'a second return for a nonce refuses', prefix: returnedThread, reason: nonceAlreadyReturned,
+    record: makeSuccess({ outcome: STALE_RETURN, exitStatus: FAILED_DELEGATE_EXIT, timestamp: THIRD_INSTANT }) },
+  { name: 'a degrade without its dispatch refuses', prefix: [registeredWave],
+    record: makeDegrade({ nonce: MISSING_NONCE }), reason: missingDegradeDispatch },
+  ...[
+    { field: BACKEND_FIELD, replacement: AGY_BACKEND },
+    { field: CONTRACT_DIGEST_FIELD, replacement: makeDigest(FOREIGN_CONTRACT_DIGEST_PAIR) },
+    { field: PRE_TREE_DIGEST_FIELD, replacement: makeDigest(FOREIGN_PRE_TREE_DIGEST_PAIR) },
+  ].map(({ field, replacement }) => ({
+    name: `return correlation requires the dispatch's ${field}`, prefix: [registeredWave, normalDispatch],
+    record: makeSuccess({ [field]: replacement }),
+    reason: makeLiteralPattern(RETURN_BINDING_PREFIX + field, { suffixSource: BINDING_SUFFIX }),
+  })),
+  { name: 'a folded follow-up refuses after a degrade closes the thread', prefix: [...returnedThread, makeDegrade()],
+    record: makeFold(normalReturn), reason: threadAlreadyClosed },
+]);
+const threadClosures = freezeFixture([
+  { name: 'a fold closes an acceptance-failure return', prefix: [registeredWave, normalDispatch, acceptanceFailure],
+    close: makeFold(acceptanceFailure) },
+  { name: 'a degrade closes a successful return', prefix: returnedThread, close: makeDegrade() },
+  { name: 'a degrade closes a returnless dispatch', prefix: [registeredWave, normalDispatch], close: makeDegrade() },
+]);
+const readThread = ({ storePath }) => delegationThreadState(readRecords(storePath), FIRST_NONCE);
+
+const dirtyThread = freezeFixture([registeredWave, makeDispatch({ baselineClean: false })]);
+const makeDirtyThread = (context) => makeSeededLedger(context, dirtyThread);
+const runRefusalTable = (rows) => {
+  for (const { name, prefix, record, reason } of rows) {
+    it(name, (context) => {
+      const workspace = makeSeededLedger(context, prefix);
+      assertStoreStop(() => append(workspace, record), reason);
+    });
+  }
+};
 
 describe('dispatch-store — thread transitions, correlation and terminality', () => {
-  it('a second dispatch record for a nonce refuses (duplicate nonce)', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    throwsStop(() => append(env, dispatchRecord({ timestamp: TS2 })), /nonce "n1" already carries a dispatch/);
+  runRefusalTable(threadRefusals);
+  runRefusalTable(foldRefusals);
+
+  for (const { name, prefix, close } of threadClosures) {
+    it(name, (context) => {
+      const workspace = makeSeededLedger(context, prefix);
+      assert.equal(readThread(workspace).terminal, false);
+      append(workspace, close);
+      assert.equal(readThread(workspace).terminal, true);
+    });
+  }
+  for (const outcome of FAILURE_OUTCOMES) {
+    it(`${outcome} closes its thread and refuses follow-ups`, (context) => {
+      const returned = makeFailure(outcome);
+      const workspace = makeSeededLedger(context, [registeredWave, normalDispatch, returned]);
+      assert.equal(readThread(workspace).terminal, true);
+      assertStoreStop(() => append(workspace, makeFold(returned)), threadAlreadyClosed);
+      assertStoreStop(() => append(workspace, makeDegrade()), threadAlreadyClosed);
+    });
+  }
+  it('a PRE-DISPATCH degrade (nonce null) lands on a registered wave — there is no thread to name', (context) => {
+    const workspace = makePlainDirectory(context);
+    const { storePath } = workspace;
+    seedWave(workspace);
+    append(workspace, makeDegrade({ nonce: null }));
+    assert.equal(readRecords(storePath).filter((record) => record.kind === DEGRADE_KIND).length, SINGLE_RECORD);
   });
 
-  it('a return without a dispatch refuses', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    throwsStop(() => append(env, successReturn()), /no dispatch for nonce "n1"/);
+  it('a threaded degrade binds BOTH waveId and stepClass to its dispatch — a foreign wave never closes a thread', (context) => {
+    const workspace = makePlainDirectory(context);
+    append(workspace, makeRegistration({ stepClasses: OTHER_CLASSES }));
+    append(workspace, makeDispatch());
+    append(workspace, makeRegistration({ waveId: SECOND_WAVE, timestamp: SECOND_INSTANT }));
+    assertStoreStop(() => append(workspace, makeDegrade({ waveId: SECOND_WAVE })), degradeWaveMismatch);
+    assertStoreStop(() => append(workspace, makeDegrade({ stepClass: DRAFT_CLASS })), degradeClassMismatch);
+    append(workspace, makeDegrade());
+    assert.equal(readThread(workspace).terminal, true);
   });
 
-  it('a second return for a nonce refuses — a stale return never lands', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    append(env, successReturn());
-    throwsStop(() => append(env, successReturn({ outcome: 'stale-return', exitStatus: 1, timestamp: TS3 })), /nonce "n1" already carries a return/);
-  });
-
-  it('correlation: a return whose backend, contractDigest or preTreeDigest mismatches its dispatch refuses', () => {
-    for (const [field, value] of [['backend', 'agy'], ['contractDigest', D('99')], ['preTreeDigest', D('88')]]) {
-      const { env } = makeStoreEnv();
-      seedThread(env);
-      throwsStop(() => append(env, successReturn({ [field]: value })), new RegExp(`return: ${field} .* does not equal its dispatch`));
-    }
-  });
-
-  it('a fold without a success or acceptance-failure return refuses', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    throwsStop(() => append(env, foldRecord(successReturn())), /nonce "n1" carries no return/);
-  });
-
-  it('a fold whose returnDigest is unresolved refuses', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    const landed = successReturn();
-    append(env, landed);
-    throwsStop(() => append(env, foldRecord(landed, { returnDigest: D('77') })), /returnDigest .* matches no record in the store/);
-  });
-
-  it('a fold whose returnDigest resolves to a NON-return record refuses', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    const landed = successReturn();
-    append(env, landed);
-    throwsStop(
-      () => append(env, foldRecord(landed, { returnDigest: canonicalDelegationDigest(dispatchRecord()) })),
-      /returnDigest resolves to a dispatch record, not a return/,
+  it('the D5 baseline implication is enforced where it CAN be: baselineClean lives on the dispatch', (context) => {
+    assertStoreStop(() => append(makeDirtyThread(context), makeSuccess()), DIRTY_ELIGIBILITY_REFUSAL);
+    const noDiffReturn = append(makeDirtyThread(context), makeFailure(ACCEPTANCE_FAILURE));
+    assert.equal(noDiffReturn.record.metric.ineligibleReason, NO_OP_DIFF);
+    const dirtyReturn = append(makeDirtyThread(context), makeSuccess({ metric: dirtyMetric }));
+    assert.equal(dirtyReturn.record.metric.ineligibleReason, DIRTY_BASELINE);
+    const workspace = makePlainDirectory(context);
+    seedThread(workspace);
+    assertStoreStop(
+      () => append(workspace, makeSuccess({ metric: dirtyMetric })),
+      CLEAN_OVERRIDE_REFUSAL,
     );
   });
 
-  it('a fold whose returnDigest resolves CROSS-THREAD refuses', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    append(env, dispatchRecord());
-    append(env, dispatchRecord({ nonce: 'n2', timestamp: TS2 }));
-    const other = successReturn({ nonce: 'n2', timestamp: TS3 });
-    append(env, successReturn());
-    append(env, other);
-    throwsStop(() => append(env, foldRecord(other, { nonce: 'n1' })), /returnDigest resolves to the return of nonce "n2"/);
-  });
-
-  it('concurrent tree motion: a fold whose treeDigestAtFold differs from the return postTreeDigest refuses', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    const landed = successReturn();
-    append(env, landed);
-    throwsStop(() => append(env, foldRecord(landed, { treeDigestAtFold: D('66') })), /treeDigestAtFold .* does not equal the folded return's postTreeDigest/);
-  });
-
-  it('an acceptance-failure return is NON-terminal: it folds, and the fold closes the thread', () => {
-    const { env, path } = makeStoreEnv();
-    seedThread(env);
-    const landed = successReturn({ outcome: 'acceptance-failure', exitStatus: 1 });
-    append(env, landed);
-    assert.equal(delegationThreadState(storeRecords(path), 'n1').terminal, false);
-    append(env, foldRecord(landed));
-    assert.equal(delegationThreadState(storeRecords(path), 'n1').terminal, true);
-  });
-
-  it('a degrade is the legal no-fold closure of a thread, and it closes it', () => {
-    const { env, path } = makeStoreEnv();
-    seedThread(env);
-    append(env, successReturn());
-    assert.equal(delegationThreadState(storeRecords(path), 'n1').terminal, false);
-    append(env, degradeRecord());
-    assert.equal(delegationThreadState(storeRecords(path), 'n1').terminal, true);
-    throwsStop(() => append(env, foldRecord(successReturn(), { timestamp: '2026-08-09T00:00:09.000Z' })), /thread "n1" is already closed/);
-  });
-
-  it('a returnless thread closes with a degrade — a dispatch that never answered is recorded, not orphaned', () => {
-    const { env, path } = makeStoreEnv();
-    seedThread(env);
-    assert.equal(delegationThreadState(storeRecords(path), 'n1').terminal, false);
-    append(env, degradeRecord());
-    assert.equal(delegationThreadState(storeRecords(path), 'n1').terminal, true);
-  });
-
-  it('every terminal-failure outcome closes its thread: a record after it refuses', () => {
-    for (const outcome of ['transport-failure', 'contract-refusal', 'store-failure', 'missing-identity', 'partial-edit', 'stale-return']) {
-      const { env, path } = makeStoreEnv();
-      seedThread(env);
-      const landed = failureReturn(outcome);
-      append(env, landed);
-      const state = delegationThreadState(storeRecords(path), 'n1');
-      assert.equal(state.terminal, true, `${outcome} IS the thread's closure`);
-      throwsStop(() => append(env, foldRecord(landed)), /thread "n1" is already closed/);
-      throwsStop(() => append(env, degradeRecord()), /thread "n1" is already closed/);
-    }
-  });
-
-  it('a degrade naming a nonce that was never dispatched refuses', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    throwsStop(() => append(env, degradeRecord({ nonce: 'ghost' })), /no dispatch for nonce "ghost"/);
-  });
-
-  it('a PRE-DISPATCH degrade (nonce null) lands on a registered wave — there is no thread to name', () => {
-    const { env, path } = makeStoreEnv();
-    seedWave(env);
-    append(env, degradeRecord({ nonce: null }));
-    assert.equal(storeRecords(path).filter((r) => r.kind === 'degrade').length, 1);
-  });
-
-  it('a threaded degrade binds BOTH waveId and stepClass to its dispatch — a foreign wave never closes a thread', () => {
-    const { env } = makeStoreEnv();
-    // BOTH classes are registered, so what refuses below is the dispatch binding, not the wave's
-    // registered class set (which has its own test).
-    append(env, preRegistration({ stepClasses: ['code', 'draft'] }));
-    append(env, dispatchRecord());
-    append(env, preRegistration({ waveId: 'wave-b', timestamp: TS2 }));
-    throwsStop(() => append(env, degradeRecord({ waveId: 'wave-b' })), /degrade: waveId .* does not equal its dispatch/);
-    throwsStop(() => append(env, degradeRecord({ stepClass: 'draft' })), /degrade: stepClass .* does not equal its dispatch/);
-    append(env, degradeRecord());
-  });
-
-  it('the D5 baseline implication is enforced where it CAN be: baselineClean lives on the dispatch', () => {
-    const dirty = () => {
-      const { env } = makeStoreEnv();
-      seedWave(env);
-      append(env, dispatchRecord({ baselineClean: false }));
-      return env;
-    };
-    // An ELIGIBLE metric over a dirty baseline refuses — the fingerprint cannot attribute bytes.
-    throwsStop(() => append(dirty(), successReturn()), /dispatch recorded baselineClean:false/);
-    // A STRICTER reason the return's own fields substantiate keeps its own name.
-    append(dirty(), failureReturn('acceptance-failure', { sessionId: 'sess-1' }));
-    // The dirty-baseline name itself lands over a dirty baseline.
-    append(dirty(), successReturn({ metric: { ...successReturn().metric, eligible: false, ineligibleReason: 'dirty-baseline' } }));
-    // And it is REFUSED over a clean one — an unsubstantiated override never downgrades a metric.
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    throwsStop(
-      () => append(env, successReturn({ metric: { ...successReturn().metric, eligible: false, ineligibleReason: 'dirty-baseline' } })),
-      /claims ineligibleReason "dirty-baseline" while its dispatch recorded baselineClean:true/,
-    );
-  });
-
-  it('dirty-baseline never REPLACES a locally provable reason — the record refuses before the store sees it', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    append(env, dispatchRecord({ baselineClean: false }));
-    // The return's own fields prove no-op-diff; claiming the store-side override instead would
-    // record a name the producer cannot substantiate.
-    throwsStop(
-      () => append(env, failureReturn('acceptance-failure', {
-        sessionId: 'sess-1',
-        metric: { ...failureReturn('acceptance-failure').metric, ineligibleReason: 'dirty-baseline' },
+  it('dirty-baseline never REPLACES a locally provable reason — the record refuses before the store sees it', (context) => {
+    const workspace = makeDirtyThread(context);
+    assertStoreStop(
+      () => append(workspace, makeFailure(ACCEPTANCE_FAILURE, {
+        metric: { ...makeFailure(ACCEPTANCE_FAILURE).metric, ineligibleReason: DIRTY_BASELINE },
       })),
-      /refusing to write a malformed delegation record: return: .*dirty-baseline/,
+      DIRTY_REASON_REFUSAL,
     );
   });
 });
+
+const retryRefusals = freezeFixture([
+  { name: 'a missing retryOf target refuses', prefix: [registeredWave], record: makeRetry({ retryOf: MISSING_NONCE }),
+    reason: makeLiteralPattern(`no dispatch for nonce "${MISSING_NONCE}"`) },
+  { name: 'an open retry origin refuses', prefix: [registeredWave, normalDispatch], record: makeRetry(),
+    reason: makeLiteralPattern(`thread "${FIRST_NONCE}" is still OPEN`) },
+  { name: 'a retry index gap refuses', prefix: closedThread, record: makeRetry({ retryIndex: SECOND_RETRY_INDEX }),
+    reason: makeLiteralPattern(`retryIndex ${SECOND_RETRY_INDEX} must be ${FIRST_RETRY}`) },
+  { name: 'the origin retry cap governs the whole chain',
+    prefix: [registeredWave, makeDispatch({ retryCap: ORIGIN_RETRY_CAP }), transportFailure,
+      makeRetry({ retryCap: ORIGIN_RETRY_CAP }),
+      makeFailure(TRANSPORT_FAILURE, { nonce: SECOND_NONCE, contractDigest: differentContractDigest, timestamp: SECOND_FAILURE_INSTANT })],
+    record: makeRetry({ nonce: THIRD_NONCE, retryOf: SECOND_NONCE, retryIndex: SECOND_RETRY_INDEX, retryCap: EXPANDED_RETRY_CAP,
+      contractDigest: thirdContractDigest, timestamp: BUDGET_OVERFLOW_INSTANT }),
+    reason: makeLiteralPattern(`retryIndex ${SECOND_RETRY_INDEX} exceeds the retryCap ${ORIGIN_RETRY_CAP} recorded on the thread's ORIGIN dispatch`) },
+  { name: 'a cross-wave retry refuses',
+    prefix: [...closedThread, makeRegistration({ waveId: SECOND_WAVE, timestamp: SECOND_INSTANT })],
+    record: makeRetry({ waveId: SECOND_WAVE }),
+    reason: makeLiteralPattern(`wave "${SECOND_WAVE}" but its retry origin "${FIRST_NONCE}" was dispatched in wave "${WAVE}"`) },
+  { name: 'a retry origin admits only one successor', prefix: [...closedThread, makeRetry()],
+    record: makeRetry({ nonce: THIRD_NONCE, timestamp: EXTRA_SUCCESSOR_INSTANT }),
+    reason: makeLiteralPattern(`thread "${FIRST_NONCE}" already has the retry successor "${SECOND_NONCE}"`) },
+  ...[makeSuccess(), acceptanceFailure].map((returned) => ({
+    name: `a thread folded after ${returned.outcome} cannot be retried`,
+    prefix: [registeredWave, normalDispatch, returned, makeFold(returned)], record: makeRetry(),
+    reason: makeLiteralPattern(`thread "${FIRST_NONCE}" was closed by its fold`),
+  })),
+  { name: 'a retry in another step class refuses',
+    prefix: [makeRegistration({ stepClasses: OTHER_CLASSES }), normalDispatch, transportFailure],
+    record: makeRetry({ stepClass: DRAFT_CLASS }),
+    reason: makeLiteralPattern(`its retry origin "${FIRST_NONCE}" was dispatched as "${STEP_CLASS}"`) },
+]);
+
+const CONTRACT_RETRY_REFUSAL = /retries a contract-refusal thread and must carry a DIFFERENT contractDigest/u;
+const retryClosures = freezeFixture([
+  { name: 'retrying a failure opens a fresh thread', close: transportFailure },
+  { name: 'retrying a degrade opens a fresh thread', close: makeDegrade() },
+]);
 
 describe('dispatch-store — retry rules', () => {
-  const retry = (over = {}) => dispatchRecord({
-    nonce: 'n2', retryOf: 'n1', retryIndex: 1, timestamp: TS3, contractDigest: D('c2'), ...over,
+  runRefusalTable(retryRefusals);
+
+  it('a contract-refusal retry requires a changed contract digest', (context) => {
+    const workspace = makeSeededLedger(context, [registeredWave, normalDispatch, makeFailure(CONTRACT_REFUSAL)]);
+    assertStoreStop(() => append(workspace, makeRetry({ contractDigest: normalDispatch.contractDigest })), CONTRACT_RETRY_REFUSAL);
+    append(workspace, makeRetry());
+    assert.equal(delegationThreadState(readRecords(workspace.storePath), SECOND_NONCE).open, true);
   });
 
-  it('a missing retryOf target refuses', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    throwsStop(() => append(env, retry({ retryOf: 'ghost' })), /no dispatch for nonce "ghost"/);
-  });
-
-  it('a retry of an OPEN thread refuses — a thread is retried only after it closed', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    throwsStop(() => append(env, retry()), /thread "n1" is still OPEN/);
-  });
-
-  it('a retryIndex gap refuses — a retry increments by exactly one', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    append(env, failureReturn('transport-failure'));
-    throwsStop(() => append(env, retry({ retryIndex: 2 })), /retryIndex 2 must be 1/);
-  });
-
-  it('a retry past the ORIGIN dispatch cap refuses — a new contract never manufactures a fresh budget', () => {
-    const { env } = makeStoreEnv();
-    seedWave(env);
-    append(env, dispatchRecord({ retryCap: 1 }));
-    append(env, failureReturn('transport-failure'));
-    append(env, retry({ retryCap: 1 }));
-    append(env, failureReturn('transport-failure', { nonce: 'n2', contractDigest: D('c2'), timestamp: '2026-08-09T00:00:04.000Z' }));
-    throwsStop(
-      () => append(env, retry({ nonce: 'n3', retryOf: 'n2', retryIndex: 2, retryCap: 9, contractDigest: D('c3'), timestamp: '2026-08-09T00:00:05.000Z' })),
-      /retryIndex 2 exceeds the retryCap 1 recorded on the thread's ORIGIN dispatch/,
-    );
-  });
-
-  it('a contract-refusal retry carrying an UNCHANGED contractDigest refuses — never a retry loop on one contract', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    append(env, failureReturn('contract-refusal'));
-    throwsStop(() => append(env, retry({ contractDigest: D('c1') })), /retries a contract-refusal thread and must carry a DIFFERENT contractDigest/);
-    append(env, retry());
-  });
-
-  it('a cross-wave retry refuses — a retry stays in its origin wave', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    append(env, preRegistration({ waveId: 'wave-b', timestamp: TS2 }));
-    append(env, failureReturn('transport-failure'));
-    throwsStop(() => append(env, retry({ waveId: 'wave-b' })), /wave "wave-b" but its retry origin "n1" was dispatched in wave "wave-a"/);
-  });
-
-  it('a thread has at most ONE retry successor — the cap bounds the chain, not only its depth', () => {
-    const { env } = makeStoreEnv();
-    seedThread(env);
-    append(env, failureReturn('transport-failure'));
-    append(env, retry());
-    throwsStop(
-      () => append(env, retry({ nonce: 'n3', timestamp: '2026-08-09T00:00:06.000Z' })),
-      /thread "n1" already has the retry successor "n2"/,
-    );
-  });
-
-  it('a legal retry of a closed thread lands and starts a fresh OPEN thread', () => {
-    const { env, path } = makeStoreEnv();
-    seedThread(env);
-    append(env, failureReturn('transport-failure'));
-    append(env, retry());
-    const state = delegationThreadState(storeRecords(path), 'n2');
-    assert.equal(state.terminal, false);
-    assert.equal(state.dispatch.retryOf, 'n1');
-  });
-
-  it('a FOLDED thread is never a retry origin — folding accepts the attempt, so there is nothing to retry', () => {
-    for (const outcome of ['success', 'acceptance-failure']) {
-      const { env } = makeStoreEnv();
-      seedThread(env);
-      const landed = outcome === 'success' ? successReturn() : successReturn({ outcome, exitStatus: 1 });
-      append(env, landed);
-      append(env, foldRecord(landed));
-      throwsStop(() => append(env, retry()), /thread "n1" was closed by its fold/);
-    }
-  });
-
-  it('a retry that CHANGES step class refuses — one thread never splits across two classes', () => {
-    const { env } = makeStoreEnv();
-    append(env, preRegistration({ stepClasses: ['code', 'draft'] }));
-    append(env, dispatchRecord());
-    append(env, failureReturn('transport-failure'));
-    throwsStop(() => append(env, retry({ stepClass: 'draft' })), /its retry origin "n1" was dispatched as "code"/);
-  });
-
-  it('a DEGRADE-closed thread IS a retry origin — the attempt was recorded as never folded', () => {
-    const { env, path } = makeStoreEnv();
-    seedThread(env);
-    append(env, degradeRecord());
-    append(env, retry());
-    assert.equal(delegationThreadState(storeRecords(path), 'n2').dispatch.retryOf, 'n1');
-  });
+  for (const { name, close } of retryClosures) {
+    it(name, (context) => {
+      const workspace = makeSeededLedger(context, [registeredWave, normalDispatch, close, makeRetry()]);
+      const thread = delegationThreadState(readRecords(workspace.storePath), SECOND_NONCE);
+      assert.equal(thread.terminal, false);
+      assert.equal(thread.dispatch.retryOf, FIRST_NONCE);
+    });
+  }
 });
 
-describe('dispatch-store — the append is lock-serialized (concurrent appenders)', () => {
-  const MODULE = fileURLToPath(new URL('./dispatch-store.mjs', import.meta.url));
-  const sleepMs = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-  const runChild = (runner, args) => {
-    const child = spawn(process.execPath, [runner, ...args]);
-    const state = { exited: false, status: null, stderr: '' };
-    child.stderr.on('data', (chunk) => { state.stderr += chunk; });
-    state.done = new Promise((resolve, reject) => {
-      child.on('error', reject);
-      child.on('close', (status) => { state.exited = true; state.status = status; resolve(state); });
-    });
-    return state;
+const APPENDER_FILENAME = 'appender.mjs';
+const APPENDER_WAVES = Object.freeze(['w1', 'w2', 'w3', 'w4', 'w5']);
+const BLOCKED_WAVE = 'blocked';
+const READY_SIGNAL = 'R';
+const WAITING_SIGNAL = 'W';
+const STREAM_DATA_EVENT = 'data';
+const CLOSE_EVENT = 'close';
+const ERROR_EVENT = 'error';
+const RELEASE_TOKEN = '.';
+const APPENDER_BOUND_SECONDS = 120;
+const APPENDER_BOUND_MILLISECONDS = APPENDER_BOUND_SECONDS * MILLISECONDS_PER_SECOND;
+const COMMA_SPACE = ', ';
+const RELEASE_CHANNEL_CLOSED = 'release channel closed before the lock became available';
+const STANDARD_INPUT_DESCRIPTOR = 0;
+const STANDARD_OUTPUT_DESCRIPTOR = 1;
+const FIRST_OPERAND_INDEX = 2;
+const RELEASE_BYTE_COUNT = 1;
+const END_OF_INPUT = 0;
+const FIXED_LOCK_INSTANT = 0;
+const NO_APPENDER_DIAGNOSTICS = 0;
+const NO_PEER_CLOSURES = 0;
+const NO_INJECTIONS = Object.freeze({});
+const HOLDER_BODY = '{"pid":1,"host":"elsewhere"}';
+const HOLDER_READ_REFUSAL = /the read\/close custody failed/u;
+const LOCK_NOUNS = Object.freeze({ store: 'delegation store', adj: 'delegation-store', record: 'delegation record' });
+const LOCK_ENVIRONMENT_NAMES = Object.freeze({
+  store: STORE_ENVIRONMENT_NAME, waitKnob: 'AW_DELEGATION_LOCK_WAIT_MS', pollKnob: 'AW_DELEGATION_LOCK_POLL_MS',
+});
+const storeModuleUrl = new URL('./dispatch-store.mjs', import.meta.url);
+const childSource = `import { readSync, writeSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { appendDelegationRecord } from ${JSON.stringify(storeModuleUrl.href)};
+// A named import from node:process reads process.stdin, which turns descriptor 0 non-blocking (readSync: EAGAIN).
+const waveId = process.argv[${FIRST_OPERAND_INDEX}];
+const blocked = waveId === ${JSON.stringify(BLOCKED_WAVE)};
+const reportSignal = (signal) => writeSync(${STANDARD_OUTPUT_DESCRIPTOR}, signal);
+const waitForRelease = () => {
+  reportSignal(blocked ? ${JSON.stringify(READY_SIGNAL)} : ${JSON.stringify(WAITING_SIGNAL)});
+  if (readSync(${STANDARD_INPUT_DESCRIPTOR}, Buffer.alloc(${RELEASE_BYTE_COUNT})) === ${END_OF_INPUT}) {
+    throw new Error(${JSON.stringify(RELEASE_CHANNEL_CLOSED)});
+  }
+};
+if (!blocked) {
+  reportSignal(${JSON.stringify(READY_SIGNAL)});
+  waitForRelease();
+}
+appendDelegationRecord({
+  record: { ...${JSON.stringify(makeRegistration())}, waveId },
+  deps: { now: () => ${FIXED_LOCK_INSTANT}, sleep: waitForRelease },
+});
+`;
+
+const writeAppender = ({ root }) => {
+  const runner = join(root, APPENDER_FILENAME);
+  writeFileSync(runner, childSource);
+  return runner;
+};
+
+const readAppenderSignals = async function* (stdout) {
+  for await (const chunk of stdout.setEncoding(TEXT_ENCODING)) yield* chunk;
+};
+
+const startAppender = ({ root, environment }, { runner, waveId }) => {
+  const child = spawn(execPath, [runner, waveId], {
+    cwd: root, env: makeEnvironment(root, environment), timeout: APPENDER_BOUND_MILLISECONDS,
+  });
+  const errors = [];
+  child.stderr.setEncoding(TEXT_ENCODING).on(STREAM_DATA_EVENT, (chunk) => errors.push(chunk));
+  child.on(ERROR_EVENT, (error) => errors.push(error.message));
+  child.stdin.on(ERROR_EVENT, (error) => errors.push(error.message));
+  const closed = new Promise((resolveClose) => child.once(CLOSE_EVENT, (status, signal) => resolveClose({ status, signal })));
+  const assertExited = async () => {
+    const { status, signal } = await closed;
+    assert.equal(status, SUCCESS_EXIT, `appender ${waveId} failed (signal ${signal}): ${errors.join(EMPTY_TEXT)}`);
+    assert.equal(errors.length, NO_APPENDER_DIAGNOSTICS, errors.join(EMPTY_TEXT));
   };
-  // Bounded wait for a condition a CHILD signals through the filesystem — the only channel a
-  // spawned appender shares with this process.
-  const waitFor = async (predicate, what) => {
-    for (let i = 0; i < 400; i += 1) {
-      if (predicate()) return;
-      await sleepMs(25);
-    }
-    assert.fail(`timed out waiting for ${what}`);
-  };
+  return { child, closed, signals: readAppenderSignals(child.stdout), assertExited, errors, waveId,
+    state: { closed: false, waiting: false, peerClosuresAtRelease: NO_PEER_CLOSURES } };
+};
 
-  it('N concurrent appenders all land — no lost update, no torn line', async () => {
-    const { path, dir } = makeStoreEnv();
-    const runner = join(dir, 'appender.mjs');
-    const ready = join(dir, 'ready');
-    const start = join(dir, 'start');
-    // Each child announces readiness and then BLOCKS on the start barrier, so the parent can
-    // release all five into the critical section together: a plain launch lets the OS run them to
-    // completion one at a time, and the test would pass against a broken lock.
-    writeFileSync(runner, [
-      `import { appendDelegationRecord } from ${JSON.stringify(MODULE)};`,
-      "import { existsSync, appendFileSync } from 'node:fs';",
-      'const id = process.argv[2];',
-      `appendFileSync(${JSON.stringify(ready)}, id + '\\n');`,
-      `while (!existsSync(${JSON.stringify(start)})) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); }`,
-      `const wave = ${JSON.stringify(preRegistration())};`,
-      'appendDelegationRecord({',
-      `  cwd: ${JSON.stringify(dir)},`,
-      '  record: { ...wave, waveId: id },',
-      `  env: { AW_DELEGATION_STORE: ${JSON.stringify(path)}, AW_DELEGATION_LOCK_WAIT_MS: '30000' },`,
-      '});',
-      '',
-    ].join('\n'));
-    const ids = ['w1', 'w2', 'w3', 'w4', 'w5'];
-    const kids = ids.map((id) => runChild(runner, [id]));
-    await waitFor(() => existsSync(ready) && readFileSync(ready, 'utf8').split('\n').filter(Boolean).length === ids.length, 'all five appenders to report ready');
-    writeFileSync(start, 'go');
-    for (const kid of kids) {
-      const done = await kid.done;
-      assert.equal(done.status, 0, `appender failed: ${done.stderr}`);
-    }
-    const read = readDelegationStore(path);
-    assert.equal(read.malformed, 0, 'no torn line');
-    assert.deepEqual(read.records.map((r) => r.waveId).sort(), ids);
-    assert.equal(readdirSync(dir).includes(`${DELEGATION_STORE_BASENAME}${DELEGATION_LOCK_SUFFIX}`), false, 'the lock is released');
-  });
+const expectAppenderSignal = async ({ signals, waveId, assertExited, errors }, expected) => {
+  const { value: signal, done } = await signals.next();
+  if (done) await assertExited();
+  assert.equal(signal, expected, `appender ${waveId} expected ${expected}: ${errors.join(EMPTY_TEXT)}`);
+};
+const waitForAppenderStart = async (appender) => {
+  await expectAppenderSignal(appender, READY_SIGNAL);
+  await expectAppenderSignal(appender, WAITING_SIGNAL);
+};
+const sendRelease = ({ child, state }, peerClosures) => {
+  state.waiting = false;
+  state.peerClosuresAtRelease = peerClosures;
+  if (child.stdin.writable) child.stdin.write(RELEASE_TOKEN);
+};
+const stopAppender = ({ child, closed }) => {
+  child.kill();
+  return closed;
+};
 
-  it('a holder read that THROWS is the typed custody stop, never a raw error', () => {
-    const { env, path } = makeStoreEnv();
-    // A lock already exists, so the append takes the HOLDER-read lane; the injected reader io then
-    // throws before any classification, which must surface as this store's typed stop.
-    writeFileSync(`${path}${DELEGATION_LOCK_SUFFIX}`, '{"pid":1,"host":"elsewhere"}');
-    throwsStop(
-      () => appendDelegationRecord({
-        cwd: TMP,
-        record: preRegistration(),
-        env,
-        deps: { holderIo: { constants: { get O_NONBLOCK() { throw new Error('probe failed'); } } } },
-      }),
-      /the read\/close custody failed/,
-    );
-  });
+const releaseWaitingAppenders = (appenders) => {
+  const running = appenders.filter(({ state }) => !state.closed);
+  const peerClosures = appenders.length - running.length;
+  for (const appender of running) {
+    const { state } = appender;
+    if (state.waiting && peerClosures > state.peerClosuresAtRelease) sendRelease(appender, peerClosures);
+  }
+  if (running.length && running.every(({ state }) => state.waiting)) {
+    assert.fail(`appenders deadlocked: ${running.map(({ waveId }) => waveId).join(COMMA_SPACE)}`);
+  }
+};
+const watchAppenderSignals = async ({ signals, state, waveId }, appenders) => {
+  for await (const signal of signals) {
+    assert.equal(signal, WAITING_SIGNAL, `unexpected signal from appender ${waveId}`);
+    state.waiting = true;
+    releaseWaitingAppenders(appenders);
+  }
+};
+const watchAppenderClose = async (appender, appenders) => {
+  await appender.assertExited();
+  appender.state.closed = true;
+  releaseWaitingAppenders(appenders);
+};
 
-  it('a held lock provably BLOCKS a second appender — the child signals from inside the wait lane', async () => {
-    const { env, path, dir } = makeStoreEnv();
-    const runner = join(dir, 'waiter.mjs');
-    const waiting = join(dir, 'waiting');
-    // The child signals from the lane's own injected sleep, so the signal is proof it entered the
-    // CONTENTION path — "the process has not exited yet" alone would prove nothing.
-    writeFileSync(runner, [
-      `import { appendDelegationRecord } from ${JSON.stringify(MODULE)};`,
-      "import { writeFileSync } from 'node:fs';",
-      'let signalled = false;',
-      `const wave = ${JSON.stringify(preRegistration({ waveId: 'blocked' }))};`,
-      'appendDelegationRecord({',
-      `  cwd: ${JSON.stringify(dir)},`,
-      '  record: wave,',
-      `  env: { AW_DELEGATION_STORE: ${JSON.stringify(path)}, AW_DELEGATION_LOCK_WAIT_MS: '60000' },`,
-      '  deps: { sleep: (ms) => {',
-      `    if (!signalled) { writeFileSync(${JSON.stringify(waiting)}, 'waiting'); signalled = true; }`,
-      '    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);',
-      '  } },',
-      '});',
-      '',
-    ].join('\n'));
-    // The parent takes the SAME lock through the shared leaf — only its acquire/release surface is
-    // used here, so the store's own validator and parser are irrelevant to this test.
-    const lane = createStoreAppendLane({
-      nouns: { store: 'delegation store', adj: 'delegation-store', record: 'delegation record' },
-      envNames: { store: 'AW_DELEGATION_STORE', waitKnob: 'AW_DELEGATION_LOCK_WAIT_MS', pollKnob: 'AW_DELEGATION_LOCK_POLL_MS' },
-      stop: (message) => new Error(message),
-      resolveStorePath: resolveDelegationStorePath,
-      resolveLockPath: resolveDelegationLockPath,
-      validateRecord: () => ({ ok: true }),
-      parseStoreText: () => ({ records: [], malformed: 0, malformedReasons: [] }),
-    });
-    const held = lane.acquireLock(path, env, {});
-    const kid = runChild(runner, []);
-    await waitFor(() => existsSync(waiting), 'the child to enter the lock wait lane');
-    assert.equal(kid.exited, false, 'the appender must still be waiting while the lock is held');
-    assert.equal(readDelegationStore(path).records.length, 0, 'nothing lands while the lock is held');
-    assert.equal(lane.releaseLock(held.lockPath, held.lockFd, held.lockIdentity, {}), null);
-    const done = await kid.done;
-    assert.equal(done.status, 0, `the blocked appender failed after release: ${done.stderr}`);
-    assert.deepEqual(readDelegationStore(path).records.map((r) => r.waveId), ['blocked']);
-  });
+const readWaveIds = (records) => records.map(({ waveId }) => waveId);
+it('N concurrent appenders all land — no lost update, no torn line', async (context) => {
+  const workspace = makePlainDirectory(context);
+  const runner = writeAppender(workspace);
+  const appenders = APPENDER_WAVES.map((waveId) => startAppender(workspace, { runner, waveId }));
+  try {
+    await Promise.all(appenders.map(waitForAppenderStart));
+    appenders.forEach((appender) => sendRelease(appender, NO_PEER_CLOSURES));
+    await Promise.all(appenders.flatMap((appender) => [
+      watchAppenderSignals(appender, appenders), watchAppenderClose(appender, appenders),
+    ]));
+    const { records, malformed } = readDelegationStore(workspace.storePath);
+    assert.equal(malformed, NO_MALFORMED_RECORD_COUNT);
+    assert.deepEqual(readWaveIds(records).sort(), APPENDER_WAVES);
+    assert.ok(!readdirSync(workspace.root).includes(DELEGATION_STORE_BASENAME + DELEGATION_LOCK_SUFFIX));
+  } finally {
+    await Promise.all(appenders.map(stopAppender));
+  }
 });
 
-describe('dispatch-store — the D5 uncommitted-state fingerprint helper', () => {
-  const fakeStat = (kind) => ({
-    isSymbolicLink: () => kind === 'symlink',
-    isFile: () => kind === 'file',
-    isDirectory: () => kind === 'directory',
-    isCharacterDevice: () => kind === 'char',
-    isBlockDevice: () => kind === 'block',
-    isFIFO: () => kind === 'fifo',
-    isSocket: () => kind === 'socket',
-  });
-  // Classifies ONE named path as `kind` and lets every other path answer honestly.
-  const classify = (rel, kind) => (full) => {
-    if (full.endsWith(`/${rel}`)) {
-      if (kind === 'unstatable') throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
-      return fakeStat(kind);
-    }
-    return fakeStat('file');
-  };
+const LOCK_PROBE_FAILURE = 'probe failed';
+const holderConstants = Object.freeze({ get O_NONBLOCK() { throw new Error(LOCK_PROBE_FAILURE); } });
 
-  it('the helper DELEGATES to the frozen core — same tree, same digest, no re-derivation', () => {
-    const root = makeRepo();
-    writeFileSync(join(root, 'unstaged.txt'), 'moved\n');
-    assert.equal(uncommittedStateFingerprint(root), computeTreeFingerprint(root));
-  });
+it('a holder read that throws is the typed custody stop', (context) => {
+  const { root, storePath, environment } = makePlainDirectory(context);
+  writeFileSync(resolveDelegationLockPath(storePath), HOLDER_BODY);
+  assertStoreStop(() => appendDelegationRecord({
+    cwd: root, record: makeRegistration(), env: environment, deps: { holderIo: { constants: holderConstants } },
+  }), HOLDER_READ_REFUSAL);
+});
 
-  it('the contract has ONE name, and the helper states it', () => {
-    assert.equal(UNCOMMITTED_STATE_FINGERPRINT, 'the uncommitted-state fingerprint');
-  });
+const verifyBlocked = async (appender, storePath) => {
+  await expectAppenderSignal(appender, READY_SIGNAL);
+  assert.equal(appender.child.exitCode, null);
+  assert.deepEqual(readRecords(storePath), EMPTY_LIST);
+};
 
-  it('outside a git work tree the helper REFUSES — never a null digest silently carried into a record', () => {
-    const dir = join(TMP, 'no-repo-fp');
-    mkdirSync(dir, { recursive: true });
-    throwsStop(() => uncommittedStateFingerprint(dir), /cannot compute the uncommitted-state fingerprint/);
+it('a held lock blocks an appender that reports entering the contention lane', async (context) => {
+  const workspace = makePlainDirectory(context);
+  const { storePath, environment } = workspace;
+  const runner = writeAppender(workspace);
+  const parentLock = createStoreAppendLane({
+    nouns: LOCK_NOUNS, envNames: LOCK_ENVIRONMENT_NAMES, stop: (message) => new Error(message),
+    resolveStorePath: resolveDelegationStorePath, resolveLockPath: resolveDelegationLockPath,
+    validateRecord: () => ({ ok: true }), parseStoreText: parseDelegationStoreText,
   });
+  const held = parentLock.acquireLock(storePath, environment, { now: () => FIXED_LOCK_INSTANT });
+  const appender = startAppender(workspace, { runner, waveId: BLOCKED_WAVE });
+  context.after(() => stopAppender(appender));
+  try {
+    await verifyBlocked(appender, storePath);
+  } finally {
+    assert.equal(parentLock.releaseLock(held.lockPath, held.lockFd, held.lockIdentity, NO_INJECTIONS), null);
+  }
+  appender.child.stdin.end(RELEASE_TOKEN);
+  await appender.assertExited();
+  assert.deepEqual(readWaveIds(readRecords(storePath)), [BLOCKED_WAVE]);
+});
 
-  it('parity per special-path class: symlink carries name+target, binary and unstatable carry a marker', () => {
-    const root = makeRepo();
-    symlinkSync('base.txt', join(root, 'link'));
-    writeFileSync(join(root, 'bin.dat'), Buffer.from([0x41, 0x00, 0x42]));
-    const payload = computeFingerprintPayload(root).toString('utf8');
-    assert.match(payload, /untracked-symlink:link -> base\.txt\n/);
-    assert.match(payload, /untracked-binary:bin\.dat\n/);
-    assert.equal(uncommittedStateFingerprint(root), computeTreeFingerprint(root));
-  });
+const UNSTAGED_PATH = 'unstaged.txt';
+const MOVED_TEXT = 'moved\n';
+const BINARY_PATH = 'bin.dat';
+const BINARY_BYTES = Object.freeze([0x41, 0x00, 0x42]);
+const ODD_PATH = 'oddity';
+const EXCLUDED_PATH = 'nevercommit';
+const PLAIN_BYTES = 'plain\n';
+const UNSTATABLE = 'unstatable';
+const NONREGULAR_KINDS = Object.freeze([DIRECTORY_KIND, UNSTATABLE]);
+const EXCLUDED_KINDS = Object.freeze([CHAR_DEVICE, BLOCK_DEVICE, FIFO_KIND, SOCKET_KIND]);
+const EXPECTED_FINGERPRINT_NAME = 'the uncommitted-state fingerprint';
+const fingerprintRefusal = makeLiteralPattern(`cannot compute ${EXPECTED_FINGERPRINT_NAME}`);
+const symlinkMarker = makeLiteralPattern(`untracked-symlink:${LINK_PATH} -> ${BASE_PATH}${LINE_FEED}`);
+const binaryMarker = makeLiteralPattern(`untracked-binary:${BINARY_PATH}${LINE_FEED}`);
+const nonregularMarker = makeLiteralPattern(`untracked-nonregular:${ODD_PATH}${LINE_FEED}`);
 
-  it('parity per special-path class: a directory or unstatable path is name-only', () => {
-    const root = makeRepo();
-    writeFileSync(join(root, 'oddity'), 'plain\n');
-    for (const kind of ['directory', 'unstatable']) {
-      const fsx = { lstat: classify('oddity', kind) };
-      const payload = computeFingerprintPayload(root, fsx).toString('utf8');
-      assert.match(payload, /untracked-nonregular:oddity\n/, `${kind} is name-only`);
-      assert.equal(payload.includes('plain\n'), false, 'the bytes are never read');
-      assert.equal(uncommittedStateFingerprint(root, fsx), computeTreeFingerprint(root, fsx));
-    }
-  });
+const classifyPath = (relativePath, kind) => (path) => {
+  if (!path.endsWith(PATH_SEPARATOR + relativePath)) return makeStat(FILE_KIND);
+  if (kind === UNSTATABLE) throw makeCodedError(ACCESS_DENIED);
+  return makeStat(kind);
+};
+const assertFingerprintParity = (root, filesystem) =>
+  assert.equal(uncommittedStateFingerprint(root, filesystem), computeTreeFingerprint(root, filesystem));
 
-  it('parity per special-path class: char, block, FIFO and socket are EXCLUDED — no marker at all', () => {
-    const root = makeRepo();
-    writeFileSync(join(root, 'nevercommit'), 'plain\n');
-    for (const kind of ['char', 'block', 'fifo', 'socket']) {
-      const fsx = { lstat: classify('nevercommit', kind) };
-      const payload = computeFingerprintPayload(root, fsx).toString('utf8');
-      assert.equal(payload.includes('nevercommit'), false, `${kind} carries NO marker — it is outside the domain entirely`);
-      assert.equal(uncommittedStateFingerprint(root, fsx), computeTreeFingerprint(root, fsx));
-    }
-  });
+const verifyFingerprintDelegation = ({ root }) => {
+  writeFileSync(join(root, UNSTAGED_PATH), MOVED_TEXT);
+  assertFingerprintParity(root);
+};
+
+const verifySymlinkAndBinary = ({ root }) => {
+  symlinkSync(BASE_PATH, join(root, LINK_PATH));
+  writeFileSync(join(root, BINARY_PATH), Buffer.from(BINARY_BYTES));
+  const payload = computeFingerprintPayload(root).toString(TEXT_ENCODING);
+  assert.match(payload, symlinkMarker);
+  assert.match(payload, binaryMarker);
+  assertFingerprintParity(root);
+};
+
+const pathClasses = freezeFixture([
+  { name: 'directories and unstatable paths are name-only in the fingerprint', kinds: NONREGULAR_KINDS,
+    path: ODD_PATH, markers: [nonregularMarker], forbidden: PLAIN_BYTES },
+  { name: 'the fingerprint excludes char, block, FIFO and socket paths', kinds: EXCLUDED_KINDS,
+    path: EXCLUDED_PATH, markers: EMPTY_LIST, forbidden: EXCLUDED_PATH },
+]);
+const verifySpecialPaths = ({ root }, { path, kinds, markers, forbidden }) => {
+  writeFileSync(join(root, path), PLAIN_BYTES);
+  for (const kind of kinds) {
+    const filesystem = { lstat: classifyPath(path, kind) };
+    const payload = computeFingerprintPayload(root, filesystem).toString(TEXT_ENCODING);
+    markers.forEach((marker) => assert.match(payload, marker, kind));
+    assert.ok(!payload.includes(forbidden), kind);
+    assertFingerprintParity(root, filesystem);
+  }
+};
+
+it('the contract has one name, and the helper states it', () => {
+  assert.equal(UNCOMMITTED_STATE_FINGERPRINT, EXPECTED_FINGERPRINT_NAME);
+});
+it('outside a git work tree the fingerprint helper refuses', (context) => {
+  const root = makeTemporaryDirectory(context);
+  assertStoreStop(() => uncommittedStateFingerprint(root), fingerprintRefusal);
+});
+
+const workspaceRows = freezeFixture([
+  { name: 'one absolute store path is shared by the main and linked work trees', verify: verifyLinkedStore },
+  { name: 'the delegation store is separate from the review receipts and flow stores', verify: verifyStoreName },
+  { name: 'the fingerprint helper delegates to the core', verify: verifyFingerprintDelegation },
+  { name: 'the fingerprint names a symlink and its target and marks a binary file', verify: verifySymlinkAndBinary },
+  ...pathClasses.map((row) => ({ name: row.name, verify: (workspace) => verifySpecialPaths(workspace, row) })),
+]);
+
+it('store resolution and fingerprints in a committed work tree', async (context) => {
+  const { checkCopy } = await makeCheckpointFixture(context, COMMITTED_BASE_SHAPE);
+  for (const { name, verify } of workspaceRows) await checkCopy(name, verify);
 });

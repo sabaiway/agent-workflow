@@ -1,779 +1,779 @@
-// ensure-ops.test.mjs — the closed outcome vocabulary and the ONE ensure that also REFRESHES
-// (docs/ai/orchestration.json). The three seed-if-missing ensures live in ensure-seeds.test.mjs.
-//
-// What these guard: the ops now WRITE into a deployed project, so every claim they print has to be
-// one the run proved. The seed is create-only, the note write touches only the onboarding note,
-// and every fail-closed arm must write NOTHING and say so out loud.
-
-import { describe, it } from 'node:test';
+import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-// The navigator ensure is reached through the module NAMESPACE, not a named import: a red-first
-// contract has to LOAD against the pre-fix module and fail on the behaviour, not on the import.
-import * as ensureOps from './ensure-ops.mjs';
-import { composeFailure, composeOutcome, ensureOrchestration } from './ensure-ops.mjs';
+import { readPriorBody } from '../../scripts/testing/flat-release.mjs';
+import { EMPTY_TEXT, LINE_FEED, SPACE, SUCCESS_EXIT, TEXT_ENCODING } from '../../scripts/testing/process-text/index.mjs';
+import { makeTemporaryDirectory } from '../../scripts/testing/repository-builders/index.mjs';
+import { readFamily } from '../references/scripts/family.mjs';
+import { DOCS_TREE, INDEX, KIT_FOLDER, PACKAGE_JSON, SCRIPTS } from '../references/scripts/shared/index.mjs';
+import { composeFailure, composeOutcome, ensureIndex, ensureOrchestration } from './ensure-ops.mjs';
+import {
+  ACCESS_DENIED, BUNDLE_UNREADABLE_CAUSE, CURRENT, EMPTY_LENGTH, FAILED, FIRST_ENTRY, MALFORMED_JSON, NO_CALL_COUNT,
+  OUTCOME_SEPARATOR, PACKAGE_MANIFEST, SINGLE_CALL_COUNT, UNICODE_PATTERN, WRONG_NODE_CAUSE, MISSING_PATH_CODE,
+  copyProject, denyAccessToPath, freezeRows, kitRoot, makeCodedError, recordSpawn, testRows, FILE_KIND, makeStat,
+} from './ensure.test/harness.test.mjs';
 import { CANON_README, CONFIG_REL, KNOWN_PRIOR_README } from './orchestration-config.mjs';
-import * as readme from './orchestration-readme.mjs';
+import { NOTE_ROUTE } from './orchestration-readme.mjs';
+import { escapeRegExp } from './repo-lex.mjs';
+import { snapshotTree, writeFixture } from '../test/tier-walk-harness.test.mjs';
+import { SCRIPT_PRIORS } from './script-priors/index.mjs';
 
-const KIT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const INDEX_REL = 'docs/ai/index.md';
-
-// A deployed project: docs/ai present (the ensures' precondition) and a package.json.
-const withProject = (fn) => {
-  const dir = mkdtempSync(join(tmpdir(), 'ensure-ops-'));
-  try {
-    mkdirSync(join(dir, 'docs', 'ai'), { recursive: true });
-    writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}\n');
-    return fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-
-const configOf = (dir) => JSON.parse(readFileSync(join(dir, CONFIG_REL), 'utf8'));
-
-// A deployed project with a real doc under docs/ai — the navigator ensure drives the bundled
-// generator over it, so the tree has to be one the generator can actually render.
+const BUNDLE_DIRECTORY = 'references/scripts';
+const bundleRoot = join(kitRoot, BUNDLE_DIRECTORY);
 const DOC_BODY = '---\ntype: state\nlastUpdated: 2026-08-15\nscope: session\nstaleAfter: never\nowner: none\nmaxLines: 10\n---\n\n# a\n';
-const withDocs = (fn, { packageJson = true } = {}) => {
-  const dir = mkdtempSync(join(tmpdir(), 'ensure-index-'));
-  try {
-    mkdirSync(join(dir, 'docs', 'ai'), { recursive: true });
-    writeFileSync(join(dir, 'docs', 'ai', 'a.md'), DOC_BODY);
-    if (packageJson) writeFileSync(join(dir, 'package.json'), '{"name":"fixture"}\n');
-    return fn(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-const runIndex = (dir, extra = {}) => ensureOps.ensureIndex({ cwd: dir, kitRoot: KIT_ROOT, ...extra });
-
-const GENERATOR = join(KIT_ROOT, 'references', 'scripts', 'docs-size', 'check-docs-size.mjs');
-const KJ = "the project's own checker (scripts/agent-workflow/docs-size/check-docs-size.mjs --check-index)";
-const [FOUND_BYTES, ROUTE] = ['found bytes\n', "the spec layer's write of the bundled modules the project's hook loads, then this step again"];
-const REJECTING_CHECKER = '// rejects every navigator\nprocess.exit(1);\n';
+const FIRST_DOC = 'a.md';
+const ADDED_DOC = 'b.md';
+const REMOVE_TREE = Object.freeze({ recursive: true, force: true });
+const SIZE_MODULE = 'docs-size';
+const SCHEMA_MODULE = 'spec-schema';
+const SHARED_MODULE = 'shared';
+const DEPLOYED_ROLE = 'deployed';
+const CHECKER_FILE = 'check-docs-size.mjs';
+const CHECKER_PATH = `${SIZE_MODULE}/${CHECKER_FILE}`;
+const CHECKER_SUITE = 'docs-size/check-docs-size.test.mjs';
+const FLAT_READER = 'spec-schema.mjs';
+const READER = `${SCHEMA_MODULE}/${FLAT_READER}`;
+const PRIOR_CHECKER_VERSION = '7.0.0';
+const EXCESS_DOC_COUNT = 85;
+const EXTRA_DOC_PREFIX = 'extra-';
+const MARKDOWN_SUFFIX = '.md';
+const CHECK_INDEX = '--check-index';
+const ENSURE_INDEX = '--ensure-index';
+const PROBE_TIMEOUT = 500;
+const TIMEOUT_CODE = 'ETIMEDOUT';
+const KILL_SIGNAL = 'SIGKILL';
+const ALREADY_EXISTS = 'EEXIST';
+const OPEN_OPERATION = 'open';
+const RENAME_OPERATION = 'rename';
+const UNLINK_OPERATION = 'unlink';
+const REJECTED = 1;
+const REFUSED = 2;
+const GENERATOR_FAILURE = 3;
+const SEED_PROBES = 2;
+const SECOND_KEPT_PROBE = 2;
+const FOUND_BYTES = 'found bytes\n';
+const BROKEN_RENDER = 'garbage\n';
+const BROKEN_GENERATOR_MESSAGE = 'boom\n';
+const EDIT = '// mine\n';
+const REJECTING_CHECKER = 'process.exit(1);\n';
 const ACCEPTING_CHECKER = '// accepts every navigator\n';
 const TRAPPING_CHECKER = "process.on('SIGTERM', () => {});\nsetTimeout(() => {}, 20000);\n";
-const COUNTING_CHECKER = "import { existsSync, writeFileSync } from 'node:fs';\nif (!existsSync('first-ran')) { writeFileSync('first-ran', ''); process.exit(1); }\n" + TRAPPING_CHECKER;
-// The kit folder (docs-navigator revision 6): the bundled generator in the kit's docs-size module, and the modules the
-// project's hook loads at their deployed paths, read from the KIT mirror's manifest inside each cell.
-const KIT_GENERATOR = join(KIT_ROOT, 'references', 'scripts', 'docs-size', 'check-docs-size.mjs');
-const KF = 'scripts/agent-workflow';
-const KEPT_PROBE = ['scripts', 'agent-workflow', 'docs-size', 'check-docs-size.mjs'];
-const TODAYS_REGENERATED = 'docs/ai/index.md: written from the source frontmatter — the navigator is in sync again';
-const kb = (p) => readFileSync(join(KIT_ROOT, 'references', 'scripts', ...p.split('/')));
-const IMPORT = /(?:from|import)\s*\(?\s*'(\.{1,2}\/[^']+)'/g;
-// The docs-size and spec-schema modules' deployed files and the shared files the checker reaches through its imports.
-const hookModules = async () => {
-  const { readFamily } = await import('../references/scripts/family.mjs');
-  const deployed = readFamily(join(KIT_ROOT, 'references', 'scripts')).filter((e) => e.role === 'deployed');
-  const all = deployed.map((e) => e.path);
-  const reached = new Set(deployed.filter((e) => e.module === 'docs-size').map((e) => e.path));
-  for (const p of reached) for (const [, spec] of kb(p).toString('utf8').matchAll(IMPORT)) if (all.includes(posix.join(posix.dirname(p), spec))) reached.add(posix.join(posix.dirname(p), spec));
-  const modules = deployed.filter((e) => e.module === 'docs-size' || e.module === 'spec-schema' || (e.module === 'shared' && reached.has(e.path))).map((e) => e.path);
-  assert.ok(modules.some((p) => p.startsWith('shared/')), 'the checker loads shared files');
-  return modules;
-};
-const KEPT_MODULES = await hookModules();
-const withKitKept = (modules, setup, fn) => withDocs((dir) => {
-  for (const p of modules) {
-    mkdirSync(join(dir, KF, posix.dirname(p)), { recursive: true });
-    writeFileSync(join(dir, KF, p), kb(p));
-  }
-  writeFileSync(join(dir, 'docs', 'ai', 'b.md'), DOC_BODY);
-  setup(dir);
-  return fn(dir);
+const FIRST_PROBE_REJECTS = "import { existsSync, writeFileSync } from 'node:fs';\nif (!existsSync('first-ran')) { writeFileSync('first-ran', ''); process.exit(1); }\n";
+const OVER_CAP_INDEX = '---\nmaxLines: 2\n---\nx\ny\n';
+const ELSEWHERE_DOC = 'elsewhere.md';
+const ELSEWHERE_BODY = '# elsewhere\n';
+const ELSEWHERE_CONFIG = 'elsewhere.json';
+const REGENERATED = 'regenerated';
+const CUSTOMIZED = 'customized-preserved';
+const WOULD_REGENERATE = 'would-regenerate';
+const SEEDED = 'seeded';
+const WOULD_SEED = 'would-seed';
+const REFRESHED = 'note-refreshed';
+const WOULD_REFRESH = 'would-refresh-note';
+const MALFORMED_PRESERVED = 'malformed-preserved';
+const NOTE_KEEPS_RECIPES = '(every recipe you set is kept)';
+const PLAN_AUTHORING = 'plan-authoring';
+const AUTHORING_RECIPE = Object.freeze({ review: 'solo' });
+const RECIPES = Object.freeze({
+  [PLAN_AUTHORING]: AUTHORING_RECIPE, 'plan-execution': Object.freeze({ review: 'council', execute: 'delegated' }),
 });
-// The modules the project's hook loads, laid out at their deployed paths in the kit folder (S8's helpers below).
-const withKept = (setup, fn) => withKitKept(KEPT_MODULES, setup, fn);
-const keptAt = (dir, path) => join(dir, 'scripts', 'agent-workflow', ...path.split('/'));
-const [READER, CHECKER_SUITE] = ['spec-schema/spec-schema.mjs', 'docs-size/check-docs-size.test.mjs'];
-const spySpawn = (answer = () => undefined) => {
-  const calls = [];
-  return {
-    calls,
-    spawnSync: (cmd, args, options) => {
-      calls.push(args);
-      return answer(args) ?? spawnSync(cmd, args, options);
+const DIFFERING_NOTE = 'another note';
+const EMPTY_CONFIG = Object.freeze({});
+const JSON_INDENT = 2;
+const GATES_OPERATION = 'gates';
+const INVALID_TOKEN = 'invented-token';
+const INVALID_CAUSE = 'invented-cause';
+const TEMPLATE_UNREADABLE = 'template-unreadable';
+const VOCABULARY_DETAIL = 'x';
+const TEMPLATE_UNREADABLE_LINE = TEMPLATE_UNREADABLE + OUTCOME_SEPARATOR + VOCABULARY_DETAIL;
+const UNKNOWN_OUTCOME = 'unknown-outcome';
+const UNKNOWN_CAUSE = 'unknown-cause';
+const KNOWN_OUTCOME = 'known-outcome';
+const KNOWN_CAUSE = 'known-cause';
+const GENERATION = 'generation';
+const VERIFICATION = 'verification';
+const PREVIEW = 'preview';
+const REPLY_STAGE_LABELS = Object.freeze({ [VERIFICATION]: 'a run', [PREVIEW]: PREVIEW });
+const RACE_READABLE = 'readable';
+const RACE_UNREADABLE = 'unreadable';
+const RACE_ABSENT = 'absent';
+const RACE_VANISHED = 'vanished';
+const ORIGINAL_SUITE = 'original-suite';
+const EDITED_SUITE = 'edited-suite';
+const RESTORE_BYTES = 'restore-bytes';
+const RESTORE_ABSENCE = 'restore-absence';
+const REJECTED_INDEX_ROUTE = "the spec layer's write of the bundled modules the project's hook loads, then this step again";
+const RESTORED_INDEX = 'the navigator was put back byte for byte';
+const NOTHING_WRITTEN = 'nothing was written';
+const NOTHING_WRITTEN_NOTE = 'nothing written';
+const restoredIndexSuffix = OUTCOME_SEPARATOR.trimStart() + RESTORED_INDEX;
+const nothingWrittenSuffix = OUTCOME_SEPARATOR.trimStart() + NOTHING_WRITTEN;
+const REJECTED_INDEX_ROUTE_SUFFIX = `The route: ${REJECTED_INDEX_ROUTE}`;
+const NOTE_ROUTE_SEPARATOR = '; ';
+const DETAIL_SEPARATOR = ': ';
+const BUNDLED_REGENERATION = `${INDEX}: written from the source frontmatter${OUTCOME_SEPARATOR}the navigator is in sync again`;
+const GENERATOR_REGENERATED = `ensure-index: ${REGENERATED}${OUTCOME_SEPARATOR}${INDEX}${LINE_FEED}`;
+const buildKitRelativePath = (path) => posix.join(KIT_FOLDER, path);
+const keptChecker = buildKitRelativePath(CHECKER_PATH);
+const projectJudge = `the project's own checker (${keptChecker} ${CHECK_INDEX})`;
+const acceptedByProject = `in sync under ${projectJudge} and within the maxLines it stamps`;
+const GENERATOR_REJECTED = 'the bundled generator exited with code 3: boom';
+const LAUNCH_DENIED = 'spawn EACCES';
+const PERMISSION_DENIED = `${ACCESS_DENIED}: permission denied, `;
+const CONFIG_READ_DENIED = `${ACCESS_DENIED}: unreadable`;
+const CONFIG_VANISHED = `${MISSING_PATH_CODE}: it vanished`;
+const GENERATOR_NOT_FOUND = 'spawn ENOENT';
+const VERIFICATION_ERROR = 'spawn EAGAIN';
+const SCANDIR_ERROR = `${PERMISSION_DENIED}scandir ${DOCS_TREE}${LINE_FEED}`;
+const QUOTED_VERDICT = `${ACCESS_DENIED}: cannot read /x/is stale/${DOCS_TREE}${OUTCOME_SEPARATOR}run --write-index if it is stale${LINE_FEED}`;
+const STALE_VERDICT = `[check-docs-size] FAIL: ${INDEX} is stale (out of sync with source frontmatter).\n`;
+const PROBE_FAILED_CAUSE = 'index-probe-failed';
+const WRITE_REFUSED_CAUSE = 'write-refused';
+const WRITER_REFUSAL = `ensure-index: ${WRITE_REFUSED_CAUSE}${OUTCOME_SEPARATOR}${DOCS_TREE} is a symlink${LINE_FEED}`;
+const PROBE_REFUSAL = `ensure-index: probe-failed${OUTCOME_SEPARATOR}/x/${INDEX}: ${ACCESS_DENIED}${LINE_FEED}`;
+const GENERATOR_FAILED_CAUSE = 'generator-failed';
+const RACE_UNRESOLVED_CAUSE = 'race-unresolved';
+const STALE_AFTER_WRITE_CAUSE = 'index-stale-after-write';
+const GENERATOR_UNLAUNCHABLE_CAUSE = 'generator-unlaunchable';
+const UNEXPECTED_ERROR_CAUSE = 'unexpected-error';
+const MAY_HAVE_WRITTEN = /may already have been written|may already have landed/u;
+const bundleReadFailureStart = `${keptChecker}: the bundled module could not be read, so ${NOTHING_WRITTEN}${OUTCOME_SEPARATOR}reinstall the kit. ${ACCESS_DENIED}`;
+const READ_BACK_FAILURE_START = `${INDEX}: the navigator could not be read back after the bundled write (${ACCESS_DENIED}`;
+const JUDGED_NOTE = /customi[sz]ed|preserved|verbatim|your own wording|edited|kept aside/iu;
+const RELATIVE_IMPORT = /(?:from|import)\s*\(?\s*'(\.{1,2}\/[^']+)'/gu;
+const STAMP_SPACE = /^maxLines: /mu;
+const STAMP_TAB = 'maxLines:\t';
+const MAY_STAND = /may stand/u;
+const CLAIMS_RESTORED = /was put back/u;
+const ABSENCE_RESTORED = /found absent, it was removed again/u;
+const TOKEN_VOCABULARY_CLOSED = /the token vocabulary is closed/u;
+const CAUSE_VOCABULARY_CLOSED = /the cause vocabulary is closed/u;
+const SYMLINK_DETAIL = /symlink/u;
+const SEED_COLLISION_DETAIL = /appeared while this run was seeding it/u;
+const NOTHING_THERE_NOW = /nothing is there now/u;
+const PRESERVED_UNTOUCHED = /preserved untouched, nothing written/u;
+const SHARED_MODULES_DETAIL = 'the checker loads shared files';
+const PORTABLE_NAVIGATOR_DETAIL = 'the navigator can be copied to another root';
+const PUBLICATION_ATTEMPT_DETAIL = 'create-only publication was attempted once';
+const NO_PUBLICATION_DETAIL = 'a no-op ensure does not publish the file';
+const HOOK_MODULE_NOTE_START = "a module the project's hook loads (";
+const HOOK_DIRECTORY_DETAIL = `exists but is a directory${OUTCOME_SEPARATOR}the project's hook loads it, so nothing was read or written; resolve it by hand and re-run`;
+const acceptedIndexLine = `${INDEX}: ${acceptedByProject}${OUTCOME_SEPARATOR}${NOTHING_WRITTEN_NOTE}`;
+const regeneratedKeptLine = `${INDEX}: written by the bundled generator${OUTCOME_SEPARATOR}${acceptedByProject}`;
+const rejectedKeptLine = `${INDEX}: ${projectJudge} rejected the bundled render on its index check (it exited with code 1), and the navigator as found did not pass it either (its index check)${OUTCOME_SEPARATOR}${RESTORED_INDEX}. ${REJECTED_INDEX_ROUTE_SUFFIX}`;
+const keptLaunchFailedLine = `${PROBE_FAILED_CAUSE}${OUTCOME_SEPARATOR}${INDEX}: ${projectJudge} could not be launched or did not answer in time (${LAUNCH_DENIED})${OUTCOME_SEPARATOR}${NOTHING_WRITTEN}`;
+const keptPreviewLine = `${HOOK_MODULE_NOTE_START}${keptChecker}) is not the bundled one: unless the spec-layer step of this run first refreshes every such module, the real run judges the navigator by ${projectJudge} and puts back a write it rejects`;
+const LAST_LINE = -1;
+const TEXT_END = '$';
+const ANY_TEXT = '[\\s\\S]*';
+const ANY_LINE_TEXT = '.*';
+const startWithCause = (cause, tail = EMPTY_TEXT) => new RegExp(`^${escapeRegExp(cause + OUTCOME_SEPARATOR)}${tail}`, UNICODE_PATTERN);
+const indexSymlinkFailurePattern = startWithCause(WRONG_NODE_CAUSE, `${ANY_LINE_TEXT}a symlink`);
+const probeFailedPattern = startWithCause(PROBE_FAILED_CAUSE);
+const writeRefusedPattern = startWithCause(WRITE_REFUSED_CAUSE);
+const generatorFailedPattern = startWithCause(GENERATOR_FAILED_CAUSE);
+const bundleUnreadablePattern = startWithCause(BUNDLE_UNREADABLE_CAUSE, escapeRegExp(bundleReadFailureStart));
+const raceUnresolvedPattern = startWithCause(RACE_UNRESOLVED_CAUSE);
+const staleAfterWritePattern = startWithCause(STALE_AFTER_WRITE_CAUSE);
+const staleCauseMention = new RegExp(escapeRegExp(STALE_AFTER_WRITE_CAUSE), UNICODE_PATTERN);
+const generatorUnlaunchablePattern = startWithCause(GENERATOR_UNLAUNCHABLE_CAUSE);
+const readBackFailedPattern = startWithCause(UNEXPECTED_ERROR_CAUSE, escapeRegExp(READ_BACK_FAILURE_START));
+const generatorFailureDetailPattern = startWithCause(GENERATOR_FAILED_CAUSE, escapeRegExp(`${INDEX}: ${GENERATOR_REJECTED}${OUTCOME_SEPARATOR}${RESTORED_INDEX}`) + TEXT_END);
+const PUT_BACK_FAILURE_START = `${INDEX}: putting the navigator back failed (`;
+const buildPutBackPattern = (detail = EMPTY_TEXT) => startWithCause(WRITE_REFUSED_CAUSE, escapeRegExp(PUT_BACK_FAILURE_START) + detail);
+const putBackFailedPattern = buildPutBackPattern();
+const putBackGeneratorFailurePattern = buildPutBackPattern(`${ANY_TEXT}after ${escapeRegExp(GENERATOR_REJECTED)}`);
+const timeoutMessagePattern = new RegExp(TIMEOUT_CODE, UNICODE_PATTERN);
+const timedOutProbePattern = startWithCause(PROBE_FAILED_CAUSE, `${ANY_TEXT}${escapeRegExp(TIMEOUT_CODE)}`);
+const killedMessagePattern = new RegExp(`killed on signal ${KILL_SIGNAL}`, UNICODE_PATTERN);
+const putBackTimeoutPattern = buildPutBackPattern(`${ANY_TEXT}after ${escapeRegExp(projectJudge)} could not answer \\(${ANY_LINE_TEXT}${TIMEOUT_CODE}`);
+const timeoutErrorMessage = `spawnSync ${process.execPath} ${TIMEOUT_CODE}`;
+const generatorPath = join(bundleRoot, CHECKER_PATH);
+
+const readBundle = (path) => readFileSync(join(bundleRoot, path));
+const buildKeptPath = (root, path) => join(root, buildKitRelativePath(path));
+const buildIndexPath = (root) => join(root, INDEX);
+const buildConfigPath = (root) => join(root, CONFIG_REL);
+const editKeptModule = (root, path) =>
+  writeFileSync(buildKeptPath(root, path), readBundle(path).toString(TEXT_ENCODING) + EDIT);
+const isGeneratorLaunch = ({ argumentsList: [script] }) => script === generatorPath;
+const launchedGenerator = ({ calls }) => calls.some(isGeneratorLaunch);
+const readConfig = (root) => JSON.parse(readFileSync(buildConfigPath(root), TEXT_ENCODING));
+const writeConfigFixture = (root, config) =>
+  writeFileSync(buildConfigPath(root), JSON.stringify(config, null, JSON_INDENT) + LINE_FEED);
+const writeDoc = (root, name) => writeFixture(join(root, DOCS_TREE, name), DOC_BODY);
+const writeChecker = (root, body) => writeFileSync(buildKeptPath(root, CHECKER_PATH), body);
+const readPriorChecker = () => readPriorBody(SCRIPT_PRIORS.find(({ file, firstShipped }) =>
+  file === CHECKER_FILE && firstShipped === PRIOR_CHECKER_VERSION));
+const describePermissionDenial = (operation) => PERMISSION_DENIED + operation;
+const refuseOperation = (operation) => () => { throw makeCodedError(ACCESS_DENIED, describePermissionDenial(operation)); };
+const denyOpen = (path, shouldDeny) => ({
+  readFile: denyAccessToPath(path, { message: describePermissionDenial(OPEN_OPERATION), shouldDeny }).accessPath,
+});
+
+const readRelativeImports = (path) => [...readBundle(path).toString(TEXT_ENCODING).matchAll(RELATIVE_IMPORT)]
+  .map(([, relativeImport]) => posix.join(posix.dirname(path), relativeImport));
+
+const readHookModules = () => {
+  const deployed = readFamily(bundleRoot).filter(({ role }) => role === DEPLOYED_ROLE);
+  const paths = new Set(deployed.map(({ path }) => path));
+  const reached = new Set(deployed.filter(({ module }) => module === SIZE_MODULE).map(({ path }) => path));
+  for (const path of reached)
+    for (const dependency of readRelativeImports(path).filter((dependency) => paths.has(dependency))) reached.add(dependency);
+  const modules = deployed.filter(({ module, path }) =>
+    module === SIZE_MODULE || module === SCHEMA_MODULE || (module === SHARED_MODULE && reached.has(path)));
+  assert.ok(modules.some(({ module }) => module === SHARED_MODULE), SHARED_MODULES_DETAIL);
+  return modules.map(({ path }) => path);
+};
+
+const hookModules = Object.freeze(readHookModules());
+
+const makeDocsTemplate = (context) => {
+  const root = makeTemporaryDirectory(context);
+  writeDoc(root, FIRST_DOC);
+  writeFixture(join(root, PACKAGE_JSON), JSON.stringify(PACKAGE_MANIFEST));
+  return root;
+};
+
+const makeKeptTemplate = (context, template) => {
+  const root = copyProject(context, template);
+  for (const path of hookModules) {
+    writeFixture(buildKeptPath(root, path), readBundle(path));
+  }
+  writeDoc(root, ADDED_DOC);
+  return root;
+};
+
+const runRecordedIndex = (root, { dryRun, deps: dependencies = {}, recorder = recordSpawn(root) } = {}) => ({
+  answer: ensureIndex({ cwd: root, kitRoot, dryRun, deps: { spawnSync: recorder.spawnSync, ...dependencies } }), recorder,
+});
+const runIndex = (root, options) => runRecordedIndex(root, options).answer;
+
+const makeCurrentTemplate = (context, template) => {
+  const root = copyProject(context, template);
+  assert.equal(runIndex(root).token, REGENERATED);
+  assert.ok(!readFileSync(buildIndexPath(root), TEXT_ENCODING).includes(root), PORTABLE_NAVIGATOR_DETAIL);
+  return root;
+};
+
+const runNote = (root, options) => ensureOrchestration({ cwd: root, ...options });
+const hasCheckerPath = (root, { argumentsList: [script] }) => script === join(root, keptChecker);
+const getProjectLaunches = (root, calls) => calls.filter(({ argumentsList: [script] }) =>
+  script.startsWith(join(root, SCRIPTS)));
+const getOtherLaunches = (calls) => calls.filter((launch) => !isGeneratorLaunch(launch));
+const setRejected = (root, kind = RESTORE_BYTES) => {
+  writeChecker(root, REJECTING_CHECKER);
+  if (kind === RESTORE_BYTES) writeFileSync(buildIndexPath(root), FOUND_BYTES);
+};
+
+const makeSpawnError = (error, signal = null) =>
+  Object.freeze({ error: Object.freeze(error), status: null, signal, stdout: EMPTY_TEXT, stderr: EMPTY_TEXT });
+const makeExit = (status, { stdout = EMPTY_TEXT, stderr = EMPTY_TEXT } = {}) => Object.freeze({ status, stdout, stderr });
+const generatorFailure = makeExit(GENERATOR_FAILURE, { stderr: BROKEN_GENERATOR_MESSAGE });
+const generatorSuccess = makeExit(SUCCESS_EXIT, { stdout: GENERATOR_REGENERATED });
+
+const recordBrokenGenerator = (root) => recordSpawn(root, (launch) => {
+  if (!isGeneratorLaunch(launch)) return undefined;
+  writeFileSync(buildIndexPath(root), BROKEN_RENDER);
+  return generatorFailure;
+});
+
+const recordSecondTimeout = (root) => recordSpawn(root, (launch, calls) =>
+  hasCheckerPath(root, launch) && calls.filter((entry) => hasCheckerPath(root, entry)).length === SECOND_KEPT_PROBE
+    ? makeSpawnError(makeCodedError(TIMEOUT_CODE, timeoutErrorMessage), KILL_SIGNAL) : undefined);
+
+const prepareUnreadableRender = (root) => {
+  writeChecker(root, FIRST_PROBE_REJECTS);
+  const recorder = recordSpawn(root);
+  return { recorder, deps: denyOpen(buildIndexPath(root), () => launchedGenerator(recorder)) };
+};
+
+const assertFailure = (answer, cause) => {
+  assert.equal(answer.token, FAILED);
+  assert.match(answer.lines[FIRST_ENTRY], cause);
+};
+
+const assertRestored = (root, line) => {
+  assert.ok(line.endsWith(restoredIndexSuffix), line);
+  assert.equal(readFileSync(buildIndexPath(root), TEXT_ENCODING), FOUND_BYTES);
+};
+
+const assertPutBackFailure = (answer, cause) => {
+  assertFailure(answer, cause);
+  assert.equal(answer.failed, true);
+  assert.match(answer.lines[FIRST_ENTRY], MAY_STAND);
+  assert.doesNotMatch(answer.lines[FIRST_ENTRY], CLAIMS_RESTORED);
+};
+
+const acceptedKeptRows = freezeRows([
+  { name: 'the kept probe accepts a navigator with modified reader', setup: (root) => editKeptModule(root, READER) },
+  { name: 'the kept probe accepts a navigator with accepting checker', setup: (root) => writeChecker(root, ACCEPTING_CHECKER) },
+  { name: 'the kept probe accepts a navigator with tab in cap stamp', setup: (root) => {
+    writeChecker(root, ACCEPTING_CHECKER);
+    const path = buildIndexPath(root);
+    writeFileSync(path, readFileSync(path, TEXT_ENCODING).replace(STAMP_SPACE, STAMP_TAB));
+  } },
+]);
+const bundledPathRows = freezeRows([
+  { name: 'edited test file only', setup: (root) => editKeptModule(root, CHECKER_SUITE) },
+  { name: 'absent checker', setup: (root) => rmSync(buildKeptPath(root, CHECKER_PATH)) },
+  { name: 'absent checker beside a reader directory', setup: (root) => {
+    rmSync(buildKeptPath(root, CHECKER_PATH));
+    rmSync(buildKeptPath(root, READER));
+    mkdirSync(buildKeptPath(root, READER));
+  } },
+  { name: 'scripts is a regular file', setup: (root) => {
+    rmSync(join(root, SCRIPTS), REMOVE_TREE);
+    writeFileSync(join(root, SCRIPTS), EMPTY_TEXT);
+  } },
+]);
+const putBackRows = freezeRows([
+  { name: 'rename fails after rejection', kind: RESTORE_BYTES, operation: RENAME_OPERATION, record: recordSpawn, cause: putBackFailedPattern },
+  { name: 'unlink fails after rejection', kind: RESTORE_ABSENCE, operation: UNLINK_OPERATION, record: recordSpawn, cause: putBackFailedPattern },
+  { name: 'rename fails after a generator failure', kind: RESTORE_BYTES, operation: RENAME_OPERATION, record: recordBrokenGenerator,
+    cause: putBackGeneratorFailurePattern },
+  { name: 'rename fails after a timed-out second probe', kind: RESTORE_BYTES, operation: RENAME_OPERATION, record: recordSecondTimeout,
+    cause: putBackTimeoutPattern },
+]);
+const restoredFailureRows = freezeRows([
+  { name: 'a generator failure after the launch puts back and keeps its cause',
+    prepare: (root) => ({ recorder: recordBrokenGenerator(root) }), cause: generatorFailureDetailPattern },
+  { name: 'a second probe that times out is index-probe-failed after the put-back',
+    prepare: (root) => ({ recorder: recordSecondTimeout(root) }), cause: timedOutProbePattern },
+  { name: 'a navigator unreadable after the bundled write is put back as unexpected-error',
+    prepare: prepareUnreadableRender, cause: readBackFailedPattern },
+]);
+
+const checkRestoredFailure = ({ root }, row) => {
+  setRejected(root);
+  const answer = runIndex(root, row.prepare(root));
+  assertFailure(answer, row.cause);
+  assertRestored(root, answer.lines[FIRST_ENTRY]);
+};
+
+const checkAcceptedKept = ({ root }, { setup }) => {
+  setup(root);
+  const before = readFileSync(buildIndexPath(root));
+  const { answer, recorder } = runRecordedIndex(root);
+  assert.deepEqual([answer.token, answer.lines[FIRST_ENTRY]], [CURRENT, acceptedIndexLine]);
+  assert.equal(launchedGenerator(recorder), false);
+  assert.deepEqual(readFileSync(buildIndexPath(root)), before);
+};
+
+const absenceRestorationRows = freezeRows([
+  { kind: ORIGINAL_SUITE, name: 'a prior checker with the original suite restores absence' },
+  { kind: EDITED_SUITE, name: 'a prior checker with an edited suite restores absence' },
+]);
+const checkAbsentRestoration = ({ root }, { kind }) => {
+  writeChecker(root, readPriorChecker());
+  if (kind === EDITED_SUITE) writeFileSync(buildKeptPath(root, CHECKER_SUITE), EDIT);
+  for (const index of Array.from({ length: EXCESS_DOC_COUNT }).keys()) {
+    writeDoc(root, `${EXTRA_DOC_PREFIX}${index}${MARKDOWN_SUFFIX}`);
+  }
+  const answer = runIndex(root);
+  assert.equal(answer.token, CUSTOMIZED);
+  assert.equal(existsSync(buildIndexPath(root)), false);
+  assert.match(answer.lines[FIRST_ENTRY], ABSENCE_RESTORED);
+  assert.ok(answer.lines[FIRST_ENTRY].endsWith(REJECTED_INDEX_ROUTE_SUFFIX), answer.lines[FIRST_ENTRY]);
+};
+
+const checkBundledRoute = (root) => {
+  const { answer, recorder } = runRecordedIndex(root);
+  assert.deepEqual([answer.token, answer.lines[FIRST_ENTRY], getProjectLaunches(root, recorder.calls)], [REGENERATED, BUNDLED_REGENERATION, []]);
+  return recorder;
+};
+
+const prepareModuleDirectory = (root, path) => {
+  const target = buildKeptPath(root, path);
+  rmSync(target);
+  mkdirSync(target);
+  return { deps: denyOpen(buildKeptPath(root, READER)) };
+};
+
+const prepareKeptLaunchDenial = (root) => {
+  setRejected(root);
+  const recorder = recordSpawn(root, (launch) => hasCheckerPath(root, launch)
+    ? makeSpawnError(makeCodedError(ACCESS_DENIED, LAUNCH_DENIED)) : undefined);
+  return { recorder };
+};
+
+const prepareRealTimeout = (root) => {
+  writeChecker(root, TRAPPING_CHECKER);
+  return { deps: { keptProbeTimeoutMs: PROBE_TIMEOUT } };
+};
+
+const prepareUnreadableBundle = (root) => {
+  writeChecker(root, REJECTING_CHECKER);
+  return { deps: denyOpen(generatorPath) };
+};
+
+const checkRealTimeout = (line, { calls }) => {
+  assert.match(line, probeFailedPattern);
+  assert.match(line, timeoutMessagePattern);
+  assert.match(line, killedMessagePattern);
+  assert.ok(line.endsWith(nothingWrittenSuffix));
+  assert.deepEqual(calls.map(({ options }) => [options.timeout, options.killSignal]), [[PROBE_TIMEOUT, KILL_SIGNAL]]);
+};
+
+const preWriteFailureRows = freezeRows([
+  { name: 'a kept probe that cannot launch fails before a write or bundled launch', prepare: prepareKeptLaunchDenial,
+    check: (line, recorder) => {
+      assert.equal(line, keptLaunchFailedLine);
+      assert.equal(launchedGenerator(recorder), false);
+    } },
+  { name: 'a checker that traps SIGTERM and outlasts the timeout is killed and index-probe-failed',
+    prepare: prepareRealTimeout, check: checkRealTimeout },
+  { name: 'an unreadable bundled module is bundle-unreadable with nothing written',
+    prepare: prepareUnreadableBundle, check: (line) => assert.match(line, bundleUnreadablePattern) },
+  ...[READER, CHECKER_PATH].map((path) => ({
+    name: `a directory at ${path} fails before reading a hook module`,
+    prepare: (root) => prepareModuleDirectory(root, path),
+    check: (line) => assert.equal(line, `${WRONG_NODE_CAUSE}${OUTCOME_SEPARATOR}${buildKitRelativePath(path)}${DETAIL_SEPARATOR}${HOOK_DIRECTORY_DETAIL}`),
+  })),
+]);
+
+const checkPreWriteFailure = ({ root }, row) => {
+  const options = row.prepare(root);
+  const before = snapshotTree(root);
+  const { answer, recorder } = runRecordedIndex(root, options);
+  assert.equal(answer.token, FAILED);
+  row.check(answer.lines[FIRST_ENTRY], recorder);
+  assert.deepEqual(snapshotTree(root), before);
+};
+
+const testProjectCopy = ({ context, template }, { name, check }) =>
+  context.test(name, (caseContext) => check(copyProject(caseContext, template), caseContext));
+
+const testProjectRows = ({ context, template }, { rows, readName, check }) => testRows(context, {
+  rows, readName, check: (row, caseContext) => check({ root: copyProject(caseContext, template), context: caseContext }, row),
+});
+
+const checkPutBackRow = ({ root }, row) => {
+  setRejected(root, row.kind);
+  const options = { recorder: row.record(root), deps: { [row.operation]: refuseOperation(row.operation) } };
+  assertPutBackFailure(runIndex(root, options), row.cause);
+};
+
+const checkKeptNavigator = async (context, { keptTemplate, currentKeptTemplate }) => {
+  const fixture = { context, template: keptTemplate };
+  await testProjectRows({ context, template: currentKeptTemplate }, { rows: acceptedKeptRows, check: checkAcceptedKept });
+  await testProjectCopy(fixture, { name: 'exit 0 over a navigator past its own stamp requires regeneration', check: (root) => {
+    writeChecker(root, ACCEPTING_CHECKER);
+    writeFileSync(buildIndexPath(root), OVER_CAP_INDEX);
+    const { answer, recorder } = runRecordedIndex(root);
+    assert.ok(recorder.calls.some(({ argumentsList: [script, option] }) => script === generatorPath && option === ENSURE_INDEX));
+    assert.deepEqual([answer.token, answer.lines[FIRST_ENTRY]], [REGENERATED, regeneratedKeptLine]);
+  } });
+  await testProjectCopy(fixture, { name: 'a rejected write is put back byte for byte as customized-preserved', check: (root) => {
+    setRejected(root);
+    const answer = runIndex(root);
+    assert.deepEqual([answer.token, answer.failed, readFileSync(buildIndexPath(root), TEXT_ENCODING)], [CUSTOMIZED, false, FOUND_BYTES]);
+    assert.equal(answer.lines[FIRST_ENTRY], rejectedKeptLine);
+  } });
+  await testProjectRows(fixture, { rows: absenceRestorationRows, check: checkAbsentRestoration });
+  await testProjectRows(fixture, { rows: restoredFailureRows, check: checkRestoredFailure });
+  await testProjectRows(fixture, { rows: putBackRows, check: checkPutBackRow });
+  await testProjectRows(fixture, { rows: preWriteFailureRows, check: checkPreWriteFailure });
+  await testProjectCopy(fixture, { name: 'the dry run launches no project code and names the project checker', check: (root) => {
+    writeChecker(root, REJECTING_CHECKER);
+    const { answer, recorder } = runRecordedIndex(root, { dryRun: true });
+    assert.deepEqual(getProjectLaunches(root, recorder.calls), []);
+    assert.equal(answer.lines.at(LAST_LINE), keptPreviewLine);
+  } });
+  await testProjectRows(fixture, {
+    rows: bundledPathRows, readName: ({ name }) => `${name} keeps the bundled route`,
+    check: ({ root }, row) => {
+      row.setup(root);
+      checkBundledRoute(root);
     },
+  });
+};
+
+const checkClassifiedModule = ({ root }, path) => {
+  editKeptModule(root, path);
+  const answer = runIndex(root, { dryRun: true });
+  const note = answer.lines.at(LAST_LINE) ?? EMPTY_TEXT;
+  const listed = note.replace(projectJudge, EMPTY_TEXT);
+  assert.ok(note.startsWith(HOOK_MODULE_NOTE_START), note);
+  assert.deepEqual(hookModules.filter((module) => listed.includes(buildKitRelativePath(module))), [path], note);
+};
+
+const checkModulePaths = async (context, { docsTemplate, keptTemplate, currentKeptTemplate }) => {
+  await testProjectCopy({ context, template: docsTemplate }, {
+    name: "the bundled generator runs at the kit's references/scripts/docs-size/check-docs-size.mjs", check: (root) => {
+      const { answer, recorder } = runRecordedIndex(root);
+      assert.deepEqual([answer.token, answer.failed, recorder.calls.length > EMPTY_LENGTH, getOtherLaunches(recorder.calls)],
+        [REGENERATED, false, true, []], answer.lines.join(LINE_FEED));
+      assert.ok(existsSync(buildIndexPath(root)));
+    },
+  });
+  const fixture = { context, template: keptTemplate };
+  await testProjectCopy(fixture, { name: 'all current hook modules keep the bundled route', check: (root) => checkBundledRoute(root) });
+  await testProjectRows(fixture, {
+    rows: hookModules, readName: (path) => `a modified ${path} is classified at its deployed path`, check: checkClassifiedModule,
+  });
+  await testProjectCopy({ context, template: currentKeptTemplate }, { name: 'the kept probe uses --check-index and the project working directory', check: (root) => {
+    writeChecker(root, ACCEPTING_CHECKER);
+    const { answer, recorder } = runRecordedIndex(root);
+    const launches = recorder.calls.map(({ command, argumentsList, options }) => [command, argumentsList, options.cwd]);
+    assert.deepEqual([answer.token, launches], [CURRENT, [[process.execPath, [join(root, keptChecker), CHECK_INDEX], root]]]);
+  } });
+  await testProjectCopy({ context, template: docsTemplate }, { name: 'flat checker and reader do not activate the kept route', check: (root) => {
+    writeFixture(join(root, SCRIPTS, CHECKER_FILE), REJECTING_CHECKER);
+    writeFixture(join(root, SCRIPTS, FLAT_READER), EDIT);
+    const { calls } = checkBundledRoute(root);
+    assert.deepEqual(getOtherLaunches(calls), []);
+  } });
+};
+
+const vocabularyRows = freezeRows([
+  { kind: UNKNOWN_OUTCOME, name: 'unknown outcome token', term: INVALID_TOKEN, refusal: TOKEN_VOCABULARY_CLOSED },
+  { kind: UNKNOWN_CAUSE, name: 'unknown failure cause', term: INVALID_CAUSE, refusal: CAUSE_VOCABULARY_CLOSED },
+  { kind: KNOWN_OUTCOME, name: 'known outcome token', term: SEEDED, token: SEEDED, line: VOCABULARY_DETAIL },
+  { kind: KNOWN_CAUSE, name: 'known failure cause', term: TEMPLATE_UNREADABLE, token: FAILED, line: TEMPLATE_UNREADABLE_LINE },
+]);
+
+const checkVocabulary = (row) => {
+  const isOutcome = row.kind === KNOWN_OUTCOME || row.kind === UNKNOWN_OUTCOME;
+  const compose = () => isOutcome
+    ? composeOutcome(GATES_OPERATION, row.term, [VOCABULARY_DETAIL])
+    : composeFailure(GATES_OPERATION, row.term, VOCABULARY_DETAIL);
+  if (row.kind === UNKNOWN_OUTCOME || row.kind === UNKNOWN_CAUSE) {
+    assert.throws(compose, row.refusal);
+    return;
+  }
+  const answer = compose();
+  assert.deepEqual([answer.token, answer.lines[FIRST_ENTRY]], [row.token, row.line]);
+};
+
+it('the closed vocabulary accepts known words and refuses unknown words', (context) =>
+  testRows(context, { rows: vocabularyRows, check: checkVocabulary }));
+
+const REPLY_OPTIONS = Object.freeze({ [GENERATION]: ENSURE_INDEX, [VERIFICATION]: CHECK_INDEX, [PREVIEW]: CHECK_INDEX });
+const runGeneratorReply = (root, { kind, reply }) => {
+  const recorder = recordSpawn(root, ({ argumentsList: [, option] }) => {
+    if (kind === VERIFICATION && option === ENSURE_INDEX) return generatorSuccess;
+    assert.equal(option, REPLY_OPTIONS[kind]);
+    return reply;
+  });
+  return runIndex(root, { dryRun: kind === PREVIEW, recorder });
+};
+
+const expectReplyFailure = (cause, checkDetail = () => undefined) => ({ root, answer }) => {
+  assertFailure(answer, cause);
+  checkDetail(answer.lines.join(LINE_FEED), root);
+};
+const expectReplyDetail = (pattern) => (line) => assert.match(line, pattern);
+const expectWriteDisclosure = expectReplyDetail(MAY_HAVE_WRITTEN);
+const generatorReplyRows = freezeRows([
+  { name: 'the generator fails to launch before writing', kind: GENERATION, reply: makeSpawnError(makeCodedError(MISSING_PATH_CODE, GENERATOR_NOT_FOUND)),
+    check: expectReplyFailure(generatorUnlaunchablePattern, (line, root) => assert.equal(existsSync(buildIndexPath(root)), false, line)) },
+  { name: 'the generator exits non-zero and may have written', kind: GENERATION, reply: generatorFailure,
+    check: expectReplyFailure(generatorFailedPattern, expectWriteDisclosure) },
+  { name: 'the generator relays its own write refusal', kind: GENERATION, reply: makeExit(REFUSED, { stderr: WRITER_REFUSAL }),
+    check: expectReplyFailure(writeRefusedPattern, expectReplyDetail(SYMLINK_DETAIL)) },
+  { name: 'the generator relays its own failed probe', kind: GENERATION, reply: makeExit(REFUSED, { stderr: PROBE_REFUSAL }),
+    check: expectReplyFailure(probeFailedPattern) },
+  { name: 'the verifying probe cannot launch', kind: VERIFICATION, reply: makeSpawnError(new Error(VERIFICATION_ERROR)),
+    check: expectReplyFailure(probeFailedPattern, expectWriteDisclosure) },
+  { name: 'exit 1 without the stale verdict', kind: VERIFICATION, reply: makeExit(REJECTED, { stderr: SCANDIR_ERROR }),
+    check: expectReplyFailure(probeFailedPattern, (line) => assert.doesNotMatch(line, staleCauseMention)) },
+  { name: 'exit 0 without the fresh verdict', kind: VERIFICATION, reply: makeExit(SUCCESS_EXIT), check: expectReplyFailure(probeFailedPattern) },
+  ...[VERIFICATION, PREVIEW].map((kind) => ({
+    name: `an error that quotes the stale words on ${REPLY_STAGE_LABELS[kind]}`,
+    kind, reply: makeExit(REJECTED, { stderr: QUOTED_VERDICT }), check: expectReplyFailure(probeFailedPattern),
+  })),
+  { name: 'the verifying probe answers stale after a write', kind: VERIFICATION, reply: makeExit(REJECTED, { stderr: STALE_VERDICT }),
+    check: expectReplyFailure(staleAfterWritePattern, expectWriteDisclosure) },
+]);
+
+const checkGeneratorReply = ({ root }, row) => row.check({ root, answer: runGeneratorReply(root, row) });
+
+const checkNavigator = async (context, { docsTemplate, currentDocsTemplate }) => {
+  const fixture = { context, template: docsTemplate };
+  const currentFixture = { context, template: currentDocsTemplate };
+  await testProjectCopy(currentFixture, { name: 'reports already-current on a second run, byte-identical', check: (root) => {
+    const before = readFileSync(buildIndexPath(root));
+    assert.equal(runIndex(root).token, CURRENT);
+    assert.deepEqual(readFileSync(buildIndexPath(root)), before);
+  } });
+  await testProjectCopy(currentFixture, { name: 'regenerates a navigator made stale by a new doc', check: (root) => {
+    writeDoc(root, ADDED_DOC);
+    assert.equal(runIndex(root).token, REGENERATED);
+    assert.ok(readFileSync(buildIndexPath(root), TEXT_ENCODING).includes(ADDED_DOC));
+  } });
+  await testProjectCopy(fixture, { name: 'a symlink where the navigator belongs fails without writing through it', check: (root) => {
+    const elsewhere = join(root, ELSEWHERE_DOC);
+    writeFixture(elsewhere, ELSEWHERE_BODY);
+    symlinkSync(elsewhere, buildIndexPath(root));
+    assertFailure(runIndex(root), indexSymlinkFailurePattern);
+    assert.equal(readFileSync(elsewhere, TEXT_ENCODING), ELSEWHERE_BODY);
+  } });
+  await testProjectCopy(fixture, { name: 'writes the navigator in a project with no package.json', check: (root) => {
+    rmSync(join(root, PACKAGE_JSON));
+    assert.equal(runIndex(root).token, REGENERATED);
+    assert.ok(existsSync(buildIndexPath(root)));
+  } });
+  await testProjectCopy(fixture, { name: '--dry-run reports would-regenerate and writes nothing', check: (root) => {
+    assert.equal(runIndex(root, { dryRun: true }).token, WOULD_REGENERATE);
+    assert.equal(existsSync(buildIndexPath(root)), false);
+  } });
+  await testProjectRows(fixture, { rows: generatorReplyRows, check: checkGeneratorReply });
+};
+
+const noteRows = freezeRows([
+  { name: 'differing', config: Object.freeze({ _README: DIFFERING_NOTE, ...RECIPES }),
+    preview: 'the current onboarding note would be written over a different one', write: 'the current onboarding note was written over a different one', route: NOTE_ROUTE_SEPARATOR + NOTE_ROUTE },
+  { name: 'prior', config: Object.freeze({ ...RECIPES, _README: KNOWN_PRIOR_README[FIRST_ENTRY] }),
+    preview: 'the onboarding note matches a previous canonical and would be refreshed', write: 'the onboarding note was refreshed to the current canonical', route: EMPTY_TEXT },
+  { name: 'absent', config: RECIPES,
+    preview: 'the onboarding note is absent and would be written', write: 'the onboarding note was absent and is now written', route: EMPTY_TEXT },
+]);
+const RACE_RECIPES = Object.freeze({ [PLAN_AUTHORING]: AUTHORING_RECIPE });
+const RACE_CONFIG = Object.freeze({ _README: DIFFERING_NOTE, ...RACE_RECIPES });
+const configFileKind = Object.freeze(makeStat(FILE_KIND));
+
+const checkNoteState = ({ root }, row) => {
+  const stamp = (line) => CONFIG_REL + DETAIL_SEPARATOR + line + SPACE + NOTE_KEEPS_RECIPES + row.route;
+  writeConfigFixture(root, row.config);
+  const before = snapshotTree(root);
+  const preview = runNote(root, { dryRun: true });
+  assert.deepEqual([preview.token, preview.lines, snapshotTree(root)], [WOULD_REFRESH, [stamp(row.preview)], before]);
+  const written = runNote(root);
+  const after = snapshotTree(root);
+  assert.deepEqual([written.token, written.lines], [REFRESHED, [stamp(row.write)]]);
+  assert.equal(JSON.stringify(readConfig(root)), JSON.stringify({ _README: CANON_README, ...RECIPES }));
+  assert.deepEqual(after, { ...before, [CONFIG_REL]: after[CONFIG_REL] });
+  const again = runNote(root);
+  assert.deepEqual([again.token, snapshotTree(root)], [CURRENT, after]);
+  assert.deepEqual([preview, written].flatMap(({ lines }) => lines).filter((line) => JUDGED_NOTE.test(line)), []);
+};
+
+const makeConfigProbe = ({ context, configPath }, reportConfigFile) => {
+  const probeConfigFile = context.mock.fn(reportConfigFile);
+  return (path) => {
+    if (path !== configPath) return lstatSync(path);
+    const fileStatus = probeConfigFile(probeConfigFile.mock.callCount());
+    if (fileStatus !== undefined) return fileStatus;
+    throw makeCodedError(MISSING_PATH_CODE);
   };
 };
-const snapshotFiles = (dir, rel = '') => new Map(
-  readdirSync(join(dir, rel), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap((entry) => {
-    const path = join(rel, entry.name);
-    return entry.isDirectory() ? [...snapshotFiles(dir, path)] : [[path, readFileSync(join(dir, path))]];
-  }),
-);
-const writeChecker = (dir, body) => writeFileSync(keptAt(dir, 'docs-size/check-docs-size.mjs'), body);
-const readPriorChecker = () => readFileSync(join(KIT_ROOT, 'test', 'fixtures', 'script-priors', '7.0.0', 'check-docs-size.mjs.txt'));
-const setRejected = (dir, found = true) => {
-  writeChecker(dir, REJECTING_CHECKER);
-  if (found) writeFileSync(join(dir, INDEX_REL), FOUND_BYTES);
-};
-const spyBrokenGenerator = (dir) => spySpawn((args) => {
-  if (args[0] !== GENERATOR) return undefined;
-  writeFileSync(join(dir, INDEX_REL), 'garbage\n');
-  return { status: 3, stdout: '', stderr: 'boom\n' };
-});
-const refusePutBack = (op) => () => {
-  throw Object.assign(new Error(`EACCES: permission denied, ${op}`), { code: 'EACCES' });
-};
-const assertPutBackFailure = (r) => {
-  assert.equal(r.token, 'failed');
-  assert.equal(r.failed, true);
-  assert.match(r.lines[0], /^write-refused — docs\/ai\/index\.md: putting the navigator back failed \(/);
-  assert.match(r.lines[0], /may stand/);
-  assert.doesNotMatch(r.lines[0], /was put back/);
+
+const makeAbsentSeedProbe = (context, configPath) => makeConfigProbe({ context, configPath }, (probeCount) =>
+  probeCount >= SEED_PROBES ? lstatSync(configPath) : undefined);
+
+const seedRaceRows = freezeRows([
+  { name: 'the arriving config gets the current note and keeps its recipe', kind: RACE_READABLE },
+  { name: 'the arriving config cannot be read and is preserved loudly', kind: RACE_UNREADABLE },
+  { name: 'the destination stays absent and the writer stops', kind: RACE_ABSENT },
+  { name: 'the destination vanishes after the writer sees it', kind: RACE_VANISHED },
+]);
+
+const checkReadableCollision = (root, context) => {
+  const path = buildConfigPath(root);
+  writeConfigFixture(root, RACE_CONFIG);
+  const link = context.mock.fn(linkSync);
+  const answer = runNote(root, { deps: { lstat: makeAbsentSeedProbe(context, path), link } });
+  assert.equal(answer.token, REFRESHED);
+  assert.equal(JSON.stringify(readConfig(root)), JSON.stringify({ _README: CANON_README, ...RACE_RECIPES }));
+  assert.equal(link.mock.callCount(), SINGLE_CALL_COUNT, PUBLICATION_ATTEMPT_DETAIL);
 };
 
-describe('spec:docs-navigator/S7 a hook module that is not the bundled one puts the navigator under the project\'s checker', () => {
-  // No prior variant here: the kept judgement tells the bundled module from every other body only, so a
-  // prior checker takes the same path as any other body; the prior is judged below.
-  it('a navigator the kept probe accepts is already-current, with no write and no bundled launch', () => {
-    for (const variant of ['reader', 'accepting', 'tab']) {
-      withKept((dir) => {
-        assert.equal(runIndex(dir).token, 'regenerated');
-        if (variant === 'reader') {
-          const path = keptAt(dir, READER);
-          writeFileSync(path, readFileSync(path, 'utf8') + '// mine\n');
-        } else writeChecker(dir, ACCEPTING_CHECKER);
-        if (variant === 'tab') writeFileSync(join(dir, INDEX_REL), readFileSync(join(dir, INDEX_REL), 'utf8').replace(/^maxLines: /m, `maxLines:${String.fromCharCode(9)}`));
-      }, (dir) => {
-        const before = readFileSync(join(dir, INDEX_REL));
-        const spy = spySpawn();
-        const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-        assert.equal(r.token, 'already-current', variant);
-        assert.equal(r.lines[0], `docs/ai/index.md: in sync under ${KJ} and within the maxLines it stamps — nothing written`, variant);
-        assert.equal(spy.calls.some((args) => args[0] === GENERATOR), false, variant);
-        assert.deepEqual(readFileSync(join(dir, INDEX_REL)), before, variant);
-      });
-    }
-  });
-  it('exit 0 over a navigator past its own stamp is rejected, written by the bundled generator and regenerated once accepted', () => {
-    withKept((dir) => {
-      writeChecker(dir, ACCEPTING_CHECKER);
-      writeFileSync(join(dir, INDEX_REL), '---\nmaxLines: 2\n---\nx\ny\n');
-    }, (dir) => {
-      const spy = spySpawn();
-      const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-      assert.ok(spy.calls.some((args) => args[0] === GENERATOR && args[1] === '--ensure-index'));
-      assert.equal(r.token, 'regenerated');
-      assert.equal(r.lines[0], `docs/ai/index.md: written by the bundled generator — in sync under ${KJ} and within the maxLines it stamps`);
-    });
-  });
-  it('a rejected write is put back byte for byte as customized-preserved, the run not failed', () => {
-    withKept(setRejected, (dir) => {
-      const r = runIndex(dir);
-      assert.equal(r.token, 'customized-preserved');
-      assert.equal(r.failed, false);
-      assert.equal(readFileSync(join(dir, INDEX_REL), 'utf8'), FOUND_BYTES);
-      assert.equal(r.lines[0], `docs/ai/index.md: ${KJ} rejected the bundled render on its index check (it exited with code 1), and the navigator as found did not pass it either (its index check) — the navigator was put back byte for byte. The route: ${ROUTE}`);
-    });
-  });
-  it('an absent navigator is removed again; beside a prior checker, with or without an edited test file, the route is the one route', () => {
-    for (const edited of [false, true]) {
-      withKept((dir) => {
-        writeChecker(dir, readPriorChecker());
-        if (edited) writeFileSync(keptAt(dir, CHECKER_SUITE), '// mine\n');
-        for (let n = 0; n < 85; n += 1) writeFileSync(join(dir, 'docs', 'ai', `extra-${n}.md`), DOC_BODY);
-      }, (dir) => {
-        const r = runIndex(dir);
-        assert.equal(r.token, 'customized-preserved');
-        assert.equal(existsSync(join(dir, INDEX_REL)), false);
-        assert.match(r.lines[0], /found absent, it was removed again/);
-        assert.ok(r.lines[0].endsWith(`The route: ${ROUTE}`), `${edited}\n${r.lines[0]}`);
-      });
-    }
-  });
-  it('a generator failure after the launch puts back and keeps its cause', () => {
-    withKept(setRejected, (dir) => {
-      const spy = spyBrokenGenerator(dir);
-      const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-      assert.equal(r.token, 'failed');
-      assert.equal(r.lines[0], 'generator-failed — docs/ai/index.md: the bundled generator exited with code 3: boom — the navigator was put back byte for byte');
-      assert.equal(readFileSync(join(dir, INDEX_REL), 'utf8'), FOUND_BYTES);
-    });
-  });
-  it('a put-back that fails is write-refused and never says it put back', () => {
-    for (const found of [true, false]) {
-      withKept((dir) => setRejected(dir, found), (dir) => {
-        const op = found ? 'rename' : 'unlink';
-        assertPutBackFailure(runIndex(dir, { deps: { [op]: refusePutBack(op) } }));
-      });
-    }
-  });
-  it('a put-back that fails after a generator failure or a timed-out second probe names that failure first', () => {
-    for (const timeout of [false, true]) {
-      withKept((dir) => {
-        setRejected(dir);
-        if (timeout) writeChecker(dir, COUNTING_CHECKER);
-      }, (dir) => {
-        const spy = timeout ? spySpawn() : spyBrokenGenerator(dir);
-        const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync, rename: refusePutBack('rename'), keptProbeTimeoutMs: 500 } });
-        assertPutBackFailure(r);
-        assert.ok(r.lines[0].includes(timeout ? `after ${KJ} could not answer (` : 'after the bundled generator exited with code 3: boom'));
-      });
-    }
-  });
-  it('a kept probe that cannot launch is index-probe-failed with nothing written and no bundled launch', () => {
-    withKept(setRejected, (dir) => {
-      const before = snapshotFiles(dir);
-      const spy = spySpawn((args) => args[0].startsWith(join(dir, 'scripts'))
-        ? { error: new Error('spawn EACCES'), status: null, stdout: '', stderr: '' } : undefined);
-      const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-      assert.equal(r.token, 'failed');
-      assert.equal(r.lines[0], `index-probe-failed — docs/ai/index.md: ${KJ} could not be launched or did not answer in time (spawn EACCES) — nothing was written`);
-      assert.equal(spy.calls.some((args) => args[0] === GENERATOR), false);
-      assert.deepEqual(snapshotFiles(dir), before);
-    });
-  });
-  it('a checker that traps SIGTERM and outlasts the timeout is killed and index-probe-failed', () => {
-    withKept((dir) => writeChecker(dir, TRAPPING_CHECKER), (dir) => {
-      const before = snapshotFiles(dir);
-      const start = Date.now();
-      const r = runIndex(dir, { deps: { keptProbeTimeoutMs: 500 } });
-      assert.ok(Date.now() - start < 10000);
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^index-probe-failed — /);
-      assert.match(r.lines[0], /ETIMEDOUT/);
-      assert.match(r.lines[0], /killed on signal SIGKILL/);
-      assert.ok(r.lines[0].endsWith('— nothing was written'));
-      assert.deepEqual(snapshotFiles(dir), before);
-    });
-  });
-  it('a second probe that times out is index-probe-failed after the put-back', () => {
-    withKept((dir) => {
-      setRejected(dir);
-      writeChecker(dir, COUNTING_CHECKER);
-    }, (dir) => {
-      const r = runIndex(dir, { deps: { keptProbeTimeoutMs: 500 } });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^index-probe-failed — /);
-      assert.match(r.lines[0], /ETIMEDOUT/);
-      assert.ok(r.lines[0].endsWith('— the navigator was put back byte for byte'));
-      assert.equal(readFileSync(join(dir, INDEX_REL), 'utf8'), FOUND_BYTES);
-    });
-  });
-  it('a navigator that cannot be read back after the bundled write is put back as unexpected-error', () => {
-    withKept((dir) => {
-      setRejected(dir);
-      writeChecker(dir, "import { existsSync, writeFileSync } from 'node:fs';\nif (!existsSync('first-ran')) { writeFileSync('first-ran', ''); process.exit(1); }\n");
-    }, (dir) => {
-      let launched = false;
-      const spy = spySpawn((args) => { launched ||= args[0] === GENERATOR; });
-      const readFile = (path, ...rest) => (launched && path === join(dir, INDEX_REL) ? refusePutBack('open')() : readFileSync(path, ...rest));
-      const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync, readFile } });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^unexpected-error — docs\/ai\/index\.md: the navigator could not be read back after the bundled write \(EACCES/);
-      assert.ok(r.lines[0].endsWith('— the navigator was put back byte for byte'));
-      assert.equal(readFileSync(join(dir, INDEX_REL), 'utf8'), FOUND_BYTES);
-    });
-  });
-  it('the dry run launches no project code and says the real run judges by the project\'s checker', () => {
-    withKept((dir) => writeChecker(dir, "import { writeFileSync } from 'node:fs';\nwriteFileSync('stub-ran', '');\nprocess.exit(1);\n"), (dir) => {
-      const r = runIndex(dir, { dryRun: true });
-      assert.equal(existsSync(join(dir, 'stub-ran')), false);
-      assert.equal(r.lines.at(-1), `a module the project's hook loads (scripts/agent-workflow/docs-size/check-docs-size.mjs) is not the bundled one: unless the spec-layer step of this run first refreshes every such module, the real run judges the navigator by ${KJ} and puts back a write it rejects`);
-    });
-  });
-  it('a custom test file alone, and an absent checker beside any reader or a root scripts file, keep today\'s path', () => {
-    for (const variant of ['test', 'absent', 'reader-dir', 'scripts-file']) {
-      withKept((dir) => {
-        const path = keptAt(dir, variant === 'test' ? CHECKER_SUITE : 'docs-size/check-docs-size.mjs');
-        if (variant === 'test') writeFileSync(path, kb(CHECKER_SUITE).toString('utf8') + '// mine\n');
-        else rmSync(path);
-        if (variant === 'reader-dir') {
-          rmSync(keptAt(dir, READER));
-          mkdirSync(keptAt(dir, READER));
-        }
-        if (variant === 'scripts-file') {
-          rmSync(join(dir, 'scripts'), { recursive: true, force: true });
-          writeFileSync(join(dir, 'scripts'), '');
-        }
-      }, (dir) => {
-        const spy = spySpawn();
-        const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-        assert.equal(spy.calls.some((args) => args[0].startsWith(join(dir, 'scripts'))), false, variant);
-        assert.equal(r.token, 'regenerated', variant);
-        assert.equal(r.lines[0], 'docs/ai/index.md: written from the source frontmatter — the navigator is in sync again', variant);
-      });
-    }
-  });
-  it('an unreadable bundled module is bundle-unreadable with nothing written', () => withKept((dir) => writeChecker(dir, REJECTING_CHECKER), (dir) => {
-    const before = snapshotFiles(dir);
-    const r = runIndex(dir, { deps: { readFile: (path, ...rest) => (path === GENERATOR ? refusePutBack('open')() : readFileSync(path, ...rest)) } });
-    assert.equal(r.token, 'failed');
-    assert.match(r.lines[0], /^bundle-unreadable — scripts\/agent-workflow\/docs-size\/check-docs-size\.mjs: the bundled module could not be read, so nothing was written — reinstall the kit\. EACCES/);
-    assert.deepEqual(snapshotFiles(dir), before);
-  }));
-  it('a hook module that is a directory is wrong-node-kind with nothing written, whatever the reader beside it', () => {
-    for (const name of [READER, 'docs-size/check-docs-size.mjs']) {
-      withKept((dir) => {
-        rmSync(keptAt(dir, name));
-        mkdirSync(keptAt(dir, name));
-      }, (dir) => {
-        const before = snapshotFiles(dir);
-        const r = runIndex(dir, { deps: { readFile: (path, ...rest) => (path === keptAt(dir, READER) ? refusePutBack('open')() : readFileSync(path, ...rest)) } });
-        assert.equal(r.token, 'failed', name);
-        assert.equal(r.lines[0], `wrong-node-kind — scripts/agent-workflow/${name}: exists but is a directory — the project's hook loads it, so nothing was read or written; resolve it by hand and re-run`);
-        assert.deepEqual(snapshotFiles(dir), before, name);
-      });
-    }
-  });
-});
+const checkUnreadableCollision = (root, context) => {
+  writeConfigFixture(root, EMPTY_CONFIG);
+  const path = buildConfigPath(root);
+  const before = readFileSync(path);
+  const { accessPath } = denyAccessToPath(path, { message: CONFIG_READ_DENIED });
+  const answer = runNote(root, { deps: { lstat: makeAbsentSeedProbe(context, path), readFile: accessPath } });
+  assert.equal(answer.token, MALFORMED_PRESERVED);
+  assert.equal(answer.failed, true);
+  assert.match(answer.lines[FIRST_ENTRY], SEED_COLLISION_DETAIL);
+  assert.deepEqual(readFileSync(path), before);
+};
 
-const launchedIn = (calls, dir) => calls.filter((args) => args[0].startsWith(join(dir, 'scripts')));
-
-describe('spec:docs-navigator/S8 the index op runs the bundled generator and the kept probe at the module paths', () => {
-  it("the bundled generator runs at the kit's references/scripts/docs-size/check-docs-size.mjs", () => withDocs((dir) => {
-    const spy = spySpawn();
-    const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-    assert.deepEqual([r.token, spy.calls.length > 0, spy.calls.filter((args) => args[0] !== KIT_GENERATOR)], ['regenerated', true, []], r.lines.join('\n'));
-  }));
-  it('the docs-size, spec-schema and shared files the checker loads are classified at their deployed paths; every one current keeps today\'s path', async () => {
-    const modules = await hookModules();
-    withKitKept(modules, () => {}, (dir) => {
-      const spy = spySpawn();
-      const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-      assert.deepEqual([r.token, r.lines[0], launchedIn(spy.calls, dir)], ['regenerated', TODAYS_REGENERATED, []]);
-    });
-    for (const p of modules) {
-      withKitKept(modules, (dir) => writeFileSync(join(dir, KF, p), `${kb(p)}// mine\n`), (dir) => {
-        const r = runIndex(dir, { dryRun: true });
-        const note = r.lines.at(-1) ?? '';
-        // The modules the note lists: the judge it names is the checker's path whatever was classified.
-        const listed = note.replace(KJ, '');
-        assert.ok(note.startsWith("a module the project's hook loads (") && listed.includes(`${KF}/${p}`), `${p}\n${r.lines.join('\n')}`);
-        assert.deepEqual(modules.filter((q) => q !== p && listed.includes(`${KF}/${q}`)), [], p);
-      });
-    }
+const checkUnavailableCollision = ({ root, context }, kind) => {
+  const publishWithCollision = context.mock.fn(() => { throw makeCodedError(ALREADY_EXISTS); });
+  const reportConfigFile = context.mock.fn(() => configFileKind);
+  const probePath = makeConfigProbe({ context, configPath: buildConfigPath(root) }, () => {
+    if (kind === RACE_VANISHED && publishWithCollision.mock.callCount() && !reportConfigFile.mock.callCount()) return reportConfigFile();
+    return undefined;
   });
-  it('the kept probe runs at scripts/agent-workflow/docs-size/check-docs-size.mjs with --check-index, cwd the project', async () => {
-    const modules = await hookModules();
-    withKitKept(modules, (dir) => {
-      assert.equal(runIndex(dir).token, 'regenerated');
-      writeFileSync(join(dir, ...KEPT_PROBE), ACCEPTING_CHECKER);
-    }, (dir) => {
-      const calls = [];
-      const spawn = (cmd, args, options) => { calls.push([cmd, args, options?.cwd]); return spawnSync(cmd, args, options); };
-      const r = runIndex(dir, { deps: { spawnSync: spawn } });
-      assert.deepEqual([r.token, calls.filter(([, args]) => args[0].startsWith(join(dir, 'scripts')))], ['already-current', [[process.execPath, [join(dir, ...KEPT_PROBE), '--check-index'], dir]]], r.lines.join('\n'));
-      assert.equal(calls.some(([, args]) => args[0] === KIT_GENERATOR), false, 'no bundled launch');
-    });
-  });
-  it("a tree whose only checker is a flat scripts/check-docs-size.mjs keeps today's bundled path with no kept probe", () => withDocs((dir) => {
-    mkdirSync(join(dir, 'scripts'));
-    writeFileSync(join(dir, 'scripts', 'check-docs-size.mjs'), REJECTING_CHECKER);
-    writeFileSync(join(dir, 'scripts', 'spec-schema.mjs'), '// a flat reader\n');
-    const spy = spySpawn();
-    const r = runIndex(dir, { deps: { spawnSync: spy.spawnSync } });
-    assert.deepEqual([r.token, r.lines[0], launchedIn(spy.calls, dir)], ['regenerated', TODAYS_REGENERATED, []], r.lines.join('\n'));
-    assert.deepEqual(spy.calls.filter((args) => args[0] !== KIT_GENERATOR), [], 'every launch is the bundled generator');
-  }));
-});
+  const ensure = () => runNote(root, { deps: { lstat: probePath, link: publishWithCollision } });
+  if (kind === RACE_ABSENT) {
+    assert.throws(ensure, NOTHING_THERE_NOW);
+    return;
+  }
+  const answer = ensure();
+  assertFailure(answer, raceUnresolvedPattern);
+  assert.equal(answer.failed, true);
+  assert.equal(existsSync(buildConfigPath(root)), false);
+};
 
-// The vocabulary is closed at RUNTIME, not by convention. If that door ever stopped refusing, an op
-// could print a word the mode doc never taught — the exact defect both review backends raised.
-describe('the closed vocabulary refuses an unlisted word', () => {
-  it('an outcome token outside the closed set throws', () => {
-    assert.throws(() => composeOutcome('gates', 'invented-token', ['x']), /the token vocabulary is closed/);
-  });
+const checkSeedRace = ({ root, context }, row) => {
+  if (row.kind === RACE_READABLE) return checkReadableCollision(root, context);
+  if (row.kind === RACE_UNREADABLE) return checkUnreadableCollision(root, context);
+  return checkUnavailableCollision({ root, context }, row.kind);
+};
 
-  it('a failure cause outside the closed set throws', () => {
-    assert.throws(() => composeFailure('gates', 'invented-cause', 'x'), /the cause vocabulary is closed/);
-  });
+const checkOrchestration = async (context, template) => {
+  const fixture = { context, template };
+  await testProjectCopy(fixture, { name: 'seeds an absent config, then reports already-current without writing again', check: (root, caseContext) => {
+    const seeded = runNote(root);
+    assert.deepEqual([seeded.token, seeded.failed, readConfig(root)._README], [SEEDED, false, CANON_README]);
+    const path = buildConfigPath(root);
+    const before = readFileSync(path);
+    const rename = caseContext.mock.fn();
+    const link = caseContext.mock.fn();
+    assert.equal(runNote(root, { deps: { rename, link } }).token, CURRENT);
+    assert.deepEqual(readFileSync(path), before);
+    assert.equal(rename.mock.callCount() + link.mock.callCount(), NO_CALL_COUNT, NO_PUBLICATION_DETAIL);
+  } });
+  await context.test('spec:orchestration-note/S2 writes the current note and every recipe in order', (tableContext) =>
+    testProjectRows({ context: tableContext, template }, { rows: noteRows, readName: ({ name }) => `the ${name} note`, check: checkNoteState }));
+  await testProjectCopy(fixture, { name: 'malformed config is preserved untouched and marked failed', check: (root) => {
+    writeFileSync(buildConfigPath(root), MALFORMED_JSON);
+    const answer = runNote(root);
+    assert.equal(answer.token, MALFORMED_PRESERVED);
+    assert.equal(answer.failed, true);
+    assert.equal(readFileSync(buildConfigPath(root), TEXT_ENCODING), MALFORMED_JSON);
+    assert.match(answer.lines.join(LINE_FEED), PRESERVED_UNTOUCHED);
+  } });
+  await testProjectCopy(fixture, { name: 'refuses a symlink where the config belongs before reading it', check: (root) => {
+    const elsewhere = join(root, ELSEWHERE_CONFIG);
+    writeFixture(elsewhere, JSON.stringify({ _README: CANON_README }));
+    symlinkSync(elsewhere, buildConfigPath(root));
+    const answer = runNote(root);
+    assertFailure(answer, indexSymlinkFailurePattern);
+    assert.equal(answer.failed, true);
+  } });
+  await testProjectCopy(fixture, { name: '--dry-run reports would-seed and creates nothing', check: (root) => {
+    assert.equal(runNote(root, { dryRun: true }).token, WOULD_SEED);
+    assert.equal(existsSync(buildConfigPath(root)), false);
+  } });
+  await context.test('spec:orchestration-note/S3 the create-only seed judges collisions and unresolved races', (tableContext) =>
+    testProjectRows({ context: tableContext, template }, { rows: seedRaceRows, check: checkSeedRace }));
+  await testProjectCopy(fixture, { name: 'a config that vanishes during its first read is a race', check: (root, caseContext) => {
+    const reportConfigFile = (probeCount) => probeCount < SEED_PROBES ? configFileKind : undefined;
+    const probePath = makeConfigProbe({ context: caseContext, configPath: buildConfigPath(root) }, reportConfigFile);
+    const readFile = () => { throw makeCodedError(MISSING_PATH_CODE, CONFIG_VANISHED); };
+    const answer = runNote(root, { deps: { lstat: probePath, readFile } });
+    assertFailure(answer, raceUnresolvedPattern);
+    assert.equal(existsSync(buildConfigPath(root)), false);
+  } });
+};
 
-  it('and both accept the words they do know', () => {
-    assert.equal(composeOutcome('gates', 'seeded', ['x']).token, 'seeded');
-    const failure = composeFailure('gates', 'template-unreadable', 'x');
-    assert.equal(failure.token, 'failed');
-    assert.equal(failure.lines[0], 'template-unreadable — x');
-  });
-});
-
-// The navigator is the one ensure whose target is a GENERATED artifact: it is regenerated whenever
-// it is missing or stale, never preserved as authored content — and every failure has to say
-// whether a write may already have landed.
-describe('index ensure — the navigator is materialized, never preserved', () => {
-  it('regenerates an absent navigator, and the generator agrees it is in sync', () => {
-    withDocs((dir) => {
-      const r = runIndex(dir);
-      assert.equal(r.token, 'regenerated');
-      assert.equal(r.failed, false);
-      assert.ok(existsSync(join(dir, INDEX_REL)));
-      const verify = runIndex(dir);
-      assert.equal(verify.token, 'already-current');
-    });
-  });
-
-  it('reports already-current on a second run, byte-identical', () => {
-    withDocs((dir) => {
-      runIndex(dir);
-      const before = readFileSync(join(dir, INDEX_REL), 'utf8');
-      const r = runIndex(dir);
-      assert.equal(r.token, 'already-current');
-      assert.equal(readFileSync(join(dir, INDEX_REL), 'utf8'), before);
-    });
-  });
-
-  it('regenerates a STALE navigator (a doc was added under it)', () => {
-    withDocs((dir) => {
-      runIndex(dir);
-      writeFileSync(join(dir, 'docs', 'ai', 'b.md'), DOC_BODY);
-      const r = runIndex(dir);
-      assert.equal(r.token, 'regenerated');
-      assert.match(readFileSync(join(dir, INDEX_REL), 'utf8'), /b\.md/);
-    });
-  });
-
-  it('a SYMLINK where the navigator belongs fails loudly, writing nothing', () => {
-    withDocs((dir) => {
-      writeFileSync(join(dir, 'elsewhere.md'), '# elsewhere\n');
-      symlinkSync(join(dir, 'elsewhere.md'), join(dir, INDEX_REL));
-      const r = runIndex(dir);
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^wrong-node-kind — .*a symlink/);
-      assert.equal(readFileSync(join(dir, 'elsewhere.md'), 'utf8'), '# elsewhere\n');
-    });
-  });
-
-  it('a project with no package.json is still given its navigator (the generator runs from the kit)', () => {
-    withDocs((dir) => {
-      const r = runIndex(dir);
-      assert.equal(r.token, 'regenerated');
-      assert.ok(existsSync(join(dir, INDEX_REL)));
-    }, { packageJson: false });
-  });
-
-  it('--dry-run reports would-regenerate and writes nothing', () => {
-    withDocs((dir) => {
-      const r = runIndex(dir, { dryRun: true });
-      assert.equal(r.token, 'would-regenerate');
-      assert.equal(existsSync(join(dir, INDEX_REL)), false);
-    });
-  });
-
-  it('a generator that never LAUNCHES fails with zero writes', () => {
-    withDocs((dir) => {
-      const deps = { spawnSync: () => ({ error: new Error('spawn ENOENT'), status: null, stdout: '', stderr: '' }) };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^generator-unlaunchable — /);
-      assert.equal(existsSync(join(dir, INDEX_REL)), false, 'a launch failure happens BEFORE any write');
-    });
-  });
-
-  it('a generator that launched and exited non-zero fails, DISCLOSING a possible partial write', () => {
-    withDocs((dir) => {
-      const deps = { spawnSync: () => ({ status: 3, stdout: '', stderr: 'boom\n' }) };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^generator-failed — /);
-      assert.match(r.lines.join('\n'), /may already have been written|may already have landed/);
-    });
-  });
-
-  it('the generator\'s OWN refusal is relayed as write-refused, not as a generic failure', () => {
-    withDocs((dir) => {
-      const deps = {
-        spawnSync: () => ({ status: 2, stdout: '', stderr: 'ensure-index: write-refused — docs/ai is a symlink\n' }),
-      };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^write-refused — /);
-      assert.match(r.lines[0], /symlink/, 'the generator\'s own reason rides through');
-    });
-  });
-
-  it('a verifying probe that cannot answer fails as index-probe-failed, DISCLOSING the write', () => {
-    withDocs((dir) => {
-      const deps = {
-        spawnSync: (_cmd, args) =>
-          args.some((a) => a === '--ensure-index')
-            ? { status: 0, stdout: 'ensure-index: regenerated — docs/ai/index.md\n', stderr: '' }
-            : { error: new Error('spawn EAGAIN'), status: null, stdout: '', stderr: '' },
-      };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^index-probe-failed — /);
-      assert.match(r.lines.join('\n'), /may already have been written/);
-    });
-  });
-
-  // An exit code alone is not an ANSWER: `--check-index` exits 1 both when the navigator is stale
-  // and when the probe itself could not read the tree. Reading only the code would report the
-  // second as "still stale after the write" — a claim this run never observed.
-  it('a probe that exits 1 without ANSWERING stale is index-probe-failed, never a false stale', () => {
-    withDocs((dir) => {
-      const deps = {
-        spawnSync: (_cmd, args) =>
-          args.some((a) => a === '--ensure-index')
-            ? { status: 0, stdout: 'ensure-index: regenerated — docs/ai/index.md\n', stderr: '' }
-            : { status: 1, stdout: '', stderr: 'EACCES: permission denied, scandir docs/ai\n' },
-      };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^index-probe-failed — /);
-      assert.equal(/index-stale-after-write/.test(r.lines.join('\n')), false, 'an unanswered probe is never reported as stale');
-    });
-  });
-
-  it('a probe that exits 0 without ANSWERING fresh is index-probe-failed too', () => {
-    withDocs((dir) => {
-      const deps = {
-        spawnSync: (_cmd, args) =>
-          args.some((a) => a === '--ensure-index')
-            ? { status: 0, stdout: 'ensure-index: regenerated — docs/ai/index.md\n', stderr: '' }
-            : { status: 0, stdout: '', stderr: '' },
-      };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^index-probe-failed — /);
-    });
-  });
-
-  // The probe answers in prose, so the match must be the canonical SENTENCE. A failure that merely
-  // mentions the words would otherwise pass for a verdict — a fail-OPEN in the one place that
-  // decides whether a write is still owed.
-  it('a failure that merely CONTAINS the stale words is not a stale ANSWER', () => {
-    withDocs((dir) => {
-      const deps = {
-        spawnSync: (_cmd, args) =>
-          args.some((a) => a === '--check-index')
-            ? { status: 1, stdout: '', stderr: 'EACCES: cannot read /x/is stale/docs/ai — run --write-index if it is stale\n' }
-            : { status: 0, stdout: 'ensure-index: regenerated — docs/ai/index.md\n', stderr: '' },
-      };
-      const written = runIndex(dir, { deps });
-      assert.equal(written.token, 'failed');
-      assert.match(written.lines[0], /^index-probe-failed — /, 'a message that quotes the words is not the verdict');
-
-      const previewed = runIndex(dir, { dryRun: true, deps });
-      assert.equal(previewed.token, 'failed');
-      assert.match(previewed.lines[0], /^index-probe-failed — /, 'and the dry-run arm reads it the same way');
-    });
-  });
-
-  it('the generator\'s own probe-failed refusal keeps its identity', () => {
-    withDocs((dir) => {
-      const deps = {
-        spawnSync: () => ({ status: 2, stdout: '', stderr: 'ensure-index: probe-failed — /x/docs/ai/index.md: EACCES\n' }),
-      };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^index-probe-failed — /);
-    });
-  });
-
-  it('a regeneration the re-probe still finds stale fails, DISCLOSING the write that landed', () => {
-    withDocs((dir) => {
-      const deps = {
-        spawnSync: (_cmd, args) =>
-          args.some((a) => a === '--ensure-index')
-            ? { status: 0, stdout: 'ensure-index: regenerated — docs/ai/index.md\n', stderr: '' }
-            : { status: 1, stdout: '', stderr: '[check-docs-size] FAIL: docs/ai/index.md is stale (out of sync with source frontmatter).\n' },
-      };
-      const r = runIndex(dir, { deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^index-stale-after-write — /);
-      assert.match(r.lines.join('\n'), /may already have been written|may already have landed/);
-    });
-  });
-});
-
-describe('orchestration ensure — seed, or write the onboarding note current', () => {
-  it('seeds an absent config, then reports already-current without writing again', () => {
-    withProject((dir) => {
-      const seeded = ensureOrchestration({ cwd: dir, deps: {} });
-      assert.equal(seeded.token, 'seeded');
-      assert.equal(seeded.failed, false);
-      assert.equal(configOf(dir)._README, CANON_README);
-
-      const before = readFileSync(join(dir, CONFIG_REL), 'utf8');
-      const mtime = statSync(join(dir, CONFIG_REL)).mtimeMs;
-      const again = ensureOrchestration({ cwd: dir, deps: {} });
-      assert.equal(again.token, 'already-current');
-      assert.equal(readFileSync(join(dir, CONFIG_REL), 'utf8'), before);
-      assert.equal(statSync(join(dir, CONFIG_REL)).mtimeMs, mtime, 'a no-op ensure does not rewrite the file');
-    });
-  });
-
-  describe('spec:orchestration-note/S2 every note state, dry then plain, over a config holding recipes in two activities', () => {
-    const RECIPES = { 'plan-authoring': { review: 'solo' }, 'plan-execution': { review: 'council', execute: 'delegated' } }, KEPT = '(every recipe you set is kept)';
-    const others = (tree) => new Map([...tree].filter(([path]) => path !== CONFIG_REL)), JUDGED = /customi[sz]ed|preserved|verbatim|your own wording|edited|kept aside/i;
-    const STATES = [
-      ['differing', { _README: 'another note', ...RECIPES }, () => [`the current onboarding note would be written over a different one ${KEPT}; ${readme.NOTE_ROUTE}`, `the current onboarding note was written over a different one ${KEPT}; ${readme.NOTE_ROUTE}`]],
-      ['prior', { ...RECIPES, _README: KNOWN_PRIOR_README[0] }, () => [`the onboarding note matches a previous canonical and would be refreshed ${KEPT}`, `the onboarding note was refreshed to the current canonical ${KEPT}`]],
-      ['absent', RECIPES, () => [`the onboarding note is absent and would be written ${KEPT}`, `the onboarding note was absent and is now written ${KEPT}`]],
-    ];
-    for (const [state, config, lines] of STATES) {
-      it(`the ${state} note: the dry run writes nothing, the run writes the current note first and every recipe in order, a second run is already-current`, () => {
-        withProject((dir) => {
-          const [wouldBe, written] = lines().map((line) => `${CONFIG_REL}: ${line}`);
-          writeFileSync(join(dir, CONFIG_REL), `${JSON.stringify(config, null, 2)}\n`);
-          const before = snapshotFiles(dir), dry = ensureOrchestration({ cwd: dir, dryRun: true, deps: {} });
-          assert.deepEqual([dry.token, dry.lines, snapshotFiles(dir)], ['would-refresh-note', [wouldBe], before], 'the dry run leaves the whole tree byte-identical');
-          const r = ensureOrchestration({ cwd: dir, deps: {} }), after = snapshotFiles(dir);
-          assert.deepEqual([r.token, r.lines, Object.entries(configOf(dir)), others(after)], ['note-refreshed', [written], [['_README', CANON_README], ...Object.entries(RECIPES)], others(before)], 'only the config changes');
-          const again = ensureOrchestration({ cwd: dir, deps: {} });
-          assert.deepEqual([again.token, readFileSync(join(dir, CONFIG_REL))], ['already-current', after.get(CONFIG_REL)]);
-          assert.deepEqual([dry, r].flatMap((outcome) => outcome.lines).filter((line) => JUDGED.test(line)), []);
-        });
-      });
-    }
-  });
-
-  it('a MALFORMED config is preserved untouched, LOUD, and marked failed', () => {
-    withProject((dir) => {
-      const broken = '{ this is not json';
-      writeFileSync(join(dir, CONFIG_REL), broken);
-      const r = ensureOrchestration({ cwd: dir, deps: {} });
-      assert.equal(r.token, 'malformed-preserved');
-      assert.equal(r.failed, true, 'an unparseable config is a non-zero signal, never a quiet skip');
-      assert.equal(readFileSync(join(dir, CONFIG_REL), 'utf8'), broken);
-      assert.match(r.lines.join('\n'), /preserved untouched, nothing written/);
-    });
-  });
-
-  // A symlink pointing at valid JSON PARSES — so without a kind probe the op would report
-  // `already-current` over a file this ensure would refuse to write through.
-  it('a SYMLINK where the config belongs fails loudly, without reading through it', () => {
-    withProject((dir) => {
-      writeFileSync(join(dir, 'elsewhere.json'), `${JSON.stringify({ _README: CANON_README }, null, 2)}\n`);
-      symlinkSync(join(dir, 'elsewhere.json'), join(dir, CONFIG_REL));
-      const r = ensureOrchestration({ cwd: dir, deps: {} });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^wrong-node-kind — .*a symlink/);
-      assert.equal(r.failed, true);
-    });
-  });
-
-  it('--dry-run reports would-seed and creates nothing', () => {
-    withProject((dir) => {
-      const r = ensureOrchestration({ cwd: dir, dryRun: true, deps: {} });
-      assert.equal(r.token, 'would-seed');
-      assert.equal(existsSync(join(dir, CONFIG_REL)), false);
-    });
-  });
-
-  // The create-only race: the config appears between the probe and the write. The seed must NOT
-  // publish over it; the op reads it once more and judges it as a present config.
-  it('spec:orchestration-note/S3 a config with a differing note that appears mid-seed ends with the note current and its recipe kept', () => {
-    withProject((dir) => {
-      const mine = `${JSON.stringify({ _README: 'mine', 'plan-authoring': { review: 'solo' } }, null, 2)}\n`;
-      let probes = 0;
-      let publications = 0;
-      const deps = {
-        lstat: (p) => {
-          // The op's FIRST TWO looks at the config — the kind probe and the reader's own lstat — see
-          // an absent file, so the seed path is really entered; the writer then finds one there.
-          // (The count matters: with only the first look absent, the reader would load the file and
-          // the seed path this test exists for would never run.)
-          if (p.endsWith('orchestration.json') && probes++ < 2) {
-            throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-          }
-          return statSync(p);
-        },
-        // A SPY on the create-only publication itself: counting lstat calls would only prove that
-        // something looked again, and one more probe anywhere ahead of the writer would let the
-        // ordinary path pass this test silently. The link IS the seed write.
-        link: (from, to) => { publications += 1; return linkSync(from, to); },
-      };
-      writeFileSync(join(dir, CONFIG_REL), mine);
-      const r = ensureOrchestration({ cwd: dir, deps });
-      assert.deepEqual([r.token, Object.entries(configOf(dir))], ['note-refreshed', [['_README', CANON_README], ['plan-authoring', { review: 'solo' }]]], 'the file that appeared is judged as a present config, not the seed');
-      assert.equal(publications, 1, 'the create-only publication was really attempted — this is the seed path, not the ordinary one');
-    });
-  });
-
-  // The re-read after a create-only collision can fail on its own terms: the file is there, and
-  // unreadable. That is the malformed-preserved lane, reached through the SEED path.
-  it('a config that appears mid-seed and cannot be read is preserved, LOUD', () => {
-    withProject((dir) => {
-      let probes = 0;
-      const deps = {
-        lstat: (p) => {
-          if (p.endsWith('orchestration.json') && probes++ < 2) {
-            throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-          }
-          return statSync(p);
-        },
-        // The file the seed collided with cannot be read at all — the re-read is the FIRST read of it.
-        readFile: (p, enc) => {
-          if (p.endsWith('orchestration.json')) throw Object.assign(new Error('EACCES: unreadable'), { code: 'EACCES' });
-          return readFileSync(p, enc);
-        },
-      };
-      writeFileSync(join(dir, CONFIG_REL), '{}\n');
-      const r = ensureOrchestration({ cwd: dir, deps });
-      assert.equal(r.token, 'malformed-preserved');
-      assert.equal(r.failed, true);
-      assert.match(r.lines[0], /appeared while this run was seeding it/);
-    });
-  });
-
-  // The seed could not create the file AND nothing is there: the writer refuses at the link, rather
-  // than reporting a preserved file it never saw.
-  it('a seed whose destination is neither creatable nor present STOPs at the writer', () => {
-    withProject((dir) => {
-      const deps = {
-        lstat: (p) => {
-          if (p.endsWith('orchestration.json')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-          return statSync(p);
-        },
-        link: () => { throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' }); },
-      };
-      assert.throws(() => ensureOrchestration({ cwd: dir, deps }), /nothing is there now/);
-    });
-  });
-
-  // And when the file DOES stand at the write, then vanishes before the re-read: the op reports an
-  // unresolved race instead of describing a config it could not read.
-  it('a config that appears at the write and vanishes before the re-read is a loud unresolved race', () => {
-    withProject((dir) => {
-      const fileStat = { isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true };
-      let linked = false;
-      let recheckDone = false;
-      const deps = {
-        link: () => { linked = true; throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' }); },
-        lstat: (p) => {
-          if (!p.endsWith('orchestration.json')) return statSync(p);
-          if (linked && !recheckDone) { recheckDone = true; return fileStat; } // the writer's re-check
-          throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-        },
-      };
-      const r = ensureOrchestration({ cwd: dir, deps });
-      assert.equal(r.token, 'failed', 'an operational failure prints the ONE documented failure token');
-      assert.match(r.lines[0], /^race-unresolved — /, 'and its line OPENS with the closed cause word');
-      assert.equal(r.failed, true);
-    });
-  });
-
-  // A file that VANISHES between the reader's lstat and its read is unreadable — but calling that
-  // "malformed and preserved" would state two things the run never observed.
-  it('a config that cannot be read AND is not there any more is a race, not malformed-preserved', () => {
-    withProject((dir) => {
-      let looks = 0;
-      const deps = {
-        // The kind probe and the reader's own lstat see a file; by the time the classification
-        // probes again, it is gone. Every OTHER path answers from the real tree.
-        lstat: (p) => {
-          if (!p.endsWith('orchestration.json')) return statSync(p);
-          if (looks++ > 1) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-          return { isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true };
-        },
-        readFile: () => { throw Object.assign(new Error('ENOENT: it vanished'), { code: 'ENOENT' }); },
-      };
-      const r = ensureOrchestration({ cwd: dir, deps });
-      assert.equal(r.token, 'failed');
-      assert.match(r.lines[0], /^race-unresolved — /);
-      assert.equal(existsSync(join(dir, CONFIG_REL)), false);
-    });
-  });
+it('ensures the navigator and orchestration config', async (context) => {
+  const docsTemplate = makeDocsTemplate(context);
+  const keptTemplate = makeKeptTemplate(context, docsTemplate);
+  const currentDocsTemplate = makeCurrentTemplate(context, docsTemplate);
+  const currentKeptTemplate = makeCurrentTemplate(context, keptTemplate);
+  await context.test("spec:docs-navigator/S7 a hook module that is not the bundled one puts the navigator under the project's checker",
+    (caseContext) => checkKeptNavigator(caseContext, { keptTemplate, currentKeptTemplate }));
+  await context.test('spec:docs-navigator/S8 the index op runs the bundled generator and the kept probe at the module paths',
+    (caseContext) => checkModulePaths(caseContext, { docsTemplate, keptTemplate, currentKeptTemplate }));
+  await context.test('index ensure materializes and verifies the navigator',
+    (caseContext) => checkNavigator(caseContext, { docsTemplate, currentDocsTemplate }));
+  await context.test('orchestration ensure seeds a config or refreshes its onboarding note',
+    (caseContext) => checkOrchestration(caseContext, docsTemplate));
 });

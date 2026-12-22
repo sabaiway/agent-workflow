@@ -1,218 +1,249 @@
-import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
-import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
-import { main } from '../dispatch.mjs';
-import * as vocabulary from '../dispatch-record.mjs';
-import { DELEGATION_STORE_BASENAME, readDelegationStore } from '../dispatch-store.mjs';
-import { EXEC_RECEIPT_SCHEMA_VERSION, EXEC_RECEIPT_KIND, execReceiptBasename, execReportBasename } from '../exec-receipt.mjs';
-import { readDelegationLedger, auditDelegationStoreSemantics } from '../dispatch-store-read.mjs';
+import { describe, it } from 'node:test';
+import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT } from '../../../scripts/testing/process-text/index.mjs';
+import {
+  GIT_HEAD, GIT_QUIET_OPTION, makeTemporaryDirectory, runGit,
+} from '../../../scripts/testing/repository-builders/index.mjs';
+import {
+  contractDigest, frameIntegrationBundle, HEAD_BASELINE,
+  validateDelegationRecord,
+} from '../dispatch-record.mjs';
+import {
+  auditDelegationStoreSemantics, DELEGATION_STORE_STOP, delegationSemanticPreflight, readDelegationLedger,
+  readDelegationStore, readHeadInstant,
+} from '../dispatch-store-read.mjs';
+import { readsInsideEpoch } from '../task-thread.mjs';
+import { BOTH_SOURCE_PATHS, FIRST_SOURCE_PATHS, makeDispatchContract } from './dispatch-files.test.mjs';
+import {
+  COMMITTED_TASK_SHAPE, EMPTY_LIST, FIRST_BRIEF, FIRST_CHANGE, FIRST_SESSION, FIRST_SOURCE, FIRST_TASK,
+  INITIAL_SOURCE, LEDGER_READ_OK, ONE_SECOND, SECOND_BRIEF, SECOND_TASK, STEP_CLASS, TRIAGE_CLASS, UNTASKED_THREAD,
+  addSeconds, assertRefusalWithoutWrite, assertSuccess, freezeFixture, hashBytes, loadDispatchWorkspace,
+  makeCheckpointFixture,
+} from './harness.test.mjs';
+import {
+  DEGRADE_KIND, DISPATCH_KIND, FOLD_KIND, MODIFIED_COMPONENT_KIND, PARTIAL_EDIT, RETURN_KIND, SUCCESS_OUTCOME, WAVE_THRESHOLDS,
+  WRAPPER_PROVENANCE, makeDegradeRecord, makeDispatchRecord, makeFoldRecord, makeRegistrationRecord,
+  makeReturnRecord,
+} from './ledger-records.test.mjs';
+import { commitAllAt, readCommittedTree, snapshotTree } from './repository-tree.test.mjs';
+import {
+  CHECKPOINT_FLAG, CWD_FLAG, foldDispatch, makeCheckpointBaseline, makeTaskFlags, openDispatch, openTask,
+  returnDispatch, writeLedgerRecords, prepareTaskWorkspace,
+} from './verb-drivers.test.mjs';
 
-const TMP = mkdtempSync(join(tmpdir(), 'aw-dispatch-task-overlap-'));
-after(() => rmSync(TMP, { recursive: true, force: true }));
-const BRIEF_A = 'docs/plans/TASK-fixture-T1.md';
-const BRIEF_B = 'docs/plans/TASK-fixture-T2.md';
-const CAP_S = 600;
-const GRACE_S = 15;
-const SECOND_MS = 1000;
-const HOUR_MS = 3_600_000;
-const HEAD_DATE = '2030-01-01T00:00:00Z';
-const SESSION_A = 'session-a';
-const REPORT = Buffer.from('the requested file was written\n');
-const CHANGE = 'export const value = 1;\n';
-const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const sh = (cwd, args, env = {}) => {
-  const result = spawnSync('git', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8' });
-  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.error?.message ?? result.stderr}`);
-  return result.stdout.trim();
+const PREFIX_DIRECTORY = 'src/lib';
+const PREFIX_CHILD = `${PREFIX_DIRECTORY}/x.mjs`;
+const UNTASKED_TRIAGE = 'untasked-triage';
+const REPEATED_TASK = 'task-a-again';
+const HEAD_PARENT = `${GIT_HEAD}~1`;
+const RESTORE_HEAD_ARGUMENTS = Object.freeze(['reset', GIT_QUIET_OPTION, '--soft', HEAD_PARENT]);
+const COMMIT_MESSAGE = 'accept first task';
+const ADVANCE_AFTER_COMMIT_SECONDS = 2 * ONE_SECOND;
+const DIFF_TEXT = `the change to ${FIRST_SOURCE}${LINE_FEED}`;
+const REPORT = 'reported edits' + LINE_FEED;
+const diffLength = Buffer.byteLength(DIFF_TEXT);
+const reportLength = Buffer.byteLength(REPORT);
+const numeratorBytes = Buffer.byteLength(INITIAL_SOURCE);
+const describeBundle = (bundle) => ({ bundleDigest: hashBytes(bundle), bundleLength: bundle.length });
+const { bundleDigest, bundleLength } = describeBundle(frameIntegrationBundle(DIFF_TEXT, REPORT));
+const FILES_OVERLAP = /\bfiles-overlap\b/u;
+const MIXED_OPEN = /\bmixed-open\b/u;
+const HEAD_READ_OK = 'ok';
+const AUDIT_OK = Object.freeze({ ok: true });
+const VALID_RECORD = Object.freeze({ ok: true });
+
+const ADMITTED_KIND = 'admitted';
+const REFUSED_KIND = 'refused';
+const ADMITTED = Object.freeze({ kind: ADMITTED_KIND });
+const OVERLAP_REFUSAL = Object.freeze({ kind: REFUSED_KIND, reason: FILES_OVERLAP, paths: FIRST_SOURCE_PATHS });
+const MIXED_OPEN_REFUSAL = Object.freeze({ kind: REFUSED_KIND, reason: MIXED_OPEN, paths: EMPTY_LIST });
+
+const SUCCESS_RETURN = Object.freeze({ kind: RETURN_KIND, outcome: SUCCESS_OUTCOME });
+const PARTIAL_EDIT_RETURN = Object.freeze({ kind: RETURN_KIND, outcome: PARTIAL_EDIT });
+const FOLD_SUCCESSOR = Object.freeze({ kind: FOLD_KIND });
+const DEGRADE_SUCCESSOR = Object.freeze({ kind: DEGRADE_KIND });
+
+const FIRST_CLAIM = Object.freeze({ nonce: FIRST_TASK, task: Object.freeze({ brief: FIRST_BRIEF, files: FIRST_SOURCE_PATHS }) });
+const SECOND_CLAIM = Object.freeze({ nonce: SECOND_TASK, task: Object.freeze({ brief: SECOND_BRIEF, files: FIRST_SOURCE_PATHS }) });
+const WIDER_CLAIM = Object.freeze({ ...SECOND_CLAIM, task: Object.freeze({ brief: SECOND_BRIEF, files: BOTH_SOURCE_PATHS }) });
+const SAME_BRIEF_CLAIM = Object.freeze({ ...FIRST_CLAIM, nonce: REPEATED_TASK });
+const UNTASKED_CODE_CLAIM = Object.freeze({ nonce: UNTASKED_THREAD });
+const UNTASKED_TRIAGE_CLAIM = Object.freeze({ nonce: UNTASKED_TRIAGE, stepClass: TRIAGE_CLASS });
+
+const claimCases = freezeFixture([
+  {
+    name: 'success return without a fold keeps its Files claimed',
+    prior: FIRST_CLAIM, successor: SUCCESS_RETURN, proposed: SECOND_CLAIM, expectation: OVERLAP_REFUSAL,
+  },
+  {
+    name: 'fold keeps Files claimed against a different brief',
+    prior: FIRST_CLAIM, successor: FOLD_SUCCESSOR, proposed: WIDER_CLAIM, expectation: OVERLAP_REFUSAL,
+  },
+  {
+    name: 'fold allows a new thread of the same brief',
+    prior: FIRST_CLAIM, successor: FOLD_SUCCESSOR, proposed: SAME_BRIEF_CLAIM, expectation: ADMITTED,
+  },
+  {
+    name: 'degrade frees the Files',
+    prior: FIRST_CLAIM, successor: DEGRADE_SUCCESSOR, proposed: SECOND_CLAIM, expectation: ADMITTED,
+  },
+  {
+    name: 'terminal partial-edit return frees the Files without a fold',
+    prior: FIRST_CLAIM, successor: PARTIAL_EDIT_RETURN, proposed: SECOND_CLAIM, expectation: ADMITTED,
+  },
+  {
+    name: 'an open task refuses untasked triage',
+    prior: FIRST_CLAIM, proposed: UNTASKED_TRIAGE_CLAIM, expectation: MIXED_OPEN_REFUSAL,
+  },
+  {
+    name: 'an open untasked checkpoint code thread refuses a task',
+    prior: UNTASKED_CODE_CLAIM, proposed: FIRST_CLAIM, expectation: MIXED_OPEN_REFUSAL,
+  },
+  {
+    name: 'a folded task refuses untasked codex code',
+    prior: FIRST_CLAIM, successor: FOLD_SUCCESSOR, proposed: UNTASKED_CODE_CLAIM, expectation: MIXED_OPEN_REFUSAL,
+  },
+  {
+    name: 'a folded task allows untasked triage',
+    prior: FIRST_CLAIM, successor: FOLD_SUCCESSOR, proposed: UNTASKED_TRIAGE_CLAIM, expectation: ADMITTED,
+  },
+]);
+
+const CLAIM_CLASSES = Object.freeze([STEP_CLASS, TRIAGE_CLASS]);
+
+const makeClaimDispatch = (workspace, { nonce, task, stepClass = STEP_CLASS, treeOid }) => {
+  const contract = makeDispatchContract({ nonce, fields: { stepClass } });
+  return makeDispatchRecord({
+    nonce, stepClass, contractDigest: contractDigest(contract), preTreeDigest: hashBytes(EMPTY_TEXT),
+    timestamp: workspace.now(), baseline: stepClass === TRIAGE_CLASS ? HEAD_BASELINE : makeCheckpointBaseline(treeOid),
+    ...(task === undefined ? {} : { task }),
+  });
 };
-const records = (ws) => {
-  const result = readDelegationStore(ws.store);
-  assert.equal(result.malformed, 0, result.malformedReasons.join('; '));
-  return result.records;
+
+const makeClaimReturn = (workspace, { dispatch, outcome }) => makeReturnRecord({
+  nonce: dispatch.nonce, timestamp: workspace.now(), backend: dispatch.backend,
+  contractDigest: dispatch.contractDigest, preTreeDigest: dispatch.preTreeDigest,
+  postTreeDigest: hashBytes(DIFF_TEXT), diffDigest: hashBytes(DIFF_TEXT), diffLength,
+  reportDigest: hashBytes(REPORT), reportLength, bundleDigest,
+  bundleLength, outcome, exitStatus: SUCCESS_EXIT, sessionId: FIRST_SESSION,
+  metric: {
+    numeratorBytes, denominatorBytes: bundleLength, provenance: WRAPPER_PROVENANCE,
+    components: [{ kind: MODIFIED_COMPONENT_KIND, path: FIRST_SOURCE, objectId: hashBytes(INITIAL_SOURCE), bytes: numeratorBytes }],
+    eligible: true, ineligibleReason: null,
+  },
+});
+
+const successorBuilders = Object.freeze({
+  [DEGRADE_KIND]: (workspace, { dispatch }) => [makeDegradeRecord({ ...dispatch, timestamp: workspace.now() })],
+  [RETURN_KIND]: (workspace, { dispatch, successor }) => [makeClaimReturn(workspace, { dispatch, outcome: successor.outcome })],
+  [FOLD_KIND]: (workspace, { dispatch }) => {
+    const returned = makeClaimReturn(workspace, { dispatch, outcome: SUCCESS_OUTCOME });
+    return [returned, makeFoldRecord({ returned, timestamp: workspace.now() })];
+  },
+});
+
+const makeSuccessors = (workspace, { dispatch, successor }) => {
+  if (successor === undefined) return [];
+  assert.ok(Object.hasOwn(successorBuilders, successor.kind), `unknown successor kind: ${successor.kind}`);
+  return successorBuilders[successor.kind](workspace, { dispatch, successor });
 };
-const recordOf = (ws, kind, nonce) => records(ws).find((record) => record.kind === kind && record.nonce === nonce);
-const run = (ws, argv, cwd = ws.cwd) => main(argv, { cwd, env: ws.env, now: ws.now });
-const success = (result) => { assert.equal(result.code, 0, result.stderr); return result; };
-const makeRepo = () => {
-  const cwd = mkdtempSync(join(TMP, 'repo-'));
-  makeFixtureRepo((args) => sh(cwd, args), cwd, ['-q', '-b', 'main']);
-  sh(cwd, ['config', 'user.email', 'coder-tools@proton.me']);
-  sh(cwd, ['config', 'user.name', 'coder-tool']);
-  writeFileSync(join(cwd, 'base.txt'), 'base\n');
-  mkdirSync(join(cwd, 'src'));
-  for (const path of ['src/a.mjs', 'src/b.mjs']) writeFileSync(join(cwd, path), 'export {};\n');
-  sh(cwd, ['add', '-A']);
-  sh(cwd, ['commit', '-q', '-m', 'initial tree'], { GIT_AUTHOR_DATE: HEAD_DATE, GIT_COMMITTER_DATE: HEAD_DATE });
-  const dir = join(cwd, '.git');
-  const store = join(dir, DELEGATION_STORE_BASENAME);
-  const ws = { cwd, dir, store, clock: Date.UTC(2031, 0, 1),
-    env: { AW_DELEGATION_STORE: store, AW_CORE_EVIDENCE: join(dir, 'evidence.jsonl') },
-    now: () => { ws.clock += SECOND_MS; return new Date(ws.clock).toISOString(); } };
-  success(run(ws, ['register', '--wave', 'wave-a', '--step-classes', 'code,triage', '--pairing-key', 'stepClass',
-    '--min-per-class', '1', '--mean-l-threshold', '1', '--first-pass-num', '0', '--first-pass-den', '1']));
-  return ws;
+
+const readAuditedPrefix = (workspace, prefix) => {
+  const { storePath } = workspace;
+  writeLedgerRecords(workspace, prefix);
+  const { outcome, records, recordLines, reason } = readDelegationStore(storePath);
+  assert.equal(outcome, LEDGER_READ_OK, reason);
+  assert.deepEqual(auditDelegationStoreSemantics({ records, recordLines, storePath }), AUDIT_OK);
+  return records;
 };
-const snapshot = (ws) => {
-  const dir = mkdtempSync(join(TMP, 'index-'));
-  const env = { GIT_INDEX_FILE: join(dir, 'index') };
-  try {
-    sh(ws.cwd, ['read-tree', 'HEAD'], env);
-    sh(ws.cwd, ['add', '-A', '-f'], env);
-    return sh(ws.cwd, ['write-tree'], env);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+
+const makePreflightInput = (workspace, { prior, successor, proposed }) => {
+  const { root, storePath } = workspace;
+  const treeOid = readCommittedTree(workspace);
+  const registration = makeRegistrationRecord({ ...WAVE_THRESHOLDS, stepClasses: CLAIM_CLASSES, timestamp: workspace.now() });
+  const dispatch = makeClaimDispatch(workspace, { ...prior, treeOid });
+  const records = readAuditedPrefix(workspace, [registration, dispatch, ...makeSuccessors(workspace, { dispatch, successor })]);
+  const head = readHeadInstant(root);
+  assert.equal(head.state, HEAD_READ_OK, head.reason);
+  assert.ok(readsInsideEpoch(dispatch, head));
+  const snapshot = makeClaimDispatch(workspace, { ...proposed, treeOid });
+  assert.deepEqual(validateDelegationRecord(snapshot), VALID_RECORD);
+  return { records, snapshot, storePath, head };
 };
-const writeBrief = (ws, brief, files) => {
-  mkdirSync(join(ws.cwd, 'docs', 'plans'), { recursive: true });
-  writeFileSync(join(ws.cwd, brief), [
-    '# Task: fixture task', 'Story: S1 of FIXTURE-EPIC', '', '## Slice',
-    'Plan: docs/plans/fixture.md', 'Row: t1', 'Grouping: test', 'Files:',
-    ...files.map((path) => `- ${path} :: test`), '',
-    '## Reads', '- base.txt', '', '## Acceptance', '- node --test fixture.test.mjs :: green', '',
-    '## Negative cases', '- none', '',
-  ].join('\n'));
-};
-const makeScenario = (filesA = ['src/a.mjs'], filesB = ['src/a.mjs']) => {
-  const ws = makeRepo();
-  writeBrief(ws, BRIEF_A, filesA);
-  writeBrief(ws, BRIEF_B, filesB);
-  ws.oid = snapshot(ws);
-  return ws;
-};
-const open = (ws, nonce, flags = [], stepClass = 'code', cwd = ws.cwd) => {
-  const contract = { schema: 1, nonce, stepClass, vehicle: { requested: 'codex-exec', selected: 'codex-exec' },
-    scope: 'write the requested file', inputs: 'the current tree', acceptance: 'the file matches the brief',
-    returnShape: 'a diff and report', producerContract: 'record the returned artifacts', deadlineS: 900,
-    retry: { cap: 2, index: 0 } };
-  const path = join(mkdtempSync(join(TMP, 'contract-')), 'dispatch.md');
-  writeFileSync(path, `\`\`\`aw-dispatch-contract\n${JSON.stringify(contract)}\n\`\`\`\n`);
-  return run(ws, ['open', '--contract', path, '--wave', 'wave-a', '--backend', 'codex',
-    '--rationale', 'a bounded change', '--wrapper-cap-s', String(CAP_S), '--kill-grace-s', String(GRACE_S), ...flags], cwd);
-};
-const taskOpen = (ws, nonce, brief = BRIEF_A) => success(open(ws, nonce, ['--checkpoint', ws.oid, '--task', brief]));
-const returned = (ws, nonce, sessionId, outcome = 'success') => {
-  const dispatch = recordOf(ws, 'dispatch', nonce);
-  const backend = dispatch.backend;
-  writeFileSync(join(ws.dir, execReportBasename(backend, nonce)), REPORT);
-  writeFileSync(join(ws.dir, execReceiptBasename(backend, nonce)), JSON.stringify({
-    schema: EXEC_RECEIPT_SCHEMA_VERSION, kind: EXEC_RECEIPT_KIND, state: 'terminal', backend,
-    nonce, owner: 'owner-token-1', contractDigest: dispatch.contractDigest,
-    wrapperVersion: '3.4.1', posture: { model: 'gpt-5-codex', effort: 'high', tier: 'priority' },
-    capS: CAP_S, killGraceS: GRACE_S, sessionId, exitStatus: 0, outcome: 'success',
-    reportDigest: sha256(REPORT), reportLength: REPORT.length, timestamp: ws.now(),
-  }));
-  success(run(ws, ['return', '--nonce', nonce, ...(outcome === 'success' ? [] : ['--outcome', outcome])]));
-  return recordOf(ws, 'return', nonce);
-};
-const fold = (ws, nonce) => success(run(ws, ['fold', '--nonce', nonce, '--verdict', 'accepted as returned']));
-const degrade = (ws, nonce) => success(run(ws, ['degrade', '--wave', 'wave-a', '--nonce', nonce,
-  '--step-class', 'code', '--rationale', 'withdraw this thread']));
-const refusesWithoutWrite = (ws, action, reason, nonce, paths = []) => {
-  const before = readFileSync(ws.store);
-  const result = action();
-  assert.equal(result.code, 1, result.stderr);
-  assert.match(result.stderr, reason);
-  for (const text of [nonce, ...paths]) assert.ok(result.stderr.includes(text), result.stderr);
-  assert.deepEqual(readFileSync(ws.store), before);
-};
-const foldTaskA = (ws) => {
-  taskOpen(ws, 'task-a');
-  writeFileSync(join(ws.cwd, 'src/a.mjs'), CHANGE);
-  returned(ws, 'task-a', SESSION_A);
-  fold(ws, 'task-a');
+
+const checkClaim = (workspace, { expectation, prior, ...fixture }) => {
+  const input = makePreflightInput(workspace, { ...fixture, prior });
+  const attempt = () => delegationSemanticPreflight(input);
+  if (expectation.kind === ADMITTED_KIND) {
+    assert.doesNotThrow(attempt);
+    return;
+  }
+  assert.equal(expectation.kind, REFUSED_KIND);
+  assert.throws(attempt, (error) => {
+    assert.equal(error.code, DELEGATION_STORE_STOP, error.message);
+    assert.match(error.message, expectation.reason);
+    for (const text of [prior.nonce, ...expectation.paths]) assert.ok(error.message.includes(text), error.message);
+    return true;
+  });
 };
 
 describe('files-overlap and mixed-open at append time — spec:task-thread/S6', () => {
-  it('refuses the later open whose Files overlap an open task by prefix', () => {
-    const ws = makeScenario(['src/lib'], ['src/lib/x.mjs']);
-    assert.equal(existsSync(join(ws.cwd, 'src/lib')), false);
-    taskOpen(ws, 'task-a');
-    refusesWithoutWrite(ws, () => open(ws, 'task-b', ['--checkpoint', ws.oid, '--task', BRIEF_B]),
-      /\bfiles-overlap\b/u, 'task-a', ['src/lib']);
-    assert.equal(existsSync(join(ws.cwd, 'src/lib')), false);
+  it('refuses the later open whose Files overlap an open task by prefix', async (context) => {
+    const { findLedgerRecord } = await loadDispatchWorkspace();
+    const workspace = await prepareTaskWorkspace(context, { firstPaths: [PREFIX_DIRECTORY], secondPaths: [PREFIX_CHILD] });
+    const treeOid = snapshotTree(workspace);
+    const directory = join(workspace.root, PREFIX_DIRECTORY);
+    assert.equal(existsSync(directory), false);
+    await openTask(workspace, { nonce: FIRST_TASK, treeOid, brief: FIRST_BRIEF });
+    const dispatch = findLedgerRecord(workspace, { kind: DISPATCH_KIND, nonce: FIRST_TASK });
+    assert.deepEqual(dispatch.task, { brief: FIRST_BRIEF, files: [PREFIX_DIRECTORY] });
+    await assertRefusalWithoutWrite(workspace, {
+      attempt: () => openDispatch(workspace, { nonce: SECOND_TASK, flags: makeTaskFlags({ treeOid, brief: SECOND_BRIEF }) }),
+      reason: FILES_OVERLAP, mentions: [FIRST_TASK, PREFIX_DIRECTORY],
+    });
+    assert.equal(existsSync(directory), false);
   });
 
-  it('keeps the Files claimed after a success return without a fold', () => {
-    const ws = makeScenario();
-    taskOpen(ws, 'task-a');
-    writeFileSync(join(ws.cwd, 'src/a.mjs'), CHANGE);
-    assert.equal(returned(ws, 'task-a', SESSION_A).outcome, 'success');
-    refusesWithoutWrite(ws, () => open(ws, 'task-b', ['--checkpoint', ws.oid, '--task', BRIEF_B]),
-      /\bfiles-overlap\b/u, 'task-a', ['src/a.mjs']);
+  it('ends claims at a commit, honors cwd, and keeps the ledger readable after HEAD moves back', async (context) => {
+    const { findLedgerRecord } = await loadDispatchWorkspace();
+    const workspace = await prepareTaskWorkspace(context, { secondPaths: FIRST_SOURCE_PATHS });
+    await openTask(workspace, { nonce: FIRST_TASK, treeOid: snapshotTree(workspace), brief: FIRST_BRIEF });
+    writeFileSync(join(workspace.root, FIRST_SOURCE), FIRST_CHANGE);
+    assertSuccess(await returnDispatch(workspace, { nonce: FIRST_TASK }));
+    assertSuccess(await foldDispatch(workspace, FIRST_TASK));
+    const folded = findLedgerRecord(workspace, { kind: FOLD_KIND, nonce: FIRST_TASK });
+    const commitTimestamp = addSeconds(folded.timestamp, ONE_SECOND);
+    commitAllAt(workspace, { timestamp: commitTimestamp, message: COMMIT_MESSAGE });
+    const treeOid = snapshotTree(workspace);
+    const outside = {
+      ...workspace, root: makeTemporaryDirectory(context),
+      now: () => addSeconds(workspace.now(), ADVANCE_AFTER_COMMIT_SECONDS),
+    };
+    const flags = [CWD_FLAG, workspace.root, ...makeTaskFlags({ treeOid, brief: SECOND_BRIEF })];
+    assertSuccess(await openDispatch(outside, { nonce: SECOND_TASK, flags }));
+    const dispatch = findLedgerRecord(workspace, { kind: DISPATCH_KIND, nonce: SECOND_TASK });
+    assert.deepEqual(dispatch.task, SECOND_CLAIM.task);
+    assert.deepEqual(dispatch.baseline, makeCheckpointBaseline(treeOid));
+    assert.ok(Date.parse(dispatch.timestamp) > Date.parse(commitTimestamp));
+    runGit(workspace.root, RESTORE_HEAD_ARGUMENTS);
+    const ledger = readDelegationLedger(workspace.root, workspace.environment);
+    assert.equal(ledger.state, LEDGER_READ_OK, ledger.reason);
   });
 
-  it('keeps folded Files for their brief and allows another thread of that same brief', () => {
-    const ws = makeScenario(['src/a.mjs'], ['src/a.mjs', 'src/b.mjs']);
-    foldTaskA(ws);
-    refusesWithoutWrite(ws, () => open(ws, 'task-b', ['--checkpoint', ws.oid, '--task', BRIEF_B]),
-      /\bfiles-overlap\b/u, 'task-a', ['src/a.mjs']);
-    taskOpen(ws, 'task-a-again');
-    assert.equal(recordOf(ws, 'dispatch', 'task-a-again').task.brief, BRIEF_A);
+  it('refuses an untasked checkpoint open over an open task without writing', async (context) => {
+    const workspace = await prepareTaskWorkspace(context);
+    const treeOid = snapshotTree(workspace);
+    await openTask(workspace, { nonce: FIRST_TASK, treeOid, brief: FIRST_BRIEF });
+    await assertRefusalWithoutWrite(workspace, {
+      attempt: () => openDispatch(workspace, { nonce: UNTASKED_THREAD, flags: [CHECKPOINT_FLAG, treeOid] }),
+      reason: MIXED_OPEN, mentions: [FIRST_TASK],
+    });
   });
 
-  it('frees the Files after degrade or a terminal partial-edit return without a fold', () => {
-    for (const closure of ['degrade', 'partial-edit']) {
-      const ws = makeScenario();
-      taskOpen(ws, 'task-a');
-      if (closure === 'degrade') degrade(ws, 'task-a');
-      else {
-        writeFileSync(join(ws.cwd, 'src/a.mjs'), CHANGE);
-        const terminal = returned(ws, 'task-a', SESSION_A, 'partial-edit');
-        assert.equal(terminal.outcome, 'partial-edit');
-        assert.equal(vocabulary.isThreadTerminalRecord(terminal), true);
-      }
-      taskOpen(ws, 'task-b', BRIEF_B);
-      assert.equal(recordOf(ws, 'dispatch', 'task-b').task.brief, BRIEF_B);
-    }
-  });
-
-  it('ends claims at a commit, honors cwd, and keeps the ledger readable after HEAD moves back', () => {
-    const ws = makeScenario();
-    foldTaskA(ws);
-    const commitMs = ws.clock + HOUR_MS;
-    const commitDate = new Date(commitMs).toISOString();
-    assert.ok(Date.parse(recordOf(ws, 'fold', 'task-a').timestamp) < commitMs);
-    sh(ws.cwd, ['add', '-A']);
-    sh(ws.cwd, ['commit', '-q', '-m', 'accept first task'], { GIT_AUTHOR_DATE: commitDate, GIT_COMMITTER_DATE: commitDate });
-    ws.clock = commitMs + HOUR_MS;
-    const oid = snapshot(ws);
-    const outside = mkdtempSync(join(TMP, 'outside-'));
-    success(open(ws, 'task-b', ['--cwd', ws.cwd, '--checkpoint', oid, '--task', BRIEF_B], 'code', outside));
-    const dispatch = recordOf(ws, 'dispatch', 'task-b');
-    assert.deepEqual(dispatch.task, { brief: BRIEF_B, files: ['src/a.mjs'] });
-    assert.deepEqual(dispatch.baseline, { kind: 'checkpoint', treeOid: oid });
-    assert.ok(Date.parse(dispatch.timestamp) > commitMs);
-    sh(ws.cwd, ['reset', '-q', '--soft', 'HEAD~1']);
-    const ledger = readDelegationLedger(ws.cwd, ws.env);
-    assert.equal(ledger.state, 'ok', ledger.reason);
-    assert.deepEqual(auditDelegationStoreSemantics({ records: records(ws) }), { ok: true });
-  });
-
-  it('refuses untasked code and triage opens while a task thread is open', () => {
-    const ws = makeScenario();
-    taskOpen(ws, 'task-a');
-    refusesWithoutWrite(ws, () => open(ws, 'untasked-code', ['--checkpoint', ws.oid]), /\bmixed-open\b/u, 'task-a');
-    refusesWithoutWrite(ws, () => open(ws, 'untasked-triage', [], 'triage'), /\bmixed-open\b/u, 'task-a');
-  });
-
-  it('refuses a task open while an untasked checkpoint code thread is open', () => {
-    const ws = makeScenario();
-    success(open(ws, 'untasked-code', ['--checkpoint', ws.oid]));
-    refusesWithoutWrite(ws, () => open(ws, 'task-a', ['--checkpoint', ws.oid, '--task', BRIEF_A]),
-      /\bmixed-open\b/u, 'untasked-code');
-  });
-
-  it('refuses untasked codex code after a task fold but permits untasked triage', () => {
-    const ws = makeScenario();
-    foldTaskA(ws);
-    refusesWithoutWrite(ws, () => open(ws, 'untasked-code', ['--checkpoint', ws.oid]), /\bmixed-open\b/u, 'task-a');
-    success(open(ws, 'untasked-triage', [], 'triage'));
-    const dispatch = recordOf(ws, 'dispatch', 'untasked-triage');
-    assert.equal(dispatch.stepClass, 'triage');
-    assert.equal(Object.hasOwn(dispatch, 'task'), false);
+  it('checks task and untasked claims over an audited ledger prefix', async (context) => {
+    const { checkCopy } = await makeCheckpointFixture(context, COMMITTED_TASK_SHAPE);
+    for (const row of claimCases) await checkCopy(row.name, (workspace) => checkClaim(workspace, row));
   });
 });

@@ -1,207 +1,157 @@
-import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { makeFixtureRepo } from '../../../scripts/testing/fixture-repo.mjs';
-import { main } from '../dispatch.mjs';
-import * as vocabulary from '../dispatch-record.mjs';
-import { DELEGATION_STORE_BASENAME, readDelegationStore } from '../dispatch-store.mjs';
-import { EXEC_RECEIPT_SCHEMA_VERSION, EXEC_RECEIPT_KIND, execReceiptBasename, execReportBasename } from '../exec-receipt.mjs';
+import { it } from 'node:test';
+import { dirname, join } from 'node:path';
+import { DELEGATION_KEY_SETS } from '../dispatch-record.mjs';
+import { BOTH_SOURCE_PATHS, BRIEF_REFUSALS, BUDGET_HEADING, FIRST_RETRY, HEADING_FAULTS, formatHeadingDetail, makeBudgetSection, makePlanPath, makeTestFileEntries, writeTaskBrief, writeTaskPair } from './dispatch-files.test.mjs';
+import {
+  COMMITTED_TASK_SHAPE, EMPTY_LIST, FIRST_BRIEF, FIRST_SOURCE, INITIAL_SOURCE, REFUSAL_SEPARATOR, SECOND_BRIEF, THIRD_SOURCE,
+  UNTASKED_THREAD, assertRefusalWithoutWrite, assertSuccess, freezeFixture, loadDispatchWorkspace, makeCheckpointFixture, makeLiteralPattern,
+} from './harness.test.mjs';
+import { DISPATCH_KIND } from './ledger-records.test.mjs';
+import { makeCleanCheckpointMatcher, snapshotTree } from './repository-tree.test.mjs';
+import {
+  CHECKPOINT_FLAG, CHECKPOINT_KIND, RETRY_OF_FLAG, TASK_FLAG, BASELINE_FIELD, degradeDispatch, makeCheckpointBaseline,
+  makeTaskFlags, openDispatch, openTask, openUntaskedCheckpoint, registerWave, removeRecordedBaseline,
+} from './verb-drivers.test.mjs';
 
-const TMP = mkdtempSync(join(tmpdir(), 'aw-dispatch-task-'));
-after(() => rmSync(TMP, { recursive: true, force: true }));
-const BRIEF_A = 'docs/plans/TASK-fixture-T1.md';
-const BRIEF_B = 'docs/plans/TASK-fixture-T2.md';
-const CAP_S = 600;
-const GRACE_S = 15;
-const HEAD_DATE = '2030-01-01T00:00:00Z';
-const FILES = ['src/a.mjs', 'src/b.mjs'];
+const templateShape = Object.freeze({
+  ...COMMITTED_TASK_SHAPE,
+  files: Object.freeze([...COMMITTED_TASK_SHAPE.files, Object.freeze({ relativePath: THIRD_SOURCE, text: INITIAL_SOURCE })]),
+});
+const subdirectory = dirname(FIRST_SOURCE);
+const SUBDIRECTORY_THREAD = 'task-subdirectory';
+const BYTE_ORDER_THREAD = 'task-byte-order';
+const PRIVATE_USE_PATH = 'src/a\u{E000}.mjs';
+const SUPPLEMENTARY_PATH = 'src/a\u{10000}.mjs';
+const foreignBrief = makePlanPath('fixture-brief');
+const PARENT_PATH = 'src/../x.mjs';
+const budgetRefusal = makeLiteralPattern(formatHeadingDetail(BUDGET_HEADING, HEADING_FAULTS.foreign), {
+  prefixSource: String.raw`\b` + BRIEF_REFUSALS.shape + REFUSAL_SEPARATOR,
+});
+const budgetSection = makeBudgetSection(BOTH_SOURCE_PATHS);
+const TASK_FIELD = 'task';
+const REQUIRED_RECORD_FIELDS = Object.freeze(['schema', 'kind']);
+const ORIGIN_THREAD = 'origin';
+const RETRY_THREAD = 'retry-same';
+const RETRY_REFUSAL = /\brefusing a retry: its task\b/u;
+const LEGACY_THREAD = 'legacy';
+const POST_LEGACY_THREAD = 'after-legacy';
 
-const sh = (cwd, args, env = {}) => {
-  const result = spawnSync('git', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8' });
-  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.error?.message ?? result.stderr}`);
-  return result.stdout.trim();
+const writeBrief = (workspace, { relativePath = FIRST_BRIEF, paths = BOTH_SOURCE_PATHS, extraSections } = {}) =>
+  writeTaskBrief(workspace, { relativePath, files: makeTestFileEntries(paths), extraSections });
+
+const openFirstBrief = async (workspace, { nonce, dispatchWorkspace = workspace }) => {
+  const { findLedgerRecord } = await loadDispatchWorkspace();
+  const treeOid = snapshotTree(workspace);
+  await openTask(dispatchWorkspace, { nonce, treeOid, brief: FIRST_BRIEF });
+  const dispatch = findLedgerRecord(workspace, { kind: DISPATCH_KIND, nonce });
+  return { dispatch, treeOid };
 };
-const records = (ws) => {
-  const result = readDelegationStore(ws.store);
-  assert.equal(result.malformed, 0, result.malformedReasons.join('; '));
-  return result.records;
+
+const checkSubdirectory = async (workspace) => {
+  writeBrief(workspace);
+  const nested = { ...workspace, root: join(workspace.root, subdirectory) };
+  writeBrief(nested, { paths: [THIRD_SOURCE] });
+  const { dispatch } = await openFirstBrief(workspace, { nonce: SUBDIRECTORY_THREAD, dispatchWorkspace: nested });
+  assert.deepEqual(dispatch.task, { brief: FIRST_BRIEF, files: BOTH_SOURCE_PATHS });
 };
-const recordOf = (ws, kind, nonce) => records(ws).find((record) => record.kind === kind && record.nonce === nonce);
-const run = (ws, argv) => main(argv, { cwd: ws.cwd, env: ws.env, now: ws.now });
-const success = (result) => { assert.equal(result.code, 0, result.stderr); return result; };
-const makeRepo = () => {
-  const cwd = mkdtempSync(join(TMP, 'repo-'));
-  makeFixtureRepo((args) => sh(cwd, args), cwd, ['-q', '-b', 'main']);
-  sh(cwd, ['config', 'user.email', 'coder-tools@proton.me']);
-  sh(cwd, ['config', 'user.name', 'coder-tool']);
-  writeFileSync(join(cwd, 'base.txt'), 'base\n');
-  mkdirSync(join(cwd, 'src'));
-  for (const path of [...FILES, 'src/c.mjs']) writeFileSync(join(cwd, path), 'export {};\n');
-  sh(cwd, ['add', '-A']);
-  sh(cwd, ['commit', '-q', '-m', 'initial tree'], { GIT_AUTHOR_DATE: HEAD_DATE, GIT_COMMITTER_DATE: HEAD_DATE });
-  const dir = join(cwd, '.git');
-  const store = join(dir, DELEGATION_STORE_BASENAME);
-  const ticks = [];
-  const ws = { cwd, dir, store, env: { AW_DELEGATION_STORE: store, AW_CORE_EVIDENCE: join(dir, 'evidence.jsonl') },
-    now: () => new Date(Date.UTC(2031, 0, 1, 0, 0, ticks.push(null))).toISOString() };
-  success(run(ws, ['register', '--wave', 'wave-a', '--step-classes', 'code', '--pairing-key', 'stepClass',
-    '--min-per-class', '1', '--mean-l-threshold', '1', '--first-pass-num', '0', '--first-pass-den', '1']));
-  return ws;
+
+const checkByteOrder = async (workspace) => {
+  writeBrief(workspace, { paths: [SUPPLEMENTARY_PATH, PRIVATE_USE_PATH] });
+  const { dispatch, treeOid } = await openFirstBrief(workspace, { nonce: BYTE_ORDER_THREAD });
+  assert.deepEqual(dispatch.task, { brief: FIRST_BRIEF, files: [PRIVATE_USE_PATH, SUPPLEMENTARY_PATH] });
+  assert.deepEqual(dispatch.baseline, makeCheckpointBaseline(treeOid));
 };
-const snapshot = (ws) => {
-  const dir = mkdtempSync(join(TMP, 'index-'));
-  const env = { GIT_INDEX_FILE: join(dir, 'index') };
-  try {
-    sh(ws.cwd, ['read-tree', 'HEAD'], env);
-    sh(ws.cwd, ['add', '-A', '-f'], env);
-    return sh(ws.cwd, ['write-tree'], env);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+
+const checkUntasked = async (workspace) => {
+  const { findLedgerRecord } = await loadDispatchWorkspace();
+  const { opened, treeOid } = await openUntaskedCheckpoint(workspace);
+  const dispatch = findLedgerRecord(workspace, { kind: DISPATCH_KIND, nonce: UNTASKED_THREAD });
+  assert.deepEqual(Object.keys(dispatch).sort(),
+    [...REQUIRED_RECORD_FIELDS, ...DELEGATION_KEY_SETS.dispatch.filter((field) => field !== TASK_FIELD)].sort());
+  assert.deepEqual(dispatch.baseline, makeCheckpointBaseline(treeOid));
+  assert.match(opened.stdout, makeCleanCheckpointMatcher(treeOid));
 };
-const writeBrief = (ws, brief = BRIEF_A, files = FILES, { budget = false } = {}) => {
-  mkdirSync(join(ws.cwd, 'docs', 'plans'), { recursive: true });
-  const lines = [
-    '# Task: fixture task', 'Story: S1 of FIXTURE-EPIC', '', '## Slice',
-    'Plan: docs/plans/fixture.md', 'Row: t1', 'Grouping: test', 'Files:',
-    ...files.map((path) => `- ${path} :: test`), '',
-    '## Reads', '- base.txt', '', '## Acceptance', '- node --test fixture.test.mjs :: green', '',
-    '## Negative cases', '- none',
-    ...(budget ? ['', '## Budget', ...files.map((path) => `- ${path} :: 100`)] : []), '',
-  ];
-  writeFileSync(join(ws.cwd, brief), lines.join('\n'));
+
+const CHANGED_FILES = Object.freeze([...BOTH_SOURCE_PATHS, THIRD_SOURCE]);
+const FIRST_BRIEF_FLAGS = Object.freeze([TASK_FLAG, FIRST_BRIEF]);
+const RETRY_REFUSALS = Object.freeze([
+  Object.freeze({ nonce: 'retry-brief', flags: Object.freeze([TASK_FLAG, SECOND_BRIEF]), paths: BOTH_SOURCE_PATHS }),
+  Object.freeze({ nonce: 'retry-files', flags: FIRST_BRIEF_FLAGS, paths: CHANGED_FILES }),
+  Object.freeze({ nonce: 'retry-untasked', flags: EMPTY_LIST, paths: CHANGED_FILES }),
+]);
+
+const checkRetry = async (workspace) => {
+  const { findLedgerRecord } = await loadDispatchWorkspace();
+  writeTaskPair(workspace, { firstPaths: BOTH_SOURCE_PATHS, secondPaths: BOTH_SOURCE_PATHS });
+  const { dispatch: origin, treeOid } = await openFirstBrief(workspace, { nonce: ORIGIN_THREAD });
+  await degradeDispatch(workspace, { nonce: ORIGIN_THREAD });
+  const retryFlags = [CHECKPOINT_FLAG, treeOid, RETRY_OF_FLAG, ORIGIN_THREAD];
+  for (const { nonce, flags, paths } of RETRY_REFUSALS) {
+    writeBrief(workspace, { paths });
+    await assertRefusalWithoutWrite(workspace, {
+      attempt: () => openDispatch(workspace, { nonce, flags: [...retryFlags, ...flags], retryIndex: FIRST_RETRY }), reason: RETRY_REFUSAL,
+    });
+  }
+  writeBrief(workspace);
+  assertSuccess(await openDispatch(workspace, {
+    nonce: RETRY_THREAD, flags: [...retryFlags, ...FIRST_BRIEF_FLAGS], retryIndex: FIRST_RETRY,
+  }));
+  const retried = findLedgerRecord(workspace, { kind: DISPATCH_KIND, nonce: RETRY_THREAD });
+  assert.deepEqual(retried.task, origin.task);
+  assert.equal(retried.retryOf, ORIGIN_THREAD);
+  assert.equal(retried.retryIndex, FIRST_RETRY);
 };
-const open = (ws, nonce, flags = [], retryIndex = 0) => {
-  const contract = { schema: 1, nonce, stepClass: 'code', vehicle: { requested: 'codex-exec', selected: 'codex-exec' },
-    scope: 'write the requested file', inputs: 'the current tree', acceptance: 'the file matches the brief',
-    returnShape: 'a diff and report', producerContract: 'record the returned artifacts', deadlineS: 900,
-    retry: { cap: 2, index: retryIndex } };
-  const path = join(mkdtempSync(join(TMP, 'contract-')), 'dispatch.md');
-  writeFileSync(path, `\`\`\`aw-dispatch-contract\n${JSON.stringify(contract)}\n\`\`\`\n`);
-  return run(ws, ['open', '--contract', path, '--wave', 'wave-a', '--backend', 'codex',
-    '--rationale', 'a bounded change', '--wrapper-cap-s', String(CAP_S), '--kill-grace-s', String(GRACE_S), ...flags]);
+
+const checkLegacy = async (workspace) => {
+  const { findLedgerRecord } = await loadDispatchWorkspace();
+  assertSuccess(await openDispatch(workspace, { nonce: LEGACY_THREAD }));
+  await degradeDispatch(workspace, { nonce: LEGACY_THREAD });
+  await removeRecordedBaseline(workspace, LEGACY_THREAD);
+  const legacy = findLedgerRecord(workspace, { kind: DISPATCH_KIND, nonce: LEGACY_THREAD });
+  assert.equal(Object.hasOwn(legacy, BASELINE_FIELD), false);
+  assert.equal(Object.hasOwn(legacy, TASK_FIELD), false);
+  writeBrief(workspace);
+  const { dispatch } = await openFirstBrief(workspace, { nonce: POST_LEGACY_THREAD });
+  assert.deepEqual(dispatch.task, { brief: FIRST_BRIEF, files: BOTH_SOURCE_PATHS });
 };
-const degrade = (ws, nonce) => success(run(ws, ['degrade', '--wave', 'wave-a', '--nonce', nonce,
-  '--step-class', 'code', '--rationale', 'withdraw this thread']));
-const refusesWithoutWrite = (ws, action, reason) => {
-  const before = readFileSync(ws.store);
-  const result = action();
-  assert.equal(result.code, 1, result.stderr);
-  assert.match(result.stderr, reason);
-  assert.deepEqual(readFileSync(ws.store), before);
+
+const HEAD_KIND = 'head';
+const openRefusals = Object.freeze([
+  Object.freeze({ name: 'refuses task without checkpoint as task-base', nonce: 'no-checkpoint',
+    kind: HEAD_KIND, reason: /\btask-base\b/u }),
+  Object.freeze({ name: 'refuses a brief with Budget as shape', nonce: 'foreign-budget',
+    kind: CHECKPOINT_KIND, extraSections: Object.freeze([budgetSection]), reason: budgetRefusal }),
+  Object.freeze({ name: 'refuses a brief outside the TASK name form as task-brief', nonce: 'wrong-name',
+    kind: CHECKPOINT_KIND, relativePath: foreignBrief, reason: /\btask-brief\b/u }),
+  Object.freeze({ name: 'refuses a parent segment in Files as task-files', nonce: 'parent-path',
+    kind: CHECKPOINT_KIND, paths: Object.freeze([PARENT_PATH]), reason: /\btask-files\b/u }),
+]);
+
+const openRefusalFlagBuilders = Object.freeze({
+  [HEAD_KIND]: ({ brief }) => [TASK_FLAG, brief],
+  [CHECKPOINT_KIND]: ({ workspace, brief }) => makeTaskFlags({ treeOid: snapshotTree(workspace), brief }),
+});
+
+const checkOpenRefusal = async (workspace, { nonce, kind, relativePath = FIRST_BRIEF, paths, extraSections, reason }) => {
+  writeBrief(workspace, { relativePath, paths, extraSections });
+  const flags = openRefusalFlagBuilders[kind]({ workspace, brief: relativePath });
+  await assertRefusalWithoutWrite(workspace, { attempt: () => openDispatch(workspace, { nonce, flags }), reason });
 };
-const withoutBaseline = (ws, nonce) => writeFileSync(ws.store, records(ws).map((record) => {
-  if (record.kind !== 'dispatch' || record.nonce !== nonce) return JSON.stringify(record);
-  const { baseline, ...legacy } = record;
-  return JSON.stringify(legacy);
-}).join('\n') + '\n');
 
-describe('dispatch open --task — spec:task-thread/S2', () => {
-  it('records the brief and byte-ordered files beside the checkpoint baseline', () => {
-    const ws = makeRepo();
-    writeBrief(ws, BRIEF_A, ['src/b.mjs', 'src/a.mjs']);
-    const oid = snapshot(ws);
-    success(open(ws, 'task-open', ['--checkpoint', oid, '--task', BRIEF_A]));
-    const dispatch = recordOf(ws, 'dispatch', 'task-open');
-    assert.deepEqual(dispatch.task, { brief: BRIEF_A, files: ['src/a.mjs', 'src/b.mjs'] });
-    assert.deepEqual(dispatch.baseline, { kind: 'checkpoint', treeOid: oid });
-  });
+const cases = freezeFixture([
+  ['reads the brief at the git top-level when open runs from a subdirectory', checkSubdirectory],
+  ['records the files in UTF-8 byte order', checkByteOrder],
+  ...openRefusals.map((row) => [row.name, (workspace) => checkOpenRefusal(workspace, row)]),
+  ['preserves the untasked checkpoint record and CLEAN baseline output', checkUntasked],
+  ['refuses retries with a changed or absent task and accepts the restored task', checkRetry],
+  ['opens a task after a pre-field dispatch was degraded and keeps the ledger readable', checkLegacy],
+]);
 
-  it('reads the brief at the git top-level when open runs from a subdirectory', () => {
-    const ws = makeRepo();
-    writeBrief(ws);
-    const nested = { ...ws, cwd: join(ws.cwd, 'src') };
-    writeBrief(nested, BRIEF_A, ['src/c.mjs']);
-    const oid = snapshot(ws);
-    success(open(nested, 'task-subdirectory', ['--checkpoint', oid, '--task', BRIEF_A]));
-    assert.deepEqual(recordOf(ws, 'dispatch', 'task-subdirectory').task, { brief: BRIEF_A, files: FILES });
-  });
-
-  it('records the files in UTF-8 byte order', () => {
-    const ws = makeRepo();
-    writeBrief(ws, BRIEF_A, ['src/a\u{10000}.mjs', 'src/a\u{E000}.mjs']);
-    const oid = snapshot(ws);
-    success(open(ws, 'task-byte-order', ['--checkpoint', oid, '--task', BRIEF_A]));
-    assert.deepEqual(recordOf(ws, 'dispatch', 'task-byte-order').task.files, ['src/a\u{E000}.mjs', 'src/a\u{10000}.mjs']);
-  });
-
-  it('refuses task without checkpoint as task-base and leaves the store unchanged', () => {
-    const ws = makeRepo();
-    writeBrief(ws);
-    refusesWithoutWrite(ws, () => open(ws, 'no-checkpoint', ['--task', BRIEF_A]), /\btask-base\b/u);
-  });
-
-  it('refuses a brief with Budget as shape and leaves the store unchanged', () => {
-    const ws = makeRepo();
-    writeBrief(ws, BRIEF_A, FILES, { budget: true });
-    const oid = snapshot(ws);
-    refusesWithoutWrite(ws, () => open(ws, 'foreign-budget', ['--checkpoint', oid, '--task', BRIEF_A]), /\bshape: .*## Budget.*foreign/u);
-  });
-
-  it('refuses a brief outside the TASK name form as task-brief without writing', () => {
-    const ws = makeRepo();
-    const brief = 'docs/plans/fixture-brief.md';
-    writeBrief(ws, brief);
-    const oid = snapshot(ws);
-    refusesWithoutWrite(ws, () => open(ws, 'wrong-name', ['--checkpoint', oid, '--task', brief]), /\btask-brief\b/u);
-  });
-
-  it('refuses a parent segment in Files as task-files without writing', () => {
-    const ws = makeRepo();
-    writeBrief(ws, BRIEF_A, ['src/../x.mjs']);
-    const oid = snapshot(ws);
-    refusesWithoutWrite(ws, () => open(ws, 'parent-path', ['--checkpoint', oid, '--task', BRIEF_A]), /\btask-files\b/u);
-  });
-
-  it('preserves the untasked checkpoint record and CLEAN baseline output', () => {
-    const ws = makeRepo();
-    const oid = snapshot(ws);
-    const result = success(open(ws, 'untasked', ['--checkpoint', oid]));
-    const dispatch = recordOf(ws, 'dispatch', 'untasked');
-    assert.equal(Object.hasOwn(dispatch, 'task'), false);
-    assert.deepEqual(Object.keys(dispatch).sort(),
-      ['schema', 'kind', ...vocabulary.DELEGATION_KEY_SETS.dispatch.filter((field) => field !== 'task')].sort());
-    assert.deepEqual(dispatch.baseline, { kind: 'checkpoint', treeOid: oid });
-    assert.match(result.stdout, new RegExp(`baseline CLEAN against checkpoint ${oid}`, 'u'));
-  });
-
-  it('refuses retries with a changed or absent task and accepts the restored task', () => {
-    const ws = makeRepo();
-    writeBrief(ws, BRIEF_A);
-    writeBrief(ws, BRIEF_B);
-    const oid = snapshot(ws);
-    success(open(ws, 'origin', ['--checkpoint', oid, '--task', BRIEF_A]));
-    const origin = recordOf(ws, 'dispatch', 'origin');
-    degrade(ws, 'origin');
-    const flags = ['--checkpoint', oid, '--retry-of', 'origin'];
-    const reason = /refusing a retry: its task\b/u;
-    refusesWithoutWrite(ws, () => open(ws, 'retry-brief', [...flags, '--task', BRIEF_B], 1), reason);
-    writeBrief(ws, BRIEF_A, [...FILES, 'src/c.mjs']);
-    refusesWithoutWrite(ws, () => open(ws, 'retry-files', [...flags, '--task', BRIEF_A], 1), reason);
-    refusesWithoutWrite(ws, () => open(ws, 'retry-untasked', flags, 1), reason);
-    writeBrief(ws, BRIEF_A);
-    success(open(ws, 'retry-same', [...flags, '--task', BRIEF_A], 1));
-    const retried = recordOf(ws, 'dispatch', 'retry-same');
-    assert.deepEqual(retried.task, origin.task);
-    assert.equal(retried.retryOf, 'origin');
-    assert.equal(retried.retryIndex, 1);
-  });
-
-  it('opens a task after a pre-field dispatch was degraded and keeps the ledger readable', () => {
-    const ws = makeRepo();
-    success(open(ws, 'legacy'));
-    degrade(ws, 'legacy');
-    withoutBaseline(ws, 'legacy');
-    const legacy = recordOf(ws, 'dispatch', 'legacy');
-    assert.equal(Object.hasOwn(legacy, 'baseline'), false);
-    assert.equal(Object.hasOwn(legacy, 'task'), false);
-    writeBrief(ws);
-    const oid = snapshot(ws);
-    success(open(ws, 'after-legacy', ['--checkpoint', oid, '--task', BRIEF_A]));
-    const ledger = readDelegationStore(ws.store);
-    assert.equal(ledger.malformed, 0, ledger.malformedReasons.join('; '));
-    const dispatch = ledger.records.find((record) => record.kind === 'dispatch' && record.nonce === 'after-legacy');
-    assert.deepEqual(dispatch.task, { brief: BRIEF_A, files: ['src/a.mjs', 'src/b.mjs'] });
+it('dispatch open --task — spec:task-thread/S2', async (context) => {
+  const { checkCopy } = await makeCheckpointFixture(context, templateShape);
+  for (const [name, check] of cases) await checkCopy(name, async (workspace) => {
+    await registerWave(workspace);
+    await check(workspace);
   });
 });

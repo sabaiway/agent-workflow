@@ -1,305 +1,301 @@
-// dispatch-advisor-cli.test.mjs — the advisor's two POINTS OF USE on the dispatch CLI (Plan 3, D1):
-// the standalone `advise` verb and the advisory FOOTER on a form-valid `check`. Its own suite so the
-// recorded dispatch.test.mjs baseline does not grow, and so the D1 no-gate proof — `check`'s exit
-// code and FIRST line are identical whether the advised vehicle is present or absent — reads as one
-// pinned claim rather than a paragraph.
-//
-// Driven IN-PROCESS through main(): a spawned child's executed lines never reach the coverage map
-// (D14), so the process-facing lane is exercised here rather than through a subprocess.
-import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
-// The NAMESPACE form: a missing export surfaces as a failing assertion inside the test that needs
-// it, never as a link-time error that reddens the whole file — the red-first discipline needs every
-// proof to fail for its OWN reason.
-import * as engine from './dispatch.mjs';
-import { DELEGATION_SCHEMA_VERSION, STEP_CLASSES } from './dispatch-record.mjs';
-import { DELEGATION_STORE_BASENAME } from './dispatch-store.mjs';
+import { it } from 'node:test';
+import { writeFixtureText } from '../references/scripts/test-support/index.mjs';
+import { LINE_FEED } from '../../scripts/testing/process-text/index.mjs';
+import { NO_PERMISSIONS, makeTemporaryDirectory } from '../../scripts/testing/repository-builders/index.mjs';
 import { AGENTS_DIR } from './cheap-agents.mjs';
+import { main } from './dispatch.mjs';
+import { STEP_CLASSES } from './dispatch-record.mjs';
+import { REPOSITORY_CONTRACT_DESTINATION, makeDispatchContract, writeDispatchContract } from './dispatch.test/dispatch-files.test.mjs';
+import {
+  EMPTY_LIST, FORM_OK_PATTERN, REFUSAL_EXIT, STEP_CLASS, TRIAGE_CLASS, UNBORN_SHAPE, USAGE_EXIT, assertSuccess,
+  freezeFixture, loadDispatchWorkspace, makeCheckpointFixture, makeLiteralPattern, makeOutsideWorkspace,
+  makeUnknownArgumentRefusal, runDispatchWithInjections, storeOverridePaths, assertExitReasons, copyTemplateWorkspace,
+  overrideStore,
+} from './dispatch.test/harness.test.mjs';
+import { EXTRACTION_CLASS, MALFORMED_LEDGER_LINE } from './dispatch.test/ledger-records.test.mjs';
+import { CHECK_VERB, STEP_CLASS_FLAG, UNKNOWN_FLAG, UNKNOWN_FLAG_OPERAND, HELP_ARGUMENTS } from './dispatch.test/verb-drivers.test.mjs';
+import { RECURSIVE, makeCodedError } from './ensure.test/harness.test.mjs';
 
-const TMP = mkdtempSync(join(tmpdir(), 'aw-advisor-cli-'));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+const ADVISE_VERB = 'advise';
+const adviseHelp = makeLiteralPattern(`dispatch.mjs ${ADVISE_VERB} ${STEP_CLASS_FLAG}`);
+const UNKNOWN_CLASS = 'not-a-class';
+const MECHANICAL_SWEEP = 'mechanical-sweep';
+const GATE_TRIAGE = 'gate-triage';
+const REVIEW_LENS = 'review-lens';
+const VEHICLE_EXTENSION = '.md';
+const VEHICLE_TEXT = '# a vehicle\n';
+const NESTED_DIRECTORY = 'nested';
+const DEEP_DIRECTORY = 'deep';
+const DIRECTORY_MODE = 0o755;
+const NO_DEADLINE = 0;
+const VERDICT_LINE = 0;
+const ROOT_ERROR_MESSAGE = 'git exploded';
+const ROOT_ERROR_CODE = 'EIO';
 
-let seq = 0;
-const plainDir = () => {
-  const dir = join(TMP, `d-${seq += 1}`);
-  mkdirSync(dir, { recursive: true });
-  return dir;
+const ADVISOR_HEADING = 'dispatch advisor';
+const EXTRACTION_HEADING = `${ADVISOR_HEADING} — step class: ${EXTRACTION_CLASS}`;
+const ADVICE_PREFIX = 'advice: ';
+const READY = '(ready)';
+const UNAVAILABLE = '(unavailable — not placed';
+const UNANCHORED = '(unknown — the repository root was not resolved';
+const PROBE_ERROR = '(unknown — the repository root resolved, but';
+const sweepReady = makeLiteralPattern(`${ADVICE_PREFIX}${MECHANICAL_SWEEP} ${READY}`);
+const sweepUnavailable = makeLiteralPattern(`${ADVICE_PREFIX}${MECHANICAL_SWEEP} ${UNAVAILABLE}`);
+const sweepUnanchored = makeLiteralPattern(`${ADVICE_PREFIX}${MECHANICAL_SWEEP} ${UNANCHORED}`);
+const sweepProbeError = makeLiteralPattern(`${ADVICE_PREFIX}${MECHANICAL_SWEEP} ${PROBE_ERROR}`);
+const triageUnanchored = makeLiteralPattern(`${ADVICE_PREFIX}${GATE_TRIAGE} ${UNANCHORED}`);
+const CODE_ADVICE = /advice: codex-exec \(/u;
+const SOLO_FALLBACK = /fallback: solo \(this orchestrator\)/u;
+const HISTORY_ABSENT = /history: no recorded history/u;
+const HISTORY_UNAVAILABLE = /history: unavailable — /u;
+const STORE_REFUSAL = /AW_DELEGATION_STORE must/u;
+const NOTE_LINE = /note: /u;
+const INVALID_FORM = /^dispatch check: FORM VIOLATION — /u;
+const DEADLINE_FIELD = /deadlineS/u;
+const DIVERGENCE = 'divergence:';
+const vehicleDivergence = makeLiteralPattern(
+  `${DIVERGENCE} the contract selected "${REVIEW_LENS}" (requested "${MECHANICAL_SWEEP}")`,
+);
+const CODE_RECOMMENDATION = /the advisor advises "codex-exec"/u;
+const unknownOption = makeUnknownArgumentRefusal(UNKNOWN_FLAG);
+
+const ADVISOR_NONCE = 'p3-advise';
+const ADVISOR_VEHICLE = Object.freeze({ requested: MECHANICAL_SWEEP, selected: MECHANICAL_SWEEP });
+const ADVISOR_DIVERGENCE = Object.freeze({ ...ADVISOR_VEHICLE, selected: REVIEW_LENS });
+const ADVISOR_FIELDS = Object.freeze({
+  stepClass: EXTRACTION_CLASS, vehicle: ADVISOR_VEHICLE, scope: 'inventory the record fields', inputs: 'the plan section',
+  acceptance: 'the named tests are green', returnShape: 'a report', producerContract: 'the orchestrator records the observation',
+});
+const advisorContract = freezeFixture(makeDispatchContract({ nonce: ADVISOR_NONCE, fields: ADVISOR_FIELDS }));
+const invalidContract = Object.freeze({ ...advisorContract, deadlineS: NO_DEADLINE });
+const divergedContract = Object.freeze({ ...advisorContract, stepClass: STEP_CLASS, vehicle: ADVISOR_DIVERGENCE });
+
+const placeAgent = (root, name) =>
+  writeFixtureText(root, { relativePath: join(AGENTS_DIR, name + VEHICLE_EXTENSION), text: VEHICLE_TEXT });
+
+const makeAdviceArguments = (stepClass) => [ADVISE_VERB, STEP_CLASS_FLAG, stepClass];
+const advise = (workspace, { stepClass = EXTRACTION_CLASS, ...injections } = {}) =>
+  runDispatchWithInjections(workspace, { argumentsList: makeAdviceArguments(stepClass), ...injections });
+
+const makeCheckArguments = (workspace, contract) => {
+  writeDispatchContract(workspace, { contract, destination: REPOSITORY_CONTRACT_DESTINATION });
+  return [CHECK_VERB, REPOSITORY_CONTRACT_DESTINATION.relativePath];
 };
 
-// A real git work tree plus a store on the AW_DELEGATION_STORE seam, so no test depends on the repo
-// it runs in.
-const workspace = () => {
-  const cwd = plainDir();
-  makeFixtureRepo((args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, `git init failed: ${r.stderr}`); }, cwd, ['-q', '-b', 'main']);
-  const store = join(cwd, DELEGATION_STORE_BASENAME);
-  return { cwd, store, env: { AW_DELEGATION_STORE: store } };
+const checkContract = async (workspace, contract = advisorContract) => {
+  const { runDispatchVerb } = await loadDispatchWorkspace();
+  return runDispatchVerb(workspace, makeCheckArguments(workspace, contract));
 };
 
-const placeAgent = (ws, name) => {
-  mkdirSync(join(ws.cwd, AGENTS_DIR), { recursive: true });
-  writeFileSync(join(ws.cwd, AGENTS_DIR, `${name}.md`), '# a vehicle\n');
+const readFirstLine = (text) => text.split(LINE_FEED)[VERDICT_LINE];
+const assertSameVerdict = (candidate, baseline) => {
+  assert.equal(candidate.code, baseline.code, candidate.stderr);
+  assert.equal(readFirstLine(candidate.stdout), readFirstLine(baseline.stdout));
 };
 
-const run = (argv, ws) => engine.main(argv, { cwd: ws.cwd, env: ws.env });
-const firstLine = (text) => text.split('\n')[0];
+const makeRefusedStoreWorkspace = (workspace, makeOverride) => overrideStore(workspace, makeOverride(workspace.root));
 
-const CONTRACT = {
-  schema: DELEGATION_SCHEMA_VERSION,
-  nonce: 'p3-advise',
-  stepClass: 'extraction',
-  vehicle: { requested: 'mechanical-sweep', selected: 'mechanical-sweep' },
-  scope: 'inventory the record fields',
-  inputs: 'the plan section',
-  acceptance: 'the named tests are green',
-  returnShape: 'a report',
-  producerContract: 'the orchestrator records the observation',
-  deadlineS: 900,
-  retry: { cap: 2, index: 0 },
+const assertMissingHistory = (stdout) => {
+  assert.match(stdout, HISTORY_UNAVAILABLE);
+  assert.match(stdout, CODE_ADVICE);
 };
 
-const dispatchFile = (ws, name, contract) => {
-  writeFileSync(join(ws.cwd, name), `# a sub-task\n\n\`\`\`aw-dispatch-contract\n${JSON.stringify(contract, null, 2)}\n\`\`\`\n`);
-  return name;
-};
-
-describe('dispatch advise — the standalone verb', () => {
-  it('advise on a legal step class exits 0 and prints the block', () => {
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    const r = run(['advise', '--step-class', 'extraction'], ws);
-    assert.equal(r.code, 0, r.stderr);
-    assert.equal(firstLine(r.stdout), 'dispatch advisor — step class: extraction');
-    assert.match(r.stdout, /advice: mechanical-sweep \(ready\)/);
-    assert.match(r.stdout, /fallback: solo \(this orchestrator\)/);
-    assert.match(r.stdout, /history: no recorded history/);
-    assert.match(r.stdout, /note: /);
-  });
-
-  it('advise on an unknown step class exits 2 naming the closed class set', () => {
-    const ws = workspace();
-    const r = run(['advise', '--step-class', 'not-a-class'], ws);
-    assert.equal(r.code, 2);
-    for (const stepClass of STEP_CLASSES) assert.match(r.stderr, new RegExp(stepClass));
-  });
-
-  it('advise with no --step-class is usage (exit 2), and an unknown flag refuses by name', () => {
-    const ws = workspace();
-    assert.equal(run(['advise'], ws).code, 2);
-    const unknown = run(['advise', '--step-class', 'code', '--frobnicate', 'x'], ws);
-    assert.equal(unknown.code, 2);
-    assert.match(unknown.stderr, /unknown argument: --frobnicate/);
-  });
-
-  it('advise with no ledger present exits 0 — never a refusal', () => {
-    // Two absences, both legal: a store path that resolves to nothing on disk, and no store to
-    // resolve at all (a plain directory outside any work tree, with no override).
-    const ws = workspace();
-    const absent = run(['advise', '--step-class', 'code'], ws);
-    assert.equal(absent.code, 0, absent.stderr);
-    assert.match(absent.stdout, /history: no recorded history/);
-
-    const outside = { cwd: plainDir(), env: {} };
-    const unreadable = run(['advise', '--step-class', 'code'], outside);
-    assert.equal(unreadable.code, 0, unreadable.stderr);
-    assert.match(unreadable.stdout, /history: unavailable — /);
-    assert.match(unreadable.stdout, /advice: codex-exec \(/, 'an unresolvable store never suppresses the advice');
-  });
-
-  it('a store override the resolver REFUSES still exits 0 and prints the store own words', () => {
-    // Round-1 blocker: the store path resolution refuses two shapes by THROWING — a relative override
-    // and one ending in a separator — and an exception escaping the advisory probe made `advise` exit
-    // 1 where D1 says 0. Both shapes are covered: one of them alone would leave the other lane open.
-    const ws = workspace();
-    for (const override of ['relative/store.jsonl', `${ws.cwd}/`]) {
-      const r = run(['advise', '--step-class', 'code'], { cwd: ws.cwd, env: { AW_DELEGATION_STORE: override } });
-      assert.equal(r.code, 0, `override ${override}: ${r.stderr}`);
-      assert.match(r.stdout, /history: unavailable — /);
-      assert.match(r.stdout, /AW_DELEGATION_STORE must/, 'the store refuses in its own words — the advisory relays them, never invents one');
-      assert.match(r.stdout, /advice: codex-exec \(/, 'an unusable store never suppresses the advice');
-    }
-  });
-
-  it('the cheap vehicles are anchored at the repository top-level, not the caller cwd', () => {
-    // A vehicle placed at the repo root is placed for the whole repo; resolving it against the
-    // caller's directory reported it absent from any subdirectory.
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    const nested = join(ws.cwd, 'nested', 'deep');
-    mkdirSync(nested, { recursive: true });
-    const r = run(['advise', '--step-class', 'extraction'], { cwd: nested, env: ws.env });
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /advice: mechanical-sweep \(ready\)/);
-  });
-
-  it('outside a work tree the agent lane is UNKNOWN, even with a vehicle file sitting right there', () => {
-    // A present file under an unanchored directory is not evidence that it is THIS repository's
-    // vehicle — the same bytes would appear in a nested shadow copy. The advisory answers, exit 0,
-    // and says what it does not know instead of guessing either way.
-    const outside = plainDir();
-    mkdirSync(join(outside, AGENTS_DIR), { recursive: true });
-    writeFileSync(join(outside, AGENTS_DIR, 'gate-triage.md'), '# a vehicle\n');
-    const r = run(['advise', '--step-class', 'triage'], { cwd: outside, env: {} });
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /advice: gate-triage \(unknown — the repository root was not resolved/);
-    assert.ok(!r.stdout.includes('(ready)'), 'presence without an anchor proves nothing');
-    assert.match(r.stdout, /fallback: solo \(this orchestrator\)/);
-    assert.match(r.stdout, /history: unavailable — /);
-  });
-
-  it('a nested SHADOW .claude/agents never reads as the repository vehicle', () => {
-    // The refutation that produced the tri-state, pinned: the repository has NO vehicle placed, a
-    // subdirectory has one. Anchoring resolves the repository root, so the shadow copy is simply not
-    // where the tool looks — the answer is "not placed", never a false ready.
-    const ws = workspace();
-    const nested = join(ws.cwd, 'nested');
-    mkdirSync(join(nested, AGENTS_DIR), { recursive: true });
-    writeFileSync(join(nested, AGENTS_DIR, 'mechanical-sweep.md'), '# a shadow\n');
-    const r = run(['advise', '--step-class', 'extraction'], { cwd: nested, env: ws.env });
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /advice: mechanical-sweep \(unavailable — not placed/);
-  });
-
-  it('a git probe that cannot answer renders UNKNOWN, and never moves the exit code', () => {
-    // The anchor is resolved through git. When there is no work tree to anchor to — here by pointing
-    // the run at a plain directory while the ledger still resolves through its override — the lane
-    // says unknown rather than reporting a vehicle it never looked for as unplaced.
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    const anchored = run(['advise', '--step-class', 'extraction'], ws);
-    const blind = run(['advise', '--step-class', 'extraction'], { cwd: plainDir(), env: ws.env });
-    assert.equal(anchored.code, 0, anchored.stderr);
-    assert.equal(blind.code, anchored.code, 'an unresolvable anchor never moves the exit code');
-    assert.match(anchored.stdout, /advice: mechanical-sweep \(ready\)/);
-    assert.match(blind.stdout, /advice: mechanical-sweep \(unknown — the repository root was not resolved/);
-  });
-
-  it('a root resolver that THROWS is unknown too, and the exit code and FIRST line still do not move', () => {
-    // The other ignorance, through the ctx seam: the probe raised rather than answering. It must not
-    // escape (D1), and it must not be reported as "no repository root" — that root question was
-    // never answered at all.
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    const thrower = () => { throw Object.assign(new Error('git exploded'), { code: 'EIO' }); };
-    const good = engine.main(['advise', '--step-class', 'extraction'], { cwd: ws.cwd, env: ws.env });
-    const raised = engine.main(['advise', '--step-class', 'extraction'], { cwd: ws.cwd, env: ws.env, repoRoot: thrower });
-    assert.equal(raised.code, good.code, 'a throwing probe never moves the exit code');
-    assert.equal(firstLine(raised.stdout), firstLine(good.stdout));
-    assert.match(raised.stdout, /advice: mechanical-sweep \(unknown — the repository root was not resolved/);
-
-    const file = dispatchFile(ws, 'raised.md', CONTRACT);
-    const checkGood = engine.main(['check', file], { cwd: ws.cwd, env: ws.env });
-    const checkRaised = engine.main(['check', file], { cwd: ws.cwd, env: ws.env, repoRoot: thrower });
-    assert.equal(checkRaised.code, checkGood.code);
-    assert.equal(firstLine(checkRaised.stdout), firstLine(checkGood.stdout));
-  });
-
-  it('an anchored probe that cannot READ the vehicle dir is a PROBE ERROR, not an absent vehicle', () => {
-    // The round-3 finding, pinned end to end: the root resolves, but `.claude/agents/` cannot be
-    // probed. Saying "the repository root was not resolved" there would be false about a root that
-    // resolved fine, and saying "not placed" would be false about a file nobody could look at.
-    const ws = workspace();
-    mkdirSync(join(ws.cwd, AGENTS_DIR), { recursive: true });
-    chmodSync(join(ws.cwd, AGENTS_DIR), 0o000);
-    try {
-      const r = run(['advise', '--step-class', 'extraction'], ws);
-      assert.equal(r.code, 0, r.stderr);
-      assert.match(r.stdout, /advice: mechanical-sweep \(unknown — the repository root resolved, but/);
-    } finally {
-      chmodSync(join(ws.cwd, AGENTS_DIR), 0o755);
-    }
-  });
-
-  it('the HELP surface lists advise', () => {
-    const r = engine.main(['--help'], {});
-    assert.equal(r.code, 0);
-    assert.match(r.stdout, /dispatch\.mjs advise --step-class/);
-  });
+it('advise with no store to resolve still renders the recommendation', (context) => {
+  const outcome = assertSuccess(advise(makeOutsideWorkspace(context), { stepClass: STEP_CLASS }));
+  assertMissingHistory(outcome.stdout);
 });
 
-describe('dispatch check — the advisory FOOTER (D1: it can never mask a refusal)', () => {
-  it('check on a form-valid contract prints the advisory footer and exits 0', () => {
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    const file = dispatchFile(ws, 'ok.md', CONTRACT);
-    const r = run(['check', file], ws);
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(firstLine(r.stdout), /^dispatch check: FORM OK/);
-    assert.match(r.stdout, /dispatch advisor — step class: extraction/);
-    assert.match(r.stdout, /advice: mechanical-sweep \(ready\)/);
-  });
+it('outside a work tree the agent lane is UNKNOWN, even with a vehicle file sitting right there', (context) => {
+  const outside = makeOutsideWorkspace(context);
+  placeAgent(outside.root, GATE_TRIAGE);
+  const outcome = assertSuccess(advise(outside, { stepClass: TRIAGE_CLASS }));
+  assert.match(outcome.stdout, triageUnanchored);
+  assert.ok(!outcome.stdout.includes(READY));
+  assert.match(outcome.stdout, SOLO_FALLBACK);
+  assert.match(outcome.stdout, HISTORY_UNAVAILABLE);
+});
 
-  it('check on a form-INVALID contract prints the first violated field, no advisory block, exit 1', () => {
-    const ws = workspace();
-    const file = dispatchFile(ws, 'bad.md', { ...CONTRACT, deadlineS: 0 });
-    const r = run(['check', file], ws);
-    assert.equal(r.code, 1);
-    assert.match(firstLine(r.stdout), /^dispatch check: FORM VIOLATION — /);
-    assert.match(r.stdout, /deadlineS/);
-    assert.ok(!r.stdout.includes('dispatch advisor'), 'an advisory footer under a refusal would mask it');
-  });
+it('the HELP surface lists advise', () => {
+  const outcome = assertSuccess(main(HELP_ARGUMENTS));
+  assert.match(outcome.stdout, adviseHelp);
+});
 
-  it("check's exit code and FIRST line are identical whether the advised vehicle is present or absent", () => {
-    // The D1 no-gate proof, over the ONE fact the advisor can see change: host capability. Same
-    // contract bytes, two hosts — one with the vehicle placed, one without.
-    const present = workspace();
-    placeAgent(present, 'mechanical-sweep');
-    const absent = workspace();
-    const file = 'same.md';
-    dispatchFile(present, file, CONTRACT);
-    dispatchFile(absent, file, CONTRACT);
+const verifyAdviceBlock = (workspace) => {
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  const outcome = assertSuccess(advise(workspace));
+  assert.equal(readFirstLine(outcome.stdout), EXTRACTION_HEADING);
+  assert.match(outcome.stdout, sweepReady);
+  assert.match(outcome.stdout, SOLO_FALLBACK);
+  assert.match(outcome.stdout, HISTORY_ABSENT);
+  assert.match(outcome.stdout, NOTE_LINE);
+};
 
-    const a = run(['check', file], present);
-    const b = run(['check', file], absent);
-    assert.equal(a.code, 0);
-    assert.equal(b.code, a.code, 'availability must not move the exit code');
-    assert.equal(firstLine(b.stdout), firstLine(a.stdout), 'availability must not move the verdict line');
-    assert.match(a.stdout, /advice: mechanical-sweep \(ready\)/);
-    assert.match(b.stdout, /advice: mechanical-sweep \(unavailable/);
-  });
+const usageRows = freezeFixture([
+  { name: 'advise on an unknown step class names the closed class set', operands: [STEP_CLASS_FLAG, UNKNOWN_CLASS],
+    reasons: STEP_CLASSES.map((stepClass) => makeLiteralPattern(stepClass)) },
+  { name: 'advise with no --step-class is usage', operands: EMPTY_LIST, reasons: EMPTY_LIST },
+  { name: 'advise names an unknown flag', operands: [STEP_CLASS_FLAG, STEP_CLASS, UNKNOWN_FLAG, UNKNOWN_FLAG_OPERAND],
+    reasons: [unknownOption] },
+]);
 
-  it('the footer names vehicle.requested when it differs from vehicle.selected', () => {
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    const diverged = { ...CONTRACT, stepClass: 'code', vehicle: { requested: 'mechanical-sweep', selected: 'review-lens' } };
-    const r = run(['check', dispatchFile(ws, 'diverged.md', diverged)], ws);
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /divergence: the contract selected "review-lens" \(requested "mechanical-sweep"\)/);
-    assert.match(r.stdout, /the advisor advises "codex-exec"/);
+const verifyAdviceUsage = async (workspace, { operands, reasons }) => {
+  const { runDispatchVerb } = await loadDispatchWorkspace();
+  const outcome = runDispatchVerb(workspace, [ADVISE_VERB, ...operands]);
+  assertExitReasons(outcome, { code: USAGE_EXIT, reasons });
+};
 
-    const agreed = { ...CONTRACT, stepClass: 'extraction', vehicle: { requested: 'mechanical-sweep', selected: 'mechanical-sweep' } };
-    const clean = run(['check', dispatchFile(ws, 'agreed.md', agreed)], ws);
-    assert.equal(clean.code, 0, clean.stderr);
-    assert.ok(!clean.stdout.includes('divergence:'), 'an agreeing selection prints no divergence at all');
-  });
+const verifyAbsentLedger = (workspace) => {
+  const outcome = assertSuccess(advise(workspace, { stepClass: STEP_CLASS }));
+  assert.match(outcome.stdout, HISTORY_ABSENT);
+};
 
-  it('a store override the resolver REFUSES never moves check exit code or FIRST line', () => {
-    // The blocker's other half: `check` reads the ledger only for its footer, so a throwing store
-    // resolution must leave the verdict byte-identical to the same contract under a usable store.
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    const file = dispatchFile(ws, 'store.md', CONTRACT);
-    const good = run(['check', file], ws);
-    assert.equal(good.code, 0, good.stderr);
-    for (const override of ['relative/store.jsonl', `${ws.cwd}/`]) {
-      const r = run(['check', file], { cwd: ws.cwd, env: { AW_DELEGATION_STORE: override } });
-      assert.equal(r.code, good.code, `override ${override} moved the exit code`);
-      assert.equal(firstLine(r.stdout), firstLine(good.stdout), `override ${override} moved the verdict line`);
-      assert.match(r.stdout, /history: unavailable — /);
-    }
-  });
+const verifyRefusedAdviceStore = (workspace, makeOverride) => {
+  const outcome = assertSuccess(advise(makeRefusedStoreWorkspace(workspace, makeOverride), { stepClass: STEP_CLASS }));
+  assertMissingHistory(outcome.stdout);
+  assert.match(outcome.stdout, STORE_REFUSAL);
+};
 
-  it('an unreadable ledger never moves check: the footer degrades, the verdict does not', () => {
-    const ws = workspace();
-    placeAgent(ws, 'mechanical-sweep');
-    writeFileSync(ws.store, 'not a record\n');
-    const r = run(['check', dispatchFile(ws, 'stored.md', CONTRACT)], ws);
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(firstLine(r.stdout), /^dispatch check: FORM OK/);
-    assert.match(r.stdout, /history: unavailable — /);
+const verifyAnchoredVehicle = (workspace) => {
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  const nested = join(workspace.root, NESTED_DIRECTORY, DEEP_DIRECTORY);
+  mkdirSync(nested, RECURSIVE);
+  const outcome = assertSuccess(advise(workspace, { cwd: nested }));
+  assert.match(outcome.stdout, sweepReady);
+};
+
+const verifyShadowVehicle = (workspace) => {
+  const nested = join(workspace.root, NESTED_DIRECTORY);
+  placeAgent(nested, MECHANICAL_SWEEP);
+  const outcome = assertSuccess(advise(workspace, { cwd: nested }));
+  assert.match(outcome.stdout, sweepUnavailable);
+};
+
+const verifyUnresolvedAnchor = (workspace, context) => {
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  const anchored = assertSuccess(advise(workspace));
+  const blind = advise(workspace, { cwd: makeTemporaryDirectory(context) });
+  assert.equal(blind.code, anchored.code, blind.stderr);
+  assert.match(anchored.stdout, sweepReady);
+  assert.match(blind.stdout, sweepUnanchored);
+};
+
+const throwRootProbeError = () => { throw makeCodedError(ROOT_ERROR_CODE, ROOT_ERROR_MESSAGE); };
+
+const verifyThrowingAnchor = async (workspace) => {
+  const { runDispatchVerb } = await loadDispatchWorkspace();
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  const anchoredAdvice = assertSuccess(advise(workspace));
+  const raised = advise(workspace, { repoRoot: throwRootProbeError });
+  assertSameVerdict(raised, anchoredAdvice);
+  assert.match(raised.stdout, sweepUnanchored);
+
+  const argumentsList = makeCheckArguments(workspace, advisorContract);
+  const anchoredCheck = assertSuccess(runDispatchVerb(workspace, argumentsList));
+  const checkRaised = runDispatchWithInjections(workspace, { argumentsList, repoRoot: throwRootProbeError });
+  assertSameVerdict(checkRaised, anchoredCheck);
+};
+
+const verifyUnreadableVehicleDirectory = (workspace) => {
+  const directory = join(workspace.root, AGENTS_DIR);
+  mkdirSync(directory, RECURSIVE);
+  chmodSync(directory, NO_PERMISSIONS);
+  try {
+    const outcome = assertSuccess(advise(workspace));
+    assert.match(outcome.stdout, sweepProbeError);
+  } finally {
+    chmodSync(directory, DIRECTORY_MODE);
+  }
+};
+
+const verifyValidForm = async (workspace) => {
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  const outcome = assertSuccess(await checkContract(workspace));
+  assert.match(readFirstLine(outcome.stdout), FORM_OK_PATTERN);
+  assert.ok(outcome.stdout.includes(EXTRACTION_HEADING));
+  assert.match(outcome.stdout, sweepReady);
+};
+
+const verifyInvalidForm = async (workspace) => {
+  const outcome = await checkContract(workspace, invalidContract);
+  assert.equal(outcome.code, REFUSAL_EXIT);
+  assert.match(readFirstLine(outcome.stdout), INVALID_FORM);
+  assert.match(outcome.stdout, DEADLINE_FIELD);
+  assert.ok(!outcome.stdout.includes(ADVISOR_HEADING));
+};
+
+const verifyVehicleDoesNotGate = async (present, absent) => {
+  placeAgent(present.root, MECHANICAL_SWEEP);
+  const ready = assertSuccess(await checkContract(present));
+  const missing = await checkContract(absent);
+  assertSameVerdict(missing, ready);
+  assert.match(ready.stdout, sweepReady);
+  assert.match(missing.stdout, sweepUnavailable);
+};
+
+const verifyDivergence = async (workspace) => {
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  const diverged = assertSuccess(await checkContract(workspace, divergedContract));
+  assert.match(diverged.stdout, vehicleDivergence);
+  assert.match(diverged.stdout, CODE_RECOMMENDATION);
+  const agreed = assertSuccess(await checkContract(workspace));
+  assert.ok(!agreed.stdout.includes(DIVERGENCE));
+};
+
+const verifyRefusedCheckStore = async (workspace, makeOverride) => {
+  const { runDispatchVerb } = await loadDispatchWorkspace();
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  const argumentsList = makeCheckArguments(workspace, advisorContract);
+  const checkWithUsableStore = assertSuccess(runDispatchVerb(workspace, argumentsList));
+  const refused = runDispatchVerb(makeRefusedStoreWorkspace(workspace, makeOverride), argumentsList);
+  assertSameVerdict(refused, checkWithUsableStore);
+  assert.match(refused.stdout, HISTORY_UNAVAILABLE);
+};
+
+const verifyUnreadableLedger = async (workspace) => {
+  placeAgent(workspace.root, MECHANICAL_SWEEP);
+  writeFileSync(workspace.storePath, MALFORMED_LEDGER_LINE);
+  const outcome = assertSuccess(await checkContract(workspace));
+  assert.match(readFirstLine(outcome.stdout), FORM_OK_PATTERN);
+  assert.match(outcome.stdout, HISTORY_UNAVAILABLE);
+};
+
+const refusedOverrides = freezeFixture([
+  { description: 'a relative store override', makeOverride: storeOverridePaths.makeRelativePath },
+  { description: 'a store override ending with a separator', makeOverride: storeOverridePaths.makePathWithTrailingSeparator },
+]);
+const adviceRows = freezeFixture([
+  { name: 'advise on a legal step class prints the block', verify: verifyAdviceBlock },
+  ...usageRows.map((row) => ({ name: row.name, verify: (workspace) => verifyAdviceUsage(workspace, row) })),
+  { name: 'advise with an absent ledger file still exits successfully', verify: verifyAbsentLedger },
+  ...refusedOverrides.map(({ description, makeOverride }) => ({
+    name: `advise relays the refusal for ${description}`,
+    verify: (workspace) => verifyRefusedAdviceStore(workspace, makeOverride),
+  })),
+  { name: 'a nested caller finds the vehicle at the repository root', verify: verifyAnchoredVehicle },
+  { name: 'a nested shadow vehicle is unavailable', verify: verifyShadowVehicle },
+  { name: 'a git probe without an answer renders unknown without affecting exit', verify: verifyUnresolvedAnchor },
+  { name: 'a throwing root probe preserves advice and check verdicts', verify: verifyThrowingAnchor },
+  { name: 'an unreadable anchored vehicle directory reports a probe error', verify: verifyUnreadableVehicleDirectory },
+]);
+
+const checkRows = freezeFixture([
+  { name: 'a valid form prints the advisory footer after its verdict', verify: verifyValidForm },
+  { name: 'an invalid form names the violated field and omits the footer', verify: verifyInvalidForm },
+  { name: 'the footer names requested and selected vehicles when they diverge', verify: verifyDivergence },
+  ...refusedOverrides.map(({ description, makeOverride }) => ({
+    name: `${description} does not alter the check verdict`,
+    verify: (workspace) => verifyRefusedCheckStore(workspace, makeOverride),
+  })),
+  { name: 'an unreadable ledger degrades only the check footer', verify: verifyUnreadableLedger },
+]);
+
+it('advise and check in an unborn work tree', async (context) => {
+  const { template, checkCopy } = await makeCheckpointFixture(context, UNBORN_SHAPE);
+  for (const { name, verify } of [...adviceRows, ...checkRows]) await checkCopy(name, verify);
+  await checkCopy('vehicle availability leaves the check verdict identical', async (present, caseContext) => {
+    await verifyVehicleDoesNotGate(present, await copyTemplateWorkspace(caseContext, template));
   });
 });

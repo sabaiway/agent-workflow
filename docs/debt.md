@@ -436,7 +436,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   commit `2292ebe`, run it in every commit's gates and CI, so no release commit holds one.
 - **FLAT-FIXTURE-PATHS-BUILT-BY-HAND** — invariant: the flat fixtures' folder and path shape have one definition every
   suite imports. Origin: `scripts/testing/flat-release.mjs:10,17` holds them, yet suites still build the path by hand:
-  `agent-workflow-kit/test/upgrade-spec-layer.integration.test.mjs:31,45`, `agent-workflow-kit/tools/ensure-ops.test.mjs:115`,
+  `agent-workflow-kit/test/upgrade-spec-layer.integration.test.mjs:31,45`,
   `agent-workflow-kit/tools/git-hooks.test.mjs:524,576`, `agent-workflow-kit/tools/apply-danger-check.test.mjs:1437,1477`,
   `agent-workflow-kit/tools/recommendations.test.mjs:3173`, `agent-workflow-kit/tools/family-registry.test.mjs:404`
   (the lens, the kit 27.1.0 diff review; those files were dependent or untouched there). Narrow fix: none. Direction:
@@ -1339,10 +1339,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **FIXTURE-HELPER-CONFIG-STATUS-UNREAD** — invariant: a failed `config maintenance.auto false` of the fixture helper
   fails its test. Origin: `agent-workflow-kit/test/tier-walk-harness.test.mjs:114` records the helper's config call
   under the label `init` (the getStep of `tier-walk-e2e.test.mjs:137` reads only the first), and
-  `agent-workflow-kit/tools/core-evidence-store.test.mjs:282-285` and `exec-producer.test.mjs:327-329` read any failed
-  call as "no sha256" and skip. Narrow fix: label the config call apart and assert its status; collect only the init
-  result for the skip. Proof: a runner whose config call fails turns each cell red. Residual exposure, not live: the
-  config call has not failed on any host. Raised by the review lens at the S19 diff review (2026-11-07).
+  `agent-workflow-kit/tools/core-evidence-store.test.mjs:282-285` reads any failed call as "no sha256" and skips.
+  Narrow fix: label the config call apart and assert its status; collect only the init result for the skip. Proof: a
+  runner whose config call fails turns each cell red. Residual exposure, not live: the config call has not failed on
+  any host. Raised by the review lens at the S19 diff review (2026-11-07).
 - **PACKAGE-SEAL-ROOT-NOT-REALPATH** — invariant: the restore unmounts every seal mount whatever symlink the workspace
   path holds. Origin: `scripts/testing/package-seal.mjs:9` resolves the checkout root without `realpathSync`, while the
   kernel records the resolved mount point, so `planRestore` (`:29-36`) matches no mount under a symlinked workspace.
@@ -2639,9 +2639,69 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   allocation and proves the process's exit removes the first. Residual exposure, NOT live: until that common cleanup
   exists, a randomly named directory under the temporary root may remain on disk after the process exits, and only
   after a setup that already failed its test; no case reads another case's directory.
+- **SHARED-GIT-RUN-TAKES-NO-ENVIRONMENT** — invariant: one checked git run serves every shared test builder.
+  Origin: `runGit(root, argumentsList)` of `scripts/testing/repository-builders/git-repositories.mjs` takes no extra
+  environment, so `agent-workflow-kit/tools/dispatch.test/repository-tree.test.mjs` (`runRepositoryGit`: a temporary
+  index, commit dates) and `scripts/testing/dispatch-workspace/workspace.mjs` (`makeBuildGitRunner`: commit dates and
+  no init templates) each spawn and check git again. A run with an extra environment is a revision of the
+  repository-builders contract, which names `runGit(root, argumentsList)` (`docs/ai/specs/testing/repository-builders.md:37-39`),
+  and the approved plan of S11 of TEST-SUITE-FITS-FIVE-MINUTES allows no spec change but its four rows. Narrow fix:
+  none. Direction: a repository-builders revision adds a two-parameter export such as
+  `(root, { argumentsList, environment })`, which `runGit` delegates to, and both copies take it. Residual exposure,
+  not live: the three runs check the same spawn error and exit; only a later change to one of them can drift.
+  The same revision exports the step that writes the fixed identity apart from `git init`: `buildCommittedRepository`
+  (`scripts/testing/dispatch-workspace/workspace.mjs`) runs init a second time only to reach it. Residual exposure,
+  not live: the repeated init changes no state a suite reads.
+- **DISPATCH-BASELINE-TEMPORARY-ROOT-READ-FROM-THE-ENVIRONMENT** — invariant: a test reaches a source's temporary
+  root through an injected seam, never through the process environment. Origin: `withTemporaryIndex` of
+  `agent-workflow-kit/tools/dispatch-baseline.mjs:50-57` makes its directory under `tmpdir()` and its io offers no
+  temporary root, so the case "refuses when a temporary index directory cannot be created" of
+  `agent-workflow-kit/tools/dispatch-baseline.test.mjs` sets and restores `process.env.TMPDIR`, under an
+  `env-in-entry-files` exception in `docs/ai/kit-lint.json` (S11 of TEST-SUITE-FITS-FIVE-MINUTES changes no source).
+  Narrow fix: none. Direction: the io carries a temporary root, the case injects it, and the exception goes.
+  Residual exposure, not live: node:test runs one file's cases one at a time, so no other case reads the changed
+  variable.
+- **TASK-SCOPE-OPEN-SIBLING-REPEATS-THE-WAVE-FOLD** — invariant: a check another case already makes is not made
+  twice (code rules, Tests). Origin: `checkOpenSibling` of `agent-workflow-kit/tools/dispatch.test/task-scope.test.mjs`
+  (task-thread/S7) and the two-task case of `agent-workflow-kit/tools/dispatch.test/task-wave.test.mjs`
+  (task-thread/S8) both open a task pair on one checkpoint, return the first, change the sibling's file, then fold
+  both; no checked row of S11 merges them (the S11 tests session's lens). Narrow fix: none. Direction: the next
+  first-level edit of either file judges whether S8's case already catches S7's break and removes one under a D6
+  proof. Residual exposure, not live: one workspace build of time, no wrong verdict.
+- **TASK-BRIEF-STAMP-REFUSALS-CHECKED-TWICE** — invariant: a check another case already makes is not made twice (code
+  rules, Tests). Origin: the cases "refuses stamp before checkpoint zero exists" and "refuses stamp on an unborn HEAD
+  after mint" of `agent-workflow-kit/tools/task-brief.test.mjs` repeat the `no-checkpoint` and `head` rows of the
+  refusal table in `agent-workflow-kit/tools/task-brief.test/refusal-form.test.mjs` (scenario S12); the approved plan of
+  S11 of TEST-SUITE-FITS-FIVE-MINUTES names the cases it deletes, and these two are not among them. Narrow fix: none.
+  Direction: the next first-level edit of either file removes the two cases under a D6 proof that the table's rows
+  catch their breaks. Residual exposure, not live: two workspace builds of time, no wrong verdict.
+- **SHARED-SUITE-HELPERS-LIVE-IN-ONE-SLICE** — invariant: what several slices' tests share lives in a shared layer,
+  never inside one slice's test folder (project-layout, Modules nest by meaning). Origin: the helpers of
+  `agent-workflow-kit/tools/dispatch.test/` (`harness`, `ledger-records`, `repository-tree`, `dispatch-files`,
+  `verb-drivers`) are imported by the checkpoint, task-brief, exec-producer, dispatch-store, dispatch-baseline and
+  advisor suites, and `agent-workflow-kit/tools/ensure.test/harness.test.mjs` (`ACCESS_DENIED`, `MISSING_PATH_CODE`,
+  `RECURSIVE`, `EMPTY_LENGTH`, `makeCodedError`, `denyAccessToPath`, `UNICODE_PATTERN`) is imported by the dispatch,
+  checkpoint, task-brief, exec-producer, dispatch-store, dispatch-baseline and advisor suites. The code they test is flat,
+  with no module index, and S11 of TEST-SUITE-FITS-FIVE-MINUTES moves no source. Narrow fix: none. Direction: when the
+  flat dispatch and ensure code moves into modules, the shared test helpers move with it into a shared test layer.
+  Residual exposure, not live: import paths only, no behaviour.
+- **DISPATCH-WORKSPACE-SHAPE-KINDS-NOT-EXPORTED** — invariant: a value a module's callers must pass has one definition
+  they import. Origin: `scripts/testing/dispatch-workspace/workspace.mjs` keeps the shape kinds (`committed`, `unborn`,
+  `ignoring`) private, while its contract `docs/ai/specs/testing/dispatch-workspace.md` fixes the door's surface at
+  exactly the names it lists, so `agent-workflow-kit/tools/dispatch.test/harness.test.mjs` (`COMMITTED_KIND`,
+  `UNBORN_KIND`, `IGNORING_KIND`) and the door's own suite `scripts/testing/dispatch-workspace/workspace.test.mjs` keep
+  consumer copies. Narrow fix: none (S11 of TEST-SUITE-FITS-FIVE-MINUTES allows no further spec revision). Direction: a
+  revision of the dispatch-workspace contract exports the kinds through the door and both copies import them. Residual
+  exposure, not live: a renamed kind fails the builder by name at its first use (`no dispatch workspace shape of kind`).
 
 ## Closed
 
+- **ORCHESTRATION-NOTE-S2-SLOT-ORDER-UNPINNED** — invariant: every slot inside an activity keeps its order through
+  the note's write. Origin: `agent-workflow-kit/tools/ensure-ops.test.mjs` compared `Object.entries(configOf(dir))`,
+  and `assert.deepEqual` does not compare key order inside nested objects. Closed by S11 of
+  TEST-SUITE-FITS-FIVE-MINUTES (2026-12-16, no release): the rewritten suite compares the serialized config with
+  `JSON.stringify({ _README: CANON_README, ...RECIPES })` (`ensure-ops.test.mjs:646`). Proof: red in the tests session
+  exactly when the plan-execution slots `execute` and `review` swap order.
 - **FIXTURE-CENSUS-MISSES-A-GIT-LED-ARGV** — invariant: a literal subcommand that brings a repository into being counts
   as invoking where a literal `'git'` precedes it in the two shapes of the S5 table, a git-led list and a runner call
   inside a bare `assert(` (the git-led list followed by an operand is open, row
@@ -3255,12 +3315,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `agent-workflow-kit/references/modes/upgrade.md:38` keeping a tail such as "→ `customized-preserved`" stays green.
   Narrow fix: S7 and the contract's shipped-text bullet add that the orchestration paragraph names no
   `customized-preserved`. Raised by the DISTRIBUTION-FILES-STAY-CURRENT S19 spec review (last-round re-read).
-- **ORCHESTRATION-NOTE-S2-SLOT-ORDER-UNPINNED** — invariant: every slot inside an activity keeps its order through
-  the note's write. Origin: `agent-workflow-kit/tools/ensure-ops.test.mjs:547` compares `Object.entries(configOf(dir))`,
-  and `assert.deepEqual` does not compare key order inside nested objects, so a write that rebuilds each activity in
-  the kit's slot order stays green. Narrow fix: compare `JSON.stringify(configOf(dir))` with
-  `JSON.stringify({ _README: CANON_README, ...RECIPES })`. Raised by the DISTRIBUTION-FILES-STAY-CURRENT S19 diff
-  review (round 1).
 - **REPO-SEARCH-OVERSIZED-FILE-ENDS-THE-WALK** — invariant: a file over the per-file bound is skipped and the walk goes
   on. Origin: `readRegularFile` sets `state.incomplete` for a file over `maxBytes`
   (`agent-workflow-kit/tools/repo-search.mjs:284-290`), and `walk` returns at once while `state.incomplete` is set
