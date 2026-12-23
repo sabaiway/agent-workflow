@@ -168,9 +168,25 @@ refuse case per rule and an accept case per kind; a refuse fixture yields exactl
   already at its cap raises the recorded ratchet to host one. There is NO sidecar binding form:
   retroactive coverage of a PUBLISHED package rides a release train, because the marker moves that
   package's subtree.
+- **The contract decides the outcome of every state before the code.** Author and reviewer both match
+  each read and each write the change adds or whose handling it changes, found from the calls the code
+  makes, what a child process itself reads included, to the governing contract, or with no governing
+  spec to a Verification bullet, which is a check and never more completeness. The contract, or that
+  bullet, says what must be proven to proceed, the outcome of each difference that changes what the
+  user sees, and one closing outcome for every other state; an expected absence is a state with its own
+  answer, and unreadable is never absence. A write proceeds only while its target is still the proven
+  one, and the contract says what stands when it fails. The outcome is fixed whole: it names the input
+  and the fact not proven and, where another program's answer is relayed, which parts: its exit, its
+  signal and every line of both streams; "with its cause" decides nothing. A scenario covers the
+  closing outcome by at least one state the contract does not list among its rows, an existing
+  assertion that already tells it apart used first. A state found late that fails a listed proof takes
+  the closing outcome: an existing assertion that catches the break is used unchanged, otherwise one
+  test row is added or tightened before the code is fixed, in the tests session before the diff review
+  or red first in the diff-review fold. A state found late that needs another outcome is a change of
+  the contract.
 - **Containment** is lexical AND realpath on every path-bearing field (bindings, child links, module
   roots). The reader judges the lexical half; realpath and symlink escapes are the structural
-  checker's duty (`spec-check`, a later slice), together with marker existence and uniqueness, link
+  checker's duty (`spec-check`), together with marker existence and uniqueness, link
   resolution and the global invariants (slug uniqueness, module-root overlap, tree acyclicity) that
   only a full-tree sweep can prove. The store ROOT is never an op target of `--op` or `--ops-file`
   and needs no `root` verb: it is the navigator, judged as the listing parent of its declared child,
@@ -202,10 +218,11 @@ the retroactive path below.
 - **ONE dependency rule: the dependency graph is explicit and acyclic.** A slice depends on `shared`
   and on another slice's PUBLIC contract only when that edge is DECLARED in its spec; an undeclared
   cross-slice reach-in is refused at review.
-- **Enforcement altitude, stated honestly.** This series the dependency and reach-in rules are
-  REVIEW-level canon defaults for NEW and deliberately refactored slices — no machine enforcement
-  (declared-edge fields, cycle checks, reach-in detection) ships; a legacy layered project is not
-  rendered nonconforming and adopts per feature through the retroactive path.
+- **Enforcement altitude, stated honestly.** The dependency and reach-in rules are REVIEW-level
+  canon defaults for NEW and deliberately refactored slices: no tool checks that an edge is declared
+  in a spec. Where the kit's lint check runs, it reports import cycles and imports past a module's
+  index in JS and TS files, as far as its checkers see. A legacy layered project is not rendered
+  nonconforming and adopts per feature through the retroactive path.
 
 ## Spec and ADR
 

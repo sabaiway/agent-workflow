@@ -4,6 +4,29 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.2.0 — the contract decides every state, the plan names what exists, and a fix starts from its decision (AD-260)
+
+The canon now gives each decision a home before the first line of code. MINOR: no activity, step or slot is added or removed.
+The proof of each kind of test moves out of this canon into the code rules' Tests section (kit 28.6.0), and the texts below
+point there. Before the next work session, run `npx @sabaiway/agent-workflow-kit@latest init`, then finish
+`/agent-workflow-kit upgrade`, any pending rules merge included, so that the project's Tests section holds those proofs.
+
+- `references/specs.md`: a new bullet. For each read and write a change adds or whose handling it changes, the contract, or
+  with no governing spec a Verification bullet, says what must be proven to proceed, the outcome of each difference the user
+  sees and one closing outcome for every other state; unreadable is never absence. It also says how a state found late is
+  handled. Two stale sentences are corrected: `spec-check` ships, and where the kit's lint check runs, it reports import
+  cycles and imports past a module's index in JS and TS files, as far as its checkers see.
+- `references/procedures.md`, plan-authoring: Research searches by the call and the literal, never by a name; the author's
+  brief lists the reads, the writes and the names found; the review asks on which of them the contract is silent; a fold
+  settles the missing or wrong decision first, and its ask lists every place the search found.
+- `references/procedures.md`, plan-execution, routine and task: a returned slice is accepted only once every changed code path
+  has a check with the outcome the stage requires; the same fold order holds in the diff review; the review brief takes the
+  account of each old assertion of a changed or deleted test, and the failing run before each fix that changes checked
+  behaviour, from the session record.
+- `references/planning.md`: a ledger row names the exported name and module its code takes; *The task* says once what every
+  writer has before the first edit; the Code step's check includes the self-review.
+- `references/rules/lens.md`: Test-as-spec and Characterize-first point to the Tests section for the proof.
+
 ## 8.1.0 — each kind of test shows its own proof, and the gates step holds every rule about runs (AD-256)
 
 The canon no longer asks every test to fail first. It points to the code rules' Tests section (kit 28.3.0), which

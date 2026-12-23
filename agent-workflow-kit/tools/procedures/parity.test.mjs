@@ -10,21 +10,26 @@ import { AUTHORING, EXECUTION, HELP_FLAG, JSON_FLAG, LINE_END, OVERRIDE, RELATIV
 import { kitToolPaths } from './tool-paths.mjs';
 
 const TEXT_ENCODING = 'utf8';
-const agyManifest = JSON.parse(readFileSync(new URL(`../../../${AGY_MANIFEST_PATH}`, import.meta.url), TEXT_ENCODING));
+const TEXT_KIND = 'string';
+const REPOSITORY_FROM_HERE = '../../../';
+const PARITY_SUITE = 'parity.test.mjs';
+const MAIN_SUITE = 'main.test.mjs';
+const REVIEW_LOOP_SUITE = 'review/review-loop.test.mjs';
+const agyManifest = JSON.parse(readFileSync(new URL(`${REPOSITORY_FROM_HERE}${AGY_MANIFEST_PATH}`, import.meta.url), TEXT_ENCODING));
 const agyReviewContract = agyManifest.roles.review.contract;
 const [agyTransportNote, , agyBannerNote] = agyReviewContract.notes;
 const agyRetiredSetting = agyManifest.settings.find((setting) => setting.retired);
 
 const differences = Object.freeze({
   registry: { name: 'registry load failure', suite: 'dispatch/slots.test.mjs' },
-  operand: { name: 'refused plan name', suite: 'main.test.mjs' },
-  listing: { name: 'plan listing failure', suite: 'main.test.mjs' },
+  operand: { name: 'refused plan name', suite: MAIN_SUITE },
+  listing: { name: 'plan listing failure', suite: MAIN_SUITE },
   inherited: { name: 'inherited activity or slot name', suite: 'arguments.test.mjs' },
   command: { name: 'command path', suite: 'help.test.mjs' },
   assembler: { name: 'facts assembler path and name', suite: 'review/grounding-step.test.mjs', replacements: [['grounding.mjs', 'grounding/cli.mjs']] },
   shellForm: {
     name: 'cost lanes shell form and gated write',
-    suite: 'parity.test.mjs',
+    suite: PARITY_SUITE,
     replacements: [
       ["the orchestrator's own shell form is ONE plain pipeline", 'a command an allow rule approves is issued as ONE plain pipeline'],
       ['(each write is its own prompt)', '(each gated write is its own prompt)'],
@@ -32,32 +37,44 @@ const differences = Object.freeze({
   },
   agyGrounding: {
     name: 'agy review grounding',
-    suite: 'parity.test.mjs',
+    suite: PARITY_SUITE,
     beginning: 'grounded review — agy reads',
     incoming: agyReviewContract.grounding,
   },
   agyTransport: {
     name: 'agy review transport note',
-    suite: 'parity.test.mjs',
+    suite: PARITY_SUITE,
     beginning: 'transport: every review dispatch',
     incoming: agyTransportNote,
   },
   agyBanner: {
     name: 'agy review banner note',
-    suite: 'parity.test.mjs',
+    suite: PARITY_SUITE,
     beginning: 'the review posture banner appends a banner-only source=model:<s> field',
     incoming: agyBannerNote,
   },
   agyRetired: {
     name: 'agy retired setting text',
-    suite: 'parity.test.mjs',
+    suite: PARITY_SUITE,
     beginning: 'the --add-dir offload is retired',
     incoming: agyRetiredSetting.retired,
   },
   rulesBrief: { name: 'rules brief before review loop, rulesBrief key, no old rules bullet', suite: 'review/rules-brief.test.mjs' },
-  recheck: { name: 'moved-tree re-check reads the diff and changed first-level files whole', suite: 'review/review-loop.test.mjs' },
+  recheck: { name: 'moved-tree re-check reads the diff and changed first-level files whole', suite: REVIEW_LOOP_SUITE },
+  foldEvidence: {
+    name: 'fold ask payload and instrument line opening',
+    suite: REVIEW_LOOP_SUITE,
+    replacements: [
+      ['<each finding with its exact fold>', '<each finding with the decision it settles, its exact fold and every place the search found>'],
+      [
+        "a code fold is shown red by its test's run before the fix, the run named in the session record;",
+        "a test a code fold adds or changes shows the proof the code rules' Tests section sets for its kind, and a fix that changes checked behaviour is run red before the fix, the session record naming that run;",
+      ],
+    ],
+  },
 });
-const OVERRIDE_PREFIX = `${OVERRIDE}=`;
+const OPERAND_SEPARATOR = '=';
+const OVERRIDE_PREFIX = `${OVERRIDE}${OPERAND_SEPARATOR}`;
 const COMMAND_TOKEN = 'node <command> ';
 const NEW_COMMAND = `node ${RELATIVE_COMMAND} `;
 const EXPECTED_CASE_COUNT = 53;
@@ -72,7 +89,7 @@ const assertRegistryAndPlans = (inputs, descriptor) => {
 };
 
 const assertOwnNames = (argumentsList) => {
-  const activity = argumentsList[0];
+  const [activity] = argumentsList;
   assert.ok(!Object.hasOwn(Object.prototype, activity), differences.inherited.name);
   const slots = ACTIVITIES[activity]?.slots ?? {};
   const operands = argumentsList.flatMap((argument, index) => {
@@ -81,7 +98,7 @@ const assertOwnNames = (argumentsList) => {
     return [];
   });
   for (const operand of operands) {
-    const [slot] = operand.split('=');
+    const [slot] = operand.split(OPERAND_SEPARATOR);
     assert.ok(Object.hasOwn(slots, slot) || !Object.hasOwn(Object.prototype, slot), differences.inherited.name);
   }
 };
@@ -98,12 +115,13 @@ const BLOCK_BREAK = `${LINE_END}${LINE_END}`;
 const JSON_INDENT = 2;
 const BLOCKS_AFTER_REVIEW_LOOP = Object.freeze(['foldScope', 'specCheck', 'robustnessBrief', 'costLanes']);
 const JSON_QUOTE = '"';
+const EMPTY_TEXT = '';
 const agyDifferences = [differences.agyGrounding, differences.agyTransport, differences.agyBanner, differences.agyRetired];
 
 const replaceAgyContractLine = (line, structured) => {
   const difference = agyDifferences.find(({ beginning }) => line.includes(beginning));
   if (!difference) return line;
-  assert.equal(typeof difference.incoming, 'string', difference.name);
+  assert.equal(typeof difference.incoming, TEXT_KIND, difference.name);
   const prefix = line.slice(0, line.indexOf(difference.beginning));
   if (!structured) return `${prefix}${difference.incoming}`;
   const suffix = line.slice(line.lastIndexOf(JSON_QUOTE) + JSON_QUOTE.length);
@@ -111,7 +129,7 @@ const replaceAgyContractLine = (line, structured) => {
 };
 
 const reviseCapturedRender = (entry) => {
-  const replacements = [differences.assembler, differences.shellForm].flatMap((difference) => difference.replacements);
+  const replacements = [differences.assembler, differences.shellForm, differences.foldEvidence].flatMap((difference) => difference.replacements);
   const captured = replacements.reduce((stdout, [outgoing, incoming]) => stdout.replaceAll(outgoing, incoming), entry.answer.stdout);
   const structured = entry.arguments.includes(JSON_FLAG);
   return captured.split(LINE_END).map((line) => replaceAgyContractLine(line, structured)).join(LINE_END);
@@ -140,7 +158,7 @@ const placeHumanBrief = ({ captured, envelope, brief, revisedLoop }) => {
 const applyReviewDifferences = async ({ entry, captured, inputs }) => {
   const [activity] = entry.arguments;
   const structured = entry.arguments.includes(JSON_FLAG);
-  if (captured === '' || (!structured && !RULES_BRIEF_ACTIVITIES.includes(activity))) return captured;
+  if (captured === EMPTY_TEXT || (!structured && !RULES_BRIEF_ACTIVITIES.includes(activity))) return captured;
   const { composeRulesBrief, composeReviewLoop } = await import('./review/index.mjs');
   const toolPaths = { ...kitToolPaths, grounding: tokenize(kitToolPaths.grounding, inputs) };
   const brief = composeRulesBrief({ activity, toolPaths });

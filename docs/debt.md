@@ -1578,6 +1578,54 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   writes a file the wrappers never read. Raised in the re-check of 2026-12-23. Narrow fix: refuse, on a read and on a write, a
   folder that holds a `..` part. Residual exposure, not live: it needs an `XDG_CONFIG_HOME`, or with none set a `HOME`, of that shape.
   Proof: read from the code, not run.
+- **AGY-SUITES-REPEAT-A-CHECK-OR-READ-A-SHAPE** — invariant: one case per break, and a check reads behaviour. Origin: the last
+  re-check of 2026-12-23: `antigravity-cli-bridge/bin/agy-review.test.mjs`, the S1 case counts receipts as S9 does;
+  `agent-workflow-kit/tools/bridge-settings-model.test.mjs`, agy-review-boundary S12 reads `value` and not `condition` of an
+  enforced rule, and the agy bound case reads the shape of a shell assignment. Narrow fix: drop the count, read both fields,
+  compare the arguments the fake `timeout` of S26 receives. Residual exposure, not live: the shipped code is right in all three.
+- **AGY-DELIVERY-AND-UNCHECKED-TEXTS-PROMISE-TOO-MUCH** — invariant: a printed text is true in every state. Origin, the same
+  re-check: the retired-setting notice in `antigravity-cli-bridge/bin/agy-review.sh`, `capability.json` and
+  `references/models-and-flags.md` promise that an oversized code review is delivered and name no feed limit; the warning of
+  `agent-workflow-kit/tools/bridge-settings.mjs` promises a check at run time that an unreadable catalog skips. Narrow fix:
+  name the limits and the condition, as `SKILL.md` does. Residual exposure, not live: no run and no receipt depends on them.
+- **EXECUTOR-CONTRACT-SAYS-THE-BODY-MAPS-THE-SUITES** — invariant: two bullets of one contract agree. Origin: the self-review
+  of 2026-12-23: `docs/ai/specs/kit/executor-vehicle.md:33` (revision 11) says the bundled body's suites bullet "maps every
+  touched file to its tests and gate commands", while revision 12 has the brief map them and the executor run what is named.
+  Narrow fix: "runs the suites and gate commands the brief names", with the next revision of that contract. Residual exposure,
+  not live: S10 pins the shipped body to the new meaning. Proof: read from both texts, not run.
+- **TASK-TEMPLATE-AND-GUIDE-LEAVE-OUT-WHAT-EVERY-WRITER-HAS** — invariant: every form of a task prompt the kit ships leads to what
+  the canon's *The task* says every writer has before the first edit. Origin: the lens, round 1 of the diff review of 2026-12-23:
+  `agent-workflow-kit/tools/tier-guide-facts.mjs:200` tells the user only to fill the template's closed list, and the Reads of
+  `agent-workflow-kit/references/authoring/TASK_TEMPLATE.md:10-12` hold a scenario line and the plan alone. Narrow fix: after "copied
+  verbatim" at `:200` add "; then add what the engine's The task says every writer has before the first edit, its paths under ## Reads
+  and its suites and gates under ## Run", with the same clause in the contract `docs/ai/specs/kit/tier/tier-guide/guide-stages.md:128`.
+  Residual exposure, not live: the canon binds the one who writes the prompt (`procedures.md`, task step 1); the guide only does not
+  remind of it. Proof: read, not run.
+- **ONE-CHECK-SENTENCE-OMITS-THE-UNMAPPED-PATH-CHECK** — invariant: every sentence on a task's acceptance names each check that decides
+  it. Origin: the lens and codex, the same round: "the row's tests are its one check" stands in
+  `agent-workflow-engine/references/planning.md:266`, `agent-workflow-engine/references/procedures.md:366`, the contracts
+  `docs/ai/specs/kit/tier/story-flow/task-run.md:16` and `docs/ai/specs/kit/carriers/activity-tiers.md:27`, and the pin
+  `agent-workflow-engine/test/task-wave-canon.test.mjs:63-64`; `task-run.md:55-57` has only the tests repeated after a rollback. Narrow
+  fix: "the row's tests, and the check plan-execution step 2 asks for a path without a mapped suite, are its only checks" ("a task's
+  only checks" in `activity-tiers.md`), and `task-run.md:55-57` worded as `planning.md` *The task* now words a rollback. Residual
+  exposure, not live: task step 3 and *The task* point to the acceptance rule of plan-execution step 2, which names every check.
+  Proof: read from the texts, not run.
+- **FOLD-ASK-SAYS-SAME-CHECK-NOT-A-GAP-IN-THE-BULLET** — invariant: a reviewer is asked for a replacement invariant only where the check
+  bullet itself has a gap. Origin: codex, the same round: `agent-workflow-kit/tools/procedures/review/review-loop.mjs:9` says "If a finding
+  is the second case against the same check", which can be read as covering code that breaks an outcome the contract already states.
+  The clause is quoted as exact in the contract `docs/ai/specs/kit/plan-review-loop/procedure.md:63`, so the fix needs that contract's
+  revision. Narrow fix: "If a second finding exposes a gap in the same check bullet, propose a replacement invariant. If the code
+  violates an outcome the contract already states, follow the late-state route and keep the contract unchanged." Residual exposure,
+  not live: the clause is older than the new route, and the orchestrator folds by `procedures.md` plan-execution step 5, which says so.
+  Proof: read from the texts, not run.
+- **MODE-DOC-HARNESS-SHARED-WITH-NO-DOOR** — invariant: a test helper several slices use lives in a shared layer with an index. Origin:
+  codex, round 2 of the diff review of 2026-12-23: `agent-workflow-kit/test/mode-doc-harness.test.mjs:37` is imported directly by five
+  suites (`cheap-agents-executor`, `project-rules/code-themes`, `kit-lint-adopt/docs`, `kit-lint-adopt/project-harness`,
+  `script-gate/docs`), and `agent-workflow-kit/test/` has no index. Narrow fix, a story of its own: a shared test layer of the kit with
+  an index holds the harness and the five import through it; `references/scripts/test-support/` cannot, since it is a byte mirror whose
+  contract `docs/ai/specs/memory/script-family.md` fixes its files. A new Module found after a plan's approval returns to the spec
+  review (`planning.md`, the amendments paragraph), so the finding's own story could not carry it. Residual exposure, not live: import paths only. Proof: read from
+  the imports, not run.
 - **CATALOG-BOUND-WAITS-FOR-CLOSE** — invariant: a catalog read ends at its bound though a descendant holds its output.
   Origin: `codex-cli-bridge/bin/codex-exec.sh` and `codex-review.sh`, whose `$(timeout …)` waits for the pipe to close;
   raised by the review lens at the S2 diff council. The kit's reader and both agy wrappers no longer wait

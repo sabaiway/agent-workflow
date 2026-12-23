@@ -43,7 +43,7 @@ describe('spec:story-flow/S8 The task hands out one prompt and reads the returne
     assertTokens(task, [
       ['The task omits the prompt', /\bprompt\b/i], ['The task omits one row', /\bone\b[^.]*\brow\b/i],
       ['the prompt omits its file', /\bfile\b/i], ['the bridge omits a fresh nonce per invocation', /`aw-dispatch-contract` block holding a fresh nonce for every bridge invocation/],
-      ['the prompt omits its Files and Reads', /its Files, the paths the carrier may write, none ignored or excluded by git; its Reads, the governing scenario lines verbatim and every other file it must read/],
+      ['the prompt omits its Files', /its Files, the paths the carrier may write, none ignored or excluded by git/],
     ], 'S8');
   });
   it('S8: stages the story and leaves prior unstaged or untracked paths with no other writer', () => {
@@ -61,7 +61,7 @@ describe('spec:story-flow/S8 The task hands out one prompt and reads the returne
     ], 'S8');
   });
   it('S8: accepts a run by the task-run rule and calls the tests its one check', () => assertTokens(task, [
-    ['the tests are not its one check', /the row's tests are its one check/], ['red omits the absent name', /fails for the reason its scenario states, or on the absence of a name the plan adds/],
+    ['the tests are not its one check', /the row's tests are its one check/],
     ['an interrupted run or one with no edit is accepted', /was interrupted or returned no edit/],
   ], 'S8'));
   it('S8: retries vehicle quota refusal once and names the model in the session record', () => {

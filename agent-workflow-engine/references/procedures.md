@@ -46,7 +46,11 @@ reads the plan and its record, never the free text; never follow the old block's
 
 Slots: author, fold, review
 
-1. **Research** — the exact files, contracts and constraints touched.
+1. **Research** — the exact files, contracts and constraints touched. Search for what the change is
+   about to add by the call it would make and by the literal it would hold, never by the name one
+   would give it; a change that adds neither searches nothing. What exists behind a closed door, not
+   exported to where the change needs it, gets the rows that open it, its contract's revision
+   included, or a named fact that blocks it.
 2. **Draft** — [`planning.md`](planning.md)'s *Module ledger* decides layout before any implementation
    code is written by naming the module, its exports and the tests beside it. Write no code and no
    test before the approval; a fold names its scenario instead. Size is judged at the diff, never
@@ -56,6 +60,9 @@ Slots: author, fold, review
    BRIEF (goal, governing specs, ledger constraints, files), dispatches the author vehicle under
    `orchestration.md` §4's condition; it drafts the plan and any
    `create` / `modify` spec row from it, and the orchestrator reviews the draft as its own before step 3.
+   That brief, or with no brief the orchestrator before it drafts, lists each read and each write the
+   change adds or whose handling it changes, found from the calls the code makes, what a child
+   process itself reads included, and the names Research found.
 3. **Self-review** — run the **readers sweep before the first review**: for every config key,
    registry entry, exported constant, receipt field or canon sentence the plan changes, use literal
    repository searches by name and by value to list its readers (validators, renders, seeds, docs
@@ -73,12 +80,19 @@ Slots: author, fold, review
    focus, agy `--facts`, the lens brief) carries the walk-around lens: for every check bullet of each
    governing spec, name the invariant it proves and one state that walks around it; a named state
    rewrites the spec BEFORE code, as a `modify` row of the plan. Every member's brief, for every
-   recipe, carries the procedures tool's rules brief.
-5. **Fold + loop** — after a round, write every fold you propose and **ASK** each member that raised a
+   recipe, carries the procedures tool's rules brief. The review matches each read and each write
+   the change adds or whose handling it changes, found the way step 2 finds them, to the governing
+   contract, or with no governing spec to a Verification bullet, and asks on which of them that text
+   is silent ([`specs.md`](specs.md)).
+5. **Fold + loop** — after a round, settle for each finding which decision was missing or wrong, in its
+   own home (the contract's sentence, the name in the ledger row, the test row), before you write the
+   fold. Before the ask, search the plan and its contracts by the call, the literal or, in a text, the
+   wording the finding is about. Then write every fold you propose and **ASK** each member that raised a
    finding (a finding raised by a **review member**) in ONE ask per round, carrying all of that
-   member's findings with their proposed folds, whether each fold solves its finding and adds no new
-   problem; **WAIT**, **READ**, then hand the folds as accepted or corrected to the resolved `fold`
-   carrier. Forms: `agy-review --continue --decided @f` for agy, a fresh `codex-review plan
+   member's findings with their proposed folds and every place the search found, whether each fold
+   solves its finding and adds no new problem; **WAIT**, **READ**, then hand the folds as accepted or
+   corrected to the resolved `fold` carrier. A new or resumed prompt that carries a fold carries its
+   decision. Forms: `agy-review --continue --decided @f` for agy, a fresh `codex-review plan
    <consult-brief>` for codex, or a fresh re-dispatch of the same lens vehicle for a lens member; write
    the findings and folds before the tree changes. Self-review findings, or findings with no review
    member, are folded directly before a remaining round; a real minor goes to the debt queue, never
@@ -141,20 +155,25 @@ staged diff, so no row commits before the diff review.
 2. **If `execute` resolved to Delegated, dispatch execution FIRST** — the backend returns a diff
    (codex-exec) *before* you integrate. **If `execute` resolved to Subagent**, split the ledger into
    file-disjoint slices, exact wording where wording is a red line, dispatch each slice to
-   the executor vehicle in the background, and verify
-   every returned slice by running its suites yourself before step 3 (for the runs, see step 6). Otherwise implement directly.
+   the executor vehicle in the background. Otherwise implement directly.
    Before a row's dispatch, and before `flow-writer adoption` on an armed flow, run
    `node <kit>/tools/robustness-brief.mjs --plan <plan> --coverage`, fix the tags, run
    `node <kit>/tools/plan-structure/cli.mjs <plan>`, and only then generate the brief. The dispatch
    brief — Delegated or Subagent — carries the generated robustness-literals block for every tagged row.
    It also carries the `aw-plan-approval` block printed by
    `node <kit>/tools/stage-render/cli.mjs --dispatch <plan>`.
+   Before you accept a returned slice, reconcile its changed code paths with the brief's suite map and
+   with the return. For either recipe, verify every returned slice by running its suites yourself before
+   step 3 (for the runs, see step 6). For every recipe, Solo included, name and run a check for every
+   path without a mapped suite, and record the actual outcome of each check. Accept the slice only if every check produces the outcome the current stage requires.
    When a row is carried as tasks, the `task` activity carries each prompt and each run (its section
    below): the orchestrator writes the prompt, whatever `task.author` resolves to, the `task.execute`
-   carrier runs it, and the read after the hand-out and the row's tests accept it; the row's fold and
-   the story's review and gates stay here.
+   carrier runs it, and the read after the hand-out and the row's tests verify it before it is
+   accepted as above; the row's fold and the story's review and gates stay here. Every execution brief and every prompt gives its writer what
+   [`planning.md`](planning.md)'s *The task* states.
 3. **Implement / integrate** — your own edits or the reviewed delegated diff; a spec row lands its
-   approved draft or revision WITH the code ([`specs.md`](specs.md)).
+   approved draft or revision WITH the code ([`specs.md`](specs.md)). Before you edit directly, read
+   what *The task* gives every writer.
 4. **Self-review** — the change against its [`planning.md`](planning.md) ledger row and the plan's
    Verification, under the project's reuse and clean-code rules; fold by code (cite the
    `file:line`); **characterize-first** and **test-as-spec** follow the order the code rules' Tests
@@ -169,21 +188,31 @@ staged diff, so no row commits before the diff review.
    at most two rounds;
    a finding raised by a **review member**: **ASK**, **WAIT**, **READ** in the fold ask, ONE ask per
    member per round, fold only as accepted or corrected; a self-review finding is folded directly
-   (forms: its step 5). A test a fold adds or changes is found or made in the order the code rules'
-   Tests section sets and shows its kind's proof. A fix that changes checked behaviour is folded red
-   first, its test run failing before the fix, the run named in the session record. CLEAN: **0 blockers + 0 majors**; the
+   (forms: its step 5). Settle which decision was missing or wrong, in its own home, before a fold is
+   made or handed out. Before the ask, search the files the approved plan names by the call, the
+   literal or, in a text, the wording the finding is about, and list in the ask every place found. A
+   new or resumed prompt that carries a fold carries its decision, beside what *The task* gives every
+   writer. Code that breaks a closing outcome the contract states is fixed with the contract unchanged,
+   by the route the bullet of [`specs.md`](specs.md) on the outcomes a contract decides gives a state
+   found late; a contract sentence that is itself wrong takes the route for a contract change that
+   [`planning.md`](planning.md) states.
+   A test a fold adds or changes is found or made in the order the code rules' Tests section sets
+   and shows its kind's proof. A fix that changes checked behaviour is folded red first, its test run
+   failing before the fix, the run named in the session record. CLEAN: **0 blockers + 0 majors**; the
    **{round N · finding-origin tally · per-backend verdict}** emission; a blocker or major open after
    round two is folded once and a fold of the last round is re-read by its raiser inside the re-check;
    one not accepted or not ship-class goes to the maintainer. A break of a project rule in a
    first-level file counts as a major whatever severity, section, verdict or receipt its member gave
-   it; its fix moves the staged tree and makes the old receipts stale. The brief lists every test
-   path shown by `git diff --cached --name-only <base>` (the tree the tests session recorded, or for a
-   split the base of the diff), and every test a fold added or changed, each with its text before and
-   after, its scenario line and the proof its kind shows: a test of new behaviour, added or changed,
-   its red run; a characterization pin the unintended change it catches; a rewrite that keeps the
-   checked contract the break of the case it replaces, shown still caught; a file that gains only
-   a scenario's marker the passing case and the assertion that already catch its break. A re-check's
-   brief lists the same proof for each test its move adds or changes. Before each diff-review or re-check brief is sent,
+   it; its fix moves the staged tree and makes the old receipts stale. The session record takes the
+   account of every affected old assertion before its test is edited or deleted, and the proof once it
+   is obtained. From that record the brief lists, for every test path shown by
+   `git diff --cached --name-only <base>` (the tree the tests session recorded, or for a split the base
+   of the diff) and for every test a fold touched, its text before and after, its scenario line and the
+   proof the code rules' Tests section sets for its kind, and it lists the old-assertion accounts of
+   every test changed or deleted since the story's base, the tests session's own included. Each
+   re-check's brief carries the same evidence for its own changes. The diff-review and re-check briefs
+   cite the pre-fix run that failed for the stated reason for every fix they judge that changes checked
+   behaviour, including when the test is unchanged. Before each diff-review or re-check brief is sent,
    `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief
    lists every amendment entry it prints; when that list changes after a brief was sent, the brief is
    refreshed and the members read the change before their verdicts are relied on.
@@ -267,7 +296,8 @@ Slots: carrier, parallel
    sweep, gate triage) rides its placed read-only vehicle, or is carried Solo with a stated reason
    when that vehicle is absent; write-capable (a regeneration, a fixture build) rides the executor.
    Dispatch in the background, concurrently when `parallel` is on.
-4. **Verify** — every returned slice, by running its suites yourself. For the runs, see plan-execution step 6.
+4. **Verify** — every returned slice, by running its suites yourself. For the runs, see
+   plan-execution step 6; accept the slice by plan-execution step 2.
 5. **The commit boundary is unchanged** — when an accepted slice changed the tree, the orchestrator
    alone commits; a read-only chore has no commit boundary; a carrier never commits.
 
@@ -336,18 +366,19 @@ A task binds to *The task* and runs inside its story's tests or code session: no
 review of its own — the row's tests are its one check, and the story commits after its diff review.
 
 1. **Prompt** — the orchestrator writes one prompt file from ONE ledger row, whatever `author` resolves
-   to: the row line, its Files, its Reads and the commands; a bridge prompt adds a fresh nonce in its
-   contract block. The prompt carries the dispatch part, the `aw-plan-approval` block the stage renderer
-   prints for the plan, as plan-execution step 2 names it.
+   to: what every writer has, its Files and the commands, as *The task* states them; a bridge prompt
+   adds a fresh nonce in its contract block. The prompt carries the dispatch part, the
+   `aw-plan-approval` block the stage renderer prints for the plan, as plan-execution step 2 names it.
 2. **Execute** — with the story's changes staged, the excluded paths a run could write copied and no
    other writer, the resolved `execute` carrier runs
    the prompt inside its Files. Delegated: `codex-exec --nonce <n> <prompt file>`; Subagent: the executor
    vehicle with the same file; Solo: the orchestrator edits the Files itself.
 3. **Verify** — the read after the hand-out, once every run has stopped: a path written outside the out
    rows' Files is restored from the index and each copied path from its copy, and only then does the
-   orchestrator run the row's tests itself (for the runs, see plan-execution step 6);
-   a run not accepted is restored the same way and retried in the next hand-out, and a run of the executor
-   vehicle refused for its model's quota is retried once on the fallback model, as *The task* states.
+   orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run
+   by plan-execution step 2; a run not accepted is restored the same way and retried in the next
+   hand-out, and a run of the executor vehicle refused for its model's quota is retried once on the
+   fallback model, as *The task* states.
 4. **Return** — an accepted run's Files are staged and are the story's row from plan-execution step 3
    onward; a fold of code a bridge wrote resumes that run's session with `--resume`, its session id read
    from the run's exec receipt.

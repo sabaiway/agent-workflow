@@ -7,6 +7,22 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-23 — AD-260: each decision gets a home before the first line of code (kit 28.6.0 MINOR, engine 8.2.0 MINOR; memory and the bridges unchanged)
+
+The engine's **`references/specs.md`** gains the bullet by which a contract decides the outcome of every state, and loses two
+stale sentences on what ships. **`references/procedures.md`** has Research search by the call and the literal, the author's
+brief carry the reads, the writes and the names found, a fold settle its decision first, a returned slice be accepted by its
+checked paths, and the diff review's brief account for each old assertion. **`references/planning.md`** has a row name what
+its code takes and *The task* say once what every writer has before the first edit. The kit's
+**`references/rules/code-rules.md`** Tests section grows from seven rules to eleven and is the one definition of a test's
+proof; **`planning.md`**, **`procedures.md`**, the engine's **`references/rules/lens.md`**, the kit's
+**`references/rules/story-sessions.md`**, **`tools/stage-render/stages.json`** and **`tools/procedures/review/rules-brief.mjs`**
+point to it. **`tools/procedures/review/review-loop.mjs`** asks for the decision and every place found;
+**`references/agents/executor.md`** keeps the project's rules, runs what its brief names and reports a file with no mapped
+suite; **`tools/project-rules/rules-priors.mjs`** gains the three 28.3.0 bodies, each with its fixture. Specs
+`kit/tier/story-flow` 14, `kit/project-rules` 26, `kit/stage-render` 7, `kit/executor-vehicle` 12, `kit/review-roster` 17,
+`kit/procedures` 5, `kit/carriers` 19.
+
 ## 2026-12-23 — AD-259: agy's default is a catalog id again on offer, and a review's run settings carry deny rules for files and commands (antigravity-cli-bridge 9.0.0 MAJOR, codex-cli-bridge 7.0.1 PATCH, kit 28.5.0 MINOR; memory, the engine and the judge bridge unchanged)
 
 The default in the bridge's **`capability.json`** is `gemini-helium-medium`, the old display string being gone from

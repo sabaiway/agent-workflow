@@ -1,6 +1,6 @@
 ---
 type: rules
-lastUpdated: 2026-12-10
+lastUpdated: 2026-12-23
 scope: permanent
 staleAfter: never
 owner: kit
@@ -68,3 +68,7 @@ A rule of this theme holds in every language. A language's own rules live in its
 - A case asserts an outcome: running a line is no check, and a check another case already makes is a duplicate.
 - One case per break that no other case catches: a pure function is tested by a direct call, and a child process only for an entry file's wiring, one run per exit class and stream the entry maps, one of them passing an argument whose loss changes its outcome.
 - A break is caught in this order: by an existing case that already catches it, unchanged; else by a tightened case or a new row of the table that owns the behaviour; by a new case only where none does.
+- A case starts from the wrong code it must catch: each new or changed assertion has the nearest wrong code, an input on which right and wrong code differ, and the whole expected value, compared by equality; a pattern or a membership check stands only for a part the scenario leaves free; and the row or case name says which wrong code it catches.
+- An expected value does not change when that fault is introduced: what the checked module's contract states is written out in the tests, once for that module's tests, never imported from or returned by that module, while a value independent of the fault is taken from its one definition, as an input is.
+- Each kind of test shows its own proof: a test of new behaviour fails for the reason its scenario, acceptance bullet or finding states, and before the code exists a red on the absence of a name the plan adds, imported inside the test, is accepted as "the code is not there yet", beside the separating input and the assertion that rejects the wrong outcome, never in their place; a characterization pin passes and names the unintended change it catches; a rewrite that keeps the checked contract passes and shows the account the next rule asks; a scenario an existing case already catches adds only its marker to that case's file, naming the passing case and the assertion that catch its break.
+- Before a test is changed or deleted, every old assertion it touches, counted from the base of the change, those in called helpers and every table row included, stands in the session record with its input beside the quoted assertion that now catches the same break and that this input reaches, or beside the approved contract change that retires it; "covered by" is no answer.

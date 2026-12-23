@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { EXTENSIONS } from '../../references/scripts/kit-lint/index.mjs';
 import { KIT_LINT_SETTINGS } from '../../references/scripts/shared/index.mjs';
+import { normalizeWhitespace } from '../../test/mode-doc-harness.test.mjs';
 import {
   assertKitFrontmatter, assertNoPlaceholders, readLayoutFrontmatterKeys, CORE_RULES_THEME_NAME, DERIVED_PATHS, EMPTY_COUNT, EMPTY_TEXT, JAVASCRIPT_TYPESCRIPT_RULES_THEME_NAME,
   KIT_PATH_PATTERN, loadPrecedenceLine, readKitUnits, readThemeTemplateText, readTitleLine,
@@ -10,12 +11,15 @@ import {
 const layoutFrontmatterKeys = readLayoutFrontmatterKeys();
 
 const CORE_SCENARIO = "spec:project-rules/S48 the core template references/rules/code-rules.md carries frontmatter with the keys of project-layout.md, type rules and owner kit, the title Code rules, then, after the precedence line S27 pins, its head unit stating that every rule holds in every language, a language's own rules live in its kit theme, and a language with no kit theme has a headed section in docs/ai/rules/local/code-rules.md, then exactly the sections part code-themes names, in its order, each holding the number of rules the part states, each changed rule in its own section and position with each of its clauses and conditions: the Modules section's third rule naming one concern, its own seams, its tests moving with it, a size check's alarm asking whether the " +
-  "rules were kept and never a split by the number, and a file kept past a limit a recorded exception with its reason; the Literals and comments section's second rule naming one definition every user takes, through an import where the language has one; its third naming the spec, the decision record, the changelog and a one-line pointer; the Tests section's seven rules in the part's order, each with its meaning: cases of one kind as one table; no network beyond loopback, no clock and no real wait where an injected outcome serves; a fixture several cases share built once and copied where the copy is equivalent; only this project's code tested, never a tool, a library, the runtime or a configuration file's text, the words of a doc or help text pinned only " +
-  "where a contract or a consumer of the text depends on them; a case asserting an outcome, running a line being no check and a check another case already makes a duplicate; one case per break no other case catches, a pure function by a direct call and a child process only for an entry file's wiring, one run per exit class and stream the entry maps, one of them passing an argument whose loss changes its outcome; and the order, an existing case that already catches the break unchanged, else a tightened case or a new row of the table that owns the behaviour, a new case only where none does; none of the checker ids the part states for the JS and TS theme, no placeholder and no kit path";
+  "rules were kept and never a split by the number, and a file kept past a limit a recorded exception with its reason; the Literals and comments section's second rule naming one definition every user takes, through an import where the language has one; its third naming the spec, the decision record, the changelog and a one-line pointer; the Tests section's eleven rules in the part's order, each with its meaning: cases of one kind as one table; no network beyond loopback, no clock and no real wait where an injected outcome serves; a fixture several cases share built once and copied where the copy is equivalent; only this project's code tested, never a tool, a library, the runtime or a configuration file's text, the words of a doc or help text pinned only " +
+  "where a contract or a consumer of the text depends on them; a case asserting an outcome, running a line being no check and a check another case already makes a duplicate; one case per break no other case catches, a pure function by a direct call and a child process only for an entry file's wiring, one run per exit class and stream the entry maps, one of them passing an argument whose loss changes its outcome; the order, an existing case that already catches the break unchanged, else a tightened case or a new row of the table that owns the behaviour, a new case only where none does; " +
+  "a case starting from the wrong code it must catch, with the nearest wrong code, an input on which right and wrong code differ and the whole expected value compared by equality for each new or changed assertion, a pattern or a membership check only for a part the scenario leaves free, and a row or case name saying which wrong code it catches; in one sentence, an expected value that does not change when that fault is introduced, what the checked module's contract states written out in the tests once for that module's tests, never imported from or returned by that module, while a value independent of the fault is taken from its one definition, as an input is; " +
+  "each kind of test showing its own proof, new behaviour failing for its scenario's, acceptance bullet's or finding's reason, a red on an absent name the plan adds, imported inside the test, accepted before the code exists only beside the separating input and the assertion that rejects the wrong outcome, a characterization pin passing and naming the unintended change it catches, a contract-keeping rewrite passing and showing the old-assertion account, and a marker-only binding, its marker in that case's own file, naming the passing case and the assertion that catch its break; " +
+  "and, before a test is changed or deleted, every old assertion it touches, counted from the base of the change, those in called helpers and every table row included, standing in the session record with its input beside the quoted assertion that now catches the same break and that this input reaches, or the approved contract change that retires it, covered by being no answer; none of the checker ids the part states for the JS and TS theme, no placeholder and no kit path";
 const JAVASCRIPT_TYPESCRIPT_SCENARIO = 'spec:project-rules/S49 the JS and TS template references/rules/code-rules-js-ts.md carries frontmatter with the keys of project-layout.md, type rules and owner kit, the title Code rules: JS and TS, then, after the precedence line S27 pins, the eight head units of part code-themes in its order, the second naming the check\'s reach as far as its checker sees, a green check as no proof and review judging every rule whole, ' +
   'the ids unit naming exactly the ids the part lists for it, each against its rule, its cycle clause naming the import type statement and the import() in a type position as no edge, the cycles the check does not see as review\'s and a type-only self-import as refused, and the option linterOptions.noInlineConfig, the fourth naming the least exception, off, error followed by all of the check\'s options, the options key, files and docs/ai/kit-lint.json, that path in no backticks and equal to KIT_LINT_SETTINGS of the shared locations, the units (d) to (h) holding no checker id, no command and no spec, ' +
   'then exactly the sections JS and TS files and TS files only, each rule in the part\'s order ending with exactly the ids the part names for it and the two rules the part gives no id ending with no checker id, the class rule naming pure functions, closures and modules, the naming rule naming a constant\'s UPPER_CASE, Object.freeze, the TS value-less const, the component and one component per file, the third TS rule naming import type, no placeholder and no kit path';
-const CORE_CASE = "the core template has the frontmatter, title, head and eight sections with exact rule counts, the strengthened rules, the Modules section's third rule and the Tests section's seven rules by meaning, without checker ids, placeholders or kit paths";
+const CORE_CASE = "the core template has the frontmatter, title, head and eight sections with exact rule counts, the strengthened rules, the Modules section's third rule and the Tests section's eleven rules in order, each with every clause by meaning, without checker ids, placeholders or kit paths";
 const JAVASCRIPT_TYPESCRIPT_CASE = 'the JS and TS template has the exact headings, head units, ids against their own rules and trailing ids per rule, without placeholders or kit paths';
 
 const CORE_TITLE = '# Code rules';
@@ -29,7 +33,7 @@ const EMPTY_IDENTIFIERS = Object.freeze([]);
 const CORE_SECTION_COUNTS = Object.freeze([
   Object.freeze(['## Names', 4]), Object.freeze(['## Functions', 5]), Object.freeze(['## Effects and state', 3]),
   Object.freeze(['## Data and types', 4]), Object.freeze(['## Errors and async', 3]), Object.freeze([MODULES_HEADING, 3]),
-  Object.freeze([LITERALS_HEADING, 3]), Object.freeze([TESTS_HEADING, 7]),
+  Object.freeze([LITERALS_HEADING, 3]), Object.freeze([TESTS_HEADING, 11]),
 ]);
 const SECTION_RULE_IDENTIFIERS = Object.freeze([
   Object.freeze([JAVASCRIPT_TYPESCRIPT_HEADING, Object.freeze([
@@ -143,6 +147,28 @@ const TEST_RULE_PATTERNS = Object.freeze([
     Object.freeze(/one run per exit class.*stream.*entry maps/i), Object.freeze(/argument.*loss.*changes.*outcome/i)]),
   Object.freeze([Object.freeze(/caught in this order/), Object.freeze(/existing case.*already catches.*unchanged/i), Object.freeze(/else.*tightened case.*new row.*table.*owns/i),
     Object.freeze(/new case only where none/i)]),
+  Object.freeze([Object.freeze(/case (?:starts|begins) (?:from|with) the wrong code it must catch/i), Object.freeze(/each new or changed assertion[^;.]*nearest wrong code/i),
+    Object.freeze(/each new or changed assertion[^;.]*input on which (?:the )?right and (?:the )?wrong(?: code)? differ/i),
+    Object.freeze(/each new or changed assertion[^;.]*whole expected value,? compared by equality/i),
+    Object.freeze(/pattern or (?:a )?membership check (?:stands|serves|is used) only for a part (?:that )?the scenario leaves free/i),
+    Object.freeze(/(?:row or case|case or row) name says which wrong code it catches/i)]),
+  Object.freeze([Object.freeze(/^[^.!?]+\.$/), Object.freeze(/expected value (?:does not change|never changes) when (?:that|the) fault is introduced/i),
+    Object.freeze(/what the checked module's contract states is written out in the tests/i), Object.freeze(/written out in the tests,? once for that module's tests/i),
+    Object.freeze(/never (?:imported from or returned by that module|imported from that module or returned by it)/i),
+    Object.freeze(/value independent of (?:that|the) fault is taken from its one definition/i), Object.freeze(/one definition,? as an input is/i)]),
+  Object.freeze([Object.freeze(/each kind of test shows its own proof/i),
+    Object.freeze(/test of new behaviour fails for the reason its scenario, (?:its )?acceptance bullet or (?:its )?finding states/i),
+    Object.freeze(/red on (?:the absence of a|an absent) name the plan adds, imported inside the test[^;.]*accepted/i),
+    Object.freeze(/before the code exists[^;.]*accepted|accepted before the code exists/i), Object.freeze(/the code is not there yet/i),
+    Object.freeze(/accepted[^;.]*beside the separating input and the assertion that rejects the wrong outcome,? (?:and )?never in their place/i),
+    Object.freeze(/characterization pin passes and names the unintended change it catches/i),
+    Object.freeze(/rewrite that keeps the checked contract passes and shows the account/i),
+    Object.freeze(/scenario (?:that )?an existing case already catches adds only its marker to that case's file/i),
+    Object.freeze(/naming the passing case and the assertion that catch(?:es)? its break/i)]),
+  Object.freeze([Object.freeze(/before a test is changed or deleted, every old assertion it touches/i), Object.freeze(/counted from the base of the change/i),
+    Object.freeze(/in called helpers and (?:in )?every table row included/i), Object.freeze(/stands in the session record with its input/i),
+    Object.freeze(/beside the quoted assertion that now catches the same break and that (?:this|the|its) input reaches/i),
+    Object.freeze(/or (?:beside )?the approved contract change that retires it/i), Object.freeze(/covered by\W* is no answer/i)]),
 ]);
 
 const referencedIdentifiers = Object.freeze(IDENTIFIERS_UNIT_RULES.flatMap(([, identifiers]) => identifiers));
@@ -175,7 +201,7 @@ const readSections = (inspection) => {
 
 const assertUnitPatterns = (rows) => {
   for (const [unit, patterns] of rows) {
-    for (const pattern of patterns) assert.match(unit.text, pattern, unit.label);
+    for (const pattern of patterns) assert.match(normalizeWhitespace(unit.text), pattern, `${unit.label}: ${pattern}`);
   }
 };
 const assertCoreHead = (headUnits) => {

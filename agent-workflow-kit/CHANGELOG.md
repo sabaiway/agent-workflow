@@ -4,6 +4,34 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.6.0 — the rules ask for the decisions before the first line of code (AD-260)
+
+Much of what a review finds at the end was never decided at the start: what happens when a read fails, which existing
+helper to take, which wrong code a test is there to catch. This release asks for each of these before the code is
+written, in a place the workflow already has. It adds no command, no gate, no setting and no new file for you to keep, and no rule
+gets softer. It works together with engine 8.2.0.
+
+- **The code rules' Tests section has four new rules.** A case starts from the nearest wrong code it must catch and compares
+  the whole expected value; an expected value never comes from the module under test; each kind of test shows its own proof;
+  and before a test is changed or deleted, each old assertion is matched with the one that now catches the same break, or
+  with the approved contract change that retires it. The story-sessions theme now points to that section.
+- **The code session ends on the rules, not only on green tests.** The code stage's prompt says to write by the project's
+  rules, and its done line asks that the self-review leave no rule break in a first-level file neither fixed nor reasoned.
+- **The executor subagent keeps your project's rules.** It reads them before its first edit, runs only the suites and gate
+  commands its brief names, and reports each code file it touched with no mapped suite as unchecked. It also takes your
+  project's own attribution rule from `AGENTS.md` instead of carrying one.
+- **The review brief asks about a changed or deleted test one old assertion at a time,** never with one answer for the whole test, and the
+  question put to a reviewer before a fix now carries the decision the fix settles and every place the search found.
+- **An unedited copy of the three rules themes is recognized.** The bodies of code-rules, story-sessions and lens that
+  28.3.0 shipped are in the kit's catalog, so an upgrade replaces them and does not report them as your edits.
+
+To get it, before your next work session run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade`
+and say yes in the chat: the upgrade brings the new rules themes and the executor's new text. If it reports a rules merge as
+pending, have the agent complete the merge and record it, so that your project's Tests section holds the proofs this release points to.
+
+What it does not promise: a state nobody thought of, a race between two calls or wrong arithmetic can still get through, and
+no text makes breaking a rule impossible. The reviews and gates of today all stay.
+
 ## 28.5.0 — agy defaults to Gemini Helium (Medium) and review runs set tool deny rules (AD-259)
 
 If you have no model override and your `agy models` catalog lists `gemini-helium-medium`, the bridge selects Gemini Helium

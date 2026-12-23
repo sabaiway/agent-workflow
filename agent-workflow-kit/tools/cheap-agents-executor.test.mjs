@@ -16,6 +16,7 @@ import {
 
 import { fileLine } from './distribution-files/index.mjs';
 import { escapeRegExp } from './repo-lex.mjs';
+import { normalizeWhitespace } from '../test/mode-doc-harness.test.mjs';
 
 const SETTINGS_PATH = 'docs/ai/vehicles.json';
 const CONFIGURATION_PATH = 'docs/ai/orchestration.json';
@@ -41,10 +42,9 @@ const DRY_RUN_MODES = [true, false];
 const APPLY_MODES = [false, true];
 const BROKEN_CONFIGURATION_MODES = [false, true];
 const UNICODE_FLAG = 'u';
-const MULTILINE_UNICODE_FLAGS = 'mu';
+const MULTILINE_UNICODE_FLAG_TEXT = 'mu';
 const LINE_FEED = '\n';
 const EMPTY_TEXT = '';
-const SPACE = ' ';
 const PATH_SEPARATOR = '/';
 const CURRENT_FOLDER = '.';
 const TEXT_ENCODING = 'utf8';
@@ -65,7 +65,7 @@ const MISSING = 'missing';
 const PLACED = 'placed';
 const CUSTOMIZED = 'customized';
 const DERIVED = 'derived';
-const FULL_TOOLS = 'full';
+const FULL_TOOL_ACCESS = 'full';
 const WRITTEN_VERB = 'written';
 const DRY_VERB = 'would be written';
 const EXPECTED_VEHICLES_CODE = 'CHEAP_AGENTS_VEHICLES';
@@ -88,11 +88,11 @@ const MODEL_PREFIX = 'model: ';
 const EFFORT_PREFIX = 'effort: ';
 const HAIKU_MODEL = 'haiku';
 const CUSTOMIZED_PREFIX = 'Customized ';
-const SET_IN_WORDS = 'set in';
-const UNREADABLE_WORDS = 'unreadable';
-const ROOT_REFUSAL_WORDS = 'root symlink refusing write through';
-const NOT_A_DIRECTORY_WORDS = 'unreadable ENOTDIR';
-const WOULD_PLACE_WORDS = 'would place';
+const SET_IN_PHRASE = 'set in';
+const UNREADABLE_PHRASE = 'unreadable';
+const ROOT_REFUSAL_PHRASE = 'root symlink refusing write through';
+const NOT_A_DIRECTORY_PHRASE = 'unreadable ENOTDIR';
+const WOULD_PLACE_PHRASE = 'would place';
 const BUNDLED_EXECUTOR_MESSAGE = 'bundled executor exists';
 const FILE_LINE_MESSAGE = 'fileLine of the index';
 const POSTURE_KEYS = ['model', 'effort', 'fallback'];
@@ -105,11 +105,10 @@ const EXECUTOR_LINE_PATTERN = /^executor is\b/u;
 const APPLY_LINE_PATTERN = /^to apply, run exactly: node\b/u;
 const ATTRIBUTION_PATTERN = /hand edit|\b(?:you|user) edited\b/iu;
 const DRY_RUN_PATTERN = /DRY RUN/u;
-const WHITESPACE_RUN = /\s+/gu;
 const settingsPathPattern = new RegExp(`\\b${escapeRegExp(SETTINGS_PATH)}\\b`, UNICODE_FLAG);
 const NAME_PREFIX = 'name: ';
 const BULLET_LEAD = '  - ';
-const executorNamePattern = new RegExp(`^${NAME_PREFIX}${EXECUTOR_STEM}$`, MULTILINE_UNICODE_FLAGS);
+const executorNamePattern = new RegExp(`^${NAME_PREFIX}${EXECUTOR_STEM}$`, MULTILINE_UNICODE_FLAG_TEXT);
 const executorArgumentPattern = new RegExp(`${escapeRegExp(EXECUTOR_ARGUMENT)}\\b`, UNICODE_FLAG);
 const DEFAULT_POSTURE = { model: 'opus', effort: 'high', fallback: 'sonnet', source: 'default' };
 const FILE_POSTURE = { model: 'sonnet', effort: 'medium', fallback: 'opus', source: REGULAR_FILE };
@@ -123,8 +122,8 @@ const LENS_MODEL = 'opus';
 const LENS_EFFORT = 'xhigh';
 const LENS_NAME = `review-lens-${LENS_MODEL}-${LENS_EFFORT}.md`;
 const REVIEW = { 'plan-execution': { review: [`review-lens:${LENS_MODEL}:${LENS_EFFORT}`] } };
-const lensModelPattern = new RegExp(`^${MODEL_PREFIX}${LENS_MODEL}$`, MULTILINE_UNICODE_FLAGS);
-const lensEffortPattern = new RegExp(`^${EFFORT_PREFIX}${LENS_EFFORT}$`, MULTILINE_UNICODE_FLAGS);
+const lensModelPattern = new RegExp(`^${MODEL_PREFIX}${LENS_MODEL}$`, MULTILINE_UNICODE_FLAG_TEXT);
+const lensEffortPattern = new RegExp(`^${EFFORT_PREFIX}${LENS_EFFORT}$`, MULTILINE_UNICODE_FLAG_TEXT);
 const VEHICLE_LEAD = `${BULLET_LEAD}${EXECUTOR_VEHICLE_REL}:`;
 const composeDerivedLine = (verb) => `${EXECUTOR_VEHICLE_REL}: differs from the body derived from the vehicle settings — ${verb} with that body; its model and effort are set in ${SETTINGS_PATH}`;
 const derivedReports = { written: composeDerivedLine(WRITTEN_VERB), dry: composeDerivedLine(DRY_VERB) };
@@ -167,13 +166,13 @@ const readBundledExecutor = () => {
 };
 const findExecutor = (placement) => placement.plan.find((item) => item.name === EXECUTOR_NAME);
 const splitWords = (text) => String(text).match(WORD_PATTERN) ?? [];
-const assertWords = (actual, expectedWords) => {
+const assertWords = (actual, expectedPhrase) => {
   const words = splitWords(actual);
-  for (const word of splitWords(expectedWords)) assert.ok(words.includes(word), `missing word ${word}: ${actual}`);
+  for (const word of splitWords(expectedPhrase)) assert.ok(words.includes(word), `missing word ${word}: ${actual}`);
 };
-const assertSettingsReason = (actual, expectedWords) => {
+const assertSettingsReason = (actual, expectedPhrase) => {
   assert.match(actual, settingsPathPattern);
-  assertWords(actual, expectedWords);
+  assertWords(actual, expectedPhrase);
 };
 const composeEvent = (kind, path) => `${kind}${EVENT_SEPARATOR}${path}`;
 const traceReads = (overrides = {}) => {
@@ -208,7 +207,7 @@ const assertPostureReport = (placement, posture) => {
   assert.ok(executorLine >= 0 && lines.indexOf(postureLines[0]) > executorLine);
   for (const key of POSTURE_KEYS) assert.match(postureLines[0], new RegExp(`\\b${key}=${posture[key]}\\b`, UNICODE_FLAG));
   assert.match(postureLines[0], new RegExp(`\\(source: ${posture.source}\\)`, UNICODE_FLAG));
-  assertSettingsReason(postureLines[0], SET_IN_WORDS);
+  assertSettingsReason(postureLines[0], SET_IN_PHRASE);
 };
 
 it('spec:executor-vehicle/S1 derives only the model and effort from the resolved posture', (context) => {
@@ -220,7 +219,7 @@ it('spec:executor-vehicle/S1 derives only the model and effort from the resolved
     const bundled = readBundledExecutor();
     const expectedBody = bundled.replace(MODEL_LINE, `${MODEL_PREFIX}${posture.model}`).replace(EFFORT_LINE, `${EFFORT_PREFIX}${posture.effort}`);
     assert.deepEqual(executorVehicleSpec(posture), {
-      stem: EXECUTOR_STEM, template: EXECUTOR_STEM, model: posture.model, effort: posture.effort, tools: FULL_TOOLS, derived: true,
+      stem: EXECUTOR_STEM, template: EXECUTOR_STEM, model: posture.model, effort: posture.effort, tools: FULL_TOOL_ACCESS, derived: true,
     });
     const body = deriveExecutorBody(bundled, posture);
     assert.equal(body, expectedBody);
@@ -235,7 +234,7 @@ it('spec:executor-vehicle/S1 derives only the model and effort from the resolved
   }
   const unreadable = readExecutorPosture(makeProject(context, { settings: MALFORMED }));
   assert.equal(unreadable.posture, null);
-  assertSettingsReason(unreadable.reason, UNREADABLE_WORDS);
+  assertSettingsReason(unreadable.reason, UNREADABLE_PHRASE);
 });
 
 it('spec:executor-vehicle/S2 surveys directories before settings and derived bytes', (context) => {
@@ -474,7 +473,7 @@ it('spec:executor-vehicle/S8 refuses a symlinked project root before any read or
   symlinkSync(project, link, DIRECTORY_LINK);
   const assertRefusal = (message) => {
     assert.ok(message.includes(link), message);
-    assertWords(message, ROOT_REFUSAL_WORDS);
+    assertWords(message, ROOT_REFUSAL_PHRASE);
   };
   const assertRefused = (error) => {
     assert.equal(error.code, CHEAP_AGENTS_SYMLINK);
@@ -516,14 +515,14 @@ it('keeps today\'s answers for a regular-file, an unreadable, an absent and a li
     assert.equal(exit, FAILURE_EXIT);
     assert.deepEqual(output, []);
     assert.equal(errors.length, SINGLE_ERROR_COUNT);
-    assertSettingsReason(errors[0], NOT_A_DIRECTORY_WORDS);
+    assertSettingsReason(errors[0], NOT_A_DIRECTORY_PHRASE);
   }
   for (const workingDirectory of [join(outer, ABSENT_FOLDER), join(outer, PARENT_LINK, basename(project))]) {
     const { exit, output, errors } = runMain([CWD_ARGUMENT, workingDirectory]);
     assert.equal(exit, SUCCESS_EXIT);
     assert.deepEqual(errors, []);
     assert.match(output.join(LINE_FEED), DRY_RUN_PATTERN);
-    assertWords(output.join(LINE_FEED), WOULD_PLACE_WORDS);
+    assertWords(output.join(LINE_FEED), WOULD_PLACE_PHRASE);
   }
 });
 
@@ -532,10 +531,28 @@ const RETURN_BULLET = /^- \*\*Your final message[^\n]*(?:\n {2}[^\n]*)*/mu;
 const VERIFY_PATTERN = /orchestrator verifies every returned slice by running its suites/i;
 const RUN_RULE_PATTERN = /\b(?:re-run|rerun|run again|final run|no known red)\b/i;
 const GATES_STEP_POINTER_PATTERN = /failing (?:suite or gate|gate or suite).*plan-execution.*(?:step 6|gates step)|plan-execution.*(?:step 6|gates step).*failing (?:suite or gate|gate or suite)/i;
+const SENTENCE_BREAK = /(?<=\.) /u;
+const PROJECT_RULES_PATTERN = /\bproject's rules\b(?! (?:that )?the brief names)/i;
+const RULES_DUTY_SENTENCES = [
+  ['everything the slice writes keeps the project\'s rules', [/\b(?:everything|all)\b.*\bwrites?\b.*\b(?:keeps?|follows?|obeys?)\b/i, PROJECT_RULES_PATTERN]],
+  ['the rules are read before the first edit', [PROJECT_RULES_PATTERN, /\breads?\b/i, /\bbefore\b.*\bfirst edit\b/i]],
+];
+const SUITES_DUTY_SENTENCES = [
+  ['only the suites and gate commands the brief names run', [/\bonly the suites and (?:the )?gate commands (?:that )?(?:the|your|its) brief names\b/i]],
+  ['a touched code file with no mapped suite is reported unchecked', [/\breport/i, /\b(?:each|every|any)\b.*\bcode file\b/i, /\btouch/i, /\bno (?:mapped )?suite\b|\bwithout an? (?:mapped )?suite\b/i, /\bbrief\b/i, /\bunchecked\b/i]],
+  ['an implementation file is never handed to node --test', [/\bnever\b.*\bimplementation file\b.*`node --test`/i]],
+];
+const PAIRED_SUITE_CHOICE_PATTERN = /(?<!\bnever )\b(?:run|pick|choose|take) (?:the|its|a) paired\b/i;
 const readFlattenedBullet = (body, pattern) => {
   const match = body.match(pattern);
   assert.ok(match, `missing bundled executor bullet: ${pattern}`);
-  return match[0].replace(WHITESPACE_RUN, SPACE);
+  return normalizeWhitespace(match[0]);
+};
+const assertSentences = (text, duties) => {
+  const sentences = text.split(SENTENCE_BREAK);
+  for (const [duty, patterns] of duties) {
+    assert.ok(sentences.some((sentence) => patterns.every((pattern) => pattern.test(sentence))), `no sentence says that ${duty}: ${text}`);
+  }
 };
 
 it('spec:executor-vehicle/S9 the suites bullet points a failed run to the gates step and return keeps verification', () => {
@@ -545,4 +562,12 @@ it('spec:executor-vehicle/S9 the suites bullet points a failed run to the gates 
   assert.match(returnBullet, VERIFY_PATTERN);
   assert.doesNotMatch(suitesBullet, RUN_RULE_PATTERN);
   assert.match(suitesBullet, GATES_STEP_POINTER_PATTERN);
+});
+
+it('spec:executor-vehicle/S10 the slice keeps the project rules, not only the ones its brief names, and runs no suite of its own choosing', () => {
+  const body = readBundledExecutor();
+  const suitesBullet = readFlattenedBullet(body, SUITES_BULLET);
+  assert.doesNotMatch(suitesBullet, PAIRED_SUITE_CHOICE_PATTERN);
+  assertSentences(suitesBullet, SUITES_DUTY_SENTENCES);
+  assertSentences(normalizeWhitespace(body), RULES_DUTY_SENTENCES);
 });

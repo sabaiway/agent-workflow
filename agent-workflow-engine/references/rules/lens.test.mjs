@@ -5,16 +5,16 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LINE_FEED, ORCHESTRATION_FILE, UTF8, normalize, referencesRoot } from '../canon-text.test.mjs';
+import { BOLD_MARK, EMPTY, LINE_FEED, ORCHESTRATION_FILE, SINGLE_OCCURRENCE, UTF8, normalize, referencesRoot } from '../canon-text.test.mjs';
 
-const themePath = join(referencesRoot, 'rules', 'lens.md');
+const RULES_DIRECTORY = 'rules';
+const LENS_FILE = 'lens.md';
+const themePath = join(referencesRoot, RULES_DIRECTORY, LENS_FILE);
 const orchestrationPath = join(referencesRoot, ORCHESTRATION_FILE);
 const CARRIAGE_LINE_FEED = '\r\n';
-const EMPTY = '';
-const SINGLE_OCCURRENCE = 1;
 const FRONTMATTER_FENCE = '---';
-const BULLET_LEAD = '- ';
-const BOLD_MARK = '**';
+const BULLET_MARK = '- ';
+const BOLD_LEAD_PART_COUNT = 2;
 const KIT_NAME = 'agent-workflow-kit';
 const TITLE = '# Planning, review and process-fidelity invariants';
 const PRECEDENCE_LINE = "The kit block of AGENTS.md is the kit's and is rewritten on every upgrade; it and docs/ai/rules/effective/ govern over any copy of kit text elsewhere in this project's files; text of your own goes outside the block, and a change to a kit rule goes in its theme's file under docs/ai/rules/local/.";
@@ -102,7 +102,7 @@ describe('the lens rules theme references/rules/lens.md', () => {
   it('holds bullets alone after the precedence line', () => {
     const body = readBody();
     assert.ok(body.length > 0, 'the theme carries bullets');
-    assert.deepEqual(body.filter((line) => !line.startsWith(BULLET_LEAD)), []);
+    assert.deepEqual(body.filter((line) => !line.startsWith(BULLET_MARK)), []);
   });
 
   it('carries every discipline token', () => {
@@ -171,13 +171,13 @@ describe('spec:stage-render/S9 execution waits for the approval record and next-
   }
 });
 
-const TEST_AS_SPEC_LINE = "- **Test-as-spec.** Fold a code-touching finding into a TEST, not a prose paragraph — the gate is the only deterministic checker; a paragraph cannot self-check. The test is found or made in the order the code rules' Tests section sets, each kind with its own proof: a test that proves new behaviour fails first for the reason its scenario or finding states, or on the absence of a name the plan adds; a rewrite that keeps the checked contract names the break of the case it replaces and shows it still caught; a scenario an existing case already catches adds only its marker to that case's file, naming the passing case and the assertion that catch its break, a file the story then edits for its own work. A fold during authoring names its scenario and which kind its test is; its test is written in the tests session.";
-const CHARACTERIZE_FIRST_LINE = "- **Characterize-first.** Before editing UNCOVERED code (no existing case goes red on an unintended change to it), pin its current behavior in a green test made in the order the code rules' Tests section sets, then edit — any unintended change goes red. The pin is green by nature, so it names the unintended change it catches in place of a red run. Never edit what has no checker; first give it one. Keep edits atomic/reversible; prefer SUBTRACTIVE folds.";
+const TEST_AS_SPEC_LINE = "- **Test-as-spec.** Fold a code-touching finding into a TEST, not a prose paragraph — the gate is the only deterministic checker; a paragraph cannot self-check. The test is found or made in the order the code rules' Tests section sets and shows the proof that section sets for its kind; a file that gains only a scenario's marker is one the story edits for its own work. A fold during authoring names its scenario and which kind its test is; its test is written in the tests session.";
+const CHARACTERIZE_FIRST_LINE = "- **Characterize-first.** Before editing UNCOVERED code (no existing case goes red on an unintended change to it), pin its current behavior in a test made in the order, and with the proof, the code rules' Tests section sets, then edit — any unintended change goes red. Never edit what has no checker; first give it one. Keep edits atomic/reversible; prefer SUBTRACTIVE folds.";
 const assertFindingBarAndFinalBullets = (body, lines) => {
   assert.equal(countOccurrences(body.join(LINE_FEED), FINDING_BAR), SINGLE_OCCURRENCE, 'the first-level finding bar stands once');
   assert.ok(findBullet(FINDING_SCOPE_LEAD).includes(FINDING_BAR));
-  assert.deepEqual(body.slice(-2), lines);
-  assert.ok(body.at(-3)?.startsWith(COST_LANES_LEAD));
+  assert.deepEqual(body.slice(-lines.length), lines);
+  assert.ok(body.at(-lines.length - 1)?.startsWith(COST_LANES_LEAD));
 };
 const assertAdjacentInOrder = (body, lines) => {
   const start = body.indexOf(lines[0]);
@@ -185,14 +185,14 @@ const assertAdjacentInOrder = (body, lines) => {
 };
 const exactClauses = [
   { name: 'spec:project-rules/S55 the finding bar and final two bullets pin the first-level rules', lines: [REASON_LINE, MAJOR_LINE], assertClauseContext: assertFindingBarAndFinalBullets },
-  { name: 'spec:project-rules/S56 Test-as-spec and Characterize-first stand byte-equal once each, in this order', lines: [TEST_AS_SPEC_LINE, CHARACTERIZE_FIRST_LINE], assertClauseContext: assertAdjacentInOrder },
+  { name: 'spec:project-rules/S56 Test-as-spec and Characterize-first point to the proof the Tests section sets and tell the proof of no kind again, byte-equal once each, in this order', lines: [TEST_AS_SPEC_LINE, CHARACTERIZE_FIRST_LINE], assertClauseContext: assertAdjacentInOrder },
 ];
 
 for (const { name, lines, assertClauseContext } of exactClauses) {
   it(name, () => {
     const body = readBody();
     const actualLines = lines.flatMap((line) => {
-      const lead = line.split(BOLD_MARK, 2).join(BOLD_MARK);
+      const lead = line.split(BOLD_MARK, BOLD_LEAD_PART_COUNT).join(BOLD_MARK);
       return body.filter((bullet) => bullet.startsWith(lead));
     });
     assert.deepEqual(actualLines, lines);

@@ -29,22 +29,17 @@ council), so a council round costs two bridge runs.
   governs no spec), made in the order the code rules' Tests section sets, the plan naming per scenario
   which kind it is, and every test that asserts what the story retires rewritten.
   Maker: the orchestrator, or a bridge executor for a row whose tests are new, in one prompt per row.
-  Check: running them; each kind shows its own proof: a test of new behaviour fails for the reason its
-  scenario states, or on the absence of a name the plan adds (imported inside the test); a characterization
-  pin passes and names the unintended change it catches (uncovered means no existing case goes red on
-  that change); a rewrite that keeps the checked contract passes, names the break of the case it
-  replaces and shows it still caught; a scenario whose break an existing case already catches adds
-  only its marker to that case's file, naming the passing case and the assertion that catch its break,
-  a file the story then edits for its own work (first-level, read whole); the other tests pass. The
-  session records the staged tree its run judged and copies the git-excluded paths its tests read.
+  Check: running them; each test the session makes or binds shows the proof that section sets for its
+  kind, and the other tests pass. A file that gains only a scenario's marker is first-level, read whole.
+  The session records the staged tree its run judged and copies the git-excluded paths its tests read.
   Cost: session 2; one bridge run per row handed out, plus every repair run that reaches a CLI.
 - **Code** — Result: code that passes the new tests, the existing suites and the pre-review gates.
   Maker: the orchestrator, or a bridge executor for a row whose code is new, in one prompt per row.
-  Check: the suites and `run-gates --pre-review`; a test found wrong is changed only back to what its
-  scenario states and run on a scratch copy of the tree the tests session recorded: a test of new
-  behaviour fails for its stated reason or on the absence of a name the plan adds, and every other
-  kind shows its kind's proof. The diff review's brief lists it. Cost: session 3; one bridge run per row handed out, plus every repair run that
-  reaches a CLI.
+  Check: the suites and `run-gates --pre-review` pass, and the self-review leaves no rule break in a
+  first-level file neither fixed nor reasoned. A test found wrong is changed only back to what its
+  scenario states and, run on a scratch copy of the tree the tests session recorded, shows the proof
+  the code rules' Tests section sets for its kind. The diff review's brief lists it. Cost: session 3;
+  one bridge run per row handed out, plus every repair run that reaches a CLI.
 - **Diff review** — Result: a ship-class verdict from every member on the staged diff, every committable
   output (package changelogs, version bumps, release notes, tracked records) staged before it. Maker: the
   `plan-execution.review` members. Check: the convergence bar within at most two rounds, a fold of the
@@ -137,6 +132,10 @@ A `create` row's responsibility names the **exported surface** the module must p
 other rows import. That surface does not exist in the checkout yet, so it cannot be derived from it;
 this is the one interface contract a plan owes its executor.
 
+A row whose code takes something that already exists names the exported name and the module it takes.
+What does not fit the row's bytes stands as a declared edge of the governing contract or, with no
+governing spec, as a line of *Goal and boundary*.
+
 Dropping the size field and the total line from a held plan in the old form that no armed flow has
 adopted changes no contract and takes no new approval. A plan that an armed flow already adopted
 in the old form is carried to its Cleanup with the kit and engine pair in use at its adoption.
@@ -194,7 +193,8 @@ check in Verification. A settlement expressible as neither is code-level detail 
 
 **The spec review, reading the plan's ledger in its rounds, asks what to cut, not what is missing.** A line may be ADDED only by naming the specific
 wrong execution it prevents AND deleting at least as many lower-value lines. A review comment asking
-for "more completeness" is refused by this rule.
+for "more completeness" is refused by this rule. The outcome of a read or a write the change adds or
+whose handling it changes counts as a check, never as a request for more completeness.
 
 ## Un-run syntax never ships in prose
 
@@ -265,13 +265,22 @@ resolves to (a bridge executor, the executor vehicle, or the orchestrator itself
 recorded around it: the orchestrator's prompt is the brief, the index is the tree its run starts from, and
 the row's tests are its one check. The orchestrator writes one prompt file from one ledger row, whatever
 `task.author` resolves to, as scratch under the plans directory (`EXECUTE-PROMPT-<plan stem>-<row id>.md`,
-deleted with the plan at Cleanup): the row line verbatim; its Files, the paths the carrier may write, none
-ignored or excluded by git; its Reads, the governing scenario lines verbatim and every other file it must
-read; the commands the carrier runs and those it must not; and, for a row tagged `robust:`, the generated
+deleted with the plan at Cleanup): what every writer has, stated below, the paths listed there being the
+prompt's Reads; its Files, the paths the carrier may write, none ignored or excluded by git; the other
+commands the carrier must run and those it must not; and, for a row tagged `robust:`, the generated
 robustness-literals block. A bridge prompt also carries one `aw-dispatch-contract` block holding a fresh
 nonce for every bridge invocation, a retry and a fold included (`codex-exec --nonce <n> <prompt file>`),
 beside the `aw-plan-approval` block the stage renderer prints, and the run leaves its exec receipt;
 the executor vehicle gets the same file.
+
+**What every writer has before the first edit.** Every Delegated or Subagent execution brief and every
+new or resumed task prompt quotes its ledger rows verbatim, their overflow declarations (the declared
+edge of the governing contract or the *Goal and boundary* line that holds what a row could not) and the
+applicable scenario lines or, where no spec governs, the Verification lines. It lists the paths of any
+governing contract, the reused modules, the test harnesses and every other file it must read, and it
+names the suites and gates to run for each file the writer may change, a code file's paired suite where
+no other is named and one exists. Before editing directly, the orchestrator reads those same rows,
+declarations, lines and files.
 
 A hand-out starts with the story's changes staged: the orchestrator stages its own changes in the story's
 scope and keeps the listing `git status --porcelain --untracked-files=all` prints; a path that listing
@@ -289,15 +298,13 @@ When every run has stopped, each path the listing shows outside the union of the
 than one it showed unstaged or untracked before the hand-out, is restored from the index (deleted when the
 index lacks it), each copied path is restored wholesale from its pre-run copy, entries the copy lacks
 deleted, and only then does the orchestrator run each row's tests on that tree: in the tests
-session each new or rewritten test of new behaviour fails for the reason its scenario states, or on
-the absence of a name the plan adds, while a characterization pin and a rewrite that keeps the
-checked contract pass and show what they catch (the unintended change, or the replaced case's break
-still caught), and a marker-only binding names the passing case and the assertion that catch its
-break, each test made in the order the code rules' Tests section sets and of the kind the plan names
-for its scenario; in the code session they pass. A run whose tests answer otherwise, or that was interrupted
-or returned no edit, is not accepted: its Files are
-restored the same way and the accepted runs' tests run again; an accepted run's Files are staged. A run
-not accepted is retried by a new prompt with a fresh nonce, a resume of its session, or the
+session each new or rewritten test, a marker-only binding included, shows the proof the code rules' Tests
+section sets for its kind, each of the kind the plan names for its scenario; in the code session they
+pass. A run whose tests answer otherwise, that fails another check plan-execution step 2 asks for, or that
+was interrupted or returned no edit, is not accepted: its Files are restored the same way, and after each
+such rollback every required check of the remaining runs, their tests included, is repeated on the restored
+tree and its outcome recorded. The Files of the remaining runs are staged only once every one of those runs
+meets what the stage requires on that tree. A run not accepted is retried by a new prompt with a fresh nonce, a resume of its session, or the
 orchestrator's own edit, in the next hand-out. A run of the executor vehicle refused for its model's quota
 is retried once on the fallback model of the resolved vehicle posture — the `fallback` of
 `docs/ai/vehicles.json`, the bundled default only when that file is absent — and the session record names

@@ -25,14 +25,16 @@ const REQUIREMENTS = [
   ['fold unless reasoned in one of three forms', /fold[^.\n]*(?:unless|except)[^.\n]*reason[^.\n]*three forms[^.\n]*rule does not apply[^.\n]*named fact blocks it[^.\n]*user decided it[^.\n]*plan approval/i],
   ['dependent file only its unavoidable edit', /dependent file[^.\n]*only[^.\n]*unavoidable edit/i],
 ];
-const FORBIDDEN_RULE_NAMES = /project-layout|code-rules(?:-js-ts)?|(?:docs\/ai|references)\/rules\//i;
+const FORBIDDEN_RULE_NAME_PATTERN = /project-layout|code-rules(?:-js-ts)?|(?:docs\/ai|references)\/rules\//i;
 
 const TEST_QUESTION_PATTERNS = [
   /every test.*story.*adds.*changes.*deletes/i, /story's base.*diff review's.*base/i,
   /which break only.*catches/i, /neighbou?r.*file.*line/i, /cheapest form.*code rules' Tests section/i,
-  /deleted test.*case.*still catches.*approved contract change.*retires/i,
+  /(?=[^.]*(?:changed or deleted|deleted or changed) test)(?=[^.]*each old assertion)(?=[^.]*account)[^.]*as the code rules' Tests section states/i,
+  /never (?:by |with )?(?:one|a single) answer for the whole test/i,
   /only.*breaks.*file.*line.*fix/i, /spec review.*each scenario.*test row.*ledger/i,
 ];
+const RESTATED_ACCOUNT_PATTERN = /deleted test names|(?:still|now) catch|same break|approved contract change|contract sentence|retire|session record|covered by/i;
 const REPORT_TIME_PATTERNS = [
   /each touched test file.*time.*last test report.*unit-tests/i, /run.*wrote/i,
   /changed since.*run/i, /cannot be told|cannot tell/i, /run.*cannot be named.*unreliable/i,
@@ -40,17 +42,20 @@ const REPORT_TIME_PATTERNS = [
 ];
 const REPORT_PATH_PATTERN = /(?:[\w.-]+\/)+[\w.-]+|[\w-]+\.(?:json|jsonl|txt|xml|log)\b/i;
 const TEST_REVIEW_LINES = [
-  { name: 'the test question', lead: /cheapest form/i, present: TEST_QUESTION_PATTERNS, absent: [/\bmajor\b/i] },
+  { name: 'the test question, a changed or deleted test asked per old assertion, never once for the whole test', lead: /cheapest form/i, present: TEST_QUESTION_PATTERNS, absent: [/\bmajor\b/i, RESTATED_ACCOUNT_PATTERN] },
   { name: 'the report times, naming no report path', lead: /last test report/i, present: REPORT_TIME_PATTERNS, absent: [REPORT_PATH_PATTERN] },
 ];
 
+const HEADING_LINE_COUNT = 1;
+const HEADING_PATTERN = /rules/i;
+
 const assertBrief = (lines) => {
-  assert.ok(lines.length > 1, 'the brief has a heading and body');
-  assert.match(lines[0], /rules/i);
+  assert.ok(lines.length > HEADING_LINE_COUNT, 'the brief has a heading and body');
+  assert.match(lines[0], HEADING_PATTERN);
   const brief = lines.join(LINE_END);
   for (const [meaning, pattern] of REQUIREMENTS) assert.match(brief, pattern, meaning);
   assert.ok(brief.includes(GROUNDING_COMMAND), GROUNDING_COMMAND);
-  assert.doesNotMatch(brief, FORBIDDEN_RULE_NAMES);
+  assert.doesNotMatch(brief, FORBIDDEN_RULE_NAME_PATTERN);
 };
 
 const composeBrief = (activity) => composeRulesBrief({ activity, toolPaths: { grounding: GROUNDING_PATH } });
@@ -72,7 +77,7 @@ describe('spec:review-roster/S18 the rules brief of the review activities', () =
 
   for (const { name, lead, present, absent } of TEST_REVIEW_LINES) {
     it(`the rules brief carries ${name}`, () => {
-      const line = authoringBrief.find((candidate) => lead.test(candidate)) ?? '';
+      const line = authoringBrief.find((candidate) => lead.test(candidate));
       for (const pattern of present) assert.match(line, pattern);
       for (const pattern of absent) assert.doesNotMatch(line, pattern);
     });

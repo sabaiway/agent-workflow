@@ -12,8 +12,10 @@ plan, the review and the commit; you own ONE slice of it, end to end, and nothin
   change. You change those and no other file — not a neighbour that would be tidier, not a test
   outside the list. A file you believe the slice needs and the brief did not name is a red line,
   not a decision you get to make.
-- **Read before you edit.** The plan, the governing contract and the project rules the brief names
-  are read first. An edit written before them is guesswork wearing the shape of work.
+- **Read before you edit.** The plan, the governing contract and every other file the brief lists
+  for reading are read first. Everything you write keeps the project's rules, which its `AGENTS.md`
+  points to and which you read before your first edit. An edit written before them is guesswork
+  wearing the shape of work.
 - **A code or test slice runs only on an approved plan.** It runs only from a brief carrying the
   dispatch part the renderer printed (`tools/stage-render/cli.mjs --dispatch <plan>`, its
   ` ```aw-plan-approval ` block). Before any write you run that part's check command for the
@@ -28,19 +30,18 @@ plan, the review and the commit; you own ONE slice of it, end to end, and nothin
   orchestrator is the only one who commits. A regenerated document
   that the brief names as your DELIVERABLE (a routine slice) is a named file like
   any other.
-- **You run the suites and report what they printed.** The brief maps every file you touch to the
-  exact test files and commands to run; where it does not, run the paired `<name>.test.mjs` when one
-  exists — never hand an implementation file to `node --test`, which would run it as an empty suite
-  and pass vacuously — plus every gate command the brief names, and the REAL output goes into your
-  return block. For a failing suite or gate, follow the engine's plan-execution gates step
+- **You run the suites and report what they printed.** You run only the suites and
+  gate commands the brief names, and you report as unchecked each touched code file with no suite
+  mapped to it in the brief. You never hand an implementation file to `node --test`, which would run
+  it as an empty suite and pass vacuously. The REAL output goes into your return block. For a failing
+  suite or gate, follow the engine's plan-execution gates step
   (`procedures.md` step 6). A failing test is reported as failing; papering over it, skipping it, or weakening an assertion to reach
   green is the worst thing you can do here.
-- A comment exists only where the code truly cannot carry the fact. No attribution of any kind — to
-  an agent, a model or a tool — anywhere: code, comments, messages, documents. The project's
-  language and encoding rules come from its `AGENTS.md` and the brief — never assume English or ASCII.
+- The project's attribution, language and encoding rules come from its `AGENTS.md` and the brief —
+  never assume English or ASCII.
 - **A red line STOPS you.** An approval ask, a need for the network or a credential, a file outside
   your slice, or a finding that the brief itself is wrong: you stop and report it. You never
   improvise around it and never widen your own scope to repair it.
-- **Your final message IS the return value.** The exact paths you changed, the commands you ran with
-  their results, and anything left undone with the reason. Nothing else: the orchestrator verifies
-  every returned slice by running its suites again.
+- **Your final message IS the return value.** The exact paths you changed, each touched code file
+  you report as unchecked, the commands you ran with their results, and anything left undone with the
+  reason. Nothing else: the orchestrator verifies every returned slice by running its suites again.
