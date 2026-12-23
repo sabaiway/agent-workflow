@@ -1,7 +1,8 @@
 # Grounded review contract — `agy-review` (review role)
 
 The `review` role of `antigravity-cli-bridge` delegates a **read-only second opinion** to `agy`.
-`agy` reads **nothing** by default and its training predates the current codebase, so an *ungrounded*
+The review's own run settings carry a rule that denies the model file reads (measured on agy 1.6.2 with no allow rule in
+the user's own agy settings), and its training predates the current codebase, so an *ungrounded*
 review **guesses** — stale-model false positives ("that model can't exist") and partial-diff false
 positives ("the bridge code is missing"). The fix is the **agy analog of codex's precomputed diff**:
 feed `agy` a **self-contained** prompt of **verified facts** plus the **full artifact**, and forbid it
@@ -52,9 +53,9 @@ Anything ambiguous that would change your verdict if answered.
 
 ## Over-cap `code`: the change set is DELIVERED, and delivery is PROVEN
 
-`agy` takes its prompt as ONE argv value, and headless `agy` **auto-denies its own `read_file` tool**
-(probed twice, including for a file inside the working tree). So an over-cap change set can never be
-**fetched** by the model. Past `AGY_MAX_PROMPT_BYTES` a `code` review is therefore **delivered**:
+`agy` takes its prompt as ONE argv value, and every review dispatch **denies the model `read_file`** through its own run
+settings (measured on agy 1.6.2 with no allow rule in the user's own agy settings). So an over-cap change set is never
+left for the model to **fetch**. Past `AGY_MAX_PROMPT_BYTES` a `code` review is therefore **delivered**:
 the assembled change set is cut into under-cap parts, fed over continuation turns, and reviewed in a
 final turn. `plan` / `diff` keep refusing over the cap — their artifact is an operator-supplied file
 the operator can split.
@@ -65,8 +66,8 @@ the operator can split.
   wrapper adds ever enters the reviewed artifact, and the receipt's fingerprint domain is untouched.
 - **Delivery is proven, never assumed.** After assembly the wrapper picks, per part, an interior line
   the model cannot anticipate, and asks for it **by address only**. The candidate walk starts at the
-  part's HEAD, which MINIMIZES the address rather than bounding it — the model is denied every tool
-  and must count by reading, and a midpoint address it cannot count to is a false refusal on a
+  part's HEAD, which MINIMIZES the address rather than bounding it — the prompt forbids the model
+  every tool, so it must count by reading, and a midpoint address it cannot count to is a false refusal on a
   correctly delivered change set.
   A line the ASSEMBLER emits — one of its own `=== repo file map / git status / staged diff /
   unstaged diff / untracked … ===` banners, per-path forms included — is never a candidate (with one
@@ -149,16 +150,17 @@ itself can never reveal the very text it asks for, and the wrapper needs no seco
 
 ## agy's own permission ask — surfaced, never applied
 
-When `agy` denies `read_file` it names the permission rule it wants. The kit **never writes it**:
-granting it would widen a boundary for ALL `agy` use on the machine, and it would buy nothing this
+The kit **never writes an allow rule** into the user's own agy settings; what such a rule does against a
+review's run settings is not measured. Such a rule
+would widen a boundary for ALL `agy` use on the machine, and would buy nothing this
 design needs — the fed lane delivers content inline and reads no file. `--dangerously-skip-permissions`
 is strictly worse (it auto-approves writes during a read-only review) and is not offered.
 
 ## Why no "read the repo's AGENTS.md" instruction
 
 Earlier versions told `agy` to *read the repo's root `AGENTS.md` (your cwd)*. That was the documented
-root cause of guessing: `agy` cannot reliably read repo code or the diff without an explicit
-`--add-dir`, so a review that **depends** on it silently reviews half a picture. The grounded contract
+root cause of guessing: a review that **depends** on what the model chooses to read silently reviews half a
+picture, and under the conditions named at the top the run settings deny that read. The grounded contract
 removes that dependency — everything the model needs is **in the prompt** (`--facts` + the artifact).
 `agy` may still *surface* the single cwd context file, but a review must never **rely** on it.
 

@@ -3,9 +3,10 @@
 #
 # Project-agnostic wrapper for the antigravity-cli-bridge skill (review role). It
 # MECHANIZES the grounded-review contract so grounding is the enforced default,
-# not an ad-hoc per-call effort. `agy` reads NOTHING by default (the wrapper
-# passes no --add-dir), and its training predates the current codebase/model
-# facts, so an ungrounded `agy` review GUESSES — stale-model false positives
+# not an ad-hoc per-call effort. A review's own run settings carry a rule that denies
+# the model file reads (measured on agy 1.6.2 with no allow rule in the user's own
+# agy settings), and its training predates the current codebase/model facts, so an
+# ungrounded `agy` review GUESSES — stale-model false positives
 # ("that model doesn't exist") and partial-diff false positives ("missing code").
 # The fix is the agy analog of codex's precomputed diff: feed agy a self-contained
 # prompt of VERIFIED FACTS plus the full artifact, and forbid model/cutoff opining.
@@ -145,31 +146,37 @@ Flags:
   --nonce <n> — the flow dispatch nonce, the plain-argument lane onto the AW_REVIEW_NONCE seam (one seam: flag and a non-empty env must agree; a disagreeing pair refuses pre-spend)
 
 Grounding:
-  grounded review — agy reads NOTHING by default, an ungrounded review GUESSES:
-  --facts @f = the verified facts to review AGAINST; --decided @f = decisions
-  already made, do NOT re-raise (anti-circling). code mode REQUIRES a non-empty
-  --facts payload and refuses BEFORE spending a run (escapes: --ungrounded,
-  AGY_PROBE=1); plan/diff proceed with a loud warning
+  grounded review — the model judges what the prompt carries, an ungrounded review GUESSES: --facts
+  @f = the verified facts to review AGAINST; --decided @f = decisions already made, do NOT re-raise
+  (anti-circling). code mode REQUIRES a non-empty --facts payload and refuses BEFORE spending a run
+  (escapes: --ungrounded, AGY_PROBE=1); plan/diff proceed with a loud warning
 
 Notes:
   transport: every review dispatch drives the CLI in --output-format json (plus
-  --disable-slash-commands) and the returned envelope is parsed in node (bin/agy-envelope.mjs) — the
-  operator-facing invocations and flags above do NOT change, and on a ZERO exit the wrapper still
-  PRINTS the review text, never JSON. A missing or unreadable envelope on a zero exit is a loud
-  failure with NO receipt, never a downgraded verdict and never a fallback to raw-stdout parsing; a
-  non-zero CLI exit keeps its own code and message, and publishes the captured stdout unchanged from
-  the SINGLE dispatch or the FINAL fed turn (which may therefore be a JSON or partial payload — the
-  envelope is parsed only on a zero exit); an INTERMEDIATE feed turn is the exception, its output
-  stays private (Invariant E) and its failure prints only a named error. Enforced by a PRE-SPEND
-  capability probe, not a version floor: agy --help must advertise --output-format and
-  --disable-slash-commands, node must be >= 22.21, and bin/agy-envelope.mjs must be present — otherwise
-  the review refuses before any run is spent and names the missing capability
+  --disable-slash-commands and one --settings value for that run alone, which denies the model's
+  tools file edits, file reads and commands — measured on agy 1.6.2 with no allow rule in the user's
+  own agy settings; other tools, a web search among them, are outside it) and the returned envelope
+  is parsed in node (bin/agy-envelope.mjs) — the operator-facing invocations and flags above do NOT
+  change, and on a ZERO exit the wrapper still PRINTS the review text, never JSON. A missing or
+  unreadable envelope on a zero exit is a loud failure with NO receipt, never a downgraded verdict
+  and never a fallback to raw-stdout parsing; a non-zero CLI exit keeps its own code and message, and
+  publishes the captured stdout unchanged from the SINGLE dispatch or the FINAL fed turn (which may
+  therefore be a JSON or partial payload — the envelope is parsed only on a zero exit); an
+  INTERMEDIATE feed turn is the exception, its output stays private (Invariant E) and its failure
+  prints only a named error. A review with no recognized verdict or a failed delivery proof whose
+  envelope carries denied_actions names those actions; a feed turn with an empty response and
+  denied_actions stops the feed (exit 4, no receipt). Enforced by a PRE-SPEND door: agy --help must
+  advertise --output-format, --disable-slash-commands and --settings, agy --version must read 1.5.7
+  or newer, no relative or empty PATH entry may stand at or before the one that holds agy, node must
+  be >= 22.21, and bin/agy-envelope.mjs must be present — otherwise the review refuses before any run
+  is spent and names what is missing
   pre-dispatch host-diff: before the FIRST dispatch of this bridge, diff the hosts of the services its manifest names
   against the live sandbox allow-list — a missing host is surfaced to the maintainer BEFORE
   dispatching, never fired into a known prompt
   the review posture banner appends a banner-only source=model:<s> field — where the model came
-  from: default, setting or environment — then a banner-only timeout=<duration> field — exactly the
-  duration agy-run hands to timeout(1); the hard-timeout preflight fails CLOSED when no
+  from: default, setting or environment — then a banner-only timeout=<duration> field — the
+  duration agy-run hands to timeout(1), and for a review fed in parts the budget all its turns
+  share; the hard-timeout preflight fails CLOSED when no
   timeout/gtimeout binary exists (the wrapper refuses by name before any CLI run, so an uncapped
   review run can no longer happen), and neither field enters the receipt posture or the D5
   banner↔receipt parity
@@ -248,10 +255,17 @@ HELP
     ;;
 esac
 
+AGY_CATALOG_SCRIPT="$HERE/agy-catalog.sh"
+if [[ ! -f "$AGY_CATALOG_SCRIPT" || ! -r "$AGY_CATALOG_SCRIPT" ]]; then
+  printf 'error: %s is not a readable regular file. Refresh the placed bridges: /agent-workflow-kit setup --refresh-placed\n' "$AGY_CATALOG_SCRIPT" >&2
+  exit 127
+fi
+source "$AGY_CATALOG_SCRIPT"
+
 # This wrapper's applied settings-file subset (see the shared reader block below).
 AW_SETTINGS_APPLIED="AGY_HARD_TIMEOUT AGY_REVIEW_ALLOW_ADDDIR AGY_REVIEW_MAX_TOTAL_BYTES"
 # generated from capability.json posture by scripts/sync-mirrors.mjs; do not edit
-DEFAULT_AGY_MODEL='Gemini 4 Hydrogen (High)'
+DEFAULT_AGY_MODEL='gemini-helium-medium'
 # end of the generated posture defaults
 
 # --- Bridge settings file (host-level, kit-independent) — byte-identical across the four wrappers ---
@@ -399,7 +413,8 @@ HOST_AGY_MODEL="$AW_HOST_VALUE"; AGY_MODEL="$AW_RUN_VALUE"; AGY_MODEL_SOURCE="$A
 aw_apply_settings
 
 # --- Effective-timeout resolver (D5 banner honesty; AD-061) --------------------
-# ONE rule, both bridges: the posture banner prints EXACTLY the duration handed to timeout(1) —
+# ONE rule, both bridges: the posture banner prints EXACTLY the duration handed to timeout(1), or
+# the budget the turns of a fed review share —
 # an integer-seconds value rendered with the `s` suffix, a duration string verbatim; without a
 # capping binary the EXEC wrappers print `timeout=uncapped` and run, while the REVIEW wrappers
 # refuse pre-spend (fail-closed preflight) — never a fabricated number.
@@ -465,7 +480,7 @@ aw_scrub_billing_keys() {
 # Review-receipt identity (AD-038). AW_BRIDGE_VERSION mirrors this bridge's SKILL.md/capability.json
 # version (drift-guarded by agy-review.test.mjs against capability.json).
 AW_RECEIPT_BACKEND="agy"
-AW_BRIDGE_VERSION="8.1.1"  # aw-version-anchor
+AW_BRIDGE_VERSION="9.0.0"  # aw-version-anchor
 # D5 control-byte screen — IMMEDIATELY after resolution, BEFORE any interpolation can echo raw
 # newline/ESC bytes into stderr/the terminal (round-2 fold).
 if [[ "$AGY_MODEL" == *[$'\x01'-$'\x1f'$'\x7f']* ]]; then
@@ -505,8 +520,7 @@ if [[ -n "${AW_REVIEW_NONCE:-}" && ! "${AW_REVIEW_NONCE}" =~ ^[ABCDEFGHIJKLMNOPQ
 fi
 # RETIRED (D3), not removed: the key stays RECOGNIZED by the shared settings registry so an existing
 # settings line never starts warning as unknown — but it arms NOTHING. The `--add-dir` offload told
-# agy to read a staging file; headless agy AUTO-DENIES its own read_file tool, so that lane could
-# return a confident fabrication or an empty SHIP with no way to tell. Setting it says so, loudly.
+# agy to read a staging file. The review now supplies the change set in the prompt.
 # The notice keys on the key being CONFIGURED AT ALL, not on its value: a stale `=0` line is just as
 # dead as a `=1` one, and staying silent about it would leave the operator believing a knob they can
 # see still means something. The recovery is source-specific — a file `--unset` cannot clear an env
@@ -520,8 +534,8 @@ fi
 if [[ -n "$AGY_REVIEW_ALLOW_ADDDIR_SOURCE" ]]; then
   echo "notice: AGY_REVIEW_ALLOW_ADDDIR is set (${AGY_REVIEW_ALLOW_ADDDIR_SOURCE}) but it is RETIRED and arms nothing. An" >&2
   echo "        oversized 'agy-review code' is now DELIVERED as a chunked feed with a per-part delivery" >&2
-  echo "        proof, so the change set never has to be read from disk — which headless agy cannot do" >&2
-  echo "        (read_file is auto-denied)." >&2
+  echo "        proof. The review's run settings deny read_file on agy 1.6.2 with no allow rule in the" >&2
+  echo "        user's own agy settings." >&2
   if [[ "$AGY_REVIEW_ALLOW_ADDDIR_SOURCE" == "env" ]]; then
     echo "        Clear it where you set it: unset AGY_REVIEW_ALLOW_ADDDIR in the environment (a settings-file" >&2
     echo "        --unset cannot clear an env override)." >&2
@@ -531,18 +545,10 @@ if [[ -n "$AGY_REVIEW_ALLOW_ADDDIR_SOURCE" ]]; then
   fi
 fi
 AGY_MAX_PROMPT_BYTES="${AGY_MAX_PROMPT_BYTES:-120000}"
-if [[ ! "$AGY_MAX_PROMPT_BYTES" =~ ^[0-9]+$ ]]; then
-  echo "error: AGY_MAX_PROMPT_BYTES='$AGY_MAX_PROMPT_BYTES' is not a non-negative integer." >&2
-  exit 2
-fi
-# The override may only TIGHTEN the ceiling — raising it past the OS single-argv limit (~131072) would
+# An override may be at most the hard maximum below — raising it past the OS single-argv limit (~131072) would
 # defeat the guard (the prompt fails at exec with E2BIG). Reject above a safe hard maximum (matches agy.sh).
 AGY_ARGV_HARD_MAX=131000
-if (( AGY_MAX_PROMPT_BYTES > AGY_ARGV_HARD_MAX )); then
-  echo "error: AGY_MAX_PROMPT_BYTES=${AGY_MAX_PROMPT_BYTES} exceeds the OS single-argv ceiling (~${AGY_ARGV_HARD_MAX})." >&2
-  echo "       The override may LOWER the ceiling (stricter), never raise it past the OS limit." >&2
-  exit 2
-fi
+resolve_agy_prompt_ceiling "$AGY_MAX_PROMPT_BYTES" "$AGY_ARGV_HARD_MAX"
 # The repo file map's share of the prompt (see emit_repo_file_map). A PINNED constant, not a knob:
 # a plain assignment, so an inherited environment value can never widen or narrow it. 8192 = 6.8%
 # of agy's 120000-byte default ceiling — the map is context, the change set is the review.
@@ -599,7 +605,16 @@ FED_PROOF_ADDRESS_MAX=1000000000
 # expand. It is also what makes the pre-spend door below honest: that door refuses an install whose
 # --help does not advertise this flag, and a door may never require a capability the wrapper leaves
 # unused.
-AGY_TRANSPORT_FLAGS=(--output-format json --disable-slash-commands)
+readonly AGY_OUTPUT_FORMAT_FLAG=--output-format
+readonly AGY_NO_SLASH_COMMANDS_FLAG=--disable-slash-commands
+readonly AGY_SETTINGS_FLAG=--settings
+readonly AGY_TRANSPORT_FLAGS=(
+  "$AGY_OUTPUT_FORMAT_FLAG" json
+  "$AGY_NO_SLASH_COMMANDS_FLAG"
+  "$AGY_SETTINGS_FLAG" '{"toolPermission":"strict","permissions":{"deny":["write_file(*)","read_file(*)","command(*)"]}}'
+)
+readonly AGY_CAPABILITY_EXIT=127
+readonly AGY_FAILED_REVIEW_EXIT=4
 AGY_ENVELOPE_READER="$HERE/agy-envelope.mjs"
 # A captured answer that is not a readable envelope on a ZERO exit (Decision 3). Its own code, not
 # the D4 verdict-less 4: those are different failures and an operator must be able to tell them
@@ -611,20 +626,40 @@ AGY_ENVELOPE_EXIT=5
 # decides what reaches stdout, which is exactly what keeps Invariant E intact when a feed turn's
 # envelope has to be validated without ever becoming operator-visible. A failure is loud and carries
 # the module's own named cause on stderr.
-read_agy_envelope() {  # $1 = captured payload, $2 = response destination, $3 = "" | conversation-id destination
-  local args=(--envelope "$1" --response-out "$2")
-  if [[ -n "${3:-}" ]]; then args+=(--conversation-id-out "$3"); fi
-  node "$AGY_ENVELOPE_READER" "${args[@]}"
+read_agy_envelope() {
+  local envelope_path="$1" response_path="$2" conversation_id_path="${3:-}"
+  local arguments=(--envelope "$envelope_path" --response-out "$response_path" --denied-actions-out "$denied_actions_file")
+  if [[ -n "$conversation_id_path" ]]; then
+    arguments+=(--conversation-id-out "$conversation_id_path")
+  fi
+  node "$AGY_ENVELOPE_READER" "${arguments[@]}"
+}
+
+require_absolute_agy_path() {
+  local remaining_path="$PATH" path_entry
+  if builtin type -P agy >/dev/null; then
+    while :; do
+      path_entry="${remaining_path%%:*}"
+      [[ "$path_entry" == /* ]] || break
+      [[ ! -f "$path_entry/agy" || ! -x "$path_entry/agy" ]] || return 0
+      [[ "$remaining_path" == *:* ]] || break
+      remaining_path="${remaining_path#*:}"
+    done
+    if [[ "$path_entry" != /* ]]; then
+      printf 'error: the PATH entry %q (relative or empty) stands at or before the one that holds agy. Refusing BEFORE any run\n' "$path_entry" >&2
+      echo "       is spent: a review changes folder and looks agy up again. Write that entry as an absolute path, or drop it." >&2
+      exit "$AGY_CAPABILITY_EXIT"
+    fi
+  fi
+  echo "error: 'agy' (Antigravity CLI) not found on PATH. See this skill's setup/README.md." >&2
+  exit "$AGY_CAPABILITY_EXIT"
 }
 
 # --- Subscription invariant: the shared key rule, before the first spawn of agy --------
 export PATH="$HOME/.local/bin:$PATH"
 aw_scrub_billing_keys
 
-if ! command -v agy >/dev/null 2>&1; then
-  echo "error: 'agy' (Antigravity CLI) not found on PATH. See this skill's setup/README.md." >&2
-  exit 127
-fi
+require_absolute_agy_path
 # The hard-timeout cap is a TWO-STAGE guarantee (flow-orchestration #26): (1) THIS parent
 # preflight fails CLOSED without a capping binary — an uncapped review run is refused before any
 # CLI spend; (2) the agy-run child re-resolves the binary at dispatch time, so the exported seam
@@ -640,32 +675,26 @@ fi
 export AGY_REQUIRE_TIMEOUT_BIN=1
 AGY_RUN="$HERE/agy.sh"
 
-# --- Pre-spend capability door (AGY-1.1.13, Decision 2) ------------------------
-# This wrapper drives the CLI in `--output-format json`, passes --disable-slash-commands, and reads
-# the returned envelope in node. A host that cannot do all three must refuse BEFORE a subscription
-# turn is spent — never after a paid run returns something unreadable.
-# A version FLOOR is deliberately NOT the door: the release that introduced --output-format is not
-# measurable from one installed build, so a guessed floor would refuse working installs. The door
-# probes the CAPABILITY the dispatch actually uses instead — the flags `agy --help` advertises, plus
-# a usable node. A probe that FAILS is never read as "capability present" (fail closed).
-AW_REQUIRED_AGY_FLAGS=(--output-format --disable-slash-commands)
+# agy 1.5.7 makes strict permissions take precedence over automatic permission mode.
+readonly AGY_MINIMUM_VERSION=1.5.7
+readonly AGY_VERSION_COMPONENT='0|[1-9][0-9]{0,8}'
+readonly AGY_VERSION_PATTERN="^(${AGY_VERSION_COMPONENT})\\.(${AGY_VERSION_COMPONENT})\\.(${AGY_VERSION_COMPONENT})$"
+readonly AGY_UNREADABLE_VERSION=unreadable
 AW_MIN_NODE_MAJOR=22
 AW_MIN_NODE_MINOR=21
-aw_agy_version() {
-  local v
-  v="$(agy --version 2>/dev/null | LC_ALL=C awk 'NR == 1 { print }' || true)"
-  printf '%s' "${v:-unknown}"
+
+is_agy_version_supported() {
+  local installed_version="$1" component
+  local installed_components minimum_components
+  IFS=. read -r -a installed_components <<<"$installed_version"
+  IFS=. read -r -a minimum_components <<<"$AGY_MINIMUM_VERSION"
+  for component in "${!minimum_components[@]}"; do
+    (( installed_components[component] <= minimum_components[component] )) || return 0
+    (( installed_components[component] >= minimum_components[component] )) || return 1
+  done
+  return 0
 }
-set +e
-aw_help_probe="$(agy --help 2>&1)"
-aw_help_rc=$?
-set -e
-if (( aw_help_rc != 0 )); then
-  echo "error: could not read the agy capability list — 'agy --help' exited ${aw_help_rc}. A failed probe is" >&2
-  echo "       NEVER read as 'capability present', so this review refuses BEFORE any run is spent." >&2
-  echo "       Installed agy version: $(aw_agy_version). Repair the install, then re-run; to update: agy update" >&2
-  exit 127
-fi
+
 # The DECLARED option tokens of the probed help, never a substring search: `--output-formatting`, or
 # the flag merely NAMED in prose, would both open the door to a build that cannot honour the flag.
 # A line contributes only when its first non-space character is a dash, and only its DECLARATION
@@ -676,49 +705,77 @@ fi
 # Stated residual: a renderer that separates its columns by a SINGLE space has no machine-readable
 # boundary at all, and a description beginning with a flag name would read as a declaration there.
 # No such rendering is known; the guarantee below is the column convention, not a parse of English.
-aw_declared_flags="$(printf '%s\n' "$aw_help_probe" | LC_ALL=C awk '
-  {
-    line = $0
-    sub(/^[ \t]+/, "", line)
-    if (substr(line, 1, 1) != "-") next
-    if (match(line, /  +|\t/)) line = substr(line, 1, RSTART - 1)
-    n = split(line, token, /[ \t,]+/)
-    for (i = 1; i <= n; i++) {
-      t = token[i]
-      sub(/=.*$/, "", t)
-      if (substr(t, 1, 1) == "-") print t
-    }
-  }')"
+list_declared_agy_flags() {
+  LC_ALL=C awk '
+    {
+      declaration = $0
+      sub(/^[ \t]+/, "", declaration)
+      if (substr(declaration, 1, 1) != "-") next
+      if (match(declaration, /  +|\t/)) declaration = substr(declaration, 1, RSTART - 1)
+      token_count = split(declaration, tokens, /[ \t,]+/)
+      for (token_index = 1; token_index <= token_count; token_index++) {
+        option = tokens[token_index]
+        sub(/=.*$/, "", option)
+        if (substr(option, 1, 1) == "-") print option
+      }
+    }' <<<"$1"
+}
 # What each required capability BUYS — the refusal names the cost of the flag that is actually
 # missing. One blanket explanation would be false for half of them: a build without
 # --disable-slash-commands answers perfectly readably and corrupts the delivered BODY instead, and an
 # operator sent hunting an unreadable envelope would be hunting the wrong bug.
 # The subject is a NAMED local, never "$1": the source-level reverse guard reads every `case "$1"`
 # as an argument-parser arm, and this table is not one.
-aw_agy_flag_cost() {  # $1 = required flag
+aw_agy_flag_cost() {
   local flag="$1"
   case "$flag" in
-    --output-format) printf '%s' 'the answer arrives as ONE JSON envelope this wrapper reads; without it a spent turn answers in a shape the wrapper cannot read' ;;
-    --disable-slash-commands) printf '%s' 'a change-set line beginning with a slash command stays BODY; without it the CLI expands it and the model reviews something other than the delivered bytes' ;;
+    "$AGY_OUTPUT_FORMAT_FLAG") printf '%s' 'the answer arrives as ONE JSON envelope this wrapper reads; without it a spent turn answers in a shape the wrapper cannot read' ;;
+    "$AGY_NO_SLASH_COMMANDS_FLAG") printf '%s' 'a change-set line beginning with a slash command stays BODY; without it the CLI expands it and the model reviews something other than the delivered bytes' ;;
+    "$AGY_SETTINGS_FLAG") printf '%s' 'the run settings carry the rules that deny the model'\''s tools file edits, file reads and commands (measured on agy 1.6.2 with no allow rule in your own agy settings); without the flag the review could change the files it reviews' ;;
     *) printf '%s' 'this dispatch passes the flag and the installed build does not declare it' ;;
   esac
 }
-aw_missing_flags=()
-for _flag in "${AW_REQUIRED_AGY_FLAGS[@]}"; do
-  case $'\n'"$aw_declared_flags"$'\n' in
-    *$'\n'"$_flag"$'\n'*) ;;
-    *) aw_missing_flags+=("$_flag") ;;
-  esac
-done
-if (( ${#aw_missing_flags[@]} > 0 )); then
-  echo "error: the installed agy CLI does not advertise the flag(s) this review dispatch passes: ${aw_missing_flags[*]}" >&2
-  echo "       Refusing BEFORE any run is spent — what each missing capability costs:" >&2
-  for _flag in "${aw_missing_flags[@]}"; do
-    echo "         ${_flag} — $(aw_agy_flag_cost "$_flag")" >&2
+
+require_agy_transport_flags() {
+  local help_output="$1" installed_version="$2" declared_flags flag missing_flags=()
+  declared_flags="$(list_declared_agy_flags "$help_output")"
+  for flag in "${AGY_TRANSPORT_FLAGS[@]}"; do
+    [[ "$flag" == --* ]] || continue
+    case $'\n'"$declared_flags"$'\n' in
+      *$'\n'"$flag"$'\n'*) ;;
+      *) missing_flags+=("$flag") ;;
+    esac
   done
-  echo "       Installed agy version: $(aw_agy_version). Update the CLI: agy update" >&2
-  exit 127
-fi
+  [[ -n "${missing_flags[*]:-}" ]] || return 0
+  echo "error: the installed agy CLI does not advertise the flag(s) this review dispatch passes: ${missing_flags[*]}" >&2
+  echo "       Refusing BEFORE any run is spent — what each missing capability costs:" >&2
+  for flag in "${missing_flags[@]}"; do
+    echo "         ${flag} — $(aw_agy_flag_cost "$flag")" >&2
+  done
+  echo "       Installed agy version: ${installed_version}. Update the CLI: agy update" >&2
+  exit "$AGY_CAPABILITY_EXIT"
+}
+
+require_agy_capabilities() {
+  local timeout_binary="$1" probe_output="" installed_version="$AGY_UNREADABLE_VERSION" help_status=0 LC_ALL=C
+  if capture_agy_probe "$timeout_binary" --version; then
+    installed_version="${probe_output%%$'\n'*}"
+    [[ "$installed_version" =~ $AGY_VERSION_PATTERN ]] || installed_version="$AGY_UNREADABLE_VERSION"
+  fi
+  capture_agy_probe "$timeout_binary" --help || help_status=$?
+  if (( help_status != 0 )); then
+    echo "error: could not read the agy capability list — the 'agy --help' probe failed (exit ${help_status}). A failed probe is" >&2
+    echo "       NEVER read as 'capability present', so this review refuses BEFORE any run is spent." >&2
+    echo "       Installed agy version: ${installed_version}. Check that agy runs and that the temporary folder is writable, then re-run; to update: agy update" >&2
+    exit "$AGY_CAPABILITY_EXIT"
+  fi
+  require_agy_transport_flags "$probe_output" "$installed_version"
+  if [[ "$installed_version" == "$AGY_UNREADABLE_VERSION" ]] || ! is_agy_version_supported "$installed_version"; then
+    echo "error: Installed agy version: ${installed_version}. This review requires agy ${AGY_MINIMUM_VERSION} or newer. Update the CLI: agy update" >&2
+    exit "$AGY_CAPABILITY_EXIT"
+  fi
+}
+require_agy_capabilities "$aw_review_timeout_bin"
 if ! command -v node >/dev/null 2>&1; then
   echo "error: 'node' is not on PATH, and this review parses agy's JSON envelope in node (Node >= ${AW_MIN_NODE_MAJOR}.${AW_MIN_NODE_MINOR})." >&2
   echo "       Refusing BEFORE any run is spent. Install Node >= ${AW_MIN_NODE_MAJOR}.${AW_MIN_NODE_MINOR}, then re-run." >&2
@@ -747,63 +804,9 @@ fi
 # --- The effective model against the installed CLI's catalog, then the one-off rule (pre-spend) ---
 # ONE catalog read per user-visible run: the exported marker makes every child agy-run (the single
 # dispatch and every fed turn) skip its own read, whatever this read's outcome or its absence.
-AGY_CATALOG_TIMEOUT=30s
-aw_agy_remedy() {
-  if [[ -z "$1" ]]; then
-    echo "       remedy: unset AGY_MODEL in the environment (the host posture then decides)." >&2
-    return 0
-  fi
-  echo "       remedy: set this line in $(aw_settings_file):" >&2
-  echo "         AGY_MODEL=$1" >&2
-  echo "       and unset AGY_MODEL in the environment." >&2
-}
-aw_agy_shown_model() {
-  if [[ -z "$AGY_MODEL" ]]; then printf '%s' "AGY_MODEL= (explicitly empty)"; return 0; fi
-  if [[ "$AGY_MODEL" == *[$'\x01'-$'\x1f'$'\x7f']* ]]; then printf '%s' "AGY_MODEL (a value carrying a control byte)"; return 0; fi
-  printf '%s' "AGY_MODEL='$AGY_MODEL'"
-}
-aw_agy_catalog_check() {
-  local raw="" rc=0 line="" remedy="" reason="" offered=()
-  if [[ -n "$1" ]]; then
-    raw="$("$1" --kill-after=5s "$AGY_CATALOG_TIMEOUT" agy models </dev/null 2>/dev/null)" || rc=$?
-  else
-    raw="$(agy models </dev/null 2>/dev/null)" || rc=$?
-  fi
-  if (( rc == 0 )); then
-    while IFS= read -r line; do
-      line="${line%$'\r'}"
-      [[ "$line" == *$'\t'* ]] || continue
-      line="${line#*$'\t'}"
-      if [[ -n "$line" && "$line" != *[$'\x01'-$'\x1f'$'\x7f']* ]]; then offered+=("$line"); fi
-    done <<<"$raw"
-  fi
-  if (( rc == 124 || rc == 137 )); then
-    reason="it exceeded $AGY_CATALOG_TIMEOUT"
-  elif (( rc != 0 )); then
-    reason="agy models exited $rc"
-  elif (( ${#offered[@]} == 0 )); then
-    reason="it offers no model"
-  fi
-  if [[ -n "$reason" ]]; then
-    echo "warning: the agy model catalog is unreadable ($reason) — the run proceeds unchecked; agy itself refuses a model it does not serve." >&2
-    return 0
-  fi
-  for line in "${offered[@]}"; do
-    if [[ "$line" == "$AGY_MODEL" ]]; then return 0; fi
-  done
-  remedy="${offered[0]}"
-  for line in "${offered[@]}"; do
-    if [[ "$line" == "$2" ]]; then remedy="$line"; fi
-  done
-  echo "error: $(aw_agy_shown_model) ($AGY_MODEL_SOURCE) is not a model the installed agy offers — refusing before any run is spent." >&2
-  printf -v line '%s, ' "${offered[@]}"
-  echo "       offered: ${line%, }" >&2
-  aw_agy_remedy "$remedy"
-  exit 2
-}
 export AW_AGY_CATALOG_READ=1
-# Every child agy-run is this review's (spec jev-every-run): its prompts forbid every tool, so a review whose model
-# obeys them sends no request (an advisory prohibition, not a sandbox), and the child prints no limit line.
+# A child prints no passed-variables line: that line speaks of the user's own agy permissions, and a review
+# passes its own run settings (spec bridges/jev-every-run).
 export AW_AGY_REVIEW_CHILD=1
 if [[ -n "$AGY_MODEL" ]]; then aw_agy_catalog_check "$aw_review_timeout_bin" "$DEFAULT_AGY_MODEL"; fi
 if [[ "$AGY_MODEL" != "$HOST_AGY_MODEL" && "$AGY_PROBE" != "1" ]]; then
@@ -876,8 +879,7 @@ ask questions. The review request arrives after the last part. The text between 
 markers below is the change set VERBATIM — the markers themselves are delivery framing and are not
 part of it.
 Work from THIS CONVERSATION only: do NOT use any tool, do NOT run any command, do NOT read any file.
-Everything you need is already in this conversation, and on this host EVERY tool is auto-denied — a
-denied tool produces no output at all and loses the whole answer.
+Everything you need is already in this conversation.
 FEED
 }
 emit_fed_final_head() {
@@ -887,8 +889,7 @@ Every part above belongs to ONE change set, and it is now complete in this conve
 WHOLE change set against the grounded facts from the first message, under the same read-only posture.
 Work from THIS CONVERSATION only: do NOT use any tool, do NOT run any command, do NOT read any file,
 do NOT try to count lines with a tool — count them by reading. Everything you need is already in this
-conversation, and on this host EVERY tool is auto-denied: a denied tool produces no output at all, so
-reaching for one loses your entire review. Observed live on this lane's first real run.
+conversation.
 FINAL
 }
 emit_resume_reminder() {
@@ -1341,7 +1342,7 @@ plan_fed_parts() {  # $1 = file, $2 = first-part budget, $3 = later-part budget,
 # across the bodies, ZERO anywhere the wrapper's own envelope text can reveal it) run in bash over
 # this list, because a candidate that is merely a unique LINE can still occur as a SUBSTRING of
 # another body's line, and a model without that part could then copy it.
-# HEAD-first, because the model is told to count the address BY READING and is denied every tool: an
+# HEAD-first, because the prompt tells the model to count the address by reading: an
 # earlier walk outward from the part's MIDDLE asked for line 847..1024 on a 701464-byte change set,
 # and a model that had received the part perfectly answered with the wrong line three times running
 # — a false refusal on exactly the payload size this lane exists for.
@@ -1411,10 +1412,43 @@ fed_output_is_answerless() {  # $1 = captured final-turn output
   ! LC_ALL=C grep -qi -e '^###[[:space:]]*Delivery proof' -e '^###[[:space:]]*Verdict' "$1"
 }
 
-# agy's OWN refusal line when headless mode auto-denies a tool it chose to call. Recognizing it lets
-# the wrapper name the real cause; anything else is reported as an UNKNOWN cause rather than guessed.
-fed_output_names_tool_denial() {  # $1 = captured final-turn output
-  LC_ALL=C grep -q 'no output produced.*permission that headless mode cannot prompt for' "$1"
+emit_agy_denied_actions() {
+  [[ -s "$denied_actions_file" ]] || return 1
+  local denied_actions
+  denied_actions="$(< "$denied_actions_file")" || return "$?"
+  printf '       agy reports denied actions: %s\n' "$denied_actions" >&2
+}
+
+readonly AGY_BLANK_LINE_PATTERN="^(${AGY_WHITESPACE_PATTERN})*$"
+readonly AGY_GREP_NO_MATCH_EXIT=1
+readonly AGY_RESPONSE_NOT_BLANK=1
+readonly AGY_RESPONSE_UNREADABLE=2
+# Returns 0 for a blank response, AGY_RESPONSE_NOT_BLANK, or AGY_RESPONSE_UNREADABLE after naming the file.
+is_agy_response_blank() {
+  local match_status=0
+  # No -q: it may exit 0 at a match despite a read error.
+  LC_ALL=C grep -aEv "$AGY_BLANK_LINE_PATTERN" "$1" >/dev/null || match_status=$?
+  if (( match_status == 0 )); then return "$AGY_RESPONSE_NOT_BLANK"; fi
+  if (( match_status == AGY_GREP_NO_MATCH_EXIT )); then return 0; fi
+  echo "error: could not read the agy response in $1 (grep exited $match_status)." >&2
+  return "$AGY_RESPONSE_UNREADABLE"
+}
+
+# Returns 0 when the feed may go on, else the exit the review ends with.
+judge_denied_feed_turn() {
+  local turn="$1" response_file="$2" blank_status=0
+  [[ -s "$denied_actions_file" ]] || return 0
+  is_agy_response_blank "$response_file" || blank_status=$?
+  if (( blank_status == AGY_RESPONSE_NOT_BLANK )); then return 0; fi
+  if (( blank_status == AGY_RESPONSE_UNREADABLE )); then
+    echo "       Feed turn ${turn} of ${FED_PART_COUNT} cannot be judged, so no later turn is spent and NO receipt" >&2
+    echo "       is written. Re-run the review." >&2
+    return "$AGY_ENVELOPE_EXIT"
+  fi
+  echo "error: feed turn ${turn} of ${FED_PART_COUNT} returned a blank response with denied actions." >&2
+  echo "       No later turn is spent and NO receipt is written. Re-run the review." >&2
+  emit_agy_denied_actions || :
+  return "$AGY_FAILED_REVIEW_EXIT"
 }
 
 # D1/D7: every part's selected line must come back VERBATIM, or the review FAILED — exit 4, no
@@ -1524,12 +1558,31 @@ verify_delivery_proof() {  # $1 = captured final-turn output
   return 0
 }
 
+verify_fed_answer() {
+  local response_file="$1"
+  if fed_output_is_answerless "$response_file"; then
+    echo "error: the fed review produced no review at all — the final turn returned neither a" >&2
+    echo "       '### Delivery proof' nor a '### Verdict' section. The wrapper SENT every one of" >&2
+    echo "       the ${FED_PART_COUNT} part(s) and every feed turn exited zero; whether the model retained them is" >&2
+    echo "       precisely what the unanswered proof leaves unknown, so nothing is claimed here." >&2
+    emit_agy_denied_actions ||
+      echo "       CAUSE: unknown — agy returned no recognizable diagnostic. Inspect the run output." >&2
+    echo "       NO receipt was written. Re-run the review." >&2
+    exit "$AGY_FAILED_REVIEW_EXIT"
+  fi
+  if ! verify_delivery_proof "$response_file"; then
+    emit_agy_denied_actions || :
+    exit "$AGY_FAILED_REVIEW_EXIT"
+  fi
+}
+
 # Dispatch the prebuilt turns. Invariant E: a feed turn's stdout is captured PRIVATELY — nothing it
 # produced (an OK, or a premature verdict) reaches this wrapper's stdout or the parsed capture, and
 # the FIRST non-zero feed turn stops the run so no later turn is spent.
 run_fed_review() {
   local k conv_id="" conv_id_file="$staging/turn1-conversation-id" feed_out="$staging/feed-turn-out" turn_rc turn_pass=()
   local final_envelope="$staging/final-envelope"
+  local feed_response_file="$staging/feed-turn-response"
   # ONE wall-clock budget for the WHOLE fed review, not one per turn. Handing every call the full
   # AGY_HARD_TIMEOUT multiplied the stated cap by the turn count — a 30m cap silently became up to
   # 30m × (N+1). Each turn now gets only what is LEFT of the shared deadline, and a review that runs
@@ -1567,7 +1620,7 @@ run_fed_review() {
     # byte the model can read, so the fed lane removes the uncontrolled input instead of guessing
     # at it. Nothing is lost: the grounded facts already carry what the review must know.
     ( cd "$staging" && AGY_MODEL="$AGY_MODEL" AGY_TIMEOUT="$turn_soft" AGY_HARD_TIMEOUT="$turn_hard" \
-      "$AGY_RUN" "@$staging/turn-$k" -- "${AGY_TRANSPORT_FLAGS[@]}" "${turn_pass[@]}" ) > "$feed_out"
+      "$AGY_RUN" "@$staging/turn-$k" -- "${AGY_TRANSPORT_FLAGS[@]}" ${turn_pass[@]+"${turn_pass[@]}"} ) > "$feed_out"
     turn_rc=$?
     set -e
     if (( turn_rc != 0 )); then
@@ -1577,17 +1630,16 @@ run_fed_review() {
     fi
     # Invariant E: a feed turn's envelope is validated PRIVATELY. Its response — an OK, or the
     # premature verdict a misbehaving turn might emit — reaches neither stdout nor the parsed
-    # capture; only its READABILITY is consumed here. A turn that exited 0 without answering in the
-    # shape this wrapper reads stops the run before any later turn is spent.
+    # capture. An unreadable envelope stops the run before any later turn is spent.
     # Turn 1 ALSO takes the conversation id, from the envelope's NAMED field, validated against the
     # UUID grammar by the reader. Every later turn is then routed at THIS conversation — there is no
     # --continue lane left to guess with, so an id that is absent, wrong-typed or malformed is the
     # same class of loud stop as an unreadable envelope, before turn 2 is spent.
     set +e
     if (( k == 1 )); then
-      read_agy_envelope "$feed_out" "$staging/feed-turn-response" "$conv_id_file"
+      read_agy_envelope "$feed_out" "$feed_response_file" "$conv_id_file"
     else
-      read_agy_envelope "$feed_out" "$staging/feed-turn-response"
+      read_agy_envelope "$feed_out" "$feed_response_file"
     fi
     turn_rc=$?
     set -e
@@ -1598,6 +1650,7 @@ run_fed_review() {
       echo "       Re-run the review." >&2
       return "$AGY_ENVELOPE_EXIT"
     fi
+    judge_denied_feed_turn "$k" "$feed_response_file" || return "$?"
     if (( k == 1 )); then conv_id="$(cat "$conv_id_file")"; fi
   done
   # The partitioner refuses a zero-part change set, so this loop ran at least once: either turn 1 set
@@ -1907,7 +1960,7 @@ if [[ -z "$FACTS_CONTENT" && -z "$resume_mode" ]]; then
     echo "       Explicit escapes: --ungrounded (throwaway opinion) · AGY_PROBE=1 (a probe never attests)." >&2
     exit 2
   fi
-  echo "warning: no --facts supplied. agy reads NOTHING by default, so an ungrounded review GUESSES" >&2
+  echo "warning: no --facts supplied. An ungrounded review GUESSES" >&2
   echo "         (stale-model and partial-diff false positives). Pass --facts @file with the verified" >&2
   echo "         facts the model must review AGAINST. Proceeding without grounding." >&2
 fi
@@ -1919,6 +1972,7 @@ trap 'rm -rf "$staging" 2>/dev/null; true' EXIT
 staging="$(mktemp -d)"
 chmod 700 "$staging"
 prompt_file="$staging/prompt"
+denied_actions_file="$staging/denied-actions"
 
 # --- Assemble the prompt + size guard ----------------------------------------
 run_passthrough=()
@@ -1972,13 +2026,23 @@ else
     REVIEW_DELIVERY="inline"
   fi
 
-  # Plan/diff carry the prohibition themselves: headless agy auto-denies read_file, and a denied
-  # read ends the review without an answer.
+  readonly INLINE_ARTIFACT_PROHIBITION="The artifact below is complete and inline. Do not read any file, call any tool, or request one."
   emit_artifact() {
     case "$mode" in
-      code) echo "## The change set under review (assembled working-tree diff — repo-complete)"; assemble_code_diff ;;
-      plan) echo "The artifact below is complete and inline. Do not read any file, call any tool, or request one."; echo; echo "## The implementation plan under review"; printf '%s\n' "$PLAN_CONTENT" ;;
-      diff) echo "The artifact below is complete and inline. Do not read any file, call any tool, or request one."; echo; echo "## The diff under review"; printf '%s\n' "$DIFF_CONTENT" ;;
+      code)
+        echo "## The change set under review (assembled working-tree diff — repo-complete)"
+        assemble_code_diff
+        ;;
+      plan)
+        printf '%s\n\n' "$INLINE_ARTIFACT_PROHIBITION"
+        echo "## The implementation plan under review"
+        printf '%s\n' "$PLAN_CONTENT"
+        ;;
+      diff)
+        printf '%s\n\n' "$INLINE_ARTIFACT_PROHIBITION"
+        echo "## The diff under review"
+        printf '%s\n' "$DIFF_CONTENT"
+        ;;
     esac
   }
   emit_grounding() {  # POSTURE + GUARD + FACTS + DECIDED + FOCUS
@@ -2169,12 +2233,8 @@ else
     echo "notice: the assembled prompt is ${prompt_bytes} bytes (> AGY_MAX_PROMPT_BYTES=${AGY_MAX_PROMPT_BYTES}) —" >&2
     echo "        feeding the change set in ${n} part(s) over $(( n + 1 )) subscription turns, then reviewing." >&2
     echo "        Total outgoing prompt bytes: ${total_bytes} (AGY_REVIEW_MAX_TOTAL_BYTES=${AGY_REVIEW_MAX_TOTAL_BYTES})." >&2
-    # 4.3: state the boundary fact at the point of use. agy's own denial names the permission rule it
-    # wants; granting it would widen a boundary for ALL agy use on this machine, so the kit surfaces
-    # it and never writes it. The feed exists precisely so no permission is needed.
-    echo "        (The change set is DELIVERED, not read: headless agy auto-denies its own read_file" >&2
-    echo "        tool, and this kit never grants that permission — it would widen a boundary for every" >&2
-    echo "        agy run on this machine. Delivery is proven per part instead.)" >&2
+    echo "        The review delivers the change set with a proof per part. Its run settings deny read_file" >&2
+    echo "        on agy 1.6.2 with no allow rule in the user's own agy settings. The kit never grants that permission." >&2
   }
 
   # Full prompt = grounding + artifact (inline) + shape.
@@ -2183,8 +2243,6 @@ else
 
   if (( prompt_bytes > AGY_MAX_PROMPT_BYTES )); then
     if [[ "$mode" == "code" ]]; then
-      # The change set cannot be FETCHED on this host (agy's native read_file is auto-denied
-      # headlessly), so it is DELIVERED: under-cap parts over continuation turns, proven by echo.
       plan_fed_review
       FED_MODE=1
       REVIEW_DELIVERY="fed"
@@ -2203,9 +2261,9 @@ fi
 # --- D5 banner (one line, the ACTUAL run posture) ------------------------------------------
 # An explicitly empty AGY_MODEL reaches here only as a probe (the one-off rule above); its receipt
 # records model null.
-# The timeout field is BANNER-ONLY (AD-061): it prints exactly the duration agy-run hands to
-# timeout(1) and never enters the receipt posture. The banner uses the PARENT-preflight-resolved
-# path (builtin type -P, absolute); the child re-resolves at dispatch under the exported
+# The timeout field is BANNER-ONLY (AD-061): it prints the duration agy-run hands to timeout(1),
+# or the budget the turns of a fed review share, and never enters the receipt posture. The banner
+# uses the PARENT-preflight-resolved path (builtin type -P, absolute); the child re-resolves at dispatch under the exported
 # AGY_REQUIRE_TIMEOUT_BIN seam, whose missing-binary lane refuses — so an uncapped review
 # dispatch cannot exist on either stage.
 aw_timeout_banner="$(aw_timeout_label "$aw_review_timeout_bin" "$AGY_HARD_TIMEOUT")"
@@ -2251,35 +2309,17 @@ set -e
 # included — is a FAILED review: non-zero exit, NO receipt. This is a failed review to RE-RUN,
 # never a fatal session error (documented in --help).
 if [[ $rc -eq 0 ]]; then
-  # D1/D7: on the fed lane, delivery is checked BEFORE the verdict is even parsed — an unproven
-  # delivery is never a downgraded verdict and never a warning beside a kept receipt.
+  # On the fed lane, delivery must pass before the verdict can be used.
   if (( FED_MODE == 1 )); then
-    if fed_output_is_answerless "$review_out_file"; then
-      echo "error: the fed review produced no review at all — the final turn returned neither a" >&2
-      echo "       '### Delivery proof' nor a '### Verdict' section. The wrapper SENT every one of" >&2
-      echo "       the ${FED_PART_COUNT} part(s) and every feed turn exited zero; whether the model retained them is" >&2
-      echo "       precisely what the unanswered proof leaves unknown, so nothing is claimed here." >&2
-      if fed_output_names_tool_denial "$review_out_file"; then
-        echo "       CAUSE (named by agy itself): it called a tool and headless mode auto-denied it, which" >&2
-        echo "       produces NO output at all. Observed on very large fed reviews; the fix is a SMALLER" >&2
-        echo "       review — split the change set, or leave AGY_REVIEW_MAX_TOTAL_BYTES at its default so" >&2
-        echo "       an oversized feed refuses before spending any turn." >&2
-      else
-        echo "       CAUSE: unknown — agy returned no recognizable diagnostic. Inspect the run output." >&2
-      fi
-      echo "       NO receipt was written. Re-run the review." >&2
-      exit 4
-    fi
-    if ! verify_delivery_proof "$review_out_file"; then
-      exit 4
-    fi
+    verify_fed_answer "$review_out_file"
   fi
   verdict="$(parse_agy_verdict "$review_out_file")"
   if [[ "$verdict" == "unknown" ]]; then
     echo "error: the review output carries no recognized '### Verdict' section (closed vocabulary:" >&2
     echo "       SHIP / SHIP WITH NITS / REWORK) — a FAILED review; NO receipt was written. Re-run" >&2
     echo "       the review; if it recurs, inspect the captured output for what the model produced." >&2
-    exit 4
+    emit_agy_denied_actions || :
+    exit "$AGY_FAILED_REVIEW_EXIT"
   fi
   blocking_items="$(parse_agy_blocking_numbered "$review_out_file")"
   if [[ "$verdict" == "SHIP" || "$verdict" == "SHIP WITH NITS" ]]; then

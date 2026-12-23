@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { after } from 'node:test';
 import {
   mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, readFileSync,
-  existsSync, readdirSync, symlinkSync, cpSync,
+  existsSync, readdirSync, symlinkSync, cpSync, renameSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -14,14 +14,27 @@ import { spawnSync, execFile } from 'node:child_process';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_MODEL = JSON.parse(readFileSync(join(HERE, '..', 'capability.json'), 'utf8')).posture.model;
 export const WRAPPER = join(HERE, 'agy-review.sh');
+export const REMOVE_SANDBOX = { recursive: true, force: true };
+export const EXECUTABLE_MODE = 0o755;
+export const escapeSingleQuotes = (text) => text.replaceAll("'", String.raw`'\''`);
+const fakeDefaultModel = escapeSingleQuotes(DEFAULT_MODEL);
+const FAKE_AGY_VERSION = '1.6.2';
+export const SETTINGS_OPTION = '--settings';
+const FAKE_AGY_FLAGS = `--output-format --json-schema --disable-slash-commands --effort --mode ${SETTINGS_OPTION}`;
+export const extractSettingsArguments = (argumentsPassed) => argumentsPassed.flatMap((argument, index) => {
+  if (argument === SETTINGS_OPTION) return [argument, argumentsPassed[index + 1]];
+  if (argument.startsWith(`${SETTINGS_OPTION}=`)) return [argument];
+  return [];
+});
 
 const FAKE_ENVELOPE_ENCODER = [
   'const text = require("node:fs").readFileSync(0, "utf8");',
-  'const [cid, status, shape] = process.argv.slice(1);',
-  'const envelope = { conversation_id: cid, status, response: text, duration_seconds: 1.5, num_turns: 1,',
+  'const [conversationId, status, shape, deniedActions] = process.argv.slice(1);',
+  'const envelope = { conversation_id: conversationId, status, response: text, duration_seconds: 1.5, num_turns: 1,',
   '  usage: { input_tokens: 10, output_tokens: 5, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 15 } };',
   'if (shape === "missing") delete envelope.conversation_id;',
   'if (shape === "number") envelope.conversation_id = 42;',
+  'if (deniedActions !== "") envelope.denied_actions = JSON.parse(deniedActions);',
   'process.stdout.write(`${JSON.stringify(envelope)}\\n`);',
 ].join('\n');
 
@@ -32,18 +45,21 @@ export const FAKE_AGY = [
   'case "${1:-}" in',
   '  --help|-h)',
   '    if [[ -n "${AGY_FAKE_HELP_EXIT:-}" ]]; then echo "fake agy: help unavailable" >&2; exit "$AGY_FAKE_HELP_EXIT"; fi',
-  '    for f in --output-format --json-schema --disable-slash-commands --effort --mode; do',
-  '      if [[ "$f" == "${AGY_FAKE_HELP_OMIT:-}" ]]; then continue; fi',
-  '      printf "  %s   fake capability line\\n" "$f"',
+  `    for flag in ${FAKE_AGY_FLAGS}; do`,
+  '      if [[ "$flag" == "${AGY_FAKE_HELP_OMIT:-}" ]]; then continue; fi',
+  '      printf "  %s   fake capability line\\n" "$flag"',
   '    done',
   '    if [[ -n "${AGY_FAKE_HELP_EXTRA:-}" ]]; then printf "%s\\n" "$AGY_FAKE_HELP_EXTRA"; fi',
   '    exit 0 ;;',
-  '  --version) printf "%s\\n" "${AGY_FAKE_VERSION:-1.1.13}"; exit 0 ;;',
+  '  --version)',
+  '    if [[ -z "${AGY_FAKE_VERSION_SILENT:-}" ]]; then',
+  `      printf "%s\\n" "\${AGY_FAKE_VERSION:-${FAKE_AGY_VERSION}}"`,
+  '    fi',
+  '    exit "${AGY_FAKE_VERSION_EXIT:-0}" ;;',
   '  models)',
   '    printf "models %s %s\\n" "${FOO_API_KEY:-unset}" "${ANTIGRAVITY_API_KEY:-unset}" >> "${AGY_FAKE_MODELS_LOG:-/dev/null}"',
-  '    if [[ -n "${AGY_FAKE_MODELS_SLEEP:-}" ]]; then sleep "$AGY_FAKE_MODELS_SLEEP"; fi',
   '    if [[ -n "${AGY_FAKE_MODELS+x}" ]]; then printf "%s" "$AGY_FAKE_MODELS"; else',
-  `      printf "%s\\t%s\\n" default-model '${DEFAULT_MODEL.replaceAll("'", "'\\''")}' gemini-3.7-flash-low "Gemini 3.7 Flash (Low)" claude-opus-4-6-thinking "Claude Opus 4.6 (Thinking)"`,
+  `      printf "%s\\t%s\\n" '${fakeDefaultModel}' '${fakeDefaultModel}' gemini-3.7-flash-low "Gemini 3.7 Flash (Low)" claude-opus-4-6-thinking "Claude Opus 4.6 (Thinking)"`,
   '    fi',
   '    exit "${AGY_FAKE_MODELS_STATUS:-0}" ;;',
   'esac',
@@ -61,15 +77,29 @@ export const FAKE_AGY = [
   'prev=""; for a in "$@"; do if [[ "$prev" == "--output-format" ]]; then aw_fmt="$a"; fi; prev="$a"; done',
   // AGY_FAKE_BAD_TURN scopes the transport-breaking knobs to ONE turn; AGY_FAKE_RAW_STDOUT bypasses
   // the envelope encoder entirely.
+  'aw_fake_matches_turn() {',
+  '  [[ "$1" == "$turn" || ( "$1" == final && "$prompt" == *"Requested addresses"* ) ]]',
+  '}',
   'aw_fake_emit() {',
-  '  local body="$1" aw_status="${AGY_FAKE_STATUS:-SUCCESS}" aw_raw=""',
-  '  if [[ -n "${AGY_FAKE_RAW_STDOUT+x}" ]]; then aw_raw=1; fi',
-  '  if [[ -n "${AGY_FAKE_BAD_TURN:-}" && "$turn" != "${AGY_FAKE_BAD_TURN}" ]]; then aw_status="SUCCESS"; aw_raw=""; fi',
+  '  local response="$1" status="${AGY_FAKE_STATUS:-SUCCESS}" raw="" denied_actions=""',
+  '  if [[ -n "${AGY_FAKE_RAW_STDOUT+x}" ]]; then raw=1; fi',
+  '  if [[ -n "${AGY_FAKE_BAD_TURN:-}" && "$turn" != "${AGY_FAKE_BAD_TURN}" ]]; then',
+  '    status="SUCCESS"',
+  '    raw=""',
+  '  fi',
   '  if [[ -n "${AGY_FAKE_STDERR:-}" ]]; then printf "%s\\n" "$AGY_FAKE_STDERR" >&2; fi',
-  '  if [[ -n "$aw_raw" ]]; then printf "%s" "$AGY_FAKE_RAW_STDOUT"; return 0; fi',
-  '  if [[ "$aw_fmt" != "json" ]]; then printf "%s\\n" "$body"; return 0; fi',
-  `  printf "%s\\n" "$body" | node -e '${FAKE_ENVELOPE_ENCODER}' \\`,
-  '    "${AGY_FAKE_CONV_ID:-11111111-2222-3333-4444-555555555555}" "$aw_status" "${AGY_FAKE_CONV_SHAPE:-ok}"',
+  '  if [[ -n "$raw" ]]; then',
+  '    printf "%s" "$AGY_FAKE_RAW_STDOUT"',
+  '    return 0',
+  '  fi',
+  "  if [[ \"${2:-}\" != exact ]]; then response+=$'\\n'; fi",
+  '  if [[ "$aw_fmt" != "json" ]]; then',
+  '    printf "%s" "$response"',
+  '    return 0',
+  '  fi',
+  '  if aw_fake_matches_turn "${AGY_FAKE_DENIED_TURN:-$turn}"; then denied_actions="${AGY_FAKE_DENIED_ACTIONS:-}"; fi',
+  `  printf "%s" "$response" | node -e '${FAKE_ENVELOPE_ENCODER}' -- \\`,
+  '    "${AGY_FAKE_CONV_ID:-11111111-2222-3333-4444-555555555555}" "$status" "${AGY_FAKE_CONV_SHAPE:-ok}" "$denied_actions"',
   '}',
   'prev=""; for a in "$@"; do',
   '  if [[ "$prev" == "--add-dir" ]]; then',
@@ -90,6 +120,10 @@ export const FAKE_AGY = [
   'fi',
   'if [[ -n "${AGY_FAKE_FAIL_TURN:-}" && "$turn" == "${AGY_FAKE_FAIL_TURN}" ]]; then',
   '  printf "FAKE_TURN_FAILURE\\n" >&2; exit 3',
+  'fi',
+  'if aw_fake_matches_turn "${AGY_FAKE_BLANK_TURN:-}"; then',
+  '  aw_fake_emit "${AGY_FAKE_BLANK_RESPONSE:-}" exact',
+  '  exit 0',
   'fi',
   // A FEED turn deliberately misbehaves (a premature verdict) so the isolation invariant is proven
   // against the worst case.
@@ -128,7 +162,7 @@ export const FAKE_AGY = [
   '      if (( ${#entries[@]} > 0 )); then printf "%s\\n" "${entries[@]}"; fi',
   '    else',
   '      if (( ${#entries[@]} > 0 )); then printf "%s\\n" "${entries[@]}"; fi',
-  '      printf "### Verdict\\nSHIP\\n"',
+  '      printf "### Verdict\\n%s\\n" "${AGY_FAKE_FINAL_VERDICT:-SHIP}"',
   '    fi',
   '    if [[ -n "${AGY_FAKE_FINAL_APPEND:-}" ]]; then printf "%s\\n" "$AGY_FAKE_FINAL_APPEND"; fi',
   '  } )"',
@@ -167,36 +201,108 @@ export const farmFor = (exclude) => {
   return farms.get(key);
 };
 
+const HELD_OUTPUT_SECONDS = 20;
+const CATALOG_ARGUMENT = 'models';
+const TIMEOUT_EXIT = 124;
+const fakeBoundTimeout = [
+  '#!/usr/bin/env bash',
+  'previous=""',
+  'for argument in "$@"; do',
+  '  if [[ "${previous##*/}" == agy && "$argument" == "$AGY_FAKE_TIMEOUT_ARGUMENT" ]]; then',
+  '    exec 3>&1 4>&2',
+  // Close the readiness pipe before waiting, but hold the probe streams until sleep is reaped.
+  '    IFS= read -r holder < <(',
+  `      sleep ${HELD_OUTPUT_SECONDS} >&3 2>&4 3>&- 4>&- &`,
+  '      holder=$!',
+  '      printf "%s\\n" "$holder"',
+  '      exec >/dev/null 2>/dev/null',
+  '      wait "$holder"',
+  '    )',
+  '    printf "%s\\n" "$holder" >> "$AGY_FAKE_TIMEOUT_PID_FILE"',
+  `    exit ${TIMEOUT_EXIT}`,
+  '  fi',
+  '  previous="$argument"',
+  'done',
+  'exec "$AGY_FAKE_REAL_TIMEOUT" "$@"',
+  '',
+].join('\n');
+
+const readHolderPids = (pidFile) => {
+  if (!existsSync(pidFile)) return [];
+  const holderPids = readFileSync(pidFile, 'utf8').trim().split('\n').map(Number);
+  assert.ok(holderPids.every((pid) => Number.isSafeInteger(pid) && pid > 0), `invalid output holder PID in ${pidFile}`);
+  return holderPids;
+};
+
+const stopOutputHolder = (holderPid) => {
+  try {
+    process.kill(holderPid);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+};
+
+export const runWithTimedOutAgyProbe = async (sandbox, { argument, dispatch }) => {
+  const timeout = join(sandbox.bin, 'timeout');
+  const pidFile = join(sandbox.home, 'timeout-holder.pid');
+  const farm = farmFor(['agy', 'agy-run']);
+  const realTimeout = ['timeout', 'gtimeout'].map((name) => join(farm, name)).find(existsSync);
+  assert.ok(realTimeout, 'the fixture requires a real timeout for commands outside the timed-out probe');
+  writeFileSync(timeout, fakeBoundTimeout, { mode: EXECUTABLE_MODE });
+  try {
+    const review = await dispatch({
+      AGY_FAKE_TIMEOUT_ARGUMENT: argument,
+      AGY_FAKE_TIMEOUT_PID_FILE: pidFile,
+      AGY_FAKE_REAL_TIMEOUT: realTimeout,
+    });
+    const holderPids = readHolderPids(pidFile);
+    assert.ok(holderPids.length > 0, `expected a bounded agy ${argument} probe`);
+    if (argument === CATALOG_ARGUMENT) assert.equal(holderPids.length, 1, 'the catalog is read once');
+    for (const holderPid of holderPids) {
+      assert.doesNotThrow(() => process.kill(holderPid, 0), `wrapper waited for the output of agy ${argument} to close`);
+    }
+    return review;
+  } finally {
+    for (const holderPid of readHolderPids(pidFile)) stopOutputHolder(holderPid);
+  }
+};
+
 export const makeFixtureRepo = (run, dir, initArgs = []) => {
   run(['init', ...initArgs, dir]);
   run(['-C', dir, 'config', 'maintenance.auto', 'false']);
   return dir;
 };
 
-const TEMPLATE_HOME = (() => {
-  const home = join(SHARED_ROOT, 'template-home');
-  const bin = join(home, '.local', 'bin');
+const templateHome = join(SHARED_ROOT, 'template-home');
+const buildTemplateHome = () => {
+  const draftHome = mkdtempSync(join(SHARED_ROOT, 'template-home-'));
+  const bin = join(draftHome, '.local', 'bin');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'agy'), FAKE_AGY, { mode: 0o755 });
-  const repo = join(home, 'repo');
+  writeFileSync(join(bin, 'agy'), FAKE_AGY, { mode: EXECUTABLE_MODE });
+  const repo = join(draftHome, 'repo');
   mkdirSync(repo);
-  const g = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  makeFixtureRepo((args) => g(...args), repo, ['-q']);
-  g('config', 'user.email', 'probe@example.com');
-  g('config', 'user.name', 'probe');
+  const runGit = (...args) => {
+    const outcome = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+    assert.equal(outcome.status, 0, `git ${args.join(' ')}: ${outcome.stderr ?? outcome.error}`);
+  };
+  makeFixtureRepo((args) => runGit(...args), repo, ['-q']);
+  runGit('config', 'user.email', 'probe@example.com');
+  runGit('config', 'user.name', 'probe');
   writeFileSync(join(repo, 'base.txt'), 'committed base\n');
-  g('add', '-A');
-  g('commit', '-qm', 'base');
-  return home;
-})();
+  runGit('add', '-A');
+  runGit('commit', '-qm', 'base');
+  // Renamed last, so an interrupted build never stands as the template.
+  renameSync(draftHome, templateHome);
+};
 
 // `clean: true` leaves a pristine committed tree; the default leaves one untracked file so `code`
 // mode has a diff to review.
 export const makeSandbox = ({ clean = false } = {}) => {
+  if (!existsSync(templateHome)) buildTemplateHome();
   const home = mkdtempSync(join(tmpdir(), 'agy-review-test-'));
-  cpSync(TEMPLATE_HOME, home, { recursive: true });
+  cpSync(templateHome, home, { recursive: true });
   const bin = join(home, '.local', 'bin');
-  chmodSync(join(bin, 'agy'), 0o755);
+  chmodSync(join(bin, 'agy'), EXECUTABLE_MODE);
   const repo = join(home, 'repo');
   const g = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
   if (!clean) writeFileSync(join(repo, 'pending.txt'), 'PENDING_UNTRACKED_BODY\n');

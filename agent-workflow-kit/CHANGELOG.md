@@ -4,6 +4,44 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.5.0 — agy defaults to Gemini Helium (Medium) and review runs set tool deny rules (AD-259)
+
+If you have no model override and your `agy models` catalog lists `gemini-helium-medium`, the bridge selects Gemini Helium
+(Medium) by default. Before, the shipped default used a name agy has since dropped, so every `agy-run` and `agy-review` of a
+user who had set no model was refused before it started, wherever agy's model list could be read and no longer held that
+name. This release carries antigravity-cli-bridge 9.0.0; `npx @sabaiway/agent-workflow-kit@latest init` refreshes a placed
+bridge and keeps your `AGY_MODEL`.
+
+- **The default is now another model,** Gemini Helium (Medium), by its id `gemini-helium-medium`; before it was Gemini 4
+  Hydrogen (High), which agy now lists under another display string. To keep it, set `gemini-4-hydrogen-high` with
+  `/agent-workflow-kit bridge-settings`, where your agy offers it.
+- **A model has two names, and either works:** the id or the display string of one line of `agy models`.
+  `/agent-workflow-kit bridge-settings` shows both for every model agy offers and sets either one. In `--json` an agy
+  entry's `model` is now the id; the display string it used to hold is in the new `display`.
+- **A review's own run settings carry deny rules for file edits, file reads and shell commands.** Before, only the prompt
+  asked for that. The denial is measured on agy 1.6.2 with no allow rule in your own agy settings; other tools, a web
+  search among them, are outside these rules. `agy-run` on its own adds no such settings.
+- **MAJOR for the bridge: `agy-review` needs agy 1.5.7 or newer.** When it names your version as too old or unreadable, or
+  says agy has no `--settings`, run `agy update`. It also refuses a relative or empty `PATH` entry at or before the one
+  that holds agy, and names the entry to fix.
+- **A denied tool is named.** A review that fails without a verdict or without its delivery proof prints the actions agy
+  denied; a large review stops at the first denied part that came back empty, before it spends the next turn.
+- **A process agy leaves behind no longer hangs the model list by holding its output open:** the wrappers do not wait for
+  it, and `bridge-settings` gives up at its time limit and says the list is unreadable. `agy-review`'s version and flag
+  checks now have a time limit too. A direct `agy-run` limits its model-list read only where `timeout` or `gtimeout` is on `PATH`.
+- **`bridge-settings` now also finds an agy that stands only in `~/.local/bin`,** as the wrappers do.
+- **codex-cli-bridge 7.0.1** changes no command and no setting: its bundled tests were rewritten, and its guide no longer
+  names model vendors agy may not offer.
+- **`AGY_MAX_PROMPT_BYTES` written with leading zeros** is read as a decimal number, so its cap holds.
+
+What you may need to do with a saved model:
+
+- A saved name that agy has renamed is refused with the list of offered models; set it again with
+  `/agent-workflow-kit bridge-settings`. The kit never guesses the new name.
+- If you set `AGY_MODEL` only because an earlier refusal told you to, you can unset it and take the default.
+- A display string in the settings file beside the id of the same model in the environment counts as a one-off model, and
+  `agy-review` refuses it as before; use one spelling in both.
+
 ## 28.4.0 — the kit's lint fits the versions a project already has, and npm's own check stands beside the install line it prints (AD-257, AD-258)
 
 **Exact releases of TypeScript 5 and of ESLint 9 from 9.24.0 fit the kit's lint version bounds.** Before, the kit's

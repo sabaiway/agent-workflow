@@ -1417,10 +1417,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   entry across the settings reader and writer (the allowed label, the control-byte note, the catalog, the shadow line).
   Origin: `agent-workflow-kit/tools/bridge-settings-read.mjs:78` (`allowedLabel` falls back to the CLI text when
   `offered` is absent or not an array, and prints an empty label for an empty array), `bridge-settings-read.mjs:185`
-  (`JUDGE_MODEL_KEY`), `agent-workflow-kit/tools/bridge-settings.mjs:16` (`usesOfferedCatalog`); raised by codex, agy
+  (`JUDGE_MODEL_KEY`), `agent-workflow-kit/tools/bridge-settings.mjs` (`usesManifestCatalog`); raised by codex, agy
   and the lens at the S18 diff review. Narrow fix: export one predicate from `bridge-settings-read.mjs` (an entry with
   `offered`, or a bridge with no CLI catalog bound) and key all four on it, the label reading "the bundled manifest has
-  no usable offered list" when it is unusable; `CATALOG_BOUNDS_MS` moves to a leaf with no `node:child_process` import
+  no usable offered list" when it is unusable; `CATALOG_BOUNDS_MILLISECONDS` moves to a leaf with no `node:child_process` import
   that both `bridge-catalog.mjs` and `bridge-settings-read.mjs` import, so the read-only core gains no spawn import.
   Proof: a bridge-settings-model cell over the S15 broken-bundle fixture whose read-out label names the unusable list;
   a cell with a fixture posture bridge that has neither a bound nor `offered`. Residual exposure, NOT live: `manifest
@@ -1559,17 +1559,52 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   hand-edited `CODEX_MODEL=x<NUL>` file line reads `[setting]`, prints the raw NUL and refuses a later
   `--set CODEX_EFFORT`, while the wrappers' grep sees a binary file and runs the default; fix `[\x00-\x1f\x7f]`
   for the posture lane (raised by the lens at round 2).
-- **CATALOG-LOOKUP-PATH-DIFFERS-FROM-WRAPPER** — `agent-workflow-kit/tools/bridge-catalog.mjs:56` resolves `agy` on
-  the caller's PATH only, while `agy.sh:66` and `agy-review.sh:567` put `$HOME/.local/bin` first: with `agy` only
-  there the read-out says "not installed" and a set goes unchecked; a second `agy` earlier on PATH is read instead.
-  The lookup also ignores PATHEXT, so a native-Windows `codex.cmd` reads "not installed". Narrow fix: for agy,
-  prepend `$HOME/.local/bin` to the lookup and the child's PATH. Raised by the review lens at the S2 diff council.
-- **CATALOG-BOUND-WAITS-FOR-CLOSE** — `bridge-catalog.mjs` settles a timed-out read only on `'close'`; a descendant
-  that left the process group (setsid) and holds stdout survives both kills and the read never settles (the
-  wrapper's `$(timeout …)` hangs the same way). Narrow fix: the SIGKILL timer also destroys `child.stdout` and
-  finishes `unreadable`. Raised by the review lens at the S2 diff council.
-- **CATALOG-EFFORT-PARSE-DIVERGES** — `bridge-catalog.mjs:31` adds `l.effort !== ''`, which the wrappers'
-  `effortsOf` (`codex-exec.sh:1034`, `codex-review.sh:468`) lacks: an entry with an empty effort reads "efforts
+- **CATALOG-LOOKUP-PATH-DIFFERS-FROM-WRAPPER** — invariant: the kit's catalog read finds the CLI the run would use.
+  Origin: `agent-workflow-kit/tools/bridge-catalog.mjs`, its PATH search, raised by the review lens at the S2 diff
+  council. Two cases are left: the search ignores PATHEXT, so a native-Windows `codex.cmd` reads "not installed"; and it
+  skips a relative or empty `PATH` entry, which a plain `agy-run` still follows. Narrow fix: none; PATHEXT needs a Windows
+  host to prove. Residual exposure, not live: "not installed" leaves a set unchecked and says so; with one agy behind a
+  relative entry and another behind a later absolute one, a set is judged and written by the second one's list while a plain
+  `agy-run` starts the first and judges the model again by its own; `agy-review` refuses such a `PATH` entry before any run. Proof: bridge-settings S21 holds the `$HOME/.local/bin` half.
+- **AGY-PROBE-READS-A-GROWING-FILE-TO-ITS-END** — invariant: a probe of agy ends within its bound. Origin:
+  `antigravity-cli-bridge/bin/agy-catalog.sh`, `print_agy_probe`: after agy itself exits 0, `cat` reads the private file to its
+  end, so a descendant that kept writing faster than `cat` reads would hold the wrapper. Raised in the re-check of 2026-12-23.
+  Narrow fix: a size limit on the read, an excess being a failed probe. Residual exposure, not live: `agy models`, `--help` and
+  `--version` each print a few kilobytes, and no descendant that writes after them is known. Proof: bridge-model S26 and
+  agy-review-boundary S5 hold a descendant that only keeps the output open.
+- **SETTINGS-PATH-NORMALIZES-WHAT-WRAPPERS-KEEP** — invariant: the settings writer and the wrappers name one file. Origin:
+  `agent-workflow-kit/tools/bridge-settings-read.mjs`, `settingsDir`: `join` folds `..` by text, while the wrappers hand
+  `$XDG_CONFIG_HOME` to the system as it stands, so with a value holding a symlink followed by `..` the command reads and
+  writes a file the wrappers never read. Raised in the re-check of 2026-12-23. Narrow fix: refuse, on a read and on a write, a
+  folder that holds a `..` part. Residual exposure, not live: it needs an `XDG_CONFIG_HOME`, or with none set a `HOME`, of that shape.
+  Proof: read from the code, not run.
+- **CATALOG-BOUND-WAITS-FOR-CLOSE** — invariant: a catalog read ends at its bound though a descendant holds its output.
+  Origin: `codex-cli-bridge/bin/codex-exec.sh` and `codex-review.sh`, whose `$(timeout …)` waits for the pipe to close;
+  raised by the review lens at the S2 diff council. The kit's reader and both agy wrappers no longer wait
+  (bridge-settings S22, bridge-model S26). Narrow fix: the two codex wrappers write the read to a private file, as
+  `antigravity-cli-bridge/bin/agy-catalog.sh` does, at codex's next real release. Residual exposure, not live: no codex
+  descendant that outlives `codex debug models` is known.
+- **AGY-RUN-SETTINGS-CAN-NAME-A-MODEL** — invariant: the model of a run is the one the wrapper checked. Origin:
+  `antigravity-cli-bridge/bin/agy.sh`, its passthrough refusals: `--model*` and `--effort*` after `--` are refused, a caller's
+  `--settings` that itself names a model goes on unchanged. Raised in the spec review of
+  AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM (2026-12-23). Narrow fix: none measured; which of `--model` and such a
+  setting wins in agy is not known. Residual exposure, not live: only a caller who writes that setting reaches it, `agy-run` is
+  the probe role and writes no receipt, and `agy-review` takes no passthrough.
+- **ADVISOR-COMMENT-KEEPS-THE-OLD-AGY-DENIAL-CLAIM** — invariant: a comment's fact is true of the tree. Origin:
+  `agent-workflow-kit/tools/recommendations.mjs:1363` says that headless agy auto-denies its own `read_file` tool; on agy 1.6.2
+  a plain run read a file of the current folder, and it is the review's own run settings that deny it. Left by
+  AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM (2026-12-23) with a named fact: the file is in no row of that plan.
+  Narrow fix: the comment about a removed probe goes whole. Residual exposure, not live: a comment. Proof: a read.
+- **AGY-CATALOG-SCRIPT-STANDS-IN-THE-WRAPPER-FOLDER** — invariant: a file's place is decided by its meaning, and a file
+  holds one concern. Origin: `antigravity-cli-bridge/bin/agy-catalog.sh` holds what both agy wrappers share: the catalog
+  check, the probe capture, the whitespace pattern and the `AGY_MAX_PROMPT_BYTES` check. It stands beside the two wrappers
+  that source it from their own folder, and it is one file because a second required file would change the load contract
+  (bridge-model S25): both named exceptions of AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM, approved by the user
+  (2026-12-23). The two literals of the prompt ceiling stay in both wrappers, since `docs/ai/specs/kit/grounding/index.md`
+  S7 reads them there. Narrow fix: none; direction: it moves into a module folder and splits by concern when the wrappers of
+  that `bin/` are split. Residual exposure, not live: the place changes no behaviour, and a missing file is refused by name.
+- **CATALOG-EFFORT-PARSE-DIVERGES** — `readEfforts` of `bridge-catalog.mjs`, through `isCatalogString`, refuses an empty
+  effort and one with a control byte, which `effortsOf` of both codex wrappers (`codex-exec.sh`, `codex-review.sh`) does not: an entry with an empty effort reads "efforts
   unknown" in the kit (a set goes unchecked) and a list in the wrapper. Narrow fix: one rule in all three copies.
   Raised by the review lens at the S2 diff council.
 - **POSTURE-RENDER-FOLDS-WHITESPACE** — `agent-workflow-kit/tools/bridge-posture.mjs:21` shows a posture value
@@ -1580,11 +1615,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   snapshot's posture rows, so a control-byte env `CODEX_MODEL` renders `model=none (environment)` while the
   wrappers refuse the run. Display only. Narrow fix: carry a refused flag and render the refusal; keep `none` for
   an explicitly empty `AGY_MODEL`. Raised by codex at the S2 diff council (2026-10-03).
-- **POSTURE-KIND-HEADER-COMMENTS** — `agent-workflow-kit/tools/bridge-settings.mjs:7-8` and
-  `agent-workflow-kit/tools/manifest/validate.mjs:39-42` say every value the writer accepts passes the wrappers'
+- **POSTURE-KIND-HEADER-COMMENTS** — `agent-workflow-kit/tools/manifest/validate.mjs:39-42` says every value the writer accepts passes the wrappers'
   `aw_settings_valid`; for the `posture` kind that function has no case (`*) return 1`, `codex-exec.sh:211`, the
   span byte-identical in all four wrappers) — the wrappers read those keys through `aw_read_posture` (non-empty, no
-  control byte). Comment-only, no run-time effect. Narrow fix: scope both sentences to the applied kinds and name
+  control byte). Comment-only, no run-time effect. Narrow fix: scope the sentence to the applied kinds and name
   `aw_read_posture` as the wrapper side of `posture`. Raised by the review lens at the S2 attestation round.
 - **STORY-FLOW-STEP-FIELDS-EQUAL-FLOW-STEPS** — invariant: every field of `planning.md`'s `## The story flow`
   step list states no less than the contract part `docs/ai/specs/kit/tier/story-flow/flow-steps.md`. Origin:
@@ -1592,12 +1626,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   fix shipped in the S1 diff review round 1: the three sentences, red first in `story-flow-canon.test.mjs` (S1).
   Proof: that cell. Residual exposure, not live: a later edit of another field (Epic, Spec, Plan) drifting from
   flow-steps; the S1 cell checks field labels only. Raised by the review lens and codex (2026-10-04).
-- **BRIDGE-SETTINGS-COMMENT-NAMES-THE-RETIRED-LENS-POSTURE** — invariant: no comment names a posture or module the
-  kit has retired. Origin: `agent-workflow-kit/tools/bridge-settings.mjs:134` likens a preserved settings key to "the
-  lens-region custom-edit posture" (the second site, `tools/script-priors.mjs:6`, left with that file in kit 27.1.0);
-  the posture retired with story S7 of DISTRIBUTION-FILES-STAY-CURRENT and the module `lens-region.mjs` with kit
-  20.0.0 (AD-216). Comment-only, no run-time effect. Narrow fix: drop the parenthetical and name the idiom by what it
-  does. Raised by the S7 spec review; restated at the KIT-TEXT release.
 - **STORY-FLOW-S5-DOCS-PATH-SELF-CHECK** — `agent-workflow-kit/test/template-region-parity.test.mjs:180` proves
   "reads nothing under docs/ai" only by its own source lacking the literal `docs/ai`; a path built from segments
   passes. Narrow fix: refuse any quoted `docs` path segment in the source. Raised by the review lens (2026-10-04).

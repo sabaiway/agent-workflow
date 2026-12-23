@@ -2,7 +2,7 @@ import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, readFileSync,
-  existsSync, readdirSync, symlinkSync, cpSync, realpathSync,
+  existsSync, readdirSync, symlinkSync, cpSync, realpathSync, renameSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -14,44 +14,167 @@ const NO_FILE_READ = 'The artifact below is complete and inline. Do not read any
 import {
   WRAPPER, farmFor, makeSandbox, run, runAsync, readReceipts, RECEIPTS_REL,
   ARTIFACT_HEADER, SHAPE_HEADER, FED_CAP, FED_WIDE_CAP, MAX_COUNTABLE_PROOF_ADDRESS,
-  isAssemblerBanner, seedFedChangeSet, inlineArtifactOf, bodyOf, requestedBlockOf, requestedOf, fedRun,
+  isAssemblerBanner, seedFedChangeSet, inlineArtifactOf, bodyOf, requestedBlockOf, requestedOf, fedRun, runWithTimedOutAgyProbe,
+  REMOVE_SANDBOX, EXECUTABLE_MODE, escapeSingleQuotes, SETTINGS_OPTION, extractSettingsArguments,
 } from './agy-review-harness.test.mjs';
 
 const makeFakeNode = (version) => `#!/usr/bin/env bash
-if [[ "\${1:-}" == "--version" ]]; then printf '%s\\n' '${version}'; else exec '${process.execPath.replaceAll("'", "'\\''")}' "$@"; fi
+if [[ "\${1:-}" == "--version" ]]; then printf '%s\\n' '${version}'; else exec '${escapeSingleQuotes(process.execPath)}' "$@"; fi
 `;
 const NODE_FLOOR = /\bnode(?: must be)?\s*(?:>=|\u2265)?\s*22\.21\b/i;
 const BARE_NODE_FLOOR = /\bnode(?:\.js)?(?: must be)?\s*(?:>=|\u2265)?\s*22(?!\.21\b)\b/i;
+const GROUNDED_REVIEW_ARGUMENTS = ['code', '--facts', 'f'];
+const CONVERSATION_ARGUMENTS = ['--conversation', 'conv-xyz'];
+const CONTINUE_ARGUMENTS = ['--continue'];
+const AGY_UPDATE = /agy update/;
+const AGY_VERSION_FLOOR = '1.5.7';
+const CAPABILITY_REFUSAL = 127;
+const MISSING_FLAGS = [
+  { flag: '--output-format', cost: /cannot read/ },
+  { flag: '--disable-slash-commands', cost: /slash command/ },
+  { flag: SETTINGS_OPTION, cost: /could change the files it reviews/ },
+];
+const REFUSED_AGY_VERSIONS = ['1.5.6', '1.4.99'];
+const ACCEPTED_AGY_VERSIONS = [AGY_VERSION_FLOOR, '1.5.10', '1.6.0', '2.0.0'];
+const UNREADABLE_VERSIONS = [
+  ['a failed command that prints a valid version', { AGY_FAKE_VERSION: AGY_VERSION_FLOOR, AGY_FAKE_VERSION_EXIT: '3' }],
+  ['an empty command output', { AGY_FAKE_VERSION_SILENT: '1' }],
+  ['words on the first line', { AGY_FAKE_VERSION: `agy ${AGY_VERSION_FLOOR}\n${AGY_VERSION_FLOOR}` }],
+  ['text after a valid version', { AGY_FAKE_VERSION: `${AGY_VERSION_FLOOR}-beta` }],
+  ['a leading zero', { AGY_FAKE_VERSION: '1.05.7' }],
+  ['a ten-digit part', { AGY_FAKE_VERSION: '1000000000.5.7' }],
+];
+const VERSION_PROBE = '--version';
+const BOUNDED_AGY_PROBES = [VERSION_PROBE, '--help'];
+const RELATIVE_BIN = 'relative-bin';
+const PATH_CASES = [
+  { label: 'the first agy is relative', entry: RELATIVE_BIN, named: RELATIVE_BIN, relativeAgy: true },
+  { label: 'a relative entry with no agy comes first', entry: RELATIVE_BIN, named: RELATIVE_BIN, relativeAgy: false },
+  { label: 'an empty entry comes first', entry: '', named: "''", relativeAgy: false },
+];
+const AGY_BINARY = 'agy';
+
+const assertRefusedBeforeDispatch = (review) => {
+  assert.equal(review.status, CAPABILITY_REFUSAL, review.stderr);
+  assert.equal(review.invoked, false);
+};
+
+const assertUnreadableVersion = (review) => {
+  assert.match(review.stderr, /unreadable/i);
+  assert.ok(review.stderr.includes(AGY_VERSION_FLOOR), review.stderr);
+};
+
+const prepareRelativeAgy = (fixture, entry) => {
+  const relativeBin = join(fixture.repo, entry);
+  mkdirSync(relativeBin);
+  cpSync(join(fixture.bin, AGY_BINARY), join(relativeBin, AGY_BINARY));
+};
+
+const moveAgyToAbsoluteBin = (fixture) => {
+  const absoluteBin = join(fixture.home, 'absolute-bin');
+  mkdirSync(absoluteBin);
+  renameSync(join(fixture.bin, AGY_BINARY), join(absoluteBin, AGY_BINARY));
+  return absoluteBin;
+};
+
 describe('agy-review.sh — the pre-spend capability door (Decision 2)', { concurrency: 2 }, () => {
-  for (const flag of ['--output-format', '--disable-slash-commands']) {
-    it(`a --help that does not advertise ${flag} refuses pre-spend and names it`, async () => {
-      const sb = makeSandbox();
-      const r = await run(sb, { args: ['code', '--facts', 'f'], env: { AGY_FAKE_HELP_OMIT: flag } });
-      const receipts = readReceipts(sb.repo);
-      rmSync(sb.home, { recursive: true, force: true });
-      assert.notEqual(r.status, 0, r.stderr);
-      assert.equal(r.invoked, false, 'the door refuses BEFORE any paid dispatch');
-      assert.match(r.stderr, /does not advertise the flag/);
-      assert.ok(r.stderr.includes(flag), `the refusal names the missing flag: ${r.stderr}`);
-      assert.equal(receipts.length, 0);
-    });
-  }
-  it('the refusal names what the MISSING flag buys, not one blanket envelope explanation', async () => {
-    const sb = makeSandbox();
-    const r = await run(sb, { args: ['code', '--facts', 'f'], env: { AGY_FAKE_HELP_OMIT: '--disable-slash-commands' } });
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.notEqual(r.status, 0, r.stderr);
-    assert.equal(r.invoked, false);
-    assert.match(r.stderr, /slash command/i, 'the stated cost is command expansion of the change-set body');
-    assert.doesNotMatch(r.stderr, /cannot read/, 'the unreadable-answer cost belongs to --output-format alone');
+  describe('the door refuses each missing transport flag — spec:agy-review-boundary/S3', () => {
+    for (const { flag, cost } of MISSING_FLAGS) {
+      it(`a --help that does not advertise ${flag} refuses pre-spend, naming it and only its own cost`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const review = await run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env: { AGY_FAKE_HELP_OMIT: flag } });
+        assertRefusedBeforeDispatch(review);
+        assert.ok(review.stderr.includes(flag), review.stderr);
+        assert.deepEqual(MISSING_FLAGS.filter((row) => row.cost.test(review.stderr)), [{ flag, cost }]);
+        assert.match(review.stderr, AGY_UPDATE);
+        assert.equal(readReceipts(fixture.repo).length, 0);
+      });
+    }
   });
+
+  describe('the door applies the numeric agy version floor — spec:agy-review-boundary/S4', () => {
+    for (const version of REFUSED_AGY_VERSIONS) {
+      it(`refuses agy ${version} before dispatch`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const review = await run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env: { AGY_FAKE_VERSION: version } });
+        assertRefusedBeforeDispatch(review);
+        assert.ok(review.stderr.includes(version), review.stderr);
+        assert.ok(review.stderr.includes(AGY_VERSION_FLOOR), review.stderr);
+        assert.match(review.stderr, AGY_UPDATE);
+      });
+    }
+    for (const version of ACCEPTED_AGY_VERSIONS) {
+      it(`accepts agy ${version}`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const review = await run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env: { AGY_FAKE_VERSION: version } });
+        assert.equal(review.status, 0, review.stderr);
+        assert.equal(review.invoked, true);
+      });
+    }
+  });
+
+  describe('the door refuses unreadable versions and timed-out probes — spec:agy-review-boundary/S5', () => {
+    for (const [label, env] of UNREADABLE_VERSIONS) {
+      it(`refuses ${label}`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const review = await run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env });
+        assertRefusedBeforeDispatch(review);
+        assertUnreadableVersion(review);
+        assert.match(review.stderr, AGY_UPDATE);
+      });
+    }
+    for (const argument of BOUNDED_AGY_PROBES) {
+      it(`refuses when agy ${argument} times out while a child holds its output`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const review = await runWithTimedOutAgyProbe(fixture, {
+          argument,
+          dispatch: (env) => run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env }),
+        });
+        assertRefusedBeforeDispatch(review);
+        assert.match(review.stderr, AGY_UPDATE);
+        if (argument === VERSION_PROBE) assertUnreadableVersion(review);
+      });
+    }
+  });
+
+  describe('the door refuses relative or empty PATH entries before agy — spec:agy-review-boundary/S11', () => {
+    for (const { label, entry, named, relativeAgy } of PATH_CASES) {
+      it(`refuses when ${label}`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        if (relativeAgy) prepareRelativeAgy(fixture, entry);
+        const absoluteBin = moveAgyToAbsoluteBin(fixture);
+        const path = [entry, absoluteBin, farmFor(['agy', 'agy-run'])].join(':');
+        const review = await run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env: { PATH: path } });
+        assertRefusedBeforeDispatch(review);
+        assert.match(review.stderr, /absolute path/i);
+        assert.ok(review.stderr.includes(`PATH entry ${named} `), review.stderr);
+      });
+    }
+  });
+
+  it('a relative and an empty PATH entry after the first absolute agy are accepted', async (context) => {
+    const fixture = makeSandbox();
+    context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+    const absoluteBin = moveAgyToAbsoluteBin(fixture);
+    const path = [absoluteBin, RELATIVE_BIN, '', farmFor(['agy', 'agy-run'])].join(':');
+    const review = await run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env: { PATH: path } });
+    assert.equal(review.status, 0, review.stderr);
+    assert.equal(review.invoked, true);
+  });
+
   it('`agy --help` exiting non-zero refuses with a DISTINCT cause — never read as "capability present"', async () => {
     const sb = makeSandbox();
     const r = await run(sb, { args: ['code', '--facts', 'f'], env: { AGY_FAKE_HELP_EXIT: '3' } });
     rmSync(sb.home, { recursive: true, force: true });
     assert.notEqual(r.status, 0, r.stderr);
     assert.equal(r.invoked, false, 'a failed probe never becomes a paid dispatch');
-    assert.match(r.stderr, /'agy --help' exited 3/, 'the failed probe is the stated cause');
+    assert.match(r.stderr, /the 'agy --help' probe failed \(exit 3\)/, 'the failed probe is the stated cause');
     assert.doesNotMatch(r.stderr, /does not advertise the flag/, 'a failed probe is not a missing-flag verdict');
   });
   describe('Node 22.21 family floor — spec:jev-judge/S11', () => {
@@ -67,7 +190,7 @@ describe('agy-review.sh — the pre-spend capability door (Decision 2)', { concu
     for (const [version, admitted] of [['v22.3.0', false], ['v22.20.0', false], ['v22.21.0', true], ['v23.0.0', true]]) {
       it(`node ${version} ${admitted ? 'passes the floor check (unchanged behavior)' : 'refuses pre-spend, naming Node 22.21'}`, async () => {
         const sb = makeSandbox();
-        writeFileSync(join(sb.bin, 'node'), makeFakeNode(version), { mode: 0o755 });
+        writeFileSync(join(sb.bin, 'node'), makeFakeNode(version), { mode: EXECUTABLE_MODE });
         writeFileSync(join(sb.home, 'plan.md'), '# Plan\n');
         const r = await run(sb, { args: ['plan', join(sb.home, 'plan.md'), '--facts', 'f'] });
         const receipts = readReceipts(sb.repo);
@@ -201,40 +324,34 @@ describe('agy-review.sh — the operator-visible answer, byte-for-byte (characte
 // Every lane runs `--output-format json` and the wrapper reads the envelope's `response` instead of
 // raw stdout. The review CONTRACT does not move: the same prompt, the same mandated shape, the same
 // D4 arm. What changes is that a fact the wrapper used to guess at now arrives named.
-describe('agy-review.sh — the dispatch rides the JSON envelope (Phase 4.3)', { concurrency: 2 }, () => {
-  // The transport is BOTH flags: the envelope carries the answer, and --disable-slash-commands keeps
-  // a change-set line that happens to begin with a slash command as BODY rather than an instruction
-  // the CLI expands. The pre-spend door requires both, so the dispatch must pass both — a door that
-  // demands a capability the wrapper never uses refuses working installs for nothing.
-  const argvCarriesTransport = (argv) => {
-    const tokens = argv.split('\n');
-    const at = tokens.indexOf('--output-format');
-    return at !== -1 && tokens[at + 1] === 'json' && tokens.includes('--disable-slash-commands');
+const REVIEW_RUN_SETTINGS = {
+  toolPermission: 'strict',
+  permissions: { deny: ['write_file(*)', 'read_file(*)', 'command(*)'] },
+};
+const MINIMUM_FED_DISPATCHES = 3;
+const MISSING_VERDICT = /no recognized.*### Verdict/i;
+const MISSING_VERDICT_ANSWER = 'prose without the mandated section';
+const DENIED_ACTIONS = ['command(*)', 'read_file(*)'];
+const deniedActionsJson = JSON.stringify(DENIED_ACTIONS);
+const FAILED_REVIEW = 4;
+const FINAL_FEED_TURN = 'final';
+const OLD_AGY_DENIAL_SENTENCE = 'jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.';
+const assertNamesDenials = (stderr) => {
+  for (const action of DENIED_ACTIONS) assert.ok(stderr.includes(action), stderr);
+};
+
+describe('agy-review.sh — the dispatch rides the JSON envelope (Phase 4.3) — spec:agy-review-boundary/S1', { concurrency: 2 }, () => {
+  const assertCarriesTransport = (capturedArguments) => {
+    const tokens = capturedArguments.split('\n');
+    const outputFormat = tokens.indexOf('--output-format');
+    assert.notEqual(outputFormat, -1, capturedArguments);
+    assert.equal(tokens[outputFormat + 1], 'json', capturedArguments);
+    assert.ok(tokens.includes('--disable-slash-commands'), capturedArguments);
+    const [option, value, ...repeated] = extractSettingsArguments(tokens);
+    assert.equal(option, SETTINGS_OPTION, capturedArguments);
+    assert.deepEqual(repeated, [], capturedArguments);
+    assert.deepEqual(JSON.parse(value), REVIEW_RUN_SETTINGS);
   };
-
-  it('all three lanes carry the transport flags (single, fed, resume)', async () => {
-    const single = makeSandbox();
-    const one = await run(single, { args: ['code', '--facts', 'f'] });
-    rmSync(single.home, { recursive: true, force: true });
-    assert.equal(one.status, 0, one.stderr);
-    assert.ok(argvCarriesTransport(one.argv), `single lane argv: ${one.argv}`);
-
-    const fedSb = makeSandbox();
-    seedFedChangeSet(fedSb);
-    const fed = await fedRun(fedSb);
-    rmSync(fedSb.home, { recursive: true, force: true });
-    assert.equal(fed.status, 0, fed.stderr);
-    assert.ok(fed.argvs.length >= 3, 'the fixture really chunks');
-    for (const [i, argv] of fed.argvs.entries()) {
-      assert.ok(argvCarriesTransport(argv), `fed turn ${i + 1} argv: ${argv}`);
-    }
-
-    const resumeSb = makeSandbox();
-    const resumed = await run(resumeSb, { args: ['--continue'] });
-    rmSync(resumeSb.home, { recursive: true, force: true });
-    assert.equal(resumed.status, 0, resumed.stderr);
-    assert.ok(argvCarriesTransport(resumed.argv), `resume lane argv: ${resumed.argv}`);
-  });
 
   it('operator-visible stdout IS the envelope response — and a feed turn`s response is neither published nor parsed', async () => {
     const sb = makeSandbox();
@@ -246,7 +363,11 @@ describe('agy-review.sh — the dispatch rides the JSON envelope (Phase 4.3)', {
     assert.ok(fed.stdout.startsWith('### Delivery proof\n'), `stdout must be the FINAL response: ${fed.stdout.slice(0, 80)}`);
     assert.ok(fed.stdout.endsWith('### Verdict\nSHIP\n'), 'and nothing is appended after it');
     assert.ok(!fed.stdout.includes('PREMATURE_FEED_CHATTER'), 'a feed turn never publishes');
+    assert.ok(!fed.stdout.includes('REWORK'), 'a feed turn`s premature verdict never reaches the reader');
     assert.ok(!fed.stdout.includes('conversation_id'), 'the raw envelope never reaches the operator');
+    assert.ok(fed.argvs.length >= MINIMUM_FED_DISPATCHES);
+    for (const capturedArguments of fed.argvs) assertCarriesTransport(capturedArguments);
+    assert.equal(receipts.length, 1);
     assert.equal(receipts[0].verdict, 'SHIP', 'only the FINAL response is parsed');
   });
 
@@ -303,15 +424,24 @@ describe('agy-review.sh — the dispatch rides the JSON envelope (Phase 4.3)', {
 
   // The switch must not move WHICH arm fires: a readable envelope carrying a verdict-less answer is
   // still the D4 failed review, exit 4 — not the transport failure.
-  it('a READABLE envelope with no verdict still exits 4 through the EXISTING D4 arm', async () => {
-    const sb = makeSandbox();
-    const r = await run(sb, { args: ['code', '--facts', 'f'], env: { AGY_FAKE_OUTPUT: 'prose without the mandated section' } });
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(r.status, 4, 'the D4 arm owns this, not the envelope arm');
-    assert.equal(receipts.length, 0);
-    assert.match(r.stderr, /no recognized '### Verdict' section/);
-    assert.doesNotMatch(r.stderr, /agy-envelope:/, 'the envelope was perfectly readable');
+  describe('a missing verdict names denied actions — spec:agy-review-boundary/S6', () => {
+    const missingVerdictCases = [
+      { label: 'a single review with a denial', args: GROUNDED_REVIEW_ARGUMENTS },
+      { label: 'a continuation with a denial', args: CONTINUE_ARGUMENTS },
+    ];
+    for (const { label, args } of missingVerdictCases) {
+      it(`${label} fails through the verdict check`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const env = { AGY_FAKE_OUTPUT: MISSING_VERDICT_ANSWER, AGY_FAKE_DENIED_ACTIONS: deniedActionsJson };
+        const review = await run(fixture, { args, env });
+        assert.equal(review.status, FAILED_REVIEW, review.stderr);
+        assert.equal(readReceipts(fixture.repo).length, 0);
+        assert.match(review.stderr, MISSING_VERDICT);
+        assert.doesNotMatch(review.stderr, /agy-envelope:/);
+        assertNamesDenials(review.stderr);
+      });
+    }
   });
 
   // The MANAGED INSTALL shape: `agy-review` on PATH is a SYMLINK into the placed skill
@@ -327,6 +457,7 @@ describe('agy-review.sh — the dispatch rides the JSON envelope (Phase 4.3)', {
     rmSync(sb.home, { recursive: true, force: true });
     assert.equal(r.status, 0, `a symlinked launch must behave identically: ${r.stderr}`);
     assert.equal(r.invoked, true, 'the dispatch really happened');
+    assertCarriesTransport(r.argv);
     assert.doesNotMatch(r.stderr, /envelope reader .* is missing/, 'the reader is found beside the SCRIPT, not beside the link');
     assert.equal(receipts.length, 1, 'and the review still attests');
   });
@@ -354,12 +485,13 @@ describe('agy-review.sh — the dispatch rides the JSON envelope (Phase 4.3)', {
   });
 
   it('the resume lanes parse the envelope and mint the continuation receipt exactly as before', async () => {
-    for (const args of [['--continue'], ['--conversation', 'conv-xyz']]) {
+    for (const args of [CONTINUE_ARGUMENTS, CONVERSATION_ARGUMENTS]) {
       const sb = makeSandbox();
       const r = await run(sb, { args, env: { AGY_FAKE_OUTPUT: VERDICT_OUTPUT } });
       const receipts = readReceipts(sb.repo);
       rmSync(sb.home, { recursive: true, force: true });
       assert.equal(r.status, 0, `${args[0]}: ${r.stderr}`);
+      assertCarriesTransport(r.argv);
       assert.equal(r.stdout, `${VERDICT_OUTPUT}\n`, `${args[0]}: stdout is the envelope response`);
       assert.equal(receipts.length, 1);
       assert.equal(receipts[0].fresh, false, `${args[0]}: a continuation still cannot attest`);
@@ -719,34 +851,6 @@ describe('agy-review.sh — chunked feed: the change set is DELIVERED (Phase 3)'
     }
   });
 
-  // The delivery verdict must not blame delivery for a run that produced no answer at all: the parts
-  // WERE fed, the model was blocked from replying. Reporting it as "the change set never arrived"
-  // sends the reader hunting the wrong bug.
-  it('a final turn that produced NO answer reports that cause, never a delivery failure', async () => {
-    const sb = makeSandbox();
-    seedFedChangeSet(sb);
-    const fed = await fedRun(sb, { AGY_FAKE_OUTPUT: 'jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.' });
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(fed.status, 4, fed.stderr);
-    assert.match(fed.stderr, /produced no review/i, 'the cause is the empty answer');
-    assert.doesNotMatch(fed.stderr, /never received it/, 'never the delivery accusation');
-    assert.match(fed.stderr, /SENT every one of/, 'it claims only what it can: the parts were sent');
-    assert.doesNotMatch(fed.stderr, /delivery was proven|WAS delivered/, 'retention is exactly what the unanswered proof leaves unknown');
-    assert.match(fed.stderr, /CAUSE \(named by agy itself\)/, 'the KNOWN denial signature is recognized, not guessed');
-    assert.equal(receipts.length, 0, 'still no receipt — an unanswered review attests nothing');
-  });
-
-  it('an answerless final turn with NO recognizable diagnostic reports the cause as unknown', async () => {
-    const sb = makeSandbox();
-    seedFedChangeSet(sb);
-    const fed = await fedRun(sb, { AGY_FAKE_OUTPUT: 'something the wrapper has never seen before' });
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(fed.status, 4, fed.stderr);
-    assert.match(fed.stderr, /CAUSE: unknown/, 'an unrecognized failure is never dressed up as a known one');
-    assert.doesNotMatch(fed.stderr, /named by agy itself/);
-  });
-
   it('the grounding rides turn 1 only', async () => {
     const sb = makeSandbox();
     seedFedChangeSet(sb);
@@ -819,19 +923,6 @@ describe('agy-review.sh — chunked feed: the change set is DELIVERED (Phase 3)'
     assert.equal(fed.status, 2, fed.stderr);
     assert.equal(fed.invoked, false, 'not one turn is spent');
     assert.match(fed.stderr, /does not fit even an EMPTY fed part/);
-  });
-
-  it('feed-turn output never reaches stdout or the parsed capture (a premature verdict is discarded)', async () => {
-    const sb = makeSandbox();
-    seedFedChangeSet(sb);
-    const fed = await fedRun(sb);
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(fed.status, 0, fed.stderr);
-    assert.ok(!fed.stdout.includes('PREMATURE_FEED_CHATTER'), 'a feed turn never publishes to stdout');
-    assert.ok(!fed.stdout.includes('REWORK'), 'a feed turn`s premature verdict never reaches the reader');
-    assert.equal(receipts.length, 1);
-    assert.equal(receipts[0].verdict, 'SHIP', 'only the FINAL turn is parsed into the receipt');
   });
 
   it('a non-zero feed turn stops the run, spends no later turn, and writes NO receipt', async () => {
@@ -996,7 +1087,84 @@ describe('agy-review.sh — the agy permission fact is surfaced, never applied',
 // to `--continue` when it changed. It is now a NAMED envelope field the reader validates against the
 // UUID grammar, so the pin that used to rot SILENTLY now fails LOUDLY: there is no `--continue`
 // fallback left in this lane and no later turn is spent when turn 1 cannot name its conversation.
-describe('agy-review.sh — fed lane: turn targeting (D9)', { concurrency: 2 }, () => {
+const FIRST_FEED_TURN = 1;
+const SECOND_FEED_TURN = 2;
+const WHITESPACE_RESPONSE = ' \t\n';
+const UNREADABLE_REVIEW = 5;
+const NEXT_FEED_TURN = SECOND_FEED_TURN + 1;
+const FEED_RESPONSE_FILE = 'feed-turn-response';
+const GREP_READ_FAILURE = 2;
+const installGrepFailingOnFeedResponse = (fixture) => {
+  const realGrep = escapeSingleQuotes(join(farmFor(['agy', 'agy-run']), 'grep'));
+  const fakeGrep = [
+    '#!/usr/bin/env bash',
+    `if [[ "\${!#}" == */${FEED_RESPONSE_FILE} ]]; then exit ${GREP_READ_FAILURE}; fi`,
+    `exec '${realGrep}' "$@"`,
+    '',
+  ].join('\n');
+  writeFileSync(join(fixture.bin, 'grep'), fakeGrep, { mode: EXECUTABLE_MODE });
+};
+const feedOutcomes = [
+  {
+    label: 'whose payload is not an envelope',
+    env: { AGY_FAKE_BAD_TURN: String(SECOND_FEED_TURN), AGY_FAKE_RAW_STDOUT: 'jetski: not an envelope\n' },
+    status: UNREADABLE_REVIEW,
+    cause: /agy-envelope: not-json/,
+  },
+  {
+    label: 'reporting a non-SUCCESS status',
+    env: { AGY_FAKE_BAD_TURN: String(SECOND_FEED_TURN), AGY_FAKE_STATUS: 'ERROR' },
+    status: UNREADABLE_REVIEW,
+    cause: /agy-envelope: status/,
+  },
+  {
+    label: 'with whitespace and denied actions',
+    env: {
+      AGY_FAKE_BLANK_TURN: String(SECOND_FEED_TURN),
+      AGY_FAKE_BLANK_RESPONSE: WHITESPACE_RESPONSE,
+      AGY_FAKE_DENIED_ACTIONS: deniedActionsJson,
+      AGY_FAKE_DENIED_TURN: String(SECOND_FEED_TURN),
+    },
+    status: FAILED_REVIEW,
+  },
+  {
+    label: 'with denied actions and a response that cannot be read',
+    prepare: installGrepFailingOnFeedResponse,
+    env: { AGY_FAKE_DENIED_ACTIONS: deniedActionsJson, AGY_FAKE_DENIED_TURN: String(SECOND_FEED_TURN) },
+    status: UNREADABLE_REVIEW,
+    cause: new RegExp(FEED_RESPONSE_FILE),
+  },
+  {
+    label: 'with a valid conversation id, an empty response and denied actions',
+    turn: FIRST_FEED_TURN,
+    env: {
+      AGY_FAKE_BLANK_TURN: String(FIRST_FEED_TURN),
+      AGY_FAKE_DENIED_ACTIONS: deniedActionsJson,
+      AGY_FAKE_DENIED_TURN: String(FIRST_FEED_TURN),
+    },
+    status: FAILED_REVIEW,
+  },
+  { label: 'with an empty response alone', env: { AGY_FAKE_BLANK_TURN: String(SECOND_FEED_TURN) }, status: 0 },
+];
+
+const assertFeedOutcome = (review, { status, cause, receipts, turn = SECOND_FEED_TURN }) => {
+  assert.equal(review.status, status, review.stderr);
+  if (status === 0) {
+    assert.ok(review.turns >= NEXT_FEED_TURN);
+    assert.equal(receipts.length, 1);
+    return;
+  }
+  assert.equal(review.turns, turn);
+  assert.equal(receipts.length, 0);
+  assert.match(review.stderr, new RegExp(`feed turn ${turn}\\b`, 'i'));
+  if (status === FAILED_REVIEW) {
+    assertNamesDenials(review.stderr);
+    return;
+  }
+  assert.match(review.stderr, cause);
+};
+
+describe('agy-review.sh — fed lane: turn targeting and early stop (D9) — spec:agy-review-boundary/S8', { concurrency: 2 }, () => {
   it('every turn after the first is ROUTED at the id turn 1`s envelope named', async () => {
     const sb = makeSandbox();
     seedFedChangeSet(sb);
@@ -1017,7 +1185,10 @@ describe('agy-review.sh — fed lane: turn targeting (D9)', { concurrency: 2 }, 
   // The three ways a NAMED field can still be unusable. Each one would otherwise route every later
   // turn at an arbitrary conversation, so each stops the run before turn 2 is spent.
   for (const [name, env] of [
-    ['absent', { AGY_FAKE_CONV_SHAPE: 'missing' }],
+    ['absent despite an empty denied response', {
+      AGY_FAKE_CONV_SHAPE: 'missing', AGY_FAKE_BLANK_TURN: String(FIRST_FEED_TURN),
+      AGY_FAKE_DENIED_ACTIONS: deniedActionsJson, AGY_FAKE_DENIED_TURN: String(FIRST_FEED_TURN),
+    }],
     ['not a string', { AGY_FAKE_CONV_SHAPE: 'number' }],
     ['failing the UUID grammar', { AGY_FAKE_CONV_ID: 'not-a-conversation-id' }],
   ]) {
@@ -1037,21 +1208,15 @@ describe('agy-review.sh — fed lane: turn targeting (D9)', { concurrency: 2 }, 
 
   // A LATER turn breaking is a different arm from turn 1 breaking: turn 1 already answered, so the
   // run has spent real subscription turns and must still stop without attesting anything.
-  for (const [name, env, cause] of [
-    ['whose payload is not an envelope', { AGY_FAKE_BAD_TURN: '2', AGY_FAKE_RAW_STDOUT: 'jetski: not an envelope\n' }, /agy-envelope: not-json/],
-    ['reporting a non-SUCCESS status', { AGY_FAKE_BAD_TURN: '2', AGY_FAKE_STATUS: 'ERROR' }, /agy-envelope: status/],
-  ]) {
-    it(`a fed turn 2 ${name} stops the run: NO receipt, no turn 3`, async () => {
-      const sb = makeSandbox();
-      seedFedChangeSet(sb);
-      const fed = await fedRun(sb, env);
-      const receipts = readReceipts(sb.repo);
-      rmSync(sb.home, { recursive: true, force: true });
-      assert.equal(fed.status, 5, fed.stderr);
-      assert.equal(fed.turns, 2, 'the failing turn is the last one spent');
-      assert.equal(receipts.length, 0);
-      assert.match(fed.stderr, cause, 'the reader names the cause');
-      assert.match(fed.stderr, /feed turn 2 of/, 'and the wrapper names which turn');
+  for (const scenario of feedOutcomes) {
+    it(`a fed turn ${scenario.turn ?? SECOND_FEED_TURN} ${scenario.label} exits ${scenario.status}`, async (context) => {
+      const fixture = makeSandbox();
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      seedFedChangeSet(fixture);
+      scenario.prepare?.(fixture);
+      const review = await fedRun(fixture, scenario.env);
+      const receipts = readReceipts(fixture.repo);
+      assertFeedOutcome(review, { ...scenario, receipts });
     });
   }
 
@@ -1065,31 +1230,109 @@ describe('agy-review.sh — fed lane: turn targeting (D9)', { concurrency: 2 }, 
   });
 });
 
+const PROOF_FAILURE = /^error:.*(?:prove delivery|delivery proof)/im;
+const VERDICT_FAILURE = /^error:.*### Verdict/m;
+const omittedProof = { AGY_FAKE_PROOF_OMIT: String(SECOND_FEED_TURN) };
+const UNRECOGNIZED_VERDICT = { AGY_FAKE_FINAL_VERDICT: 'UNDECIDED' };
+const finalFeedFailures = [
+  { label: 'a good proof and an unrecognized verdict', env: UNRECOGNIZED_VERDICT, cause: VERDICT_FAILURE },
+  { label: 'a bad proof and an unrecognized verdict', env: { ...omittedProof, ...UNRECOGNIZED_VERDICT }, cause: PROOF_FAILURE },
+  { label: 'a bad proof and a recognized verdict', env: omittedProof, cause: PROOF_FAILURE },
+];
+
+const RECEIPT_CLOCK_FIELDS = ['timestamp', 'durationS'];
+const omitReviewClockFields = (receipt) => Object.fromEntries(
+  Object.entries(receipt).filter(([field]) => !RECEIPT_CLOCK_FIELDS.includes(field)),
+);
+const assertDenialsPreserveReview = async (fixture, dispatch) => {
+  const withoutDenials = await dispatch({});
+  assert.equal(withoutDenials.status, 0, withoutDenials.stderr);
+  const baselineReceipts = readReceipts(fixture.repo);
+  assert.equal(baselineReceipts.length, 1);
+  const [originalReceipt] = baselineReceipts;
+  const withDenials = await dispatch({ AGY_FAKE_DENIED_ACTIONS: deniedActionsJson });
+  assert.equal(withDenials.status, withoutDenials.status, withDenials.stderr);
+  assert.equal(withDenials.stdout, withoutDenials.stdout);
+  assert.equal(withDenials.turns, withoutDenials.turns);
+  const receipts = readReceipts(fixture.repo);
+  assert.equal(receipts.length, 2);
+  assert.deepEqual(omitReviewClockFields(receipts[1]), omitReviewClockFields(originalReceipt));
+  return originalReceipt;
+};
+
 describe('agy-review.sh — fed lane: delivery is PROVEN or the review FAILS (D1, D7)', { concurrency: 2 }, () => {
-  it('a fed review reproducing every selected line writes a fresh code receipt at the tree fingerprint', async () => {
-    const sb = makeSandbox();
-    seedFedChangeSet(sb);
-    const fed = await fedRun(sb);
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(fed.status, 0, fed.stderr);
-    assert.equal(receipts.length, 1);
-    assert.equal(receipts[0].artifact, 'code');
-    assert.equal(receipts[0].fresh, true);
-    assert.match(receipts[0].fingerprint, /^[0-9a-f]{64}$/);
-    assert.equal(receipts[0].delivery, 'fed', 'the receipt declares HOW delivery was established');
+  describe('full answers preserve review outcomes with denied actions — spec:agy-review-boundary/S9', () => {
+    it('a fed review keeps its receipt when full answers on the feed and final turns carry denied actions', async (context) => {
+      const fixture = makeSandbox();
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      seedFedChangeSet(fixture);
+      const receipt = await assertDenialsPreserveReview(fixture, (env) => fedRun(fixture, env));
+      assert.equal(receipt.artifact, 'code');
+      assert.equal(receipt.fresh, true);
+      assert.match(receipt.fingerprint, /^[0-9a-f]{64}$/);
+      assert.equal(receipt.delivery, 'fed', 'the receipt declares HOW delivery was established');
+    });
+
+    it('an under-cap single review keeps its inline receipt when a full answer carries denied actions', async (context) => {
+      const fixture = makeSandbox();
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      const receipt = await assertDenialsPreserveReview(fixture, (env) => run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env }));
+      assert.equal(receipt.delivery, 'inline');
+    });
   });
 
-  it('a fed review whose output omits a part`s echo exits 4 and writes NO receipt', async () => {
-    const sb = makeSandbox();
-    seedFedChangeSet(sb);
-    const fed = await fedRun(sb, { AGY_FAKE_PROOF_OMIT: '2' });
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(fed.status, 4, fed.stderr);
-    assert.match(fed.stderr, /delivery/i, 'the cause names delivery, not a generic missing verdict');
-    assert.ok(!/no recognized '### Verdict' section/.test(fed.stderr), 'never the generic verdict-less message');
-    assert.equal(receipts.length, 0);
+  describe('a failed final fed answer names its denied actions — spec:agy-review-boundary/S7', () => {
+    // The delivery verdict must not blame delivery for a run that produced no answer at all: the parts
+    // WERE fed, the model was blocked from replying. Reporting it as "the change set never arrived"
+    // sends the reader hunting the wrong bug.
+    it('a final turn that produced NO answer reports that cause, never a delivery failure', async (context) => {
+      const fixture = makeSandbox();
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      seedFedChangeSet(fixture);
+      const review = await fedRun(fixture, {
+        AGY_FAKE_BLANK_TURN: FINAL_FEED_TURN,
+        AGY_FAKE_DENIED_ACTIONS: deniedActionsJson,
+        AGY_FAKE_DENIED_TURN: FINAL_FEED_TURN,
+      });
+      const receipts = readReceipts(fixture.repo);
+      assert.equal(review.status, FAILED_REVIEW, review.stderr);
+      assert.match(review.stderr, /produced no review/i, 'the cause is the empty answer');
+      assert.doesNotMatch(review.stderr, /never received it/, 'never the delivery accusation');
+      assert.match(review.stderr, /SENT every one of/, 'it claims only what it can: the parts were sent');
+      assert.doesNotMatch(review.stderr, /delivery was proven|WAS delivered/, 'retention is exactly what the unanswered proof leaves unknown');
+      assertNamesDenials(review.stderr);
+      assert.doesNotMatch(review.stderr, /cause:? unknown/i, 'a named denial is no unknown cause');
+      assert.equal(receipts.length, 0, 'still no receipt — an unanswered review attests nothing');
+    });
+
+    it('an answerless final turn with only the old denial sentence reports an unknown cause', async (context) => {
+      const fixture = makeSandbox();
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      seedFedChangeSet(fixture);
+      const review = await fedRun(fixture, { AGY_FAKE_OUTPUT: OLD_AGY_DENIAL_SENTENCE });
+      assert.equal(review.status, FAILED_REVIEW, review.stderr);
+      assert.match(review.stderr, /cause:? unknown/i);
+      assert.doesNotMatch(review.stderr, /named by agy itself/);
+      assert.equal(readReceipts(fixture.repo).length, 0);
+    });
+
+    for (const { label, env, cause } of finalFeedFailures) {
+      it(`a final turn with ${label} exits 4 and writes no receipt`, async (context) => {
+        const fixture = makeSandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        seedFedChangeSet(fixture);
+        const review = await fedRun(fixture, {
+          ...env,
+          AGY_FAKE_DENIED_ACTIONS: deniedActionsJson,
+          AGY_FAKE_DENIED_TURN: FINAL_FEED_TURN,
+        });
+        assert.equal(review.status, FAILED_REVIEW, review.stderr);
+        assert.match(review.stderr, cause);
+        if (cause === PROOF_FAILURE) assert.doesNotMatch(review.stderr, MISSING_VERDICT);
+        assertNamesDenials(review.stderr);
+        assert.equal(readReceipts(fixture.repo).length, 0);
+      });
+    }
   });
 
   it('a fed review whose echo differs from the recorded line exits 4 and writes NO receipt', async () => {
@@ -1478,30 +1721,27 @@ describe('agy-review.sh — fed lane: delivery is PROVEN or the review FAILS (D1
       assert.ok(!addressBlock.some((a) => a.includes(chosen)), `part ${part}'s proof text is revealed by an address line: ${chosen}`);
     }
   });
-
-  it('an UNDER-cap single-turn review declares delivery `inline` and still attests', async () => {
-    const sb = makeSandbox();
-    const r = await run(sb, { args: ['code', '--facts', 'f'] });
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(receipts[0].delivery, 'inline', 'the single-turn path proves delivery BY CONSTRUCTION and says so');
-  });
 });
+
+const PADDED_PLAN_CEILING = '008000';
+const LARGE_PLAN = 'big-plan.md';
+const LARGE_PLAN_LINES = 400;
+const largePlanText = `# plan\n${'a plan line that is long enough to matter\n'.repeat(LARGE_PLAN_LINES)}`;
+const LARGE_PLAN_ARGUMENTS = ['plan', LARGE_PLAN, '--facts', 'f'];
 
 describe('agy-review.sh — size ceiling + gated --add-dir escape (6)', { concurrency: 2 }, () => {
   // D2: chunking is CODE-mode only. A plan/diff artifact is an operator-supplied file the operator
   // can split, so those modes keep today's refuse-over-cap behaviour verbatim.
-  it('plan mode: an oversized prompt exits 2 with guidance, agy not invoked (chunking is code-only)', async () => {
-    const sb = makeSandbox();
-    writeFileSync(join(sb.repo, 'big-plan.md'), `# plan\n${'a plan line that is long enough to matter\n'.repeat(400)}`);
-    const r = await run(sb, { args: ['plan', 'big-plan.md', '--facts', 'f'], env: { AGY_MAX_PROMPT_BYTES: '4000' } });
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.equal(r.status, 2, r.stderr);
-    assert.match(r.stderr, /over AGY_MAX_PROMPT_BYTES=4000/);
-    assert.match(r.stderr, /Trim to the relevant hunks/);
-    assert.match(r.stderr, /split the plan into focused parts/);
-    assert.equal(r.invoked, false, 'an oversized plan must not spend a run');
+  it('plan mode: an oversized prompt exits 2 under a ceiling with leading zeros (chunking is code-only)', async (context) => {
+    const fixture = makeSandbox();
+    context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+    writeFileSync(join(fixture.repo, LARGE_PLAN), largePlanText);
+    const review = await run(fixture, { args: LARGE_PLAN_ARGUMENTS, env: { AGY_MAX_PROMPT_BYTES: PADDED_PLAN_CEILING } });
+    assert.equal(review.status, 2, review.stderr);
+    assert.match(review.stderr, /over AGY_MAX_PROMPT_BYTES=0*8000\b/);
+    assert.match(review.stderr, /Trim to the relevant hunks/);
+    assert.match(review.stderr, /split the plan into focused parts/);
+    assert.equal(review.invoked, false);
   });
 
   // D3: the offload is RETIRED, not removed. The key stays recognized (an existing settings line must
@@ -2697,15 +2937,15 @@ describe('agy-review.sh — settings surface ⟷ manifest (D6, manifest-pinned)'
 
 // ── strip-the-kit Phase 4: wrapper honesty (D4) + dispatch-posture labeling (D5) ────────────────
 describe('agy-review.sh — wrapper honesty: a verdict-less run is a FAILED review (D4)', { concurrency: 2 }, () => {
-  it('a VERDICT-LESS review output: non-zero exit, NO receipt, the stated re-run recovery', async () => {
-    const sb = makeSandbox();
-    const r = await run(sb, { args: ['code', '--facts', 'a tiny fact'], env: { AGY_FAKE_OUTPUT: 'prose without the mandated section' } });
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.notEqual(r.status, 0, 'a verdict-less review never exits 0');
-    assert.equal(receipts.length, 0, 'NO receipt is minted for a failed review');
-    assert.match(r.stderr, /### Verdict/, 'the missing section is named');
-    assert.match(r.stderr, /re-run/i, 'documented as a failed review — re-run, never fatal');
+  it('a VERDICT-LESS review output with no denial: exit 4, NO receipt, the stated re-run recovery', async (context) => {
+    const fixture = makeSandbox();
+    context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+    const review = await run(fixture, { args: GROUNDED_REVIEW_ARGUMENTS, env: { AGY_FAKE_OUTPUT: MISSING_VERDICT_ANSWER } });
+    assert.equal(review.status, FAILED_REVIEW, review.stderr);
+    assert.equal(readReceipts(fixture.repo).length, 0);
+    assert.match(review.stderr, MISSING_VERDICT);
+    assert.match(review.stderr, /re-run/i);
+    assert.doesNotMatch(review.stderr, /agy-envelope:|denied/);
   });
 
   it('EMPTY review output is the same failed run (non-zero, no receipt)', async () => {

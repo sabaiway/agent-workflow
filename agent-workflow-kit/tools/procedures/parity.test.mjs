@@ -1,11 +1,19 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { AGY_MANIFEST_PATH } from '../../../scripts/sync-mirrors/index.mjs';
 import { ACTIVITIES } from '../recipes.mjs';
 import { isRenderableLine } from '../repo-lex.mjs';
 import { readPlanEntries } from '../plan-files.mjs';
 import { parityCases } from './parity-fixture.test.mjs';
 import { AUTHORING, EXECUTION, HELP_FLAG, JSON_FLAG, LINE_END, OVERRIDE, RELATIVE_COMMAND, buildContext, buildParityProject, run, tokenize } from './harness.test.mjs';
 import { kitToolPaths } from './tool-paths.mjs';
+
+const TEXT_ENCODING = 'utf8';
+const agyManifest = JSON.parse(readFileSync(new URL(`../../../${AGY_MANIFEST_PATH}`, import.meta.url), TEXT_ENCODING));
+const agyReviewContract = agyManifest.roles.review.contract;
+const [agyTransportNote, , agyBannerNote] = agyReviewContract.notes;
+const agyRetiredSetting = agyManifest.settings.find((setting) => setting.retired);
 
 const differences = Object.freeze({
   registry: { name: 'registry load failure', suite: 'dispatch/slots.test.mjs' },
@@ -22,12 +30,36 @@ const differences = Object.freeze({
       ['(each write is its own prompt)', '(each gated write is its own prompt)'],
     ],
   },
+  agyGrounding: {
+    name: 'agy review grounding',
+    suite: 'parity.test.mjs',
+    beginning: 'grounded review — agy reads',
+    incoming: agyReviewContract.grounding,
+  },
+  agyTransport: {
+    name: 'agy review transport note',
+    suite: 'parity.test.mjs',
+    beginning: 'transport: every review dispatch',
+    incoming: agyTransportNote,
+  },
+  agyBanner: {
+    name: 'agy review banner note',
+    suite: 'parity.test.mjs',
+    beginning: 'the review posture banner appends a banner-only source=model:<s> field',
+    incoming: agyBannerNote,
+  },
+  agyRetired: {
+    name: 'agy retired setting text',
+    suite: 'parity.test.mjs',
+    beginning: 'the --add-dir offload is retired',
+    incoming: agyRetiredSetting.retired,
+  },
   rulesBrief: { name: 'rules brief before review loop, rulesBrief key, no old rules bullet', suite: 'review/rules-brief.test.mjs' },
   recheck: { name: 'moved-tree re-check reads the diff and changed first-level files whole', suite: 'review/review-loop.test.mjs' },
 });
-const overridePrefix = `${OVERRIDE}=`;
+const OVERRIDE_PREFIX = `${OVERRIDE}=`;
 const COMMAND_TOKEN = 'node <command> ';
-const newCommand = `node ${RELATIVE_COMMAND} `;
+const NEW_COMMAND = `node ${RELATIVE_COMMAND} `;
 const EXPECTED_CASE_COUNT = 53;
 
 const assertRegistryAndPlans = (inputs, descriptor) => {
@@ -45,7 +77,7 @@ const assertOwnNames = (argumentsList) => {
   const slots = ACTIVITIES[activity]?.slots ?? {};
   const operands = argumentsList.flatMap((argument, index) => {
     if (argument === OVERRIDE) return [argumentsList[index + 1]];
-    if (argument.startsWith(overridePrefix)) return [argument.slice(overridePrefix.length)];
+    if (argument.startsWith(OVERRIDE_PREFIX)) return [argument.slice(OVERRIDE_PREFIX.length)];
     return [];
   });
   for (const operand of operands) {
@@ -65,11 +97,30 @@ const JSON_SUFFIX = '-json';
 const BLOCK_BREAK = `${LINE_END}${LINE_END}`;
 const JSON_INDENT = 2;
 const BLOCKS_AFTER_REVIEW_LOOP = Object.freeze(['foldScope', 'specCheck', 'robustnessBrief', 'costLanes']);
+const JSON_QUOTE = '"';
+const agyDifferences = [differences.agyGrounding, differences.agyTransport, differences.agyBanner, differences.agyRetired];
 
-const readPairedEnvelope = ({ entry, replacements }) => {
+const replaceAgyContractLine = (line, structured) => {
+  const difference = agyDifferences.find(({ beginning }) => line.includes(beginning));
+  if (!difference) return line;
+  assert.equal(typeof difference.incoming, 'string', difference.name);
+  const prefix = line.slice(0, line.indexOf(difference.beginning));
+  if (!structured) return `${prefix}${difference.incoming}`;
+  const suffix = line.slice(line.lastIndexOf(JSON_QUOTE) + JSON_QUOTE.length);
+  return `${prefix}${JSON.stringify(difference.incoming).slice(JSON_QUOTE.length)}${suffix}`;
+};
+
+const reviseCapturedRender = (entry) => {
+  const replacements = [differences.assembler, differences.shellForm].flatMap((difference) => difference.replacements);
+  const captured = replacements.reduce((stdout, [outgoing, incoming]) => stdout.replaceAll(outgoing, incoming), entry.answer.stdout);
+  const structured = entry.arguments.includes(JSON_FLAG);
+  return captured.split(LINE_END).map((line) => replaceAgyContractLine(line, structured)).join(LINE_END);
+};
+
+const readPairedEnvelope = (entry) => {
   const pairedId = entry.id.replace(HUMAN_SUFFIX, JSON_SUFFIX);
-  const pairedStdout = parityCases.find((candidate) => candidate.id === pairedId).answer.stdout;
-  return JSON.parse(replacements.reduce((text, [outgoing, incoming]) => text.replaceAll(outgoing, incoming), pairedStdout));
+  const paired = parityCases.find((candidate) => candidate.id === pairedId);
+  return JSON.parse(reviseCapturedRender(paired));
 };
 
 const reviseReviewLoop = ({ reviewLoop, activity, recheckLine }) => reviewLoop
@@ -86,14 +137,14 @@ const placeHumanBrief = ({ captured, envelope, brief, revisedLoop }) => {
   return captured.replace(followingText, `${briefText}${BLOCK_BREAK}${followingText}`);
 };
 
-const applyReviewDifferences = async ({ entry, captured, replacements, inputs }) => {
+const applyReviewDifferences = async ({ entry, captured, inputs }) => {
   const [activity] = entry.arguments;
   const structured = entry.arguments.includes(JSON_FLAG);
   if (captured === '' || (!structured && !RULES_BRIEF_ACTIVITIES.includes(activity))) return captured;
   const { composeRulesBrief, composeReviewLoop } = await import('./review/index.mjs');
   const toolPaths = { ...kitToolPaths, grounding: tokenize(kitToolPaths.grounding, inputs) };
   const brief = composeRulesBrief({ activity, toolPaths });
-  const envelope = structured ? JSON.parse(captured) : readPairedEnvelope({ entry, replacements });
+  const envelope = structured ? JSON.parse(captured) : readPairedEnvelope(entry);
   const recheckLine = activity === EXECUTION
     ? composeReviewLoop({ activity, slots: COUNCIL_SLOTS, toolPaths }).find((line) => line.includes(RECHECK_LEAD)) : undefined;
   const revisedLoop = reviseReviewLoop({ reviewLoop: envelope.reviewLoop, activity, recheckLine });
@@ -103,9 +154,8 @@ const applyReviewDifferences = async ({ entry, captured, replacements, inputs })
 
 const assertParity = async (entry, inputs) => {
   const actual = await run(entry.arguments, inputs);
-  const replacements = [differences.assembler, differences.shellForm].flatMap((difference) => difference.replacements);
-  const captured = replacements.reduce((text, [outgoing, incoming]) => text.replaceAll(outgoing, incoming), entry.answer.stdout);
-  const expected = entry.arguments.includes(HELP_FLAG) ? captured.replace(COMMAND_TOKEN, newCommand) : await applyReviewDifferences({ entry, captured, replacements, inputs });
+  const captured = reviseCapturedRender(entry);
+  const expected = entry.arguments.includes(HELP_FLAG) ? captured.replace(COMMAND_TOKEN, NEW_COMMAND) : await applyReviewDifferences({ entry, captured, inputs });
   assert.equal(actual.code, entry.answer.code, entry.id);
   assert.equal(tokenize(actual.stdout, inputs), expected, entry.id);
   assert.equal(tokenize(actual.stderr, inputs), entry.answer.stderr, entry.id);

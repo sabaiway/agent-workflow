@@ -9,18 +9,18 @@ works in any project.
 ```bash
 curl -fsSL https://antigravity.google/cli/install.sh | bash
 export PATH="$HOME/.local/bin:$PATH"   # add to ~/.bashrc / ~/.zshrc to persist
-agy --version                          # captured here from 1.1.13 — see the capability note below
+agy --version                          # captured here from 1.6.2; reviews need 1.5.7 or newer
 ```
 
 - The binary is **`agy`** (not `antigravity`); it installs to `~/.local/bin/agy`.
 - Keep `$HOME/.local/bin` on `PATH` (the wrapper also prepends it defensively).
-- **There is no version floor.** The docs in this skill were captured from **v1.1.13**, but the
-  release that introduced each flag is not measurable from one installed build, so a guessed floor
-  would refuse working installs. What actually gates a review is a **capability probe** —
-  `agy-review` reads `agy --help` and refuses BEFORE spending a run unless the install advertises
-  both **`--output-format`** and **`--disable-slash-commands`**, plus **Node ≥ 22.21** on `PATH` (the
-  review parses agy's JSON envelope in node) and the skill's own `bin/agy-envelope.mjs`. Each
-  refusal names the missing capability and the recovery. `agy-run` needs none of these.
+- **A review needs agy 1.5.7 or newer.** From that version strict permissions win over agy's automatic mode, which
+  is what lets a review deny its model file edits, file reads and commands (measured on agy 1.6.2 with no allow rule in
+  your own agy settings). An older install is updated with **`agy update`**. The docs in this skill were captured from **v1.6.2**.
+- `agy-review` checks the install BEFORE spending a run: the version, the flags **`--output-format`**,
+  **`--disable-slash-commands`** and **`--settings`** in `agy --help`, no relative or empty `PATH` entry at or before the
+  one that holds `agy`, **Node ≥ 22.21** on `PATH` (the review parses agy's JSON envelope in node) and the skill's
+  own `bin/agy-envelope.mjs`. Each refusal names what is missing and the recovery. `agy-run` needs none of these.
 
 ## 2. Sign in once (subscription only)
 
@@ -67,10 +67,9 @@ agy --version
 echo "say OK" | agy-run -
 ```
 
-Expected: a version prints (any — `agy-review` probes its required capabilities, not a version
-floor; `agy-run` probes nothing), then a short reply containing `OK`. If `agy-run` reports
+Expected: a version prints (1.5.7 or newer for `agy-review`; `agy-run` checks no version), then a short reply containing `OK`. If `agy-run` reports
 `'agy' not found`, fix your `PATH` (step 1). If it asks you to sign in, complete step 2. If
-`agy-review` later refuses naming a missing flag or Node, that is the capability probe from step 1,
+`agy-review` later refuses naming the version, a missing flag or Node, that is the check from step 1,
 not a broken install — follow the recovery it prints.
 
 ## Notes
@@ -80,6 +79,6 @@ not a broken install — follow the recovery it prints.
   that drives `--output-format json` first-class and reads the envelope (a successful run still
   prints text; when its single dispatch or FINAL fed turn exits non-zero it publishes that captured
   stdout unchanged, never an intermediate feed turn's).
-- `AGY_MODEL` selects the exact model display string; `AGY_TIMEOUT` controls `--print-timeout`.
+- `AGY_MODEL` names a model by its id or display string, exactly as `agy models` prints it; `AGY_TIMEOUT` controls `--print-timeout`.
 - Extra `agy` flags go after `--`, e.g. `agy-run @prompt.md -- --add-dir .`.
 - Re-run interactive `agy` only when the OAuth token expires or the account changes.

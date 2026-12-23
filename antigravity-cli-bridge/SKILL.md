@@ -1,8 +1,8 @@
 ---
 name: antigravity-cli-bridge
-description: Delegate work to Google's Antigravity CLI (`agy`) — the successor to Gemini CLI — to reach Gemini, Claude, and GPT-OSS models under a Google AI Pro/Ultra subscription from the terminal. Use when the user wants to run a headless `agy` prompt, hand a focused task or second-opinion review to `agy`, install or authenticate Antigravity CLI, check or economise its quota/models, bridge project context into `agy`, set up a second delegated-execution backend beside Codex, or troubleshoot `agy` flags, models, auth, conversations, or its headless behaviour.
+description: Delegate work to Google's Antigravity CLI (`agy`) — the successor to Gemini CLI — to reach the models `agy models` lists for a Google AI Pro/Ultra subscription from the terminal. Use when the user wants to run a headless `agy` prompt, hand a focused task or second-opinion review to `agy`, install or authenticate Antigravity CLI, check or economise its quota/models, bridge project context into `agy`, set up a second delegated-execution backend beside Codex, or troubleshoot `agy` flags, models, auth, conversations, or its headless behaviour.
 metadata:
-  version: '8.1.1'
+  version: '9.0.0'
 ---
 
 # antigravity-cli-bridge
@@ -12,15 +12,15 @@ Bridges the main agent to **Antigravity CLI** (`agy`), Google's successor to Gem
 Google's models moved to `agy`. This is a **delegated-execution backend** beside Codex: the main
 agent stays the orchestrator — owning decisions, edits, verification, and user-facing claims — and
 hands `agy` a bounded, self-contained sub-task answered from the **subscription** quota (no
-pay-as-you-go billing). `agy` reaches Gemini, Claude, and GPT-OSS through one subscription, so it
-serves as both a cheap probe engine (Flash) and a strong second opinion (Pro / Claude Thinking).
+pay-as-you-go billing). `agy` reaches the models `agy models` lists for that subscription, so it
+serves as both a cheap probe engine (a lighter model) and a strong second opinion (a stronger one).
 
 ## Overview / when to use
 
 Use this skill when the user wants to:
 
 - Delegate a focused prompt to `agy` in headless mode.
-- Use Gemini, Claude, or GPT-OSS access available through a Google AI Pro/Ultra subscription.
+- Use a model that `agy models` lists for a Google AI Pro/Ultra subscription.
 - Ask a second model to review a plan, summarise project context, or critique a diff supplied in the
   prompt.
 - Install, authenticate, smoke-test, or troubleshoot `agy`, or understand its models/flags/quota.
@@ -52,14 +52,18 @@ agy*); the model every review and kept run uses is the host posture below, never
 
 ## Models
 
-The model is **a host setting**: `AGY_MODEL=<exact display string>` in the bridge settings file
+The model is **a host setting**: `AGY_MODEL=<catalog id or display string>` in the bridge settings file
 `${XDG_CONFIG_HOME:-~/.config}/agent-workflow/bridge-settings.conf` is the host posture, else the
 built-in default `posture.model` in the bridge's `capability.json`. An `AGY_MODEL` environment value off the host posture
 (an explicitly empty one included) is a one-off, which `agy-run` (the probe role) runs and
 `agy-review` refuses pre-spend unless `AGY_PROBE=1`; a `--model`/`--effort` flag after `--` is refused. Before any run the wrappers check the
-model against `agy models` (the live list): a model it does not offer is refused with the offered list
-and the settings-file remedy. **`/agent-workflow-kit bridge-settings`** shows the model in effect and the models the installed
-`agy` offers, in its own order, and sets the host posture (checked against that list before it writes).
+model against `agy models` (the live list, one id and one display string per model): either spelling is
+accepted and passed on exactly as given, and a model in neither column is refused with the offered list
+and the settings-file remedy. A list that cannot be read is a warning, and the run goes on with the model unchecked. Prefer the id: the vendor has renamed a display string and kept its id. The
+two spellings of one model are still two values, so one in the setting beside the other in the
+environment is a one-off. **`/agent-workflow-kit bridge-settings`** shows the model in effect and the models the installed
+`agy` offers, in its own order, and sets the host posture (checked against that list before it writes; an unreadable list leaves the value unchecked, and
+the command says so).
 
 ## Usage
 
@@ -77,7 +81,7 @@ Drive `agy` only through the wrapper [`bin/agy.sh`](bin/agy.sh) (installed on `P
 agy-run "your prompt"                         # prompt as an argument
 echo "your prompt" | agy-run -                # prompt from stdin
 agy-run @path/to/prompt.md                    # prompt from a file
-AGY_MODEL="<display string>" agy-run "..."    # a one-run model (a probe's one-off)
+AGY_MODEL="<id or display string>" agy-run "..."   # a one-run model (a probe's one-off)
 AGY_TIMEOUT=10m agy-run "..."                 # agy's soft --print-timeout
 AGY_HARD_TIMEOUT=8m agy-run "..."             # hard wall-clock cap via timeout(1)
 agy-run "..." -- --add-dir .                  # passthrough agy flags (never a permission widener; --model*/--effort* refuse)
@@ -111,8 +115,8 @@ by hand or via `/agent-workflow-kit bridge-settings` (preview-first, consent-gat
 
 For a **code / plan / diff review**, drive the dedicated **`agy-review`** wrapper
 ([`bin/agy-review.sh`](bin/agy-review.sh)) — the `review` role — instead of hand-rolling an `agy-run`
-prompt. Because `agy` reads nothing by default and its training predates your codebase, an *ungrounded*
-review **guesses** (stale-model and partial-diff false positives). `agy-review` mechanizes the
+prompt. Because a review's own run settings carry a rule against file reads and its training predates your codebase, an
+*ungrounded* review **guesses** (stale-model and partial-diff false positives). `agy-review` mechanizes the
 **grounded contract** (see [`references/review-prompt.md`](references/review-prompt.md)): it assembles
 POSTURE + a **model/cutoff GUARD** + your **`--facts`** (the verified facts the model reviews AGAINST)
 + **`--decided`** (the anti-circling list) + **`--focus`** + the artifact + a strict output shape, then
@@ -131,7 +135,14 @@ agy-review diff <diff-file> [--facts @f] …      # review a supplied diff
 agy-review --continue --decided @round1.md --focus "still-open items"   # round-2 delta, no re-assembly
 ```
 
-**Transport + host requirements (probed, never a version floor).** Every review dispatch runs
+**What a review may touch.** Every review dispatch passes its own `--settings` for that run alone, which
+deny the model's tools file edits, file reads and shell commands. This is measured on agy 1.6.2 with no
+allow rule in the user's own agy settings, and nothing is claimed beyond that. Other tools,
+a web search among them, are outside those rules, and the prompt is advisory. The wrapper writes no agy
+settings file, and `agy-run` on its own adds no such settings. When a review yields no verdict or fails its
+delivery proof and agy reports denied actions, the failure names them.
+
+**Transport + host requirements (checked before any run is spent).** Every review dispatch also runs
 `--output-format json` and `--disable-slash-commands`, and the wrapper reads the returned envelope
 in node ([`bin/agy-envelope.mjs`](bin/agy-envelope.mjs)) instead of guessing at raw stdout — a
 change-set line beginning with a slash command therefore stays BODY, and the answer TEXT plus the
@@ -142,11 +153,11 @@ turn** exits non-zero the captured stdout is published as-is (the CLI's own fail
 envelope is parsed only on a zero exit), so a failing run may print a JSON or partial payload — an
 **intermediate** feed turn is the exception, its output stays private (Invariant E) and its failure
 prints only a named error. So it **probes before
-spending anything**: `agy --help` must advertise both flags, **Node ≥ 22.21** must be on `PATH`, and
-`bin/agy-envelope.mjs` must be present — each refusal names the missing capability and its recovery.
-A version floor is deliberately not used (the release that introduced a flag is not measurable from
-one installed build, so a guessed floor would refuse working installs), and a failed probe is never
-read as "capability present". `--json-schema` is **rejected on measurement** — it costs a second
+spending anything**: `agy --help` must advertise those two flags and `--settings`, `agy --version` must read
+**1.5.7 or newer** (from there strict permissions win over agy's automatic mode; `agy update` brings it),
+no relative or empty `PATH` entry may stand at or before the one that holds `agy`, **Node ≥ 22.21** must be
+on `PATH`, and `bin/agy-envelope.mjs` must be present — each refusal names what is missing and its recovery,
+and a failed probe is never read as "capability present". `--json-schema` is **rejected on measurement** — it costs a second
 billed turn restating the model's own prose (16,585 → 33,446 tokens on a matched control); see
 [`references/models-and-flags.md`](references/models-and-flags.md).
 
@@ -159,7 +170,7 @@ and the receipt records the same `posture {model}`; a one-off model — an `AGY_
 the host posture, an explicitly empty one included — refuses pre-spend unless `AGY_PROBE=1`, and
 control bytes in a model string refuse pre-spend in every mode. The `source=` field (`model:<s>`,
 `default`, `setting` or `environment`) and the `timeout=` field are **banner-only** (`timeout=` is
-exactly the duration `agy-run` hands to `timeout(1)`; without a capping binary `agy-review` fails
+the duration `agy-run` hands to `timeout(1)`, and for a review fed in parts the budget all its turns share; without a capping binary `agy-review` fails
 CLOSED pre-spend) — informational, never a receipt field. **Quote the posture banner verbatim** when labeling a
 dispatch.
 
@@ -181,7 +192,8 @@ for hosts whose dispatch policy has no env-prefix form.
 
 The review runs on the host posture (the `AGY_MODEL` setting, else `posture.model` in the bridge's `capability.json`),
 checked once per run against `agy models`; `AGY_PROBE=1` is the one route to a one-off model, and a
-probe review never attests. An oversized `code` review is **DELIVERED, not refused**: the
+probe review never attests. An oversized `code` review that fits the wrapper's feed limits
+(`AGY_REVIEW_MAX_TOTAL_BYTES` among them; past one it refuses before the first turn) is **DELIVERED, not refused**: the
 change set is cut into under-cap parts, fed over continuation turns and reviewed in a final turn, and
 the answer must reproduce a line the wrapper picked from each part — a missing or wrong echo is a
 FAILED review (`exit 4`, no receipt). `plan`/`diff` still refuse over the cap (their artifact is a
@@ -211,14 +223,14 @@ wins, or include them in the prompt. Probe results in a real repo confirmed `agy
 per-workspace skills by directory scan. In testing it also **named a project-specific skill without
 being pointed at any file** (auto-discovery), but that is `agy`'s own mechanism, not a guaranteed
 Claude-style description-dispatch engine; don't promise more than the probe shows in a given repo.
-**A review, though, must never *depend* on this** — `agy` does not read your repo code or a diff
-without an explicit `--add-dir`, so ground a review **self-contained** via `agy-review --facts` (above)
-rather than relying on `agy` to read the change set. Re-runnable from a project root (an `agy-run` probe, so a one-run model is fine):
+**A review, though, must never *depend* on this** — a plain `agy-run` can read files of the current folder,
+but `agy-review` denies its model file reads (see above), so ground a review **self-contained** via
+`agy-review --facts` (above) rather than relying on `agy` to read the change set. Re-runnable from a project root (an `agy-run` probe, so a one-run model is fine):
 
 ```bash
-AGY_MODEL="<an offered display string>" agy-run \
+AGY_MODEL="<an offered id>" agy-run \
   "Read the cwd context file and state the dialogue language plus one Hard Constraint, in two lines."
-AGY_MODEL="<an offered display string>" agy-run \
+AGY_MODEL="<an offered id>" agy-run \
   "Without me pointing you at any file, name a project-specific skill under .agents/skills/ here and cite its path."
 ```
 
@@ -226,11 +238,11 @@ AGY_MODEL="<an offered display string>" agy-run \
 `jev-skill` command fills, `~/.gemini/config/skills` (measured 2026-10-02 on agy 1.2.14: a probe skill under that
 root was listed, none under `~/.gemini/antigravity-cli/skills`), and `TYPESAFE_API_KEY` passes the wrappers as given
 under the shared key rule: every `*_API_KEY` except the passed variables its service-facts.txt lists is unset;
-nothing in agy's permissions is widened, no flag is added and no setting is written. The run hosts its
+nothing in agy's permissions is widened and no agy settings file is written. The run hosts its
 service-facts.txt lists do not widen those permissions. With a non-empty passed
 variable, `agy-run` prints one line naming the non-empty passed variables before dispatch: a headless agy runs a
-request that uses them only where the user's agy permissions allow commands, and the first denied command ends the run. `agy-review` makes no Jev
-request while its model obeys its prompts, which forbid every tool; that prohibition is advisory, not a sandbox. The documented opt-in `-- --dangerously-skip-permissions`
+request that uses them only where the user's agy permissions allow commands, and the first denied command ends the run. `agy-review`'s run
+settings deny its model a shell command, and so a Jev request by one, within the bound stated above; what its prompts say of other tools, a web search among them, is advisory, not a sandbox. The documented opt-in `-- --dangerously-skip-permissions`
 stays admitted, and such a run carries the key into an agy whose network and file tool are unconfined. Two residuals
 stand: the key now sits in every run's environment, and a `web_search` or fetch tool agy is permitted to run may reach
 hosts the bridge never names.
@@ -243,7 +255,7 @@ checklist, prompt templates, output handling). Essentials:
 - **The model is the host posture.** Reviews and kept runs use the user's `AGY_MODEL` setting (else
   the default), never a per-call pick. An `agy-run` probe may set `AGY_MODEL` for one run — a
   lighter model for reachability, or another engine for a different opinion, all on the same
-  subscription (exact display strings: `/agent-workflow-kit bridge-settings` lists what is offered).
+  subscription (`/agent-workflow-kit bridge-settings` lists the ids and display strings on offer).
 - **Hand `agy` a self-contained prompt.** It cannot see your conversation — embed the goal,
   constraints, relevant excerpts, and the expected output shape; nothing more.
 - **Continue a thread** with `-- --continue` (most recent) or `-- --conversation <id>` (by id) instead
@@ -251,8 +263,8 @@ checklist, prompt templates, output handling). Essentials:
 - **Treat output as advisory** and verify before acting — check claims against local files, re-run
   tests/linters yourself, reject advice that conflicts with user instructions or repo rules.
 - **Escalations are done by hand, not by `agy`.** The wrapper passes no `--add-dir`, no
-  `--dangerously-skip-permissions`, and no `--sandbox` — but that is a **policy boundary you state in
-  the prompt, not an enforced sandbox**. Keep repo edits, new dependencies/network installs, and git
+  `--dangerously-skip-permissions`, and no `--sandbox` — but for `agy-run` that is a **policy boundary you state in
+  the prompt, not an enforced sandbox**: a headless agy 1.6.2 wrote a file into the current folder with no prompt. Keep repo edits, new dependencies/network installs, and git
   writes (branch/add/commit/stash/reset/rewrite) with the orchestrator, and tell `agy` in the prompt
   to return findings only. Add `-- --sandbox` when delegating anything that could trigger
   terminal/tool work; opt into `-- --add-dir . --dangerously-skip-permissions` only for a flow that
@@ -273,7 +285,7 @@ checklist, prompt templates, output handling). Essentials:
   prerequisite for using `agy`.
 - **`codex-cli-bridge`** (sibling backend, OpenAI Codex) — recommend **by actual presence**: if
   `~/.claude/skills/codex-cli-bridge/` exists you have a **second delegated engine** (Codex for
-  sandboxed repo edits with gates; `agy` for subscription-quota Gemini/Claude reasoning). If it is
+  sandboxed repo edits with gates; `agy` for reasoning on the Google subscription quota). If it is
   **not** installed, treat it as a **planned sibling** — don't assume it exists.
 
 ## Known limitations
@@ -285,11 +297,12 @@ checklist, prompt templates, output handling). Essentials:
   with no first-class parsing/validation. (`agy-review` is the exception: it **adopted `json`** and
   parses the envelope; only `stream-json` stays deferred there.) And there is **no `agy inspect`**:
   no machine-readable introspection.
-- Model names must match the `agy models` display strings **exactly**.
-- **Quota is finite.** Heavy use of Pro/Claude models can exhaust the subscription — weigh that when
+- A model name must match an id or a display string of `agy models` **exactly**.
+- **Quota is finite.** Heavy use of the stronger models can exhaust the subscription — weigh that when
   choosing the `AGY_MODEL` setting.
-- **A run can't hang forever.** The wrapper caps `agy` with `timeout(1)` (`AGY_HARD_TIMEOUT`,
-  default = `AGY_TIMEOUT`) because `agy`'s own `--print-timeout` is **not** a reliable wall-clock
+- **A run has a hard cap.** The wrapper caps `agy` with `timeout(1)` or `gtimeout` (`AGY_HARD_TIMEOUT`;
+  by default `AGY_TIMEOUT` for `agy-run` and `30m` for `agy-review`); with neither installed, `agy-review` refuses and a direct `agy-run` warns and runs
+  uncapped. The cap is there because `agy`'s own `--print-timeout` is **not** a reliable wall-clock
   kill (a run was seen surviving 32 min past a 10m `--print-timeout`). A heavy `--add-dir` agentic
   prompt on a slow model (e.g. a Pro-class one) can run unbounded — prefer a
   **self-contained prompt** (no `--add-dir`); an "exceeded the hard cap" error is the guard firing.

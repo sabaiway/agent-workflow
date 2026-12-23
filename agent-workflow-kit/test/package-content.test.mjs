@@ -477,6 +477,7 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       // `--output-format json` answer, and the wrapper refuses pre-spend without it — a placed
       // bridge missing this file could only fail AFTER a paid subscription run
       'bridges/antigravity-cli-bridge/bin/agy-envelope.mjs',
+      'bridges/antigravity-cli-bridge/bin/agy-catalog.sh',
     ];
     const missing = required.filter((p) => !packed.includes(p));
     assert.deepEqual(missing, [], 'a runtime payload file or entry point was dropped from the tarball');
@@ -967,7 +968,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 530 = 528 + tools/strict-configuration/{index,configuration-file}.mjs - story S2 of TEST-SUITE-FITS-FIVE-MINUTES.
     // 544 = 530 - four former kit-lint-adopt files + its sixteen sub-module files + command-line.mjs and prune.mjs; 546 = 544 + run/command.mjs and run/install-check.mjs.
     // 556 = 546 + eleven Codex bridge test suites and support files, including the Jev harness and wrapper vocabulary - the Codex await guard.
-    const EXPECTED_PACKED_COUNT = 556;
+    // 557 = 556 + bridges/antigravity-cli-bridge/bin/agy-catalog.sh - row AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM.
+    const EXPECTED_PACKED_COUNT = 557;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));

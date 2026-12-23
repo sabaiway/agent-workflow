@@ -1,43 +1,53 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, cpSync, rmSync } from 'node:fs';
+import { basename, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { makeSandbox, farmFor, readReceipts, FED_CAP, seedFedChangeSet } from './agy-review-harness.test.mjs';
+import { makeSandbox, farmFor, readReceipts, FED_CAP, seedFedChangeSet, run, runWithTimedOutAgyProbe, REMOVE_SANDBOX } from './agy-review-harness.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, '..');
 const REVIEW = join(HERE, 'agy-review.sh');
 const AGY_RUN = join(HERE, 'agy.sh');
 const MANIFEST = JSON.parse(readFileSync(join(BRIDGE, 'capability.json'), 'utf8'));
-const REAL_TIMEOUT = spawnSync('bash', ['-c', 'type -P timeout'], { encoding: 'utf8' }).stdout.trim();
 const ESC = String.fromCharCode(27);
 const DEFAULT = MANIFEST.posture.model;
 const SET = 'Claude Opus 4.6 (Thinking)';
 const SECOND = 'Gemini 3.7 Flash (Low)';
 const FACTS = ['code', '--facts', 'a verified fact'];
 
-const FAKE_TIMEOUT = [
-  '#!/usr/bin/env bash',
-  'if [[ " $* " == *" agy models "* ]]; then',
-  '  while [[ $# -gt 0 && "$1" != "agy" ]]; do shift; done',
-  `  exec "${REAL_TIMEOUT}" 1 "$@"`,
-  'fi',
-  `exec "${REAL_TIMEOUT}" "$@"`,
-  '',
-].join('\n');
+const DEFAULT_DISPLAY = 'Gemini Helium (Medium)';
+const SET_ID = 'claude-opus-4-6-thinking';
+const SECOND_ID = 'gemini-3.7-flash-low';
+const SET_ENTRY = [SET_ID, SET];
+const SECOND_ENTRY = [SECOND_ID, SECOND];
+const EDGE_SPACE_ENTRY = [` ${SET_ID}`, SET];
+const DEFAULT_DISPLAY_ALIAS = ['renamed-model', DEFAULT];
+const STALE_MODEL = 'Gemini 9 Ultra';
+const SETTINGS_COMMAND = '/agent-workflow-kit bridge-settings';
+const REFRESH_COMMAND = '/agent-workflow-kit setup --refresh-placed';
+const CATALOG_SCRIPT = 'agy-catalog.sh';
+const NO_FILE_ACCESS = 0o000;
+const UNAVAILABLE_SCRIPT = 127;
+const OFFERED_PREFIX = 'offered: ';
+const HELP_ARGUMENTS = ['--help'];
+const WRAPPERS = [
+  { name: 'agy-review', script: REVIEW, args: FACTS },
+  { name: 'agy-run', script: AGY_RUN, args: ['a probe prompt'] },
+];
 
-const catalogOf = (...displays) => displays.map((display, index) => `id-${index}\t${display}\n`).join('');
+const formatCatalog = (...entries) => entries.map(([identifier, display]) => `${identifier}\t${display}\n`).join('');
+const formatOffered = (entries) => entries.map(([identifier, display]) => `${identifier} (${display})`).join(', ');
+const formatModelSetting = (model) => `AGY_MODEL=${model}\n`;
 
-const sandbox = ({ settings, fakeTimeout = false } = {}) => {
+const sandbox = ({ settings } = {}) => {
   const sb = makeSandbox();
   sb.settingsFile = join(sb.home, '.config', 'agent-workflow', 'bridge-settings.conf');
   if (settings !== undefined) {
     mkdirSync(dirname(sb.settingsFile), { recursive: true });
     writeFileSync(sb.settingsFile, settings);
   }
-  if (fakeTimeout) writeFileSync(join(sb.bin, 'timeout'), FAKE_TIMEOUT, { mode: 0o755 });
   writeFileSync(join(sb.repo, 'plan.md'), '# a plan under review\n');
   writeFileSync(join(sb.repo, 'change.diff'), '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n');
   return sb;
@@ -88,16 +98,21 @@ const PARENTS = {
 };
 
 describe('agy runs the host posture on both wrappers, with no advisory', () => {
-  it('agy-review runs the set model without a probe flag; the banner names source setting', () => {
-    const r = drive(sandbox({ settings: `AGY_MODEL=${SET}\n` }), FACTS);
-    assertRan(r, SET);
-    assert.equal(bannerOf(r.stderr), `review posture: model=${SET} source=model:setting timeout=30m`);
-    assert.doesNotMatch(r.stderr, /unknown key|frontier/i);
-  });
-  it('agy-run runs the set model and prints no posture banner', () => {
-    const r = runDirect(sandbox({ settings: `AGY_MODEL=${SET}\n` }));
-    assertRan(r, SET);
-    assert.doesNotMatch(r.stderr, /posture/);
+  describe('both wrappers pass the catalog id or display string exactly — spec:bridge-model/S22', () => {
+    for (const wrapper of WRAPPERS) {
+      for (const model of SET_ENTRY) {
+        it(`${wrapper.name} runs the setting ${model}`, (context) => {
+          const fixture = sandbox({ settings: formatModelSetting(model) });
+          context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+          const review = drive(fixture, wrapper.args, { AGY_FAKE_MODELS: formatCatalog(SET_ENTRY) }, wrapper.script);
+          assertRan(review, model);
+          const banner = bannerOf(review.stderr);
+          const expectedBanner = wrapper.script === REVIEW ? `review posture: model=${model} source=model:setting timeout=30m` : '';
+          assert.equal(banner, expectedBanner);
+          assert.doesNotMatch(review.stderr, /unknown key|frontier/i);
+        });
+      }
+    }
   });
   for (const [label, settings, env, model] of [
     ['the setting restated in the env', `AGY_MODEL=${SET}\n`, { AGY_MODEL: SET }, SET],
@@ -145,47 +160,161 @@ describe('agy-run refuses a model or effort flag after -- on the host posture', 
   }
 });
 
-describe('an agy model the catalog does not offer is refused with the offered list', () => {
-  const laterDefault = catalogOf(SECOND, DEFAULT);
-  for (const [label, settings, env] of [['the setting', 'AGY_MODEL=Gemini 9 Ultra\n', {}], ['the environment', undefined, { AGY_MODEL: 'Gemini 9 Ultra', AGY_PROBE: '1' }]]) {
-    for (const [wrapper, args] of [[REVIEW, FACTS], [AGY_RUN, ['a probe prompt']]]) {
-      it(`a model from ${label} on ${wrapper === REVIEW ? 'agy-review' : 'agy-run'}: the default offered on a later line is set`, () => {
-        const sb = sandbox({ settings });
-        const r = drive(sb, args, { AGY_FAKE_MODELS: laterDefault, ...env }, wrapper);
-        assertRefusedUnspent(r);
-        assert.match(r.stderr, /AGY_MODEL='Gemini 9 Ultra' .*not a model the installed agy offers/);
-        assert.ok(r.stderr.includes(`offered: ${SECOND}, ${DEFAULT}`), r.stderr);
-        assert.match(r.stderr, remedyRe(sb, DEFAULT));
+describe('opposite spellings of the same model are a one-off — spec:bridge-model/S24', () => {
+  for (const [setting, environment] of [SET_ENTRY, [SET, SET_ID]]) {
+    it(`refuses review but runs directly with setting ${setting} and environment ${environment}`, (context) => {
+      const fixture = sandbox({ settings: formatModelSetting(setting) });
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      const env = { AGY_MODEL: environment, AGY_FAKE_MODELS: formatCatalog(SET_ENTRY) };
+      const review = drive(fixture, FACTS, env);
+      assertRefusedUnspent(review);
+      assert.match(review.stderr, /one-off/);
+      assert.match(review.stderr, remedyRe(fixture, environment));
+      assertRan(runDirect(fixture, env), environment);
+    });
+  }
+});
+
+const assertCatalogRemedy = (review, { fixture, entries, remedy }) => {
+  const offered = review.stderr.split('\n').map((line) => line.trim()).find((line) => line.startsWith(OFFERED_PREFIX));
+  assert.equal(offered, `${OFFERED_PREFIX}${formatOffered(entries)}`, review.stderr);
+  assert.ok(review.stderr.includes(SETTINGS_COMMAND), review.stderr);
+  if (remedy === undefined) {
+    assert.doesNotMatch(review.stderr, /^\s*AGY_MODEL=/m);
+    assert.match(review.stderr, /unset AGY_MODEL/);
+    return;
+  }
+  assert.match(review.stderr, remedyRe(fixture, remedy));
+};
+
+describe('an agy model the catalog does not offer is refused with the offered list — spec:bridge-model/S23', () => {
+  const catalogCases = [
+    { label: 'the default id stands on a later line', entries: [SECOND_ENTRY, [DEFAULT, DEFAULT_DISPLAY]], remedy: DEFAULT },
+    { label: 'only a later display string equals the default', entries: [SET_ENTRY, DEFAULT_DISPLAY_ALIAS], remedy: SET_ID },
+    { label: 'the first id has an edge space', entries: [EDGE_SPACE_ENTRY, SECOND_ENTRY], remedy: SECOND_ID },
+    { label: 'no id is admitted by the value kind', entries: [EDGE_SPACE_ENTRY] },
+  ];
+  const setting = { label: 'the setting', settings: formatModelSetting(STALE_MODEL), env: {} };
+  const environment = { label: 'the environment', env: { AGY_MODEL: STALE_MODEL, AGY_PROBE: '1' } };
+  const [reviewWrapper, directWrapper] = WRAPPERS;
+  const [firstCatalog] = catalogCases;
+  const refusals = [
+    ...catalogCases.map((catalog) => ({ wrapper: reviewWrapper, source: setting, catalog })),
+    { wrapper: reviewWrapper, source: environment, catalog: firstCatalog },
+    { wrapper: directWrapper, source: setting, catalog: firstCatalog },
+  ];
+  for (const { wrapper, source, catalog } of refusals) {
+    it(`${wrapper.name} refuses a stale name from ${source.label} when ${catalog.label}`, (context) => {
+      const fixture = sandbox({ settings: source.settings });
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      const env = { ...source.env, AGY_FAKE_MODELS: formatCatalog(...catalog.entries) };
+      const review = drive(fixture, wrapper.args, env, wrapper.script);
+      assertRefusedUnspent(review);
+      assert.ok(review.stderr.includes(STALE_MODEL), review.stderr);
+      assertCatalogRemedy(review, { fixture, ...catalog });
+    });
+  }
+});
+
+describe('the default itself is refused when its id is missing — spec:bridge-model/S27', () => {
+  const entries = [SET_ENTRY, DEFAULT_DISPLAY_ALIAS];
+  for (const wrapper of WRAPPERS) {
+    it(`${wrapper.name} refuses the default when only a display string equals it`, (context) => {
+      const fixture = sandbox();
+      context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+      const review = drive(fixture, wrapper.args, { AGY_FAKE_MODELS: `Fetching...\n${formatCatalog(...entries)}` }, wrapper.script);
+      assertRefusedUnspent(review);
+      assert.match(review.stderr, new RegExp(`AGY_MODEL='${quote(DEFAULT)}' \\(default\\)`));
+      assertCatalogRemedy(review, { fixture, entries, remedy: SET_ID });
+    });
+  }
+});
+
+const copyPlacedBridge = (fixture) => {
+  const bridge = join(fixture.home, 'placed');
+  mkdirSync(bridge);
+  cpSync(HERE, join(bridge, 'bin'), { recursive: true });
+  cpSync(join(BRIDGE, 'service-facts.txt'), join(bridge, 'service-facts.txt'));
+  return join(bridge, 'bin');
+};
+
+describe('both wrappers refuse an unavailable catalog script and still answer help — spec:bridge-model/S25', () => {
+  const rootCanReadModeZero = process.getuid?.() === 0;
+  const scriptCases = [
+    { label: 'absent', answersHelp: true, prepare: (file) => rmSync(file, { force: true }) },
+    { label: 'a folder', prepare: (file) => {
+      rmSync(file, { force: true });
+      mkdirSync(file);
+    } },
+    { label: 'unreadable', skip: rootCanReadModeZero, prepare: (file) => {
+      writeFileSync(file, '', { flag: 'a' });
+      chmodSync(file, NO_FILE_ACCESS);
+    } },
+  ];
+  for (const wrapper of WRAPPERS) {
+    for (const { label, prepare, skip, answersHelp = false } of scriptCases) {
+      it(`${wrapper.name} with ${CATALOG_SCRIPT} ${label}`, { skip }, async (context) => {
+        const fixture = sandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const placedBin = copyPlacedBridge(fixture);
+        const catalog = join(placedBin, CATALOG_SCRIPT);
+        prepare(catalog);
+        const script = join(placedBin, basename(wrapper.script));
+        const review = await run(fixture, {
+          args: wrapper.script === REVIEW ? PARENTS['review.plan'] : wrapper.args,
+          wrapper: script,
+        });
+        assert.equal(review.status, UNAVAILABLE_SCRIPT, review.stderr);
+        assert.equal(review.invoked, false);
+        assert.ok(review.stderr.includes(CATALOG_SCRIPT), review.stderr);
+        assert.ok(review.stderr.includes(REFRESH_COMMAND), review.stderr);
+        if (!answersHelp) return;
+        const help = await run(fixture, { args: HELP_ARGUMENTS, wrapper: script });
+        assert.equal(help.status, 0, help.stderr);
+        assert.match(help.stdout, /^Usage:/m);
+        assert.equal(help.invoked, false);
       });
     }
   }
-  it('the default itself is refused when not offered; the remedy names the first offered line', () => {
-    const sb = sandbox();
-    const r = drive(sb, FACTS, { AGY_FAKE_MODELS: `Fetching...\n${catalogOf(SET, SECOND)}` });
-    assertRefusedUnspent(r);
-    assert.match(r.stderr, new RegExp(`AGY_MODEL='${quote(DEFAULT)}' \\(default\\)`));
-    assert.match(r.stderr, remedyRe(sb, SET));
-  });
 });
+
+const NO_OFFERED_MODEL = 'it offers no model';
 
 describe('an unreadable agy catalog is one stderr line, one read, and the run proceeds', () => {
   const unreadable = [
-    ['a failing read', {}, { AGY_FAKE_MODELS_STATUS: '1' }],
-    ['a timed-out read', { fakeTimeout: true }, { AGY_FAKE_MODELS_SLEEP: '5' }],
-    ['output without a TAB line', {}, { AGY_FAKE_MODELS: 'Fetching available models...\nno model here\n' }],
-    ['an empty output', {}, { AGY_FAKE_MODELS: '' }],
+    { label: 'a failing read', env: { AGY_FAKE_MODELS_STATUS: '124' }, cause: "the 'agy models' probe failed (exit 124)" },
+    { label: 'output without a TAB line', env: { AGY_FAKE_MODELS: 'Fetching available models...\nno model here\n' }, cause: NO_OFFERED_MODEL },
+    { label: 'an empty output', env: { AGY_FAKE_MODELS: '' }, cause: NO_OFFERED_MODEL },
   ];
-  for (const [label, options, env] of unreadable) {
+  for (const { label, env, cause } of unreadable) {
     for (const [wrapper, args] of [[REVIEW, FACTS], [AGY_RUN, ['a probe prompt']]]) {
       it(`${label} on ${wrapper === REVIEW ? 'agy-review' : 'agy-run'}`, () => {
-        const r = drive(sandbox(options), args, env, wrapper);
+        const r = drive(sandbox(), args, env, wrapper);
         assertRan(r, DEFAULT);
         assert.equal(r.modelsCalls, 1);
         assert.equal(r.stderr.split('\n').filter((line) => /catalog/.test(line)).length, 1, r.stderr);
-        assert.match(r.stderr, /^warning: the agy model catalog is unreadable \(.+\) — the run proceeds/m);
+        assert.ok(r.stderr.includes(`warning: the agy model catalog is unreadable (${cause}) — the run proceeds`), r.stderr);
       });
     }
   }
+  describe('both wrappers proceed while a timed-out catalog child holds its output — spec:bridge-model/S26', () => {
+    for (const wrapper of WRAPPERS) {
+      it(`${wrapper.name} warns and dispatches with the output holder still alive`, async (context) => {
+        const fixture = sandbox();
+        context.after(() => rmSync(fixture.home, REMOVE_SANDBOX));
+        const review = await runWithTimedOutAgyProbe(fixture, {
+          argument: 'models',
+          dispatch: (env) => run(fixture, { args: wrapper.args, env, wrapper: wrapper.script }),
+        });
+        assertRan(review, DEFAULT);
+        const warnings = review.stderr.split('\n').filter((line) => /catalog/i.test(line));
+        assert.equal(warnings.length, 1, review.stderr);
+        assert.match(warnings[0], /unreadable/i);
+        assert.match(warnings[0], /unchecked/i);
+      });
+    }
+  });
+
   it('agy-review calls agy models without any of the caller\'s *_API_KEY values', () => {
     const r = drive(sandbox(), FACTS, { FOO_API_KEY: 'foo-key', ANTIGRAVITY_API_KEY: 'agy-key' });
     assertRan(r, DEFAULT);

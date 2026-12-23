@@ -5,9 +5,12 @@
 
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, openSync, closeSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, openSync, closeSync, symlinkSync, chmodSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
+import { basename, join, dirname, resolve, delimiter } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { setImmediate as waitForPendingPromises } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { main } from './bridge-settings.mjs';
@@ -25,8 +28,27 @@ const bundledManifest = (name) => JSON.parse(readFileSync(join(KIT, 'bridges', n
 const CODEX_DEFAULT = bundledManifest(CODEX_BRIDGE).posture.model;
 const AGY_DEFAULT = bundledManifest(AGY_BRIDGE).posture.model;
 const AGY_SAMPLE = 'Astra Two (Low)';
+const AGY_SAMPLE_ID = 'astra-two-low';
+const AGY_DEFAULT_DISPLAY = 'Astra One (High)';
 const AGY_UNOFFERED = `Unoffered ${AGY_DEFAULT}`;
-const AGY_OFFERED = `${AGY_DEFAULT}, ${AGY_SAMPLE}`;
+const AGY_ENTRIES = [{ model: AGY_DEFAULT, display: AGY_DEFAULT_DISPLAY }, { model: AGY_SAMPLE_ID, display: AGY_SAMPLE }];
+const renderAgyOffered = (entries) => entries.map(({ model, display }) => `${model} (${display})`).join(', ');
+const agyOffered = renderAgyOffered(AGY_ENTRIES);
+const AGY_HOME_ENTRY = { model: 'astra-home-low', display: 'Astra Home (Low)' };
+const AGY_COMMAND = 'agy';
+const CODEX_COMMAND = 'codex';
+const JSON_OPTION = '--json';
+const SET_OPTION = '--set';
+const UNSET_OPTION = '--unset';
+const APPLY_OPTION = '--apply';
+const AGY_MODEL_KEY = 'AGY_MODEL';
+const SUCCESS = 0;
+const EXECUTABLE_MODE = 0o755;
+const TEXT_ENCODING = 'utf8';
+const CATALOG_ABSENT = 'absent';
+const LOCAL_BIN = '.local/bin';
+const FAKE_CATALOG_HANG_MILLISECONDS = 20000;
+const AGY_OFFERED_LINE = /^[ \t]*antigravity-cli-bridge: model [^\n]+\n[ \t]+offered: (.+)$/mu;
 const FIXTURE_DEFAULTS = { [CODEX_BRIDGE]: 'fixture-codex', [AGY_BRIDGE]: 'Fixture Polaris (High)' };
 // The catalog leaf ships with this story: a missing module fails each cell at its first use.
 const catalogLeaf = await import('./bridge-catalog.mjs').catch(() => ({}));
@@ -38,19 +60,28 @@ const CODEX_CATALOG = JSON.stringify({ models: [
   { slug: 'gpt-6-luna', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }] },
   { slug: 'gpt-6-hidden', visibility: 'hide', priority: 3, supported_reasoning_levels: [{ effort: 'low' }] },
 ] });
-const AGY_CATALOG = `Available models:\nm1\t${AGY_DEFAULT}\nm2\t${AGY_SAMPLE}\n`;
-const OUTPUT = { codex: { ok: CODEX_CATALOG, notjson: 'not json', empty: '{"models":[]}' }, agy: { ok: AGY_CATALOG, notjson: 'no tab here\n', empty: '' } };
+const renderAgyCatalog = (entries) => `Available models:\n${entries.map(({ model, display }) => `${model}\t${display}\n`).join('')}`;
+const agyCatalog = renderAgyCatalog(AGY_ENTRIES);
+const catalogOutputs = { codex: { ok: CODEX_CATALOG, notjson: 'not json', empty: '{"models":[]}' }, agy: { ok: agyCatalog, notjson: 'no tab here\n', empty: '' } };
 
-const fake = (cli) => [
+const renderFakeSource = (command, catalog = catalogOutputs[command].ok) => [
   `#!${process.execPath}`,
-  "const fs = require('node:fs');",
-  `fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ cli: '${cli}', argv: process.argv.slice(2), env: process.env }) + '\\n');`,
-  `const mode = process.env.FAKE_${cli.toUpperCase()}_MODE || 'ok';`,
-  "if (mode === 'hang') { process.on('SIGTERM', () => {}); setTimeout(() => {}, 20000); }",
-  "else if (mode === 'fail') process.exit(3);",
-  `else process.stdout.write(${JSON.stringify(OUTPUT[cli])}[mode]);`,
+  "const { appendFileSync } = require('node:fs');",
+  `appendFileSync(process.env.FAKE_LOG, JSON.stringify({ cli: '${command}', argv: process.argv.slice(2), env: process.env }) + '\\n');`,
+  `const mode = process.env.FAKE_${command.toUpperCase()}_MODE || 'ok';`,
+  "if (mode === 'hang') {",
+  "  process.on('SIGTERM', () => undefined);",
+  `  setTimeout(() => undefined, ${FAKE_CATALOG_HANG_MILLISECONDS});`,
+  "} else if (mode === 'fail') {",
+  '  process.exit(3);',
+  '} else {',
+  `  process.stdout.write(${JSON.stringify({ ...catalogOutputs[command], ok: catalog })}[mode]);`,
+  '}',
   '',
 ].join('\n');
+
+const writeFakeAgy = (directory, entries) => writeFileSync(join(directory, AGY_COMMAND),
+  renderFakeSource(AGY_COMMAND, renderAgyCatalog(entries)), { mode: EXECUTABLE_MODE });
 
 const SHARED = mkdtempSync(join(tmpdir(), 'awf-bsm-'));
 after(() => rmSync(SHARED, { recursive: true, force: true }));
@@ -61,8 +92,8 @@ const sandbox = ({ codex = 'ok', agy = 'ok', settings } = {}) => {
   const bin = join(home, 'bin');
   mkdirSync(join(home, 'agent-workflow'), { recursive: true });
   mkdirSync(bin);
-  if (codex !== 'absent') writeFileSync(join(bin, 'codex'), fake('codex'), { mode: 0o755 });
-  if (agy !== 'absent') writeFileSync(join(bin, 'agy'), fake('agy'), { mode: 0o755 });
+  if (codex !== CATALOG_ABSENT) writeFileSync(join(bin, CODEX_COMMAND), renderFakeSource(CODEX_COMMAND), { mode: EXECUTABLE_MODE });
+  if (agy !== CATALOG_ABSENT) writeFileSync(join(bin, AGY_COMMAND), renderFakeSource(AGY_COMMAND), { mode: EXECUTABLE_MODE });
   const conf = join(home, 'agent-workflow', 'bridge-settings.conf');
   if (settings !== undefined) writeFileSync(conf, settings);
   const log = join(home, 'calls.log');
@@ -93,21 +124,22 @@ const extractBashFn = (source, name) => {
   assert.notEqual(start, -1, `wrapper carries ${name}()`);
   return lines.slice(start, lines.findIndex((l, i) => i > start && l === '}') + 1).join('\n');
 };
-const WRAPPERS = ['codex-cli-bridge/bin/codex-exec.sh', 'codex-cli-bridge/bin/codex-review.sh', ...AGY_WRAPPERS];
+const CODEX_WRAPPERS = ['codex-cli-bridge/bin/codex-exec.sh', 'codex-cli-bridge/bin/codex-review.sh'];
+const WRAPPERS = [...CODEX_WRAPPERS, ...AGY_WRAPPERS];
 const wrapperSource = (rel) => readFileSync(join(REPO, rel), 'utf8');
 const runShell = (rel, fns, body, home) => spawnSync('bash', ['-c', `${fns.map((n) => extractBashFn(wrapperSource(rel), n)).join('\n')}\n${body}`],
   { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: home } });
 
 describe('the read-out on a fresh host — spec:bridge-settings/S1', () => {
-  it('names each bridge manifest default with source default and the models each CLI offers', async () => {
+  it('names each bridge manifest default with source default and the models each CLI offers — spec:bridge-settings/S19', async () => {
     const sb = sandbox();
     const r = await main([], sb.ctx());
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /codex-cli-bridge: model gpt-6\.2-sol \[default\] · effort high \[default\]/);
     assert.ok(r.stdout.includes(`antigravity-cli-bridge: model ${AGY_DEFAULT} [default]`), r.stdout);
     assert.match(r.stdout, /offered: gpt-6\.2-sol \(low, medium, high\), gpt-6-luna \(low, medium\)\n/);
-    assert.ok(r.stdout.includes(`offered: ${AGY_OFFERED}\n`), r.stdout);
     assert.doesNotMatch(r.stdout, /gpt-6-hidden/, 'only visibility list entries are offered');
+    assert.equal(r.stdout.match(AGY_OFFERED_LINE)?.[1], agyOffered);
   });
   it('reads other defaults from the supplied bundle manifests', async () => {
     const sb = sandbox();
@@ -117,6 +149,72 @@ describe('the read-out on a fresh host — spec:bridge-settings/S1', () => {
     for (const [name, model] of Object.entries(FIXTURE_DEFAULTS)) assert.ok(r.stdout.includes(`${name}: model ${model} [default]`), r.stdout);
   });
 });
+
+it('uses the agy in the supplied HOME and starts it with that directory first on PATH — spec:bridge-settings/S21', async () => {
+  const testSandbox = sandbox();
+  const suppliedHome = join(testSandbox.home, 'supplied-home');
+  const homeBin = join(suppliedHome, LOCAL_BIN);
+  mkdirSync(homeBin, { recursive: true });
+  writeFakeAgy(homeBin, [AGY_HOME_ENTRY]);
+  const readout = await main([], testSandbox.ctx({ HOME: suppliedHome, FIXTURE_API_KEY: 'unused-fixture-key' }));
+  const offered = readout.stdout.match(AGY_OFFERED_LINE)?.[1];
+  assert.equal(offered, renderAgyOffered([AGY_HOME_ENTRY]));
+  const agyCalls = calls(testSandbox).filter(({ cli }) => cli === AGY_COMMAND);
+  assert.deepEqual(agyCalls.map(({ env }) => env.PATH.split(delimiter)[0]), [homeBin]);
+  const [agyCall] = agyCalls;
+  assert.deepEqual(Object.keys(agyCall.env).filter((key) => /_API_KEY$/u.test(key)), []);
+});
+
+// A shell fake: Node resolves its own script path by the text, so a Node fake cannot start from such a path.
+const shellAgy = `#!/bin/sh\nprintf '%s\\t%s\\n' '${AGY_HOME_ENTRY.model}' '${AGY_HOME_ENTRY.display}'\n`;
+it('a symlink followed by .. in an absolute PATH entry is read as the system reads it', async () => {
+  const testSandbox = sandbox();
+  const physicalFolder = join(testSandbox.home, 'physical');
+  const linkTarget = join(physicalFolder, 'linked');
+  mkdirSync(linkTarget, { recursive: true });
+  writeFileSync(join(physicalFolder, AGY_COMMAND), shellAgy, { mode: EXECUTABLE_MODE });
+  symlinkSync(linkTarget, join(testSandbox.home, 'link'));
+  const readout = await main([JSON_OPTION], testSandbox.ctx({ HOME: '', PATH: `${testSandbox.home}/link/..` }));
+  assert.deepEqual(bridgeOf(JSON.parse(readout.stdout), AGY_BRIDGE).catalog.entries, [AGY_HOME_ENTRY]);
+});
+
+const OVERLONG_NAME_LENGTH = 300;
+const NO_ACCESS_MODE = 0o000;
+const pathEntryCases = [
+  { label: 'too long to inspect does not hide a CLI after it', agy: 'ok', state: 'offered', cause: /^null$/u,
+    makeEntry: () => `/${'x'.repeat(OVERLONG_NAME_LENGTH)}` },
+  { label: 'that is a symlink loop is the stated cause when no CLI follows', agy: CATALOG_ABSENT, state: 'unreadable', cause: /cannot inspect .*ELOOP/u,
+    makeEntry: ({ home }) => {
+      const loop = join(home, 'loop');
+      symlinkSync(loop, loop);
+      return loop;
+    } },
+  { label: 'the user may not search is the stated cause when no CLI follows', agy: CATALOG_ABSENT, state: 'unreadable', cause: /cannot inspect .*EACCES/u,
+    skip: process.getuid?.() === 0,
+    makeEntry: ({ home }, context) => {
+      const lockedFolder = join(home, 'locked');
+      mkdirSync(lockedFolder);
+      chmodSync(lockedFolder, NO_ACCESS_MODE);
+      context.after(() => chmodSync(lockedFolder, EXECUTABLE_MODE));
+      return lockedFolder;
+    } },
+  { label: 'holding an agy with no execute right holds no CLI', agy: CATALOG_ABSENT, state: 'not-installed', cause: /agy is not on PATH/u,
+    makeEntry: ({ home }) => {
+      writeFileSync(join(home, AGY_COMMAND), shellAgy);
+      return home;
+    } },
+];
+for (const { label, agy, state, cause, skip = false, makeEntry } of pathEntryCases) {
+  it(`a PATH entry ${label}`, { skip }, async (context) => {
+    const testSandbox = sandbox({ agy });
+    const workingPath = testSandbox.ctx().getenv.PATH;
+    const searchPath = [makeEntry(testSandbox, context), workingPath].join(delimiter);
+    const readout = await main([JSON_OPTION], testSandbox.ctx({ PATH: searchPath }));
+    const { catalog } = bridgeOf(JSON.parse(readout.stdout), AGY_BRIDGE);
+    assert.equal(catalog.state, state);
+    assert.match(String(catalog.cause), cause);
+  });
+}
 
 describe('a written model is the next run host posture — spec:bridge-settings/S2', () => {
   it('--set CODEX_MODEL --apply: the read-out says setting and the wrapper reader takes it as setting', async () => {
@@ -169,19 +267,114 @@ describe('a model or effort the catalog does not offer is refused before any wri
     await refused(sandbox({ settings: 'CODEX_MODEL=gpt-6-luna\n' }), ['--set', 'CODEX_EFFORT=high'], 'low, medium');
     await refused(sandbox({ settings: 'CODEX_EFFORT=high\n' }), ['--set', 'CODEX_MODEL=gpt-6-luna'], 'low, medium');
   });
-  it('an unoffered agy model', async () => {
-    await refused(sandbox({ settings: '' }), ['--set', `AGY_MODEL=${AGY_UNOFFERED}`], AGY_OFFERED);
-  });
-  it('an offered posture proceeds; the environment does not decide the judgment', async () => {
-    const sb = sandbox({ settings: '' });
-    const r = await main(['--set', 'AGY_MODEL=Astra Two (Low)', '--apply'], sb.ctx({ AGY_MODEL: 'Unoffered' }));
-    assert.equal(r.code, 0, r.stderr);
-    assert.equal(readFileSync(sb.conf, 'utf8'), 'AGY_MODEL=Astra Two (Low)\n');
-    assert.match(r.stdout, /AGY_MODEL is currently set in the environment — .*one-off, which agy-review refuses unless AGY_PROBE=1/);
-    const codex = await main(['--set', 'CODEX_EFFORT=low'], sb.ctx({ CODEX_EFFORT: 'medium' }));
+  it('an offered codex posture warns when the environment shadows it', async () => {
+    const testSandbox = sandbox();
+    const codex = await main([SET_OPTION, 'CODEX_EFFORT=low'], testSandbox.ctx({ CODEX_EFFORT: 'medium' }));
     assert.match(codex.stdout, /CODEX_EFFORT is currently set in the environment — .*one-off, which codex-exec and codex-review refuse unless CODEX_PROBE=1/);
   });
+  describe('the agy writer judges both spellings and checks the default by id — spec:bridge-settings/S20', () => {
+    for (const spelling of [AGY_SAMPLE, AGY_SAMPLE_ID]) {
+      it(`writes ${spelling} exactly as given despite an unoffered environment value`, async () => {
+        const testSandbox = sandbox();
+        const setting = `${AGY_MODEL_KEY}=${spelling}`;
+        const write = await main([SET_OPTION, setting, APPLY_OPTION], testSandbox.ctx({ AGY_MODEL: AGY_UNOFFERED }));
+        assert.equal(write.code, SUCCESS, write.stderr);
+        assert.equal(readFileSync(testSandbox.conf, TEXT_ENCODING), `${setting}\n`);
+        assert.match(write.stdout, /AGY_MODEL is currently set in the environment — .*one-off, which agy-review refuses unless AGY_PROBE=1/);
+      });
+    }
+    it('refuses an agy model in neither column and lists both spellings', async () => {
+      const testSandbox = sandbox({ settings: `${AGY_MODEL_KEY}=${AGY_SAMPLE}\n` });
+      await refused(testSandbox, [SET_OPTION, `${AGY_MODEL_KEY}=${AGY_UNOFFERED}`], agyOffered);
+    });
+    it('unsets the model when the default equals an offered id', async () => {
+      const testSandbox = sandbox({ settings: `${AGY_MODEL_KEY}=${AGY_SAMPLE_ID}\n` });
+      const write = await main([UNSET_OPTION, AGY_MODEL_KEY, APPLY_OPTION], testSandbox.ctx());
+      assert.equal(write.code, SUCCESS, write.stderr);
+      assert.doesNotMatch(readFileSync(testSandbox.conf, TEXT_ENCODING), /AGY_MODEL/);
+    });
+    it('refuses an unset when the default matches only another entry’s display string', async () => {
+      const testSandbox = sandbox({ settings: `${AGY_MODEL_KEY}=${AGY_SAMPLE_ID}\n` });
+      const catalog = [{ model: AGY_SAMPLE_ID, display: AGY_SAMPLE }, { model: AGY_HOME_ENTRY.model, display: AGY_DEFAULT }];
+      writeFakeAgy(testSandbox.ctx().getenv.PATH, catalog);
+      await refused(testSandbox, [UNSET_OPTION, AGY_MODEL_KEY], renderAgyOffered(catalog));
+    });
+  });
 });
+
+const MOCKED_BOUND_MILLISECONDS = 800;
+const MOCKED_GRACE_MILLISECONDS = 50;
+const MISSING_PROCESS = 'ESRCH';
+const AGY_CATALOG_SOURCE = `${AGY_BRIDGE}/bin/agy-catalog.sh`;
+const MILLISECONDS_PER_SECOND = 1000;
+const AGY_CATALOG_BOUND = /^AGY_CATALOG_TIMEOUT=(\d+)s$/mu;
+const AGY_CATALOG_GRACE_OPTION = /--kill-after(?:=|[ \t]+)(?<grace>"[^"]+"|\S+)\s+"?\$(?:AGY_CATALOG_TIMEOUT|\{AGY_CATALOG_TIMEOUT\})"?/u;
+const SHELL_DURATION_REFERENCE = /^\$(?:\{(?<braced>[A-Z_]+)\}|(?<bare>[A-Z_]+))(?<unit>s?)$/u;
+const SECONDS_DURATION = /^(\d+)s$/u;
+
+const readAgyCatalogGrace = (source) => {
+  const option = source.match(AGY_CATALOG_GRACE_OPTION)?.groups.grace;
+  assert.ok(option, 'agy catalog timeout passes --kill-after');
+  const duration = option.replaceAll('"', '');
+  const reference = duration.match(SHELL_DURATION_REFERENCE)?.groups;
+  if (!reference) return duration;
+  const name = reference.braced ?? reference.bare;
+  const assignment = source.match(new RegExp(`^${name}=(\\d+s?)$`, 'mu'))?.[1];
+  assert.ok(assignment, `${name} has a fixed catalog grace`);
+  return `${assignment}${reference.unit}`;
+};
+
+const STOP_SIGNAL = 'SIGTERM';
+const KILL_SIGNAL = 'SIGKILL';
+const HIGHEST_LINUX_PROCESS_ID = 4194304;
+const STOP_FAILURES = Object.freeze({ [CODEX_COMMAND]: 'EPERM', [AGY_COMMAND]: MISSING_PROCESS });
+const FAKE_PROCESS_IDS = Object.freeze({ [CODEX_COMMAND]: HIGHEST_LINUX_PROCESS_ID + 1, [AGY_COMMAND]: HIGHEST_LINUX_PROCESS_ID + 2 });
+// Its pid is above any real one, and the case replaces process.kill, so no real signal is sent.
+const createOpenOutputChild = ({ executable, unref }) => {
+  const command = basename(executable);
+  const output = catalogOutputs[command].ok;
+  const child = new EventEmitter();
+  child.spawnfile = executable;
+  child.pid = FAKE_PROCESS_IDS[command];
+  child.stdout = new PassThrough();
+  child.unref = unref;
+  child.stdout.write(output);
+  return child;
+};
+
+const createSpawnRecorder = (context) => {
+  const spawnCatalog = context.mock.fn((executable) => createOpenOutputChild({ executable, unref: context.mock.fn() }));
+  const listStarts = () => spawnCatalog.mock.calls.map(({ arguments: [, , options], result }) => ({ child: result, detached: options.detached }));
+  return { spawnCatalog, listStarts };
+};
+
+const recordSignals = (context) => {
+  const signals = [];
+  context.mock.method(process, 'kill', (processId, signal) => {
+    signals.push([processId, signal]);
+    const command = Object.keys(FAKE_PROCESS_IDS).find((name) => FAKE_PROCESS_IDS[name] === Math.abs(processId));
+    throw Object.assign(new Error('the signal was not sent'), { code: STOP_FAILURES[command] });
+  });
+  return signals;
+};
+
+const findCatalogLine = (stdout, bridge) => stdout.split('\n').find((line) => line.includes(`${bridge}: the model catalog is unreadable`));
+
+const assertNamesFailedStops = (codexLine, { children, expectedSignals }) => {
+  const { spawnfile } = children.find((child) => basename(child.spawnfile) === CODEX_COMMAND);
+  for (const signal of expectedSignals) assert.ok(codexLine?.includes(`${signal} for ${spawnfile} (${STOP_FAILURES[CODEX_COMMAND]})`), codexLine);
+};
+
+const closeAfterBrokenByte = async (child) => {
+  child.stdout.write(Buffer.from([0xff]));
+  await waitForPendingPromises();
+  child.emit('close', SUCCESS, null);
+};
+
+const brokenOutputCases = [
+  { label: 'is not valid UTF-8', disturb: closeAfterBrokenByte, cause: 'its output is not valid UTF-8', signals: [] },
+  { label: 'cannot be read', disturb: (child) => child.stdout.emit('error', Object.assign(new Error('read failed'), { code: 'EIO' })), cause: 'could not be read (EIO)', signals: [KILL_SIGNAL] },
+];
 
 describe('an unreadable catalog never fails the command — spec:bridge-settings/S5', () => {
   for (const mode of ['absent', 'fail', 'notjson', 'empty']) {
@@ -199,12 +392,60 @@ describe('an unreadable catalog never fails the command — spec:bridge-settings
   it('a hung catalog ignoring SIGTERM is killed within its bound plus the grace; the reads run concurrently', { timeout: 10000 }, async () => {
     const sb = sandbox({ codex: 'hang', agy: 'hang' });
     const started = Date.now();
-    const r = await main([], sb.ctx({}, { catalogBoundsMs: { 'codex-cli-bridge': 800, 'antigravity-cli-bridge': 800 }, catalogKillGraceMs: 200 }));
+    const r = await main([], sb.ctx({}, { catalogBoundsMilliseconds: { 'codex-cli-bridge': 800, 'antigravity-cli-bridge': 800 }, catalogKillGraceMilliseconds: 200 }));
     const elapsed = Date.now() - started;
     assert.equal(r.code, 0, r.stderr);
     assert.ok(elapsed < 1900, `two hung reads took ${elapsed} ms — not concurrent, or not killed`);
     assert.equal((r.stdout.match(/unreadable \(it exceeded 0\.8s\)/g) ?? []).length, 2, r.stdout);
   });
+  it('reports both catalogs unreadable when a descendant of each holds its output open — spec:bridge-settings/S22', async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const signals = recordSignals(context);
+    const { spawnCatalog, listStarts } = createSpawnRecorder(context);
+    const settle = context.mock.fn((outcome) => outcome);
+    const reading = main([], sandbox().ctx({}, {
+      spawnCatalog,
+      catalogBoundsMilliseconds: { [CODEX_BRIDGE]: MOCKED_BOUND_MILLISECONDS, [AGY_BRIDGE]: MOCKED_BOUND_MILLISECONDS },
+      catalogKillGraceMilliseconds: MOCKED_GRACE_MILLISECONDS,
+    })).then(settle);
+    await waitForPendingPromises();
+    const starts = listStarts();
+    assert.deepEqual(starts.map(({ detached }) => detached), [true, true], 'both commands start, each in its own process group');
+    const children = starts.map(({ child }) => child);
+    for (const child of children) child.emit('exit', SUCCESS, null);
+    context.mock.timers.tick(MOCKED_BOUND_MILLISECONDS);
+    await waitForPendingPromises();
+    assert.equal(settle.mock.callCount(), 0, 'the grace still runs');
+    const processGroups = children.map((child) => -child.pid);
+    assert.deepEqual(signals, processGroups.map((group) => [group, STOP_SIGNAL]));
+    context.mock.timers.tick(MOCKED_GRACE_MILLISECONDS);
+    const readout = await reading;
+    assert.deepEqual(signals, [STOP_SIGNAL, KILL_SIGNAL].flatMap((signal) => processGroups.map((group) => [group, signal])));
+    assert.equal(readout.code, SUCCESS, readout.stderr);
+    const [codexLine, agyLine] = [CODEX_BRIDGE, AGY_BRIDGE].map((bridge) => findCatalogLine(readout.stdout, bridge));
+    assertNamesFailedStops(codexLine, { children, expectedSignals: [STOP_SIGNAL, KILL_SIGNAL] });
+    assert.ok(agyLine, readout.stdout);
+    assert.doesNotMatch(agyLine, /SIGTERM|SIGKILL/u, 'a process already gone is no failed stop');
+    for (const child of children) {
+      assert.equal(child.stdout.destroyed, true, 'the held output is closed on this side');
+      assert.equal(child.unref.mock.callCount(), 1, 'the child no longer keeps the command alive');
+    }
+  });
+  for (const { label, disturb, cause, signals: expectedSignals } of brokenOutputCases) {
+    it(`output that ${label} is one unreadable line for each catalog`, async (context) => {
+      const signals = recordSignals(context);
+      const { spawnCatalog, listStarts } = createSpawnRecorder(context);
+      const reading = main([], sandbox().ctx({}, { spawnCatalog }));
+      await waitForPendingPromises();
+      const starts = listStarts();
+      await Promise.all(starts.map(({ child }) => disturb(child)));
+      const readout = await reading;
+      assert.equal(readout.code, SUCCESS, readout.stderr);
+      for (const bridge of [CODEX_BRIDGE, AGY_BRIDGE]) assert.ok(findCatalogLine(readout.stdout, bridge)?.includes(cause), readout.stdout);
+      assertNamesFailedStops(findCatalogLine(readout.stdout, CODEX_BRIDGE), { children: starts.map(({ child }) => child), expectedSignals });
+      assert.deepEqual(signals, starts.flatMap(({ child }) => expectedSignals.map((signal) => [-child.pid, signal])));
+    });
+  }
   it('a CLI whose start throws (ETXTBSY) is one unreadable line; the read-out exits 0', async (t) => {
     const sb = sandbox();
     const fds = ['codex', 'agy'].map((cli) => openSync(join(sb.home, 'bin', cli), 'r+'));
@@ -222,11 +463,19 @@ describe('an unreadable catalog never fails the command — spec:bridge-settings
     assert.equal(readFileSync(sb.conf, 'utf8'), 'CODEX_MODEL=gpt-9-anything\n');
     assert.match(r.stdout, /codex-cli-bridge: the value was not checked/);
   });
-  it('the leaf bounds equal the wrappers constants', () => {
-    const bounds = leaf('CATALOG_BOUNDS_MS');
-    for (const rel of WRAPPERS.slice(0, 2)) assert.equal(bounds['codex-cli-bridge'], 1000 * Number(wrapperSource(rel).match(/^CODEX_CATALOG_TIMEOUT_S=(\d+)$/m)[1]), rel);
-    for (const rel of WRAPPERS.slice(2)) assert.equal(bounds['antigravity-cli-bridge'], 1000 * Number(wrapperSource(rel).match(/^AGY_CATALOG_TIMEOUT=(\d+)s$/m)[1]), rel);
-    for (const rel of WRAPPERS) assert.match(wrapperSource(rel), new RegExp(`--kill-after=${leaf('CATALOG_KILL_GRACE_MS') / 1000}s "\\$(CODEX_CATALOG_TIMEOUT_S|AGY_CATALOG_TIMEOUT)"`), rel);
+  it('the leaf bounds equal the Codex wrapper and agy catalog constants', () => {
+    const bounds = leaf('CATALOG_BOUNDS_MILLISECONDS');
+    const grace = leaf('CATALOG_KILL_GRACE_MILLISECONDS') / MILLISECONDS_PER_SECOND;
+    for (const wrapper of CODEX_WRAPPERS) {
+      const source = wrapperSource(wrapper);
+      assert.equal(bounds[CODEX_BRIDGE], MILLISECONDS_PER_SECOND * Number(source.match(/^CODEX_CATALOG_TIMEOUT_S=(\d+)$/mu)[1]), wrapper);
+      assert.match(source, new RegExp(`--kill-after=${grace}s "\\$CODEX_CATALOG_TIMEOUT_S"`, 'u'), wrapper);
+    }
+    assert.ok(existsSync(join(REPO, AGY_CATALOG_SOURCE)), `${AGY_CATALOG_SOURCE} must carry the agy catalog bound and kill grace`);
+    const agySource = wrapperSource(AGY_CATALOG_SOURCE);
+    const bound = agySource.match(AGY_CATALOG_BOUND)?.[1];
+    assert.equal(bounds[AGY_BRIDGE], MILLISECONDS_PER_SECOND * Number(bound), AGY_CATALOG_SOURCE);
+    assert.equal(Number(readAgyCatalogGrace(agySource).match(SECONDS_DURATION)?.[1]), grace, AGY_CATALOG_SOURCE);
   });
 });
 
@@ -288,16 +537,23 @@ describe('the catalog read carries no API key or base URL and runs no model — 
     assert.deepEqual(log.map((c) => [c.cli, c.argv]).sort(), [['agy', ['models']], ['codex', ['debug', 'models', '-c', 'model_provider=openai']]]);
     for (const c of log) assert.deepEqual(Object.keys(c.env).filter((k) => /_API_KEY$/.test(k) || (c.cli === 'codex' && k === 'OPENAI_BASE_URL')), [], c.cli);
   });
-  it('catalogEnv drops every *_API_KEY, and OPENAI_BASE_URL for codex only', () => {
+  it('buildCatalogEnvironment drops every *_API_KEY, and OPENAI_BASE_URL for codex only', () => {
     const env = { PATH: '/b', X_API_KEY: '1', OPENAI_BASE_URL: 'u', KEEP: 'k' };
-    assert.deepEqual(leaf('catalogEnv')('codex-cli-bridge', env), { PATH: '/b', KEEP: 'k' });
-    assert.deepEqual(leaf('catalogEnv')('antigravity-cli-bridge', env), { PATH: '/b', OPENAI_BASE_URL: 'u', KEEP: 'k' });
+    assert.deepEqual(leaf('buildCatalogEnvironment')('codex-cli-bridge', env), { PATH: '/b', KEEP: 'k' });
+    assert.deepEqual(leaf('buildCatalogEnvironment')('antigravity-cli-bridge', env), { PATH: '/b', OPENAI_BASE_URL: 'u', KEEP: 'k' });
+    assert.equal(leaf('buildCatalogEnvironment')(AGY_BRIDGE, { HOME: '/h/link/..' }).PATH, '/h/link/../.local/bin', 'the system resolves the symlink, not the text');
+    assert.equal(leaf('buildCatalogEnvironment')(AGY_BRIDGE, { HOME: '', PATH: '/b' }).PATH, '/b');
+    for (const pathless of [{ HOME: '/h' }, { HOME: '/h', PATH: '' }]) {
+      assert.deepEqual(leaf('buildCatalogEnvironment')(AGY_BRIDGE, pathless), { HOME: '/h', PATH: '/h/.local/bin' }, 'no empty PATH entry is added');
+    }
   });
 });
 
-const AGY_MODEL_RE = /\bGemini \d+(?:\.\d+)* \w+(?: \(\w+\))?|\bClaude (?:Sonnet|Opus|Haiku) \d+(?:\.\d+)*(?: \(\w+\))?|\bGPT-OSS \d+B(?: \(\w+\))?|\b(?:gemini-|claude-(?:opus|sonnet|haiku)-|gpt-oss-)\d[\w.-]*/g;
+const AGY_MODEL_RE = /\bGemini (?:\d+(?:\.\d+)* \w+(?: \(\w+\))?|[A-Z][a-z]+ \(\w+\))|\bClaude (?:Sonnet|Opus|Haiku) \d+(?:\.\d+)*(?: \(\w+\))?|\bGPT-OSS \d+B(?: \(\w+\))?|\b(?:gemini-|claude-(?:opus|sonnet|haiku)-|gpt-oss-)\d[\w.-]*|\bgemini-[a-z]+-(?:low|medium|high)\b/g;
 const EARLIER_DISPLAY = 'Gemini 3.8 Flash (High)';
 const EARLIER_CATALOG_ID = 'gemini-3.8-flash-high';
+const CURRENT_DISPLAY = 'Gemini Helium (Medium)';
+const CURRENT_CATALOG_ID = 'gemini-helium-medium';
 const AGY_DEFAULT_SLOT = 'posture.model';
 const RENDER_PROBE = 'x';
 const KIT_README = 'agent-workflow-kit/README.md';
@@ -331,8 +587,10 @@ describe('the shipped text names each default and the command — spec:bridge-se
       assert.deepEqual([...new Set(extra)], []);
     });
   }
-  it('the agy model detector matches earlier display and catalog-id shapes and the manifest default whole', () => {
-    for (const model of [EARLIER_DISPLAY, EARLIER_CATALOG_ID, AGY_DEFAULT]) assert.deepEqual([...model.matchAll(AGY_MODEL_RE)].map((match) => match[0]), [model]);
+  it('the agy model detector matches earlier and current display and catalog-id shapes and the manifest default whole', () => {
+    for (const model of [EARLIER_DISPLAY, EARLIER_CATALOG_ID, CURRENT_DISPLAY, CURRENT_CATALOG_ID, AGY_DEFAULT]) {
+      assert.deepEqual([...model.matchAll(AGY_MODEL_RE)].map(([match]) => match), [model], model);
+    }
   });
   const agyFiles = syncMirrors.walkFiles(join(REPO, AGY_BRIDGE)).filter((rel) => !rel.endsWith('.test.mjs') && rel !== 'CHANGELOG.md').map((rel) => join(AGY_BRIDGE, rel));
   for (const rel of [...agyFiles, KIT_README, SETTINGS_MODE]) {
@@ -370,6 +628,45 @@ describe('the shipped text names each default and the command — spec:bridge-se
   }
 });
 
+const AGY_REVIEW_MODES = ['review.code', 'review.plan', 'review.diff', 'review.continue', 'review.conversation'];
+const ENFORCED = 'enforced';
+const ADVISORY = 'advisory';
+const FILE_AND_COMMAND_SCOPE = [
+  /\b(?:den(?:y|ies|ied)|refus(?:es?|ed)|prevents?|prevented|blocks?|blocked|forbids?|forbidden|cannot)\b/iu,
+  /\bfiles?\b/iu,
+  /\b(?:edits?|writes?)\b/iu,
+  /\breads?\b/iu,
+  /\bcommands?\b/iu,
+  /\b(?:model(?:['’]s)? tools?|tools? (?:used|called|invoked) by the model)\b/iu,
+];
+const MEASURED_CONDITION = [
+  /\bagy 1\.6\.2\b(?!\.\d)/iu,
+  /\b(?:no|without|absence of)\b[^.!?]*\ballow rules?\b/iu,
+  /\b(?:user['’]s (?:own )?agy settings|agy settings (?:of|for) the user)\b/iu,
+];
+const PROMPT_TOOL_BAN = [/\bprompt\b/iu, /\btools?\b/iu];
+const EVERY_TOOL = /\b(?:every|all) tools?\b/iu;
+
+describe('each agy review mode states the enforced scope and measured condition — spec:agy-review-boundary/S12', () => {
+  const { modeCatalog } = JSON.parse(wrapperSource(AGY_MANIFEST_PATH));
+  for (const key of AGY_REVIEW_MODES) {
+    it(`${key} also keeps the wider prompt ban advisory`, () => {
+      const mode = modeCatalog.find((entry) => entry.key === key);
+      assert.ok(mode, `${key} must exist`);
+      const enforcedGuardrails = mode.guardrails.filter(({ enforcement }) => enforcement === ENFORCED);
+      for (const { value } of enforcedGuardrails) assert.doesNotMatch(value, EVERY_TOOL, `${key}: only files and commands are denied`);
+      const enforced = enforcedGuardrails.filter(({ value }) => FILE_AND_COMMAND_SCOPE.every((fact) => fact.test(value)));
+      assert.equal(enforced.length, 1, `${key}: exactly one enforced guardrail covers file edits, file reads and commands by the model's tools`);
+      const [guardrail] = enforced;
+      assert.ok(MEASURED_CONDITION.every((fact) => fact.test(guardrail.condition)), `${key}: missing measured condition in ${guardrail.condition}`);
+      const promptBans = mode.guardrails.filter(({ value, enforcement }) =>
+        enforcement === ADVISORY && PROMPT_TOOL_BAN.every((fact) => fact.test(value)));
+      assert.ok(promptBans.length > 0,
+        `${key}: the prompt's wider tool ban must be advisory`);
+    });
+  }
+});
+
 describe('the recipes quota note gives no per-call cheapest-model advice — spec:bridge-settings/S11', () => {
   for (const rel of ['agent-workflow-kit/tools/recipes.mjs', 'agent-workflow-kit/references/modes/recipes.md']) {
     it(rel, () => assert.doesNotMatch(readFileSync(join(REPO, rel), 'utf8'), /cheapest[ -]model|top-tier model/i));
@@ -399,7 +696,7 @@ describe('--json is one document for each catalog state — spec:bridge-settings
     assert.deepEqual(bridgeOf(out, 'antigravity-cli-bridge').catalog, { state: 'unreadable', cause: 'agy models exited 3', entries: [] });
     const none = JSON.parse((await main(['--json'], sandbox({ codex: 'absent' }).ctx())).stdout);
     assert.deepEqual(bridgeOf(none, 'codex-cli-bridge').catalog, { state: 'not-installed', cause: 'codex is not on PATH', entries: [] });
-    assert.deepEqual(bridgeOf(none, 'antigravity-cli-bridge').catalog.entries, [{ model: AGY_DEFAULT }, { model: AGY_SAMPLE }]);
+    assert.deepEqual(bridgeOf(none, AGY_BRIDGE).catalog, { state: 'offered', cause: null, entries: AGY_ENTRIES });
   });
 });
 

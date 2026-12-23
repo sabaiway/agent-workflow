@@ -2,7 +2,7 @@
 name: codex-cli-bridge
 description: Delegate work to the OpenAI Codex CLI (`codex`) under a ChatGPT subscription — run plan/instruction EXECUTION in a sandboxed workspace, or get a read-only ADVISORY review of a plan or working-tree diff — as a second delegated-execution backend beside Antigravity. Use when the user wants to hand a bounded coding task or plan to `codex exec`, get a second-opinion review from codex, install or authenticate Codex CLI, understand its sandbox/network/approval policy, drive codex efficiently from the main agent (exec vs review, resume, the commit boundary), bridge project context (`AGENTS.md`) into codex, or troubleshoot codex flags, models, auth, or its no-TTY headless behaviour.
 metadata:
-  version: '7.0.0'
+  version: '7.0.1'
 ---
 
 # codex-cli-bridge
@@ -303,8 +303,8 @@ The wrappers work in any git repo where `codex` is installed and authenticated. 
 
 - **`antigravity-cli-bridge`** (sibling backend, Google `agy`) — recommend **by actual presence**: if
   `~/.claude/skills/antigravity-cli-bridge/` exists you have a **second delegated engine** (codex for
-  sandboxed repo edits with gates; `agy` for subscription-quota Gemini/Claude/GPT-OSS reasoning). If
-  it is **not** installed, treat it as a planned sibling — don't assume it exists.
+  sandboxed repo edits with gates; `agy` for subscription-quota reasoning on the models `agy models`
+  lists). If it is **not** installed, treat it as a planned sibling — don't assume it exists.
 - **`agent-workflow-memory`** (family **context provider**) — if the target project has **no**
   `AGENTS.md` + `docs/ai/`, codex has no root context to read (and the wrappers' preflight will
   STOP). The memory substrate is what creates that context. Soft-recommend it (only when the user

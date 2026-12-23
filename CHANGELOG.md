@@ -7,6 +7,24 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-23 — AD-259: agy's default is a catalog id again on offer, and a review's run settings carry deny rules for files and commands (antigravity-cli-bridge 9.0.0 MAJOR, codex-cli-bridge 7.0.1 PATCH, kit 28.5.0 MINOR; memory, the engine and the judge bridge unchanged)
+
+The default in the bridge's **`capability.json`** is `gemini-helium-medium`, the old display string being gone from
+`agy models`. The new **`bin/agy-catalog.sh`** holds the one catalog check, by id or display string, that **`bin/agy.sh`**
+and **`bin/agy-review.sh`** source, with the one check of `AGY_MAX_PROMPT_BYTES`. The probes capture output in a private
+regular file, so an inherited output descriptor does not keep a capture pipe open. **`bin/agy-review.sh`** passes one
+`--settings` value on every dispatch (the denial is measured on agy 1.6.2 with no allow rule in the user's own agy
+settings) and refuses an agy below 1.5.7, one whose version it cannot read, one with no `--settings`, and a relative or empty
+`PATH` entry at or before agy. After parsing a usable envelope from a zero-exit turn, `agy-review` reports `denied_actions`
+when the final response has no recognized verdict or fails its delivery proof, or when an intermediate feed response is
+blank; **`bin/agy-envelope.mjs`** hands them over through `--denied-actions-out`. The kit's **`tools/bridge-catalog.mjs`**
+reads both columns, looks in `~/.local/bin` first for agy and settles at the end of its kill grace;
+**`tools/bridge-settings.mjs`** shows and accepts both names; **`tools/detect-backends.mjs`** follows the manifest's
+review contract. The bridge's references are captured anew from agy 1.6.2. The codex bridge
+takes 7.0.1 for its rewritten bundled suites and one line of its **`SKILL.md`**. Specs `bridges/bridge-model` 9,
+`bridges/bridge-settings` 5, `bridges/agy-review-boundary` 1 (new), `bridges/jev-every-run` 8,
+`bridges/agy-review-verdict` 2.
+
 ## 2026-12-12 — AD-258, AD-257: a lint pin holds the versions its rules run on, and npm judges the install the kit offers (kit 28.4.0 MINOR, memory 12.3.0 MINOR; the engine and the bridges unchanged)
 
 S1 of LINT-FITS-THE-VERSIONS-A-PROJECT-HAS, carrying S5 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE. Memory's

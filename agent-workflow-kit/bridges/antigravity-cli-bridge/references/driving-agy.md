@@ -19,16 +19,16 @@ edits, verification, and final judgment.
 Reviews and kept work run on the host posture: `AGY_MODEL` in the bridge settings file, else
 `posture.model` in the bridge's `capability.json`; a weaker model is the user's choice in that setting, never a per-call pick.
 **`/agent-workflow-kit bridge-settings`** shows the model in effect and the models the installed `agy` offers, and sets that
-setting; an `agy-run` probe may name any offered display string as its one-run model.
+setting; an `agy-run` probe may name any offered id or display string as its one-run model.
 
-Don't reach for Pro by reflex — Flash answers most reachability/probe questions for a fraction of the
-quota.
+Don't reach for a stronger model by reflex — a lighter one answers most reachability/probe questions for a
+fraction of the quota.
 
 ## Quota economy
 
 Subscription quota is finite. Prefer:
 
-- A short probe on Flash before a large Pro run.
+- A short probe on a lighter model before a large run on a stronger one.
 - One sharp question over broad "review everything" prompts.
 - Prompt files with trimmed excerpts instead of whole repositories.
 - `AGY_TIMEOUT=2m` for probes, longer timeouts only for deep reviews.
@@ -72,7 +72,7 @@ What it does for you, and what YOU must supply:
   SHAPE, then delegates execution to `agy-run` (so the hard timeout, the subscription invariant, and
   the single-argv byte ceiling apply once).
 - **You** supply what a script can't generate: `--facts @file` (the **verified facts** the model must
-  review AGAINST — agy reads nothing by default, so without this it guesses), `--decided @file` (the
+  review AGAINST — the review passes a rule against its file reads, so without this it guesses), `--decided @file` (the
   **anti-circling** list of things already handled — the round-2 payload), and `--focus`.
 - **Anti-circling round 2:** after folding round 1, iterate with `agy-review --continue --decided
   @round1-decisions.md --focus "only the still-open items"`. The continuation sends a small DELTA
@@ -87,9 +87,13 @@ What it does for you, and what YOU must supply:
   stated before it is spent (N parts = N+1 subscription turns) and `AGY_REVIEW_MAX_TOTAL_BYTES`
   (default 240000) refuses an over-large feed BEFORE turn 1. `plan`/`diff` keep refusing over the cap
   — their artifact is an operator-supplied file the operator can split.
-  `AGY_REVIEW_ALLOW_ADDDIR` is **RETIRED** (recognized, arms nothing): headless `agy` auto-denies its
-  own `read_file`, so the offload it armed could return a confident fabrication with no way to tell.
+  `AGY_REVIEW_ALLOW_ADDDIR` is **RETIRED** (recognized, arms nothing): a review's own run settings carry
+  a rule against the model's `read_file`, so the offload it armed could return a confident fabrication with no way to tell.
   The kit never grants that permission — the feed exists so none is needed.
+- **Denied tools.** Every dispatch of a review denies the model file edits, file reads and commands, for
+  that run alone (measured on agy 1.6.2 with no allow rule in the user's own agy settings); a web search is not
+  covered. A review that ends without a verdict or fails its delivery proof names the actions agy denied, and
+  a feed turn that was denied and answered nothing stops the feed: `exit 4`, **no receipt**. Re-run the review.
 - **Model:** the host posture (the `AGY_MODEL` setting, else `posture.model` in the bridge's `capability.json`), checked once
   per run against `agy models`; an `AGY_MODEL` environment value off it is a one-off, refused pre-spend
   unless `AGY_PROBE=1` (a probe review never attests). The service can still **stall on large/substantive prompts**
@@ -98,14 +102,17 @@ What it does for you, and what YOU must supply:
   (`review posture: model=… source=… timeout=…`). When you label a dispatch for a user or a record,
   **quote the posture banner verbatim** — the banner is the machine-stated posture; a prose re-type
   drifts. The `source=` field (`model:<s>`, `default`, `setting` or `environment`) and the `timeout=`
-  field are **banner-only** (`timeout=` is exactly the duration `agy-run` hands to `timeout(1)`;
+  field are **banner-only** (`timeout=` is the duration `agy-run` hands to `timeout(1)`, and for a
+  review fed in parts the budget all its turns share;
   without a capping binary `agy-review` fails CLOSED pre-spend, so an uncapped review banner no
   longer exists) — informational, never part of the receipt posture.
 
 ## Escalation policy (edits, network, git)
 
 The wrapper passes no `--add-dir`, no `--dangerously-skip-permissions`, and no `--sandbox`. Treat this
-as a **policy boundary you enforce in the prompt, not an enforced sandbox** — so prompt `agy` as a
+as a **policy boundary you state in the prompt, not an enforced sandbox** — a headless agy 1.6.2 wrote a file into
+the current folder with no prompt, and only `agy-review` denies that (measured on agy 1.6.2 with no allow rule in your
+own agy settings) — so prompt `agy-run` as a
 read-only reviewer, and reach for `-- --sandbox` for anything that might trigger terminal/tool work:
 
 ```text
@@ -125,15 +132,15 @@ Probe **reachability** from a project root (an `agy-run` probe, so a one-run mod
 context file is the point of the prompt:
 
 ```bash
-AGY_MODEL="<an offered display string>" agy-run \
+AGY_MODEL="<an offered id>" agy-run \
   "Read the cwd context file and report the dialogue language plus one Hard Constraint."
-AGY_MODEL="<an offered display string>" agy-run \
+AGY_MODEL="<an offered id>" agy-run \
   "Without using a file pointer, is there a project-specific planning skill in this repo? Name it and cite its path."
 ```
 
 **For an actual review, do NOT hand-roll a prompt that tells `agy` to "use the root context file if
-reachable"** — that is the documented root cause of guessing (`agy` cannot reliably read the repo code
-or the diff without an explicit `--add-dir`). Use **`agy-review`** (above): it makes the review
+reachable"** — that is the documented root cause of guessing (what the model happens to read is not what you
+asked it to review). Use **`agy-review`** (above): it makes the review
 **self-contained via `--facts`** plus the assembled artifact, so the review never *depends* on `agy`
 reading anything. `agy` may still surface the single cwd context file, but the grounded contract does
 not rely on it.

@@ -1131,6 +1131,10 @@
       "word": "writer"
     },
     {
+      "path": "antigravity-cli-bridge/bin/agy-catalog.sh",
+      "word": "bridge"
+    },
+    {
       "path": "antigravity-cli-bridge/bin/agy-envelope.mjs",
       "word": "bridge"
     },

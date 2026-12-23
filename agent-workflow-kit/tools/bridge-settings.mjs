@@ -3,266 +3,348 @@
 import { isDirectRun } from './direct-run.mjs';
 import { settingValueValid } from './manifest/validate.mjs';
 import { writeHostConfigFileAtomic } from './atomic-write.mjs';
-import { CATALOG_BOUNDS_MS, readCatalogs } from './bridge-catalog.mjs';
+import {
+  AGY_BRIDGE, CATALOG_BOUNDS_MILLISECONDS, CATALOG_STATES, CODEX_BRIDGE, buildOfferedCatalog, buildUnreadableCatalog, readCatalogs,
+} from './bridge-catalog.mjs';
 import {
   SETTINGS_SUBDIR, SETTINGS_FILENAME, fail, loadRegistry, allowedLabel, settingsDir, settingsPath,
   joinLines, readFileState, parseSettings, duplicateKeys, effectiveOf, displayValue,
 } from './bridge-settings-read.mjs';
 
-// ── host posture (the model keys) ──────────────────────────────────────────────────────
+const SUCCESS = 0;
+const PRECONDITION_FAILURE = 1;
+const USAGE_FAILURE = 2;
+const EMPTY = '';
+const LINE_ENDING = '\n';
+const LIST_SEPARATOR = ', ';
+const ARGUMENT_SEPARATOR = ' ';
+const EQUALS = '=';
+const OPTION_PREFIX = '-';
+const FIRST_CHARACTER = 0;
+const NEXT_CHARACTER = 1;
+const FIRST_LINE_NUMBER = 1;
+const REMOVED_LINE_COUNT = 1;
+const MISSING_INDEX = -1;
+const LAST_INDEX = -1;
+const JSON_INDENTATION = 2;
+const FIRST_USER_ARGUMENT = 2;
+const APPLY_OPTION = '--apply';
+const DRY_RUN_OPTION = '--dry-run';
+const JSON_OPTION = '--json';
+const RECONCILE_OPTION = '--reconcile';
+const HELP_OPTIONS = Object.freeze(['--help', '-h']);
+const SET_OPERATION = 'set';
+const UNSET_OPERATION = 'unset';
+const OPERATIONS_BY_OPTION = Object.freeze({ '--set': SET_OPERATION, '--unset': UNSET_OPERATION });
+const OPERANDS = Object.freeze({ [SET_OPERATION]: 'KEY=VALUE', [UNSET_OPERATION]: 'KEY' });
+const APPLY_WITH_DRY_RUN = '--apply does not combine with --dry-run (default is preview)';
+const POSTURE_KIND = 'posture';
+const SETTING_SOURCE = 'setting';
+const MODEL_SLOT = 'model';
+const EFFORT_SLOT = 'effort';
+const EFFORT_SUFFIX = '_EFFORT';
+const UNKNOWN_EFFORTS = 'efforts unknown';
+const NO_OFFERED_LIST = 'the bundled manifest has no usable offered list';
+const MISSING_CLI = 'not installed';
+const UNREADABLE_CATALOG = 'the model catalog is unreadable';
+const REFUSAL_SUFFIX = ' — refusing before any write. Offered: ';
+const RUNTIME_CHECK = 'the wrapper checks it at run time';
+const IGNORE_ENVIRONMENT = Object.freeze({});
+const ABSENT_FILE = 'absent';
+const UNUSABLE_FILE = 'unusable';
+const NO_SETTINGS_FILE = '  (no settings file yet)';
+const IGNORED_SETTINGS_FILE = '  ⚠ the settings file is a symlink / not a regular file / unreadable — the wrappers ignore it';
+const KNOB_HEADING = '  effective knobs (env > file > built-in default):';
+const POSTURE_HEADING = '  host posture (the model each bridge runs; offered models come from the installed CLI or the bundled manifest, none is run):';
+const EDIT_HINT = '  edit with:  /agent-workflow-kit bridge-settings --set KEY=VALUE   (preview; add --apply to write)';
+const NO_MODEL = '(none)';
+const RETIRED_MARK = '  ⚠ RETIRED';
+const FLAGGED_OUTCOME = 'flagged';
+const DUPLICATES_OUTCOME = 'duplicates';
+const CURRENT_OUTCOME = 'ok';
+const UNSET_VALUE = '(unset)';
+const RESTORE_DEFAULT = '(unset — built-in default applies)';
+const PREVIEW_HEADING = 'bridge-settings — preview (nothing written; re-run with --apply to write)';
+const UNCHANGED_LINE = '  no change — the file already reads this way.';
+const SETTINGS_FILE_NOUN = 'the bridge settings file';
+const SPEND_EFFECT = /credit rate|SPEND KNOB/i;
+const SHADOW_EFFECTS = Object.freeze({
+  [CODEX_BRIDGE]: 'an environment value off the host posture is a one-off, which codex-exec and codex-review refuse unless CODEX_PROBE=1; unset it.',
+  [AGY_BRIDGE]: 'an environment value off the host posture (an empty one included) is a one-off, which agy-review refuses unless AGY_PROBE=1 (agy-run, the probe role, runs it); unset it.',
+});
+const SHADOW_SESSION = 'the env value overrides the file for this session (unset it, or it wins until you do).';
+const SHADOW_DEFAULT = 'the empty value selects the default for that run; unset it.';
+const SHADOW_VERSION = "runs for that run; the judge's wrapper turns it away unless the manifest's offered list includes it; a version other than the default marks the notes uncalibrated; unset it.";
+const NO_OFFERED_LABEL = 'no offered list';
+const UNKNOWN_OFFERED_LABEL = 'the offered list is unknown';
+const UNKNOWN_FLAG = 'unknown flag';
+const UNEXPECTED_ARGUMENT = 'unexpected argument';
 
-const slotOf = (key) => (key.endsWith('_EFFORT') ? 'effort' : 'model');
-const postureBridges = (registry) => [...new Set([...registry.values()].filter((e) => e.kind === 'posture').map((e) => e.bridge))];
-const usesOfferedCatalog = (entry) => Object.hasOwn(entry, 'offered') || !Object.hasOwn(CATALOG_BOUNDS_MS, entry.bridge);
-const readPostureCatalogs = async (bridges, registry, ctx) => {
-  const models = bridges.map((bridge) => [...registry.values()].find((entry) => entry.bridge === bridge && entry.kind === 'posture' && slotOf(entry.key) === 'model'));
-  const catalogs = await readCatalogs(models.filter((entry) => !usesOfferedCatalog(entry)).map((entry) => entry.bridge), ctx);
-  return Object.fromEntries(models.map((entry) => [entry.bridge, usesOfferedCatalog(entry)
-    ? Array.isArray(entry.offered) && entry.offered.length > 0 && entry.offered.every((model) => typeof model === 'string' && settingValueValid(entry, model))
-      ? { state: 'offered', cause: null, entries: entry.offered.map((model) => ({ model })) }
-      : { state: 'unreadable', cause: 'the bundled manifest has no usable offered list', entries: [] }
-    : catalogs[entry.bridge]]));
+const resolveContext = ({ getenv: environment, ...dependencies }) => ({ ...dependencies, getenv: environment ?? process.env });
+const succeed = (stdout) => ({ code: SUCCESS, stdout, stderr: EMPTY });
+const formatJson = (report) => JSON.stringify(report, null, JSON_INDENTATION);
+const chooseSlot = (key) => (key.endsWith(EFFORT_SUFFIX) ? EFFORT_SLOT : MODEL_SLOT);
+const isPosture = (entry) => entry.kind === POSTURE_KIND;
+const listPostureBridges = (entries) => [...new Set(entries.filter(isPosture).map((entry) => entry.bridge))];
+const usesManifestCatalog = (entry) => Object.hasOwn(entry, 'offered') || !Object.hasOwn(CATALOG_BOUNDS_MILLISECONDS, entry.bridge);
+const readManifestCatalog = (entry) => {
+  const models = entry.offered;
+  if (!Array.isArray(models) || !models.length || !models.every((model) => typeof model === 'string' && settingValueValid(entry, model))) {
+    return buildUnreadableCatalog(NO_OFFERED_LIST);
+  }
+  return buildOfferedCatalog(models.map((model) => ({ model })));
 };
 
-// One bridge's posture as { model: {key, value, source, note}, effort?: … } under the given env.
-const postureOfBridge = (registry, parsed, getenv, bridge) => Object.fromEntries([...registry.values()]
-  .filter((e) => e.kind === 'posture' && e.bridge === bridge)
-  .map((e) => {
-    const eff = effectiveOf(e, parsed, getenv);
-    return [slotOf(e.key), { key: e.key, value: eff.value, source: eff.source, note: eff.note ?? null, retired: e.retired ?? null }];
+const readPostureCatalogs = async ({ bridges, registry, context }) => {
+  const entries = [...registry.values()];
+  const models = bridges.map((bridge) => entries.find((entry) =>
+    entry.bridge === bridge && isPosture(entry) && chooseSlot(entry.key) === MODEL_SLOT));
+  const catalogs = await readCatalogs(models.filter((entry) => !usesManifestCatalog(entry)).map((entry) => entry.bridge), context);
+  return Object.fromEntries(models.map((entry) => [
+    entry.bridge, usesManifestCatalog(entry) ? readManifestCatalog(entry) : catalogs[entry.bridge],
+  ]));
+};
+
+const resolvePosture = (bridge, { registry, parsed, environment }) => Object.fromEntries([...registry.values()]
+  .filter((entry) => isPosture(entry) && entry.bridge === bridge)
+  .map((entry) => {
+    const effective = effectiveOf(entry, parsed, environment);
+    return [chooseSlot(entry.key), {
+      key: entry.key, value: effective.value, source: effective.source, note: effective.note ?? null, retired: entry.retired ?? null,
+    }];
   }));
 
-const showModel = (v) => (v == null ? '(none)' : v);
-const offeredLabel = (catalog) => catalog.entries
-  .map((e) => (e.efforts === undefined ? e.model : `${e.model} (${e.efforts === null ? 'efforts unknown' : e.efforts.join(', ')})`))
-  .join(', ');
-const catalogWarning = (bridge, catalog) => (catalog.state === 'not-installed'
-  ? `⚠ ${bridge}: not installed (${catalog.cause}) — no offered list`
-  : `⚠ ${bridge}: the model catalog is unreadable (${catalog.cause}) — the offered list is unknown`);
-
-const renderPosture = (registry, parsed, getenv, catalogs) => {
-  const lines = ['', '  host posture (the model each bridge runs; offered models come from the installed CLI or the bundled manifest, none is run):'];
-  for (const bridge of postureBridges(registry)) {
-    const p = postureOfBridge(registry, parsed, getenv, bridge);
-    const effort = p.effort ? ` · effort ${showModel(p.effort.value)} [${p.effort.source}]` : '';
-    const notes = [p.model.note, p.effort?.note].filter(Boolean).map((n) => `  — ${n}`).join('');
-    lines.push(`    ${bridge}: model ${showModel(p.model.value)} [${p.model.source}]${effort}${notes}`);
-    const catalog = catalogs[bridge];
-    lines.push(catalog.state === 'offered' ? `      offered: ${offeredLabel(catalog)}` : `      ${catalogWarning(bridge, catalog)}`);
-  }
-  return lines;
+const formatModel = (model) => model ?? NO_MODEL;
+const formatNamedModel = ({ model, display }) => display === undefined ? model : `${model} (${display})`;
+const formatCatalogEntry = (entry) => {
+  if (entry.efforts === undefined) return formatNamedModel(entry);
+  return `${entry.model} (${entry.efforts?.join(LIST_SEPARATOR) ?? UNKNOWN_EFFORTS})`;
 };
 
-const postureJson = (registry, parsed, getenv, catalogs) => postureBridges(registry).map((bridge) => ({
-  bridge, ...postureOfBridge(registry, parsed, getenv, bridge), catalog: catalogs[bridge],
-}));
+const describeCatalogFailure = (catalog) => catalog.state === CATALOG_STATES.NOT_INSTALLED ? MISSING_CLI : UNREADABLE_CATALOG;
+const formatCatalogLine = ({ bridge, catalog }) => {
+  if (catalog.state === CATALOG_STATES.OFFERED) return `      offered: ${catalog.entries.map(formatCatalogEntry).join(LIST_SEPARATOR)}`;
+  const ending = catalog.state === CATALOG_STATES.NOT_INSTALLED ? NO_OFFERED_LABEL : UNKNOWN_OFFERED_LABEL;
+  return `      ⚠ ${bridge}: ${describeCatalogFailure(catalog)} (${catalog.cause}) — ${ending}`;
+};
 
-// The set judgment: the posture the file would give after the ops (the environment ignored), judged
-// against each touched bridge's catalog. Refuses (exit 2) only a model the catalog does not offer or a
-// codex effort that model does not offer; an unreadable catalog yields an "unchecked" statement.
-const judgePosture = async (ops, registry, newLines, ctx) => {
-  const bridges = [...new Set(ops.map((op) => registry.get(op.key)).filter((e) => e.kind === 'posture').map((e) => e.bridge))];
+const formatPostureLine = ({ bridge, model, effort }) => {
+  const effortLabel = effort ? ` · effort ${formatModel(effort.value)} [${effort.source}]` : EMPTY;
+  const notes = [model.note, effort?.note].filter(Boolean).map((note) => `  — ${note}`).join(EMPTY);
+  return `    ${bridge}: model ${formatModel(model.value)} [${model.source}]${effortLabel}${notes}`;
+};
+
+const checkPosture = ({ bridge, model, effort }, catalog) => {
+  if (catalog.state !== CATALOG_STATES.OFFERED) {
+    return `${bridge}: the value was not checked — ${describeCatalogFailure(catalog)} (${catalog.cause}); ${RUNTIME_CHECK}`;
+  }
+  const entry = catalog.entries.find((candidate) => candidate.model === model.value
+    || (model.source === SETTING_SOURCE && candidate.display === model.value));
+  if (!entry) {
+    throw fail(USAGE_FAILURE, `${model.key}=${model.value} is not a model the ${bridge} catalog offers${REFUSAL_SUFFIX}${catalog.entries.map(formatNamedModel).join(LIST_SEPARATOR)}`);
+  }
+  if (!effort) return undefined;
+  if (entry.efforts === null) return `${bridge}: the effort was not checked — the catalog entry for ${model.value} lists no efforts; ${RUNTIME_CHECK}`;
+  if (!entry.efforts.includes(effort.value)) {
+    throw fail(USAGE_FAILURE, `${effort.key}=${effort.value} is not an effort the installed ${bridge} catalog offers for ${model.value}${REFUSAL_SUFFIX}${entry.efforts.join(LIST_SEPARATOR)}`);
+  }
+  return undefined;
+};
+
+const checkEditedPostures = async ({ operations, registry, body, context }) => {
+  const bridges = listPostureBridges(operations.map(({ key }) => registry.get(key)));
   if (!bridges.length) return [];
-  const after = parseSettings(joinLines(newLines));
-  const catalogs = await readPostureCatalogs(bridges, registry, ctx);
-  const unchecked = [];
-  for (const bridge of bridges) {
-    const { model, effort } = postureOfBridge(registry, after, {}, bridge);
-    const catalog = catalogs[bridge];
-    if (catalog.state !== 'offered') {
-      unchecked.push(`${bridge}: the value was not checked — ${catalog.state === 'not-installed' ? 'not installed' : 'the model catalog is unreadable'} (${catalog.cause}); the wrapper checks it at run time`);
+  const parsed = parseSettings(body);
+  const catalogs = await readPostureCatalogs({ bridges, registry, context });
+  return bridges.map((bridge) => checkPosture({
+    bridge, ...resolvePosture(bridge, { registry, parsed, environment: IGNORE_ENVIRONMENT }),
+  }, catalogs[bridge])).filter(Boolean);
+};
+
+const findUnknownKeys = (parsed, registry) => [...parsed.byKey.keys()].filter((key) => !registry.has(key));
+const parseFile = (fileState) => parseSettings(fileState.text ?? EMPTY);
+const buildKnob = (entry, { parsed, environment }) => {
+  const effective = effectiveOf(entry, parsed, environment);
+  return {
+    key: entry.key, bridge: entry.bridge, kind: entry.kind, effective: effective.value, source: effective.source,
+    note: effective.note ?? null, default: entry.default, retired: entry.retired ?? null,
+  };
+};
+
+const renderReader = (report, registry) => {
+  const lines = [`bridge settings — ${report.path}`];
+  if (report.fileState === ABSENT_FILE) lines.push(NO_SETTINGS_FILE);
+  if (report.fileState === UNUSABLE_FILE) lines.push(IGNORED_SETTINGS_FILE);
+  lines.push(EMPTY, KNOB_HEADING);
+  for (const knob of report.knobs) {
+    const entry = registry.get(knob.key);
+    const note = knob.note ? `  — ${knob.note}` : EMPTY;
+    const retiredMark = knob.retired ? RETIRED_MARK : EMPTY;
+    const shown = isPosture(entry) ? formatModel(knob.effective) : displayValue(knob.effective);
+    lines.push(`    ${knob.key} = ${shown}  [${knob.source}]${retiredMark}${note}`);
+    lines.push(`        ${knob.bridge} · ${allowedLabel(entry)} · ${entry.effect}`);
+    if (knob.retired) lines.push(`        RETIRED — ${knob.retired}`);
+  }
+  lines.push(EMPTY, POSTURE_HEADING);
+  for (const bridge of report.bridges) lines.push(formatPostureLine(bridge), formatCatalogLine(bridge));
+  if (report.duplicateKeys.length) lines.push(EMPTY, `  ⚠ duplicate keys in the file (last wins at read time; the writer refuses to edit until you fix these): ${report.duplicateKeys.join(LIST_SEPARATOR)}`);
+  if (report.unknownKeys.length) lines.push(EMPTY, `  ⚠ unknown keys (ignored by every wrapper): ${report.unknownKeys.join(LIST_SEPARATOR)}`);
+  if (report.malformedLines.length) lines.push(EMPTY, `  ⚠ malformed lines (ignored): ${report.malformedLines.map((number) => `line ${number}`).join(LIST_SEPARATOR)}`);
+  lines.push(EMPTY, EDIT_HINT);
+  return lines.join(LINE_ENDING);
+};
+
+const readSettings = async ({ registry, path, context, machineReadable }) => {
+  const fileState = readFileState(path, context);
+  const parsed = parseFile(fileState);
+  const environment = context.getenv;
+  const entries = [...registry.values()];
+  const bridges = listPostureBridges(entries);
+  const catalogs = await readPostureCatalogs({ bridges, registry, context });
+  const report = {
+    path, fileState: fileState.state,
+    knobs: entries.map((entry) => buildKnob(entry, { parsed, environment })),
+    bridges: bridges.map((bridge) => ({
+      bridge, ...resolvePosture(bridge, { registry, parsed, environment }), catalog: catalogs[bridge],
+    })),
+    duplicateKeys: duplicateKeys(parsed),
+    unknownKeys: findUnknownKeys(parsed, registry),
+    malformedLines: parsed.malformed.map(({ index }) => index + FIRST_LINE_NUMBER),
+  };
+  return succeed(machineReadable ? formatJson(report) : renderReader(report, registry));
+};
+
+const inspectSettings = (context) => {
+  const registry = loadRegistry(context);
+  const path = settingsPath(context);
+  const fileState = readFileState(path, context);
+  if (fileState.state === ABSENT_FILE) return { outcome: ABSENT_FILE, lines: [`  bridge-settings: no settings file — skipped (${path})`] };
+  if (fileState.state === UNUSABLE_FILE) return { outcome: UNUSABLE_FILE, lines: [`  bridge-settings: settings file is a symlink / not a regular file — skipped, never edited (${path})`] };
+  const parsed = parseFile(fileState);
+  const retiredKeys = [...parsed.byKey.keys()].filter((key) => registry.get(key)?.retired);
+  const unknownKeys = findUnknownKeys(parsed, registry);
+  const duplicates = duplicateKeys(parsed);
+  const lines = [];
+  if (unknownKeys.length) lines.push(`  bridge-settings: ${unknownKeys.length} unknown key(s) preserved verbatim (never edited) — compare with the current knobs when convenient: ${unknownKeys.join(LIST_SEPARATOR)}`);
+  for (const key of retiredKeys) lines.push(`  bridge-settings: ${key} is RETIRED and arms nothing — preserved verbatim (never edited); clear it with --unset ${key} --apply. ${registry.get(key).retired}`);
+  if (duplicates.length) lines.push(`  bridge-settings: duplicate key(s) — the reader takes the last; fix by hand before the writer will edit: ${duplicates.join(LIST_SEPARATOR)}`);
+  if (unknownKeys.length || retiredKeys.length) return { outcome: FLAGGED_OUTCOME, lines };
+  if (duplicates.length) return { outcome: DUPLICATES_OUTCOME, lines };
+  lines.push(`  bridge-settings: ${parsed.byKey.size} key(s) recognized, all current`);
+  return { outcome: CURRENT_OUTCOME, lines };
+};
+
+export const reconcileSettings = (context = {}) => inspectSettings(resolveContext(context));
+
+const parseOperation = (kind, operand) => {
+  if (operand === undefined || operand.startsWith(OPTION_PREFIX)) throw fail(USAGE_FAILURE, `--${kind} requires ${OPERANDS[kind]}`);
+  if (kind === UNSET_OPERATION) return { kind, key: operand };
+  const separator = operand.indexOf(EQUALS);
+  if (separator <= FIRST_CHARACTER) throw fail(USAGE_FAILURE, `--set needs KEY=VALUE (got ${JSON.stringify(operand)})`);
+  return { kind, key: operand.slice(FIRST_CHARACTER, separator), value: operand.slice(separator + NEXT_CHARACTER) };
+};
+
+const parseOperationArgument = (argument, remaining) => {
+  const separator = argument.indexOf(EQUALS);
+  const option = separator === MISSING_INDEX ? argument : argument.slice(FIRST_CHARACTER, separator);
+  const problem = argument.startsWith(OPTION_PREFIX) ? UNKNOWN_FLAG : UNEXPECTED_ARGUMENT;
+  if (!Object.hasOwn(OPERATIONS_BY_OPTION, option)) throw fail(USAGE_FAILURE, `${problem}: ${argument}`);
+  const operand = separator === MISSING_INDEX ? remaining.next().value : argument.slice(separator + NEXT_CHARACTER);
+  return parseOperation(OPERATIONS_BY_OPTION[option], operand);
+};
+
+const parseArguments = (argumentsList) => {
+  const operations = new Map();
+  const flags = new Set();
+  const remaining = argumentsList[Symbol.iterator]();
+  for (const argument of remaining) {
+    if (argument === APPLY_OPTION || argument === DRY_RUN_OPTION || argument === JSON_OPTION) {
+      flags.add(argument);
       continue;
     }
-    const entry = catalog.entries.find((e) => e.model === model.value);
-    if (!entry) throw fail(2, `${model.key}=${model.value} is not a model the ${bridge} catalog offers — refusing before any write. Offered: ${catalog.entries.map((e) => e.model).join(', ')}`);
-    if (effort && entry.efforts === null) unchecked.push(`${bridge}: the effort was not checked — the catalog entry for ${model.value} lists no efforts; the wrapper checks it at run time`);
-    else if (effort && !entry.efforts.includes(effort.value)) {
-      throw fail(2, `${effort.key}=${effort.value} is not an effort the installed ${bridge} catalog offers for ${model.value} — refusing before any write. Offered: ${entry.efforts.join(', ')}`);
-    }
+    const operation = parseOperationArgument(argument, remaining);
+    if (operations.has(operation.key)) throw fail(USAGE_FAILURE, `duplicate op for "${operation.key}" — name each key at most once`);
+    operations.set(operation.key, operation);
   }
-  return unchecked;
+  const apply = flags.has(APPLY_OPTION);
+  if (apply && flags.has(DRY_RUN_OPTION)) throw fail(USAGE_FAILURE, APPLY_WITH_DRY_RUN);
+  return { operations: [...operations.values()], apply, machineReadable: flags.has(JSON_OPTION) };
 };
 
-// ── reader render ──────────────────────────────────────────────────────────────────
-
-const renderReader = (registry, parsed, fileState, ctx, path, catalogs) => {
-  const getenv = ctx.getenv ?? process.env;
-  const lines = [`bridge settings — ${path}`];
-  if (fileState.state === 'absent') lines.push('  (no settings file yet — every knob is at its built-in default)');
-  else if (fileState.state === 'unusable') lines.push('  ⚠ the settings file is a symlink / not a regular file / unreadable — the wrappers ignore it and fall back to built-in defaults');
-  lines.push('', '  effective knobs (env > file > built-in default):');
-  for (const entry of registry.values()) {
-    const eff = effectiveOf(entry, parsed, getenv);
-    const note = eff.note ? `  — ${eff.note}` : '';
-    const retired = entry.retired ? '  ⚠ RETIRED' : '';
-    const shown = entry.kind === 'posture' ? showModel(eff.value) : displayValue(eff.value);
-    lines.push(`    ${entry.key} = ${shown}  [${eff.source}]${retired}${note}`);
-    lines.push(`        ${entry.bridge} · ${allowedLabel(entry)} · ${entry.effect}`);
-    if (entry.retired) lines.push(`        RETIRED — ${entry.retired}`);
-  }
-  lines.push(...renderPosture(registry, parsed, getenv, catalogs));
-  const dups = duplicateKeys(parsed);
-  const unknown = [...parsed.byKey.keys()].filter((k) => !registry.has(k));
-  if (dups.length) lines.push('', `  ⚠ duplicate keys in the file (last wins at read time; the writer refuses to edit until you fix these): ${dups.join(', ')}`);
-  if (unknown.length) lines.push('', `  ⚠ unknown keys (ignored by every wrapper): ${unknown.join(', ')}`);
-  if (parsed.malformed.length) lines.push('', `  ⚠ malformed lines (ignored): ${parsed.malformed.map((m) => `line ${m.index + 1}`).join(', ')}`);
-  lines.push('', `  edit with:  /agent-workflow-kit bridge-settings --set KEY=VALUE   (preview; add --apply to write)`);
-  return lines.join('\n');
-};
-
-const buildReaderJson = (registry, parsed, fileState, ctx, path, catalogs) => {
-  const getenv = ctx.getenv ?? process.env;
-  return {
-    path,
-    fileState: fileState.state,
-    knobs: [...registry.values()].map((entry) => {
-      const eff = effectiveOf(entry, parsed, getenv);
-      return { key: entry.key, bridge: entry.bridge, kind: entry.kind, effective: eff.value, source: eff.source, note: eff.note ?? null, default: entry.default, retired: entry.retired ?? null };
-    }),
-    bridges: postureJson(registry, parsed, getenv, catalogs),
-    duplicateKeys: duplicateKeys(parsed),
-    unknownKeys: [...parsed.byKey.keys()].filter((k) => !registry.has(k)),
-    malformedLines: parsed.malformed.map((m) => m.index + 1),
-  };
-};
-
-// ── reconcile (the init/upgrade survival check — read-only, NEVER edits) ───────────────
-
-// Classify every file key against the NEW bundled manifests (the union registry), for the init
-// cascade + Mode: upgrade to run AFTER the bridge refresh. It NEVER writes: the file lives outside
-// every kit tree (D2), so upgrade-survival is structural — a key the new manifests no longer declare
-// (unknown / retired) is a loud flag, PRESERVED verbatim (the lens-region custom-edit posture). One
-// tool-composed line per outcome, printed verbatim by the caller. Throws only on a corrupt bundle
-// (cannot determine the allowlist) — the caller degrades that best-effort. Outcomes: absent · unusable
-// · flagged (unknown/retired keys) · duplicates · ok.
-export const reconcileSettings = (ctx = {}) => {
-  const registry = loadRegistry(ctx);
-  const path = settingsPath(ctx);
-  const fileState = readFileState(path, ctx);
-  if (fileState.state === 'absent') return { outcome: 'absent', lines: [`  bridge-settings: no settings file — skipped (${path})`] };
-  if (fileState.state === 'unusable') return { outcome: 'unusable', lines: [`  bridge-settings: settings file is a symlink / not a regular file — skipped, never edited (${path})`] };
-  const parsed = parseSettings(fileState.text);
-  // RECOGNIZED and CURRENT are not the same thing: a manifest-RETIRED key is still in the registry
-  // (so an existing line never warns as unknown) but it arms nothing, and filing it under "all
-  // current" would be the survival check contradicting the retirement contract on the one surface
-  // init/upgrade actually shows.
-  const fileKeys = [...parsed.byKey.keys()];
-  const retired = fileKeys.filter((k) => registry.get(k)?.retired);
-  const known = fileKeys.filter((k) => registry.has(k) && !registry.get(k).retired);
-  const unknown = fileKeys.filter((k) => !registry.has(k));
-  const dups = duplicateKeys(parsed);
-  const lines = [];
-  if (unknown.length) lines.push(`  bridge-settings: ${unknown.length} unknown key(s) preserved verbatim (never edited) — compare with the current knobs when convenient: ${unknown.join(', ')}`);
-  for (const key of retired) lines.push(`  bridge-settings: ${key} is RETIRED and arms nothing — preserved verbatim (never edited); clear it with --unset ${key} --apply. ${registry.get(key).retired}`);
-  if (dups.length) lines.push(`  bridge-settings: duplicate key(s) — the reader takes the last; fix by hand before the writer will edit: ${dups.join(', ')}`);
-  if (!unknown.length && !retired.length && !dups.length) lines.push(`  bridge-settings: ${known.length} key(s) recognized, all current`);
-  return { outcome: unknown.length || retired.length ? 'flagged' : dups.length ? 'duplicates' : 'ok', lines };
-};
-
-// ── writer ─────────────────────────────────────────────────────────────────────────
-
-// argv → { ops, apply, dryRun, json }. `--set KEY=VALUE` / `--unset KEY` (inline `=` forms too). A
-// duplicate op for the same key, an unknown flag, or --dry-run WITH --apply → usage error (2). Order-
-// independent so a later flag never silently decides whether the tool mutates.
-const parseArgs = (argv) => {
-  const ops = [];
-  const seen = new Set();
-  const flags = { apply: false, dryRun: false, json: false };
-  const takeOp = (kind, tok) => {
-    if (tok === undefined || tok.startsWith('-')) throw fail(2, `--${kind} requires KEY${kind === 'set' ? '=VALUE' : ''}`);
-    if (kind === 'set') {
-      const eq = tok.indexOf('=');
-      if (eq <= 0) throw fail(2, `--set needs KEY=VALUE (got ${JSON.stringify(tok)})`);
-      const key = tok.slice(0, eq);
-      const value = tok.slice(eq + 1);
-      if (seen.has(key)) throw fail(2, `duplicate op for "${key}" — name each key at most once`);
-      seen.add(key);
-      ops.push({ kind, key, value });
-    } else {
-      const key = tok;
-      if (seen.has(key)) throw fail(2, `duplicate op for "${key}" — name each key at most once`);
-      seen.add(key);
-      ops.push({ kind, key });
-    }
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const a = argv[i];
-    if (a === '--apply') flags.apply = true;
-    else if (a === '--dry-run') flags.dryRun = true;
-    else if (a === '--json') flags.json = true;
-    else if (a === '--set') { takeOp('set', argv[i + 1]); i += 1; }
-    else if (a === '--unset') { takeOp('unset', argv[i + 1]); i += 1; }
-    else if (a.startsWith('--set=')) takeOp('set', a.slice('--set='.length));
-    else if (a.startsWith('--unset=')) takeOp('unset', a.slice('--unset='.length));
-    else if (a.startsWith('-')) throw fail(2, `unknown flag: ${a}`);
-    else throw fail(2, `unexpected argument: ${a}`);
-  }
-  if (flags.apply && flags.dryRun) throw fail(2, '--apply does not combine with --dry-run (default is preview)');
-  return { ops, ...flags };
-};
-
-// Validate ops against the registry: an unknown key or an out-of-range/invalid value is refused (2)
-// BEFORE any file read, so a typo never reaches the settings file.
-const validateOps = (ops, registry) => {
-  for (const op of ops) {
-    const entry = registry.get(op.key);
-    if (!entry) throw fail(2, `unknown key "${op.key}" — not a settings knob of any bundled bridge. Known keys: ${[...registry.keys()].join(', ')}`);
-    // A RETIRED key (D3) is recognized so an existing line never warns as unknown — but writing a NEW
-    // one would arm nothing while reading as configuration. `--unset` stays allowed on purpose: it is
-    // the recovery the retirement notice tells the user to run.
-    if (op.kind === 'set' && entry.retired) {
-      throw fail(2, `${op.key} is RETIRED — ${entry.retired} Setting it would arm nothing; use --unset ${op.key} to clear an existing line.`);
-    }
-    if (op.kind === 'set' && !settingValueValid(entry, op.value)) {
-      throw fail(2, `invalid value "${op.value}" for ${op.key} — allowed: ${allowedLabel(entry)}`);
-    }
+const validateOperations = (operations, registry) => {
+  for (const { key, kind, value } of operations) {
+    const entry = registry.get(key);
+    if (!entry) throw fail(USAGE_FAILURE, `unknown key "${key}" — not a settings knob of any bundled bridge. Known keys: ${[...registry.keys()].join(LIST_SEPARATOR)}`);
+    if (kind !== SET_OPERATION) continue;
+    if (entry.retired) throw fail(USAGE_FAILURE, `${key} is RETIRED — ${entry.retired} Setting it would arm nothing; use --unset ${key} to clear an existing line.`);
+    if (!settingValueValid(entry, value)) throw fail(USAGE_FAILURE, `invalid value "${value}" for ${key} — allowed: ${allowedLabel(entry)}`);
   }
 };
 
-// Apply one op to the line array: replace the single owned KEY= line, append it, or drop it. The caller
-// guarantees the file carries no duplicate keys, so findIndex hits at most one line. `startsWith(KEY=)`
-// is exact (the `=` anchors it: `FOO_BAR=` never matches key `FOO`).
-const applyOp = (lines, op) => {
-  const idx = lines.findIndex((l) => l.startsWith(`${op.key}=`));
-  if (op.kind === 'set') {
-    const newLine = `${op.key}=${op.value}`;
-    return idx === -1 ? [...lines, newLine] : lines.map((l, i) => (i === idx ? newLine : l));
+const applyOperation = (lines, operation) => {
+  const prefix = `${operation.key}${EQUALS}`;
+  const index = lines.findIndex((line) => line.startsWith(prefix));
+  if (operation.kind === UNSET_OPERATION) return index === MISSING_INDEX ? lines : lines.toSpliced(index, REMOVED_LINE_COUNT);
+  const replacement = `${prefix}${operation.value}`;
+  return index === MISSING_INDEX ? [...lines, replacement] : lines.with(index, replacement);
+};
+
+const describeShadow = (entry, environment) => {
+  if (!isPosture(entry)) return SHADOW_SESSION;
+  if (!usesManifestCatalog(entry)) return SHADOW_EFFECTS[entry.bridge];
+  const setting = environment[entry.key];
+  return setting === EMPTY ? SHADOW_DEFAULT : `the value ${JSON.stringify(setting)} ${SHADOW_VERSION}`;
+};
+
+const renderWriter = (report, { registry, environment }) => {
+  const { changes, wrote, path, noop: unchanged, envShadows, caveats, unchecked } = report;
+  const lines = [wrote ? `wrote ${path}` : PREVIEW_HEADING];
+  for (const { key, kind, before, after } of changes) {
+    const shown = kind === SET_OPERATION ? after : RESTORE_DEFAULT;
+    lines.push(`  ${key}: ${before ?? UNSET_VALUE} → ${shown}`);
   }
-  return idx === -1 ? lines : lines.filter((_, i) => i !== idx);
+  for (const caveat of caveats) lines.push(`      ↳ ${caveat}`);
+  for (const warning of unchecked) lines.push(`  ⚠ ${warning}`);
+  for (const key of envShadows) lines.push(`  ⚠ ${key} is currently set in the environment — ${describeShadow(registry.get(key), environment)}`);
+  if (!wrote && !unchanged) lines.push(EMPTY, `re-run with --apply to write ${path}.`);
+  if (!wrote && unchanged) lines.push(UNCHANGED_LINE);
+  return lines.join(LINE_ENDING);
 };
 
-const changeLine = (c) => {
-  const b = c.before == null ? '(unset)' : c.before;
-  const a = c.kind === 'set' ? c.after : '(unset — built-in default applies)';
-  return `  ${c.key}: ${b} → ${a}`;
+const readEditableSettings = (path, context) => {
+  const fileState = readFileState(path, context);
+  if (fileState.state === UNUSABLE_FILE) throw fail(PRECONDITION_FAILURE, `the settings file is a symlink / not a regular file / unreadable — refusing to write through it: ${path}`);
+  const parsed = parseFile(fileState);
+  const duplicates = duplicateKeys(parsed);
+  if (duplicates.length) {
+    throw fail(PRECONDITION_FAILURE, `the settings file already carries duplicate keys (${duplicates.join(LIST_SEPARATOR)}) — refusing to edit it. Fix the duplicates by hand first: ${path}`);
+  }
+  return parsed;
 };
 
-const SHADOW_EFFECT = {
-  'codex-cli-bridge': 'an environment value off the host posture is a one-off, which codex-exec and codex-review refuse unless CODEX_PROBE=1; unset it.',
-  'antigravity-cli-bridge': 'an environment value off the host posture (an empty one included) is a one-off, which agy-review refuses unless AGY_PROBE=1 (agy-run, the probe role, runs it); unset it.',
-};
-const shadowLine = (entry, getenv) => `  ⚠ ${entry.key} is currently set in the environment — ${entry.kind === 'posture'
-  ? usesOfferedCatalog(entry)
-    ? getenv[entry.key] === '' ? 'the empty value selects the default for that run; unset it.' : `the value ${JSON.stringify(getenv[entry.key])} runs for that run; the judge's wrapper turns it away unless the manifest's offered list includes it; a version other than the default marks the notes uncalibrated; unset it.`
-    : SHADOW_EFFECT[entry.bridge] : 'the env value overrides the file for this session (unset it, or it wins until you do).'}`;
-
-const renderWriter = ({ registry, changes, wrote, path, willWrite, envShadows, caveats, unchecked, getenv }) => {
-  const lines = [];
-  lines.push(wrote ? `wrote ${path}` : 'bridge-settings — preview (nothing written; re-run with --apply to write)');
-  for (const c of changes) lines.push(changeLine(c));
-  for (const cav of caveats) lines.push(`      ↳ ${cav}`);
-  for (const u of unchecked) lines.push(`  ⚠ ${u}`);
-  for (const key of envShadows) lines.push(shadowLine(registry.get(key), getenv));
-  if (!wrote && willWrite) lines.push('', `re-run with --apply to write ${path}.`);
-  if (!wrote && !willWrite) lines.push('  no change — the file already reads this way.');
-  return lines.join('\n');
+const editSettings = async ({ operations, apply, machineReadable }, { registry, path, context }) => {
+  validateOperations(operations, registry);
+  const parsed = readEditableSettings(path, context);
+  const changes = operations.map(({ key, kind, value }) => ({
+    key, kind, before: parsed.byKey.get(key)?.at(LAST_INDEX)?.value ?? null, after: kind === SET_OPERATION ? value : null,
+  }));
+  const unchanged = changes.every(({ before, after }) => before === after);
+  const caveats = changes.filter(({ kind, key }) => kind === SET_OPERATION && SPEND_EFFECT.test(registry.get(key).effect))
+    .map(({ key }) => `${key}: ${registry.get(key).effect}`);
+  const environment = context.getenv;
+  const shadowedKeys = changes.map(({ key }) => key).filter((key) => Object.hasOwn(environment, key));
+  const body = joinLines(operations.reduce(applyOperation, parsed.lines));
+  const unchecked = await checkEditedPostures({ operations, registry, body, context });
+  const wrote = apply && !unchanged;
+  if (wrote) writeHostConfigFileAtomic(settingsDir(context), SETTINGS_FILENAME, body, context, { noun: SETTINGS_FILE_NOUN });
+  const report = { path, wrote, noop: unchanged, changes, envShadows: shadowedKeys, caveats, unchecked };
+  return succeed(machineReadable ? formatJson(report) : renderWriter(report, { registry, environment }));
 };
 
-// ── main ───────────────────────────────────────────────────────────────────────────
-
+const CONFIG_ROOT_LABEL = '${XDG_CONFIG_HOME:-~/.config}';
 const HELP = `bridge-settings — read / write the host-level bridge settings file.
 
-  ${'${XDG_CONFIG_HOME:-~/.config}'}/${SETTINGS_SUBDIR}/${SETTINGS_FILENAME}   (KEY=VALUE lines; parsed, never sourced)
+  ${CONFIG_ROOT_LABEL}/${SETTINGS_SUBDIR}/${SETTINGS_FILENAME}   (KEY=VALUE lines; parsed, never sourced)
 
 Usage:
   node bridge-settings.mjs                          show every knob's effective value + source, each
@@ -287,89 +369,30 @@ Exit codes: 0 success (read / preview / write); 2 usage (bad args, unknown key, 
             or effort the catalog does not offer); 1 precondition STOP (duplicate-carrying / symlinked /
             unreadable file, or a corrupt bundle).`;
 
-export const main = async (argv = [], ctx = {}) => {
-  const getenv = ctx.getenv ?? process.env;
+const runReconcile = (argumentsList, context) => {
+  const extra = argumentsList.filter((argument) => argument !== RECONCILE_OPTION);
+  if (extra.length) throw fail(USAGE_FAILURE, `--reconcile takes no other arguments (got ${extra.join(ARGUMENT_SEPARATOR)}) — it only classifies keys, never writes`);
+  return succeed(inspectSettings(context).lines.join(LINE_ENDING));
+};
+
+export const main = async (argumentsList = [], dependencies = {}) => {
   try {
-    if (argv.includes('--help') || argv.includes('-h')) return { code: 0, stdout: HELP, stderr: '' };
-    // Reconcile mode (init/upgrade survival check) — classify keys, never write, exit 0 on any outcome.
-    // It is a standalone mode: a write flag/op alongside it is a usage error, never silently ignored
-    // (a consent-gated writer never lets a stray flag make a caller think it wrote when it only classified).
-    if (argv.includes('--reconcile')) {
-      const extra = argv.filter((a) => a !== '--reconcile');
-      if (extra.length) throw fail(2, `--reconcile takes no other arguments (got ${extra.join(' ')}) — it only classifies keys, never writes`);
-      return { code: 0, stdout: reconcileSettings(ctx).lines.join('\n'), stderr: '' };
-    }
-    const { ops, apply, json } = parseArgs(argv);
-    const registry = loadRegistry(ctx);
-    const path = settingsPath(ctx);
-
-    // Reader (no ops): show effective settings. Best-effort — an unusable file warns but still exits 0.
-    if (ops.length === 0) {
-      const fileState = readFileState(path, ctx);
-      const parsed = parseSettings(fileState.text ?? '');
-      const catalogs = await readPostureCatalogs(postureBridges(registry), registry, ctx);
-      const stdout = json
-        ? JSON.stringify(buildReaderJson(registry, parsed, fileState, ctx, path, catalogs), null, 2)
-        : renderReader(registry, parsed, fileState, ctx, path, catalogs);
-      return { code: 0, stdout, stderr: '' };
-    }
-
-    // Writer. Validate the ops against the registry BEFORE the file is even read — a typo / unknown key /
-    // out-of-range value is refused (exit 2) without touching the file, exactly as the mode doc promises.
-    validateOps(ops, registry);
-    const fileState = readFileState(path, ctx);
-    if (fileState.state === 'unusable') {
-      throw fail(1, `the settings file is a symlink / not a regular file / unreadable — refusing to write through it: ${path}`);
-    }
-    const parsed = parseSettings(fileState.text ?? '');
-    const dups = duplicateKeys(parsed);
-    if (dups.length) {
-      throw fail(1, `the settings file already carries duplicate keys (${dups.join(', ')}) — refusing to edit it. Fix the duplicates by hand first: ${path}`);
-    }
-
-    const changes = ops.map((op) => {
-      const before = parsed.byKey.get(op.key)?.at(-1)?.value ?? null;
-      const after = op.kind === 'set' ? op.value : null;
-      return { key: op.key, kind: op.kind, before, after, entry: registry.get(op.key) };
-    });
-    const noop = changes.every((c) => (c.kind === 'set' ? c.before === c.after : c.before === null));
-    // The credit-rate / spend caveat rides with any knob whose manifest effect flags a cost (D4).
-    const caveats = changes
-      .filter((c) => c.kind === 'set' && /credit rate|SPEND KNOB/i.test(c.entry.effect))
-      .map((c) => `${c.key}: ${c.entry.effect}`);
-    const envShadows = changes
-      .filter((c) => Object.prototype.hasOwnProperty.call(getenv, c.key))
-      .map((c) => c.key);
-
-    const newLines = ops.reduce(applyOp, parsed.lines);
-    const body = joinLines(newLines);
-    const unchecked = await judgePosture(ops, registry, newLines, ctx);
-
-    // The machine surface carries the SAME spend/credit-rate caveats the human preview prints (D4) — a
-    // --json consumer must not miss the spend consent warning the human render shows.
-    const jsonBody = (wrote) => ({ path, wrote, noop, changes: changes.map((c) => ({ key: c.key, kind: c.kind, before: c.before, after: c.after })), envShadows, caveats, unchecked });
-
-    if (!apply || noop) {
-      const stdout = json
-        ? JSON.stringify(jsonBody(false), null, 2)
-        : renderWriter({ registry, changes, wrote: false, path, willWrite: !noop, envShadows, caveats, unchecked, getenv });
-      return { code: 0, stdout, stderr: '' };
-    }
-
-    // --apply. The out-of-tree atomic writer creates the dir + file on first use; symlink/parent/TOCTOU-safe.
-    writeHostConfigFileAtomic(settingsDir(ctx), SETTINGS_FILENAME, body, ctx, { noun: 'the bridge settings file' });
-    const stdout = json
-      ? JSON.stringify(jsonBody(true), null, 2)
-      : renderWriter({ registry, changes, wrote: true, path, willWrite: false, envShadows, caveats, unchecked, getenv });
-    return { code: 0, stdout, stderr: '' };
-  } catch (err) {
-    return { code: err.exitCode ?? 1, stdout: '', stderr: `bridge-settings: ${err.message}` };
+    const context = resolveContext(dependencies);
+    if (HELP_OPTIONS.some((option) => argumentsList.includes(option))) return succeed(HELP);
+    if (argumentsList.includes(RECONCILE_OPTION)) return runReconcile(argumentsList, context);
+    const argumentsParsed = parseArguments(argumentsList);
+    const registry = loadRegistry(context);
+    const path = settingsPath(context);
+    if (!argumentsParsed.operations.length) return await readSettings({ registry, path, context, machineReadable: argumentsParsed.machineReadable });
+    return await editSettings(argumentsParsed, { registry, path, context });
+  } catch (error) {
+    return { code: error.exitCode ?? PRECONDITION_FAILURE, stdout: EMPTY, stderr: `bridge-settings: ${error.message}` };
   }
 };
 
 if (isDirectRun(import.meta.url)) {
-  const r = await main(process.argv.slice(2));
-  if (r.stdout) console.log(r.stdout);
-  if (r.stderr) console.error(r.stderr);
-  process.exit(r.code);
+  const { code, stdout, stderr } = await main(process.argv.slice(FIRST_USER_ARGUMENT));
+  if (stdout) console.log(stdout);
+  if (stderr) console.error(stderr);
+  process.exit(code);
 }

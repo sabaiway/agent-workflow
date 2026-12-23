@@ -1,114 +1,259 @@
-// bridge-catalog.mjs — reads the models each installed bridge CLI offers, exactly as the bridge
-// wrappers read them before a run (spec bridge-model: Catalog check; spec bridge-settings): codex
-// `codex debug models -c model_provider=openai`, the `visibility: list` slugs each with its efforts;
-// agy `agy models`, the display string after the TAB of each line carrying one. Each read runs on the
-// caller's PATH with every *_API_KEY (and, for codex, OPENAI_BASE_URL) removed, so the list is the
-// subscription catalog the runs use. A read is bounded by the wrapper's own constant, then killed with
-// its whole process group after the wrapper's kill grace. Read-only: it runs no model, writes nothing.
-//
-// Dependency-free, Node >= 22. No side effects on import.
-
 import { spawn } from 'node:child_process';
 import { accessSync, statSync, constants } from 'node:fs';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, isAbsolute, sep } from 'node:path';
 
-// The wrappers' constants: codex-exec.sh CODEX_CATALOG_TIMEOUT_S=15, agy.sh AGY_CATALOG_TIMEOUT=30s,
-// both under `timeout --kill-after=5s`.
-export const CATALOG_BOUNDS_MS = Object.freeze({ 'codex-cli-bridge': 15000, 'antigravity-cli-bridge': 30000 });
-export const CATALOG_KILL_GRACE_MS = 5000;
+export const CODEX_BRIDGE = 'codex-cli-bridge';
+export const AGY_BRIDGE = 'antigravity-cli-bridge';
+const MILLISECONDS_PER_SECOND = 1000;
 
-const CONTROL = /[\u0000-\u001f\u007f]/u;
-const unreadable = (cause) => ({ state: 'unreadable', cause, entries: [] });
+// CODEX_CATALOG_TIMEOUT_S in codex-exec.sh and AGY_CATALOG_TIMEOUT in agy-catalog.sh.
+export const CATALOG_BOUNDS_MILLISECONDS = Object.freeze({ [CODEX_BRIDGE]: 15000, [AGY_BRIDGE]: 30000 });
+// The catalog --kill-after in codex-exec.sh and AGY_CATALOG_KILL_GRACE in agy-catalog.sh.
+export const CATALOG_KILL_GRACE_MILLISECONDS = 5000;
+
+export const CATALOG_STATES = Object.freeze({
+  OFFERED: 'offered',
+  UNREADABLE: 'unreadable',
+  NOT_INSTALLED: 'not-installed',
+});
+
+const CONTROL_BYTE = /[\u0000-\u001f\u007f]/u;
+const TRAILING_CARRIAGE_RETURN = /\r$/u;
+const LINE_ENDING = '\n';
+const FIELD_SEPARATOR = '\t';
+const EMPTY = '';
+const FIRST_CHARACTER = 0;
+const SEPARATOR_LENGTH = 1;
+const MISSING_INDEX = -1;
+const LIST_VISIBILITY = 'list';
+const NO_JSON = 'its output is not JSON';
+const NO_MODELS_ARRAY = 'it carries no models[]';
+const INVALID_SLUG = 'an offered entry carries no usable slug';
+const NO_MODELS = 'it offers no model';
+const API_KEY_SUFFIX = /_API_KEY$/u;
+const LOCAL_BIN = '.local/bin';
+const CANDIDATE_STATES = Object.freeze({ EXECUTABLE: 'executable', UNAVAILABLE: 'unavailable', FAILED: 'failed' });
+const ABSENT_PATH_CODES = Object.freeze(['ENOENT', 'ENOTDIR']);
+const NOT_EXECUTABLE_CODES = Object.freeze(['EACCES', 'EPERM']);
+const MISSING_PROCESS = 'ESRCH';
+const STOP_SIGNAL = 'SIGTERM';
+const KILL_SIGNAL = 'SIGKILL';
+const WINDOWS_PLATFORM = 'win32';
+const CATALOG_STREAMS = Object.freeze(['ignore', 'pipe', 'ignore']);
+const OUTPUT_ENCODING = 'utf-8';
+const INVALID_ENCODING = 'its output is not valid UTF-8';
+const SUCCESS = 0;
+const EMPTY_OUTPUT_LENGTH = 0;
+const READING_FAILURE_SEPARATOR = '; ';
+const OUTPUT_DATA_EVENT = 'data';
+const ERROR_EVENT = 'error';
+const CLOSE_EVENT = 'close';
+
+export const buildUnreadableCatalog = (cause) => ({ state: CATALOG_STATES.UNREADABLE, cause, entries: [] });
+export const buildOfferedCatalog = (entries) => ({ state: CATALOG_STATES.OFFERED, cause: null, entries });
+
+const isRecord = (candidate) => candidate !== null && typeof candidate === 'object';
+const isCatalogString = (candidate) => typeof candidate === 'string' && candidate !== EMPTY && !CONTROL_BYTE.test(candidate);
+
+const parseDocument = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+const readEfforts = (levels) => {
+  if (!Array.isArray(levels) || !levels.every((level) => isRecord(level) && isCatalogString(level.effort))) return null;
+  return levels.map((level) => level.effort);
+};
 
 export const parseCodexCatalog = (text) => {
-  let doc;
-  try { doc = JSON.parse(text); } catch { return unreadable('its output is not JSON'); }
-  if (doc === null || typeof doc !== 'object' || !Array.isArray(doc.models)) return unreadable('it carries no models[]');
-  const offered = doc.models.filter((m) => m !== null && typeof m === 'object' && m.visibility === 'list');
-  if (offered.some((m) => typeof m.slug !== 'string' || m.slug === '' || CONTROL.test(m.slug))) return unreadable('an offered entry carries no usable slug');
-  if (offered.length === 0) return unreadable('it offers no model');
-  const effortsOf = (m) => (Array.isArray(m.supported_reasoning_levels)
-    && m.supported_reasoning_levels.every((l) => l !== null && typeof l === 'object' && typeof l.effort === 'string' && l.effort !== '' && !CONTROL.test(l.effort))
-    ? m.supported_reasoning_levels.map((l) => l.effort) : null);
-  return { state: 'offered', cause: null, entries: offered.map((m) => ({ model: m.slug, efforts: effortsOf(m) })) };
+  const document = parseDocument(text);
+  if (document === undefined) return buildUnreadableCatalog(NO_JSON);
+  if (!isRecord(document) || !Array.isArray(document.models)) return buildUnreadableCatalog(NO_MODELS_ARRAY);
+  const offered = document.models.filter((entry) => isRecord(entry) && entry.visibility === LIST_VISIBILITY);
+  if (offered.some((entry) => !isCatalogString(entry.slug))) return buildUnreadableCatalog(INVALID_SLUG);
+  if (!offered.length) return buildUnreadableCatalog(NO_MODELS);
+  return buildOfferedCatalog(offered.map((entry) => ({
+    model: entry.slug,
+    efforts: readEfforts(entry.supported_reasoning_levels),
+  })));
 };
 
 export const parseAgyCatalog = (text) => {
-  const entries = text.split('\n')
-    .map((line) => line.replace(/\r$/u, ''))
-    .filter((line) => line.includes('\t'))
-    .map((line) => line.slice(line.indexOf('\t') + 1))
-    .filter((model) => model !== '' && !CONTROL.test(model))
-    .map((model) => ({ model }));
-  return entries.length ? { state: 'offered', cause: null, entries } : unreadable('it offers no model');
-};
-
-const CLIS = {
-  'codex-cli-bridge': { cli: 'codex', args: ['debug', 'models', '-c', 'model_provider=openai'], parse: parseCodexCatalog, clears: ['OPENAI_BASE_URL'] },
-  'antigravity-cli-bridge': { cli: 'agy', args: ['models'], parse: parseAgyCatalog, clears: [] },
-};
-
-// The environment a catalog read runs in: the caller's, minus every *_API_KEY and the bridge's own
-// base-URL variable — the variables the wrapper's subscription guard clears before its own read.
-export const catalogEnv = (name, getenv) => Object.fromEntries(Object.entries(getenv)
-  .filter(([key]) => !/_API_KEY$/u.test(key) && !(CLIS[name]?.clears ?? []).includes(key)));
-
-const resolveOnPath = (cli, env) => {
-  for (const dir of String(env.PATH ?? '').split(delimiter)) {
-    if (!dir || !isAbsolute(dir)) continue;
-    const candidate = join(dir, cli);
-    try {
-      if (!statSync(candidate).isFile()) continue;
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch { /* not this directory */ }
+  const entries = [];
+  for (const line of text.split(LINE_ENDING)) {
+    const separator = line.indexOf(FIELD_SEPARATOR);
+    if (separator === MISSING_INDEX) continue;
+    const model = line.slice(FIRST_CHARACTER, separator);
+    const display = line.slice(separator + SEPARATOR_LENGTH).replace(TRAILING_CARRIAGE_RETURN, EMPTY);
+    if (isCatalogString(model) && isCatalogString(display)) entries.push({ model, display });
   }
-  return null;
+  return entries.length ? buildOfferedCatalog(entries) : buildUnreadableCatalog(NO_MODELS);
 };
 
-const killGroup = (child, signal) => {
-  try { process.kill(-child.pid, signal); } catch { try { child.kill(signal); } catch { /* already gone */ } }
+const CODEX_COMMAND = 'codex';
+const AGY_COMMAND = 'agy';
+const CODEX_CATALOG_ARGUMENTS = Object.freeze(['debug', 'models']);
+const AGY_CATALOG_ARGUMENTS = Object.freeze(['models']);
+const CONFIGURATION_OPTION = '-c';
+const CODEX_PROVIDER_OVERRIDE = 'model_provider=openai';
+const CODEX_BASE_URL_KEY = 'OPENAI_BASE_URL';
+const ARGUMENT_SEPARATOR = ' ';
+const readers = Object.freeze({
+  [CODEX_BRIDGE]: {
+    command: CODEX_COMMAND,
+    arguments: [...CODEX_CATALOG_ARGUMENTS, CONFIGURATION_OPTION, CODEX_PROVIDER_OVERRIDE],
+    label: [CODEX_COMMAND, ...CODEX_CATALOG_ARGUMENTS].join(ARGUMENT_SEPARATOR),
+    parse: parseCodexCatalog,
+    excludedKeys: [CODEX_BASE_URL_KEY],
+  },
+  [AGY_BRIDGE]: {
+    command: AGY_COMMAND,
+    arguments: AGY_CATALOG_ARGUMENTS,
+    label: [AGY_COMMAND, ...AGY_CATALOG_ARGUMENTS].join(ARGUMENT_SEPARATOR),
+    parse: parseAgyCatalog,
+    excludedKeys: [],
+  },
+});
+
+// Not join(): it drops `symlink/..` by the text, while the system follows the symlink first.
+const appendPath = (directory, name) => `${directory}${sep}${name}`;
+
+export const buildCatalogEnvironment = (bridge, environment) => {
+  const readConfiguration = Object.hasOwn(readers, bridge) ? readers[bridge] : undefined;
+  const childEnvironment = Object.fromEntries(Object.entries(environment)
+    .filter(([key]) => !API_KEY_SUFFIX.test(key) && !readConfiguration?.excludedKeys.includes(key)));
+  if (bridge === AGY_BRIDGE && childEnvironment.HOME && isAbsolute(childEnvironment.HOME)) {
+    childEnvironment.PATH = [appendPath(childEnvironment.HOME, LOCAL_BIN), childEnvironment.PATH].filter(Boolean).join(delimiter);
+  }
+  return childEnvironment;
 };
 
-const readOne = (name, ctx) => new Promise((done) => {
-  const spec = CLIS[name];
-  if (!spec) return done(unreadable(`no catalog reader for ${name}`));
-  const env = catalogEnv(name, ctx.getenv ?? process.env);
-  const bin = resolveOnPath(spec.cli, env);
-  if (bin === null) return done({ state: 'not-installed', cause: `${spec.cli} is not on PATH`, entries: [] });
-  const boundMs = ctx.catalogBoundsMs?.[name] ?? CATALOG_BOUNDS_MS[name];
-  const graceMs = ctx.catalogKillGraceMs ?? CATALOG_KILL_GRACE_MS;
-  const label = `${spec.cli} ${spec.args.slice(0, name === 'codex-cli-bridge' ? 2 : 1).join(' ')}`;
-  const chunks = [];
-  let timedOut = false;
-  let settled = false;
-  let bound;
-  let kill;
-  const finish = (result) => { if (!settled) { settled = true; clearTimeout(bound); clearTimeout(kill); done(result); } };
-  // spawn THROWS for an execve errno it does not emit (ETXTBSY: the binary is being replaced).
-  let child;
+const describeInspectionFailure = ({ candidate, error, expectedCodes }) => {
+  if (expectedCodes.includes(error.code)) return { state: CANDIDATE_STATES.UNAVAILABLE };
+  return {
+    state: CANDIDATE_STATES.FAILED,
+    error: new Error(`cannot inspect ${candidate} (${error.code ?? error.message})`, { cause: error }),
+  };
+};
+
+const inspectPermission = (candidate) => {
   try {
-    child = spawn(bin, spec.args, { env, stdio: ['ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32' });
-  } catch (err) {
-    return finish(unreadable(`${label} could not start (${err.code ?? err.message})`));
+    accessSync(candidate, constants.X_OK);
+    return { state: CANDIDATE_STATES.EXECUTABLE };
+  } catch (error) {
+    return describeInspectionFailure({ candidate, error, expectedCodes: NOT_EXECUTABLE_CODES });
   }
-  bound = setTimeout(() => {
-    timedOut = true;
-    killGroup(child, 'SIGTERM');
-    kill = setTimeout(() => killGroup(child, 'SIGKILL'), graceMs);
-  }, boundMs);
-  child.stdout?.on('data', (chunk) => chunks.push(chunk));
-  child.on('error', (err) => finish(unreadable(`${label} could not start (${err.code ?? err.message})`)));
-  child.on('close', (code, signal) => {
-    if (timedOut) return finish(unreadable(`it exceeded ${boundMs / 1000}s`));
-    if (code !== 0) return finish(unreadable(`${label} exited ${code ?? signal}`));
-    return finish(spec.parse(Buffer.concat(chunks).toString('utf8')));
+};
+
+const inspectCandidate = (candidate) => {
+  try {
+    if (!statSync(candidate).isFile()) return { state: CANDIDATE_STATES.UNAVAILABLE };
+  } catch (error) {
+    return describeInspectionFailure({ candidate, error, expectedCodes: ABSENT_PATH_CODES });
+  }
+  return inspectPermission(candidate);
+};
+
+const resolveOnPath = (command, searchPath) => {
+  const failures = [];
+  for (const directory of String(searchPath ?? EMPTY).split(delimiter)) {
+    if (!isAbsolute(directory)) continue;
+    const candidate = appendPath(directory, command);
+    const inspection = inspectCandidate(candidate);
+    if (inspection.state === CANDIDATE_STATES.EXECUTABLE) return candidate;
+    if (inspection.state === CANDIDATE_STATES.FAILED) failures.push(inspection.error);
+  }
+  const [firstFailure] = failures;
+  if (firstFailure) throw firstFailure;
+  return undefined;
+};
+
+const signalCatalog = ({ child, processGroup }, signal) => {
+  if (child.pid === undefined) return undefined;
+  try {
+    process.kill(processGroup ? -child.pid : child.pid, signal);
+    return undefined;
+  } catch (error) {
+    return error.code === MISSING_PROCESS ? undefined : `${signal} for ${child.spawnfile} (${error.code ?? error.message})`;
+  }
+};
+
+const decodeOutput = (bytes) => {
+  try {
+    return new TextDecoder(OUTPUT_ENCODING, { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+};
+
+const collectCatalog = ({ child, processGroup, label, parse, bound, grace }) => new Promise((resolve) => {
+  const output = child.stdout;
+  const chunks = [];
+  const errors = [];
+  const lifecycle = { settled: false };
+  const collectChunk = (chunk) => chunks.push(chunk);
+  const sendSignal = (signal) => {
+    const failure = signalCatalog({ child, processGroup }, signal);
+    if (failure) errors.push(failure);
+  };
+  const finish = (catalog) => {
+    if (lifecycle.settled) return;
+    lifecycle.settled = true;
+    clearTimeout(lifecycle.boundTimer);
+    clearTimeout(lifecycle.graceTimer);
+    chunks.length = EMPTY_OUTPUT_LENGTH;
+    output?.off(OUTPUT_DATA_EVENT, collectChunk);
+    output?.destroy();
+    child.unref();
+    resolve(catalog);
+  };
+  lifecycle.boundTimer = setTimeout(() => {
+    lifecycle.graceTimer = setTimeout(() => {
+      sendSignal(KILL_SIGNAL);
+      finish(buildUnreadableCatalog([`it exceeded ${bound / MILLISECONDS_PER_SECOND}s`, ...errors].join(READING_FAILURE_SEPARATOR)));
+    }, grace);
+    sendSignal(STOP_SIGNAL);
+  }, bound);
+  output?.on(OUTPUT_DATA_EVENT, collectChunk);
+  output?.on(ERROR_EVENT, (error) => {
+    sendSignal(KILL_SIGNAL);
+    finish(buildUnreadableCatalog([`the output of ${label} could not be read (${error.code ?? error.message})`, ...errors].join(READING_FAILURE_SEPARATOR)));
+  });
+  child.on(ERROR_EVENT, (error) => finish(buildUnreadableCatalog(`${label} could not start (${error.code ?? error.message})`)));
+  child.once(CLOSE_EVENT, (code, signal) => {
+    // A closed pipe does not prove that the process group is gone.
+    if (lifecycle.graceTimer || lifecycle.settled) return;
+    if (code !== SUCCESS) {
+      finish(buildUnreadableCatalog(`${label} exited ${code ?? signal}`));
+      return;
+    }
+    const text = decodeOutput(Buffer.concat(chunks));
+    finish(text === undefined ? buildUnreadableCatalog(INVALID_ENCODING) : parse(text));
   });
 });
 
-// names: bridge names (the family-members `name`). Resolves to { [name]: { state, cause, entries } },
-// state `offered` | `unreadable` | `not-installed`; the reads run concurrently and never reject.
-export const readCatalogs = async (names, ctx = {}) => {
-  const results = await Promise.all(names.map((name) => readOne(name, ctx)));
-  return Object.fromEntries(names.map((name, i) => [name, results[i]]));
+const readCatalog = (bridge, context) => {
+  if (!Object.hasOwn(readers, bridge)) return buildUnreadableCatalog(`no catalog reader for ${bridge}`);
+  const { command, arguments: commandArguments, label, parse } = readers[bridge];
+  const environment = buildCatalogEnvironment(bridge, context.getenv ?? {});
+  const processGroup = process.platform !== WINDOWS_PLATFORM;
+  const bound = context.catalogBoundsMilliseconds?.[bridge] ?? CATALOG_BOUNDS_MILLISECONDS[bridge];
+  const grace = context.catalogKillGraceMilliseconds ?? CATALOG_KILL_GRACE_MILLISECONDS;
+  try {
+    const executable = resolveOnPath(command, environment.PATH);
+    if (executable === undefined) {
+      return { state: CATALOG_STATES.NOT_INSTALLED, cause: `${command} is not on PATH`, entries: [] };
+    }
+    const child = (context.spawnCatalog ?? spawn)(executable, commandArguments, { env: environment, stdio: CATALOG_STREAMS, detached: processGroup });
+    return collectCatalog({ child, processGroup, label, parse, bound, grace });
+  } catch (error) {
+    return buildUnreadableCatalog(`${label} could not start (${error.code ?? error.message})`);
+  }
 };
+
+export const readCatalogs = async (bridges, context = {}) => Object.fromEntries(await Promise.all(
+  bridges.map(async (bridge) => [bridge, await readCatalog(bridge, context)]),
+));

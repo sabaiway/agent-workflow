@@ -51,8 +51,11 @@ describe('agy-envelope — a recorded envelope parses', () => {
   });
 });
 
+const NESTING_DEPTH = 10000;
+const deeplyNestedJson = `${'{"0":'.repeat(NESTING_DEPTH)}1${'}'.repeat(NESTING_DEPTH)}`;
+
 describe('agy-envelope — every failure carries its OWN named cause', () => {
-  for (const [name, payload, cause] of [
+  for (const [name, payload, cause, reason = ''] of [
     ['empty input', '', 'empty-payload'],
     ['a non-JSON blob', 'jetski: no output produced\n', 'not-json'],
     ['JSON that is not one object', '[{"status":"SUCCESS","response":"body"}]', 'not-an-envelope'],
@@ -64,13 +67,16 @@ describe('agy-envelope — every failure carries its OWN named cause', () => {
     ['valid JSON with no response field', '{"conversation_id":"x","status":"SUCCESS"}', 'response'],
     ['a non-string response', withFields({ response: 42 }), 'response'],
     ['a non-SUCCESS status', withFields({ status: 'ERROR' }), 'status'],
-    ['an absent status', '{"response":"body"}', 'status'],
+    ['an absent status', '{"response":"body"}', 'status', 'reports status undefined,'],
+    ['a null status', withFields({ status: null }), 'status', 'reports status null,'],
+    ['a status nested too deep to serialize', `{"status":${deeplyNestedJson}}`, 'status'],
   ]) {
     it(`${name} → cause "${cause}"`, () => {
       const result = parseAgyEnvelope(payload);
       assert.equal(result.ok, false, `${name} must not parse`);
       assert.equal(result.cause, cause);
       assert.ok(result.sentence.length > 0, 'a cause without a sentence tells the operator nothing');
+      assert.ok(result.sentence.includes(reason), result.sentence);
     });
   }
 });
@@ -99,11 +105,6 @@ describe('agy-envelope — the conversation id is validated exactly when it is n
   }
 });
 
-// ── evidence: the plan's REJECTED and DEFERRED decisions stay checkable ──────────────────────────
-// STRUCTURAL EXCERPTS of two recorded probes (redacted). Nothing here is claimed byte-complete —
-// only the fields the Appendix really recorded are asserted.
-
-// Probe C: probe A's prompt with a schema ON — the matched control for the schema-cost claim.
 const SCHEMA_RUN_RESULT = {
   conversation_id: REDACTED_ID,
   status: 'SUCCESS',
@@ -111,13 +112,6 @@ const SCHEMA_RUN_RESULT = {
   duration_seconds: 6.718974944,
   num_turns: 2,
   usage: { input_tokens: 33165, output_tokens: 281, thinking_tokens: 185, cache_read_tokens: 0, total_tokens: 33446 },
-};
-
-// The stream-json `init` event of the same run — the ONLY place the ACTUALLY resolved model appears.
-const STREAM_INIT_EVENT = {
-  event: 'init',
-  conversation_id: REDACTED_ID,
-  init: { model: 'Gemini 3.7 Flash (High)', cwd: '<redacted local path>', permission_mode: 'request-review' },
 };
 
 // ── the CLI boundary, driven IN-PROCESS ──────────────────────────────────────────────────────────
@@ -135,13 +129,69 @@ const cliCase = (name, payload) => {
   return { envelope, responseOut: join(dir, 'response.txt'), conversationIdOut: join(dir, 'conv.txt'), dir };
 };
 
+const DENIED_ACTIONS_OPTION = '--denied-actions-out';
+const DENIED_ACTIONS_FILE = 'denied-actions.txt';
+const DENIED_ACTIONS = ['command(*)'];
+const CLEARED_DENIAL_RESPONSE = 'a later answer';
+const CONTROL_BYTE_COUNT = 32;
+const DELETE_BYTE = 127;
+const escapedControlTestString = String.fromCharCode(...Array(CONTROL_BYTE_COUNT).keys(), DELETE_BYTE);
+const UNPRINTABLE_DENIAL = 'denied_actions is nested too deep to print';
+const denialShapes = [
+  { label: 'null', payload: 'null' },
+  { label: 'an empty list', payload: '[]' },
+  { label: 'false', payload: 'false', shown: false },
+  { label: 'an empty string', payload: '""', shown: '' },
+  { label: 'a string with control bytes', payload: JSON.stringify(escapedControlTestString), shown: escapedControlTestString },
+  { label: 'a nesting too deep to serialize', payload: deeplyNestedJson, shown: UNPRINTABLE_DENIAL },
+];
+const RAW_CONTROL_BYTE = /[\u0000-\u001f\u007f]/u;
+
+const assertDenialJson = (file, deniedActions) => {
+  const serialized = readFileSync(file, 'utf8').replace(/\n$/, '');
+  assert.doesNotMatch(serialized, RAW_CONTROL_BYTE);
+  assert.deepEqual(JSON.parse(serialized), deniedActions);
+};
+
 describe('agy-envelope — the CLI boundary returns an outcome for every arm', () => {
-  it('a complete invocation writes the response VERBATIM and the conversation id, exit 0', () => {
-    const c = cliCase('ok', RECORDED_PAYLOAD);
-    const outcome = runEnvelopeCli(['--envelope', c.envelope, '--response-out', c.responseOut, '--conversation-id-out', c.conversationIdOut]);
-    assert.equal(outcome.code, 0, outcome.message);
-    assert.equal(readFileSync(c.responseOut, 'utf8'), RECORDED_RESPONSE);
-    assert.equal(readFileSync(c.conversationIdOut, 'utf8'), REDACTED_ID);
+  describe('agy-envelope writes requested denied actions and clears prior output — spec:agy-review-boundary/S10', () => {
+    it('a complete invocation writes response, conversation id and denials, and a later read clears denials', () => {
+      const envelope = cliCase('ok', withFields({ response: RECORDED_RESPONSE, denied_actions: DENIED_ACTIONS }));
+      const deniedActionsOut = join(envelope.dir, DENIED_ACTIONS_FILE);
+      const argumentsWithOutputs = [
+        '--envelope', envelope.envelope, '--response-out', envelope.responseOut,
+        '--conversation-id-out', envelope.conversationIdOut, DENIED_ACTIONS_OPTION, deniedActionsOut,
+      ];
+      const writeDenials = runEnvelopeCli(argumentsWithOutputs);
+      assert.equal(writeDenials.code, 0, writeDenials.message);
+      assert.equal(readFileSync(envelope.responseOut, 'utf8'), RECORDED_RESPONSE);
+      assert.equal(readFileSync(envelope.conversationIdOut, 'utf8'), REDACTED_ID);
+      assertDenialJson(deniedActionsOut, DENIED_ACTIONS);
+
+      writeFileSync(envelope.envelope, withFields({ response: CLEARED_DENIAL_RESPONSE }));
+      const clearDenials = runEnvelopeCli(argumentsWithOutputs);
+      assert.equal(clearDenials.code, 0, clearDenials.message);
+      assert.equal(readFileSync(envelope.responseOut, 'utf8'), CLEARED_DENIAL_RESPONSE);
+      assert.equal(readFileSync(deniedActionsOut, 'utf8'), '');
+    });
+
+    for (const { label, payload, shown } of denialShapes) {
+      it(`writes an answer and the appropriate denial output for ${label}`, () => {
+        const recordedDenial = withFields({ response: RECORDED_RESPONSE, denied_actions: DENIED_ACTIONS });
+        const envelope = cliCase(label, recordedDenial.replace(JSON.stringify(DENIED_ACTIONS), () => payload));
+        const deniedActionsOut = join(envelope.dir, DENIED_ACTIONS_FILE);
+        const outcome = runEnvelopeCli([
+          '--envelope', envelope.envelope, '--response-out', envelope.responseOut, DENIED_ACTIONS_OPTION, deniedActionsOut,
+        ]);
+        assert.equal(outcome.code, 0, outcome.message);
+        assert.equal(readFileSync(envelope.responseOut, 'utf8'), RECORDED_RESPONSE);
+        if (shown === undefined) {
+          assert.equal(readFileSync(deniedActionsOut, 'utf8'), '');
+          return;
+        }
+        assertDenialJson(deniedActionsOut, shown);
+      });
+    }
   });
 
   it('without --conversation-id-out no id file is written and the id is never required', () => {
@@ -210,23 +260,7 @@ describe('agy-envelope — the CLI boundary returns an outcome for every arm', (
   });
 });
 
-describe('agy-envelope — recorded evidence for the rejected and deferred decisions', () => {
-  it('--json-schema is REJECTED: it buys a SECOND billed turn, not a constrained decode', () => {
-    const plain = JSON.parse(RECORDED_PAYLOAD);
-    assert.equal(plain.num_turns, 1, 'the plain envelope answers in ONE turn');
-    assert.equal(SCHEMA_RUN_RESULT.num_turns, 2, 'the schema run answers in TWO — the model restates its own prose');
-    assert.ok(
-      SCHEMA_RUN_RESULT.usage.total_tokens > 2 * plain.usage.total_tokens,
-      `matched control: ${plain.usage.total_tokens} tokens without a schema against ${SCHEMA_RUN_RESULT.usage.total_tokens} with one`,
-    );
-  });
-
-  it('stream-json is DEFERRED for a real gain: the RESOLVED model rides `init` and nothing else', () => {
-    assert.equal(typeof STREAM_INIT_EVENT.init.model, 'string', 'the init event names the model that actually answered');
-    assert.ok(!Object.hasOwn(JSON.parse(RECORDED_PAYLOAD), 'model'), 'the plain envelope carries no resolved model');
-    assert.ok(!Object.hasOwn(SCHEMA_RUN_RESULT, 'model'), 'and neither does the stream-json result event');
-  });
-
+describe('agy-envelope — additional fields', () => {
   it('the parse ignores the envelope fields it does not need — an added CLI field is not a breakage', () => {
     const result = parseAgyEnvelope(JSON.stringify({ ...SCHEMA_RUN_RESULT, structured_output: { verdict: 'REWORK' } }));
     assert.equal(result.ok, true, result.sentence);

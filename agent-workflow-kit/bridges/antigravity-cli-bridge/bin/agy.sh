@@ -18,18 +18,19 @@
 # to whatever flow we design later, which can opt in via passthrough flags.
 #
 # Model: the host posture — AGY_MODEL in the bridge settings file, else the built-in default
-# posture.model in the bridge's capability.json. `/agent-workflow-kit bridge-settings` shows the model
+# posture.model in the bridge's capability.json. AGY_MODEL takes a catalog id or display string from
+# `agy models`. `/agent-workflow-kit bridge-settings` shows the model
 # in effect and the models the installed agy offers, and sets one.
 #
 # Usage (installed on PATH as `agy-run`):
 #   agy-run "your prompt"                    # prompt as an argument
 #   echo "your prompt" | agy-run -           # prompt from stdin
 #   agy-run @path/to/prompt.md               # prompt from a file
-#   AGY_MODEL="<display string>" agy-run "..."   # a one-run model (default: the host posture)
+#   AGY_MODEL="<catalog id or display string>" agy-run "..."   # a one-run model (default: the host posture)
 #   AGY_TIMEOUT=10m agy-run "..."            # override print timeout (agy's soft bound)
 #   AGY_HARD_TIMEOUT=8m agy-run "..."        # override the hard wall-clock cap (timeout(1))
-#   AGY_MAX_PROMPT_BYTES=60000 agy-run @big.md    # LOWER the single-argv byte ceiling (default 120000;
-#                                            # the override only tightens it — it can never exceed the OS ~131072 limit)
+#   AGY_MAX_PROMPT_BYTES=60000 agy-run @big.md    # another single-argv byte ceiling (default 120000;
+#                                            # an override may be at most 131000, under the OS ~131072 limit)
 #   agy-run "..." -- --add-dir .             # passthrough agy flags (this wrapper stays
 #                                            # flow-agnostic; it never widens agy's own permissions;
 #                                            # --model* and --effort* refuse — the model is AGY_MODEL)
@@ -125,12 +126,19 @@ Settings file (KEY=VALUE, parsed never sourced; env wins over file, file wins ov
   ${XDG_CONFIG_HOME:-~/.config}/agent-workflow/bridge-settings.conf
   AGY_HARD_TIMEOUT — hard wall-clock cap, duration string like 5m/30m/90s (built-in default = AGY_TIMEOUT, 5m)
 
-Environment: AGY_MODEL (exact display string from `agy models` — a one-run override of the host posture; empty ⇒ agy's settings.json), AGY_TIMEOUT / AGY_HARD_TIMEOUT (duration strings), AGY_MAX_PROMPT_BYTES (single-argv byte ceiling; the override only lowers it).
+Environment: AGY_MODEL (a catalog id or display string from `agy models` — a one-run override of the host posture; empty ⇒ agy's settings.json), AGY_TIMEOUT / AGY_HARD_TIMEOUT (duration strings), AGY_MAX_PROMPT_BYTES (single-argv byte ceiling, default 120000; an override may be at most 131000).
 Requires at run time: the agy CLI on PATH + a Google AI subscription login (--help needs neither).
 HELP
     exit 0
     ;;
 esac
+
+AGY_CATALOG_SCRIPT="$HERE/agy-catalog.sh"
+if [[ ! -f "$AGY_CATALOG_SCRIPT" || ! -r "$AGY_CATALOG_SCRIPT" ]]; then
+  printf 'error: %s is not a readable regular file. Refresh the placed bridges: /agent-workflow-kit setup --refresh-placed\n' "$AGY_CATALOG_SCRIPT" >&2
+  exit 127
+fi
+source "$AGY_CATALOG_SCRIPT"
 
 # 1. Make `agy` findable even when ~/.bashrc was not sourced.
 export PATH="$HOME/.local/bin:$PATH"
@@ -138,7 +146,7 @@ export PATH="$HOME/.local/bin:$PATH"
 # This wrapper's applied settings-file subset (see the shared reader block below).
 AW_SETTINGS_APPLIED="AGY_HARD_TIMEOUT"
 # generated from capability.json posture by scripts/sync-mirrors.mjs; do not edit
-DEFAULT_AGY_MODEL='Gemini 4 Hydrogen (High)'
+DEFAULT_AGY_MODEL='gemini-helium-medium'
 # end of the generated posture defaults
 
 # --- Bridge settings file (host-level, kit-independent) — byte-identical across the four wrappers ---
@@ -417,20 +425,11 @@ fi
 # before any line here runs, so it can't be caught here — route large prompts via
 # `-` (stdin) or `@file`, which land in $prompt where this guard can measure them.
 AGY_MAX_PROMPT_BYTES="${AGY_MAX_PROMPT_BYTES:-120000}"
-if [[ ! "$AGY_MAX_PROMPT_BYTES" =~ ^[0-9]+$ ]]; then
-  echo "error: AGY_MAX_PROMPT_BYTES='$AGY_MAX_PROMPT_BYTES' is not a non-negative integer." >&2
-  exit 2
-fi
-# The override may only TIGHTEN the ceiling. Raising it past the OS single-argv limit (MAX_ARG_STRLEN
+# An override may be at most the hard maximum below. Raising it past the OS single-argv limit (MAX_ARG_STRLEN
 # ~131072) would let an oversized prompt through the guard only to fail at `exec` with E2BIG — exactly
 # what the guard exists to prevent. Reject anything above a safe hard maximum just under that limit.
 AGY_ARGV_HARD_MAX=131000
-if (( AGY_MAX_PROMPT_BYTES > AGY_ARGV_HARD_MAX )); then
-  echo "error: AGY_MAX_PROMPT_BYTES=${AGY_MAX_PROMPT_BYTES} exceeds the OS single-argv ceiling (~${AGY_ARGV_HARD_MAX})." >&2
-  echo "       The prompt is passed as ONE -p argv; raising the limit past the OS ceiling only restores the cryptic" >&2
-  echo "       'Argument list too long' failure. The override may LOWER the ceiling (stricter), never raise it past this." >&2
-  exit 2
-fi
+resolve_agy_prompt_ceiling "$AGY_MAX_PROMPT_BYTES" "$AGY_ARGV_HARD_MAX"
 prompt_bytes=$(( $(printf '%s' "$prompt" | wc -c) ))   # arithmetic strips any BSD `wc` padding
 if (( prompt_bytes > AGY_MAX_PROMPT_BYTES )); then
   echo "error: prompt is ${prompt_bytes} bytes, over AGY_MAX_PROMPT_BYTES=${AGY_MAX_PROMPT_BYTES}." >&2
@@ -442,60 +441,6 @@ fi
 # The effective model against the installed CLI's catalog, pre-spend — skipped when agy-review read
 # it once for the whole run (its marker), and when AGY_MODEL is explicitly empty (no model string).
 timeout_bin="$(aw_resolve_timeout_bin)"
-AGY_CATALOG_TIMEOUT=30s
-aw_agy_remedy() {
-  if [[ -z "$1" ]]; then
-    echo "       remedy: unset AGY_MODEL in the environment (the host posture then decides)." >&2
-    return 0
-  fi
-  echo "       remedy: set this line in $(aw_settings_file):" >&2
-  echo "         AGY_MODEL=$1" >&2
-  echo "       and unset AGY_MODEL in the environment." >&2
-}
-aw_agy_shown_model() {
-  if [[ -z "$AGY_MODEL" ]]; then printf '%s' "AGY_MODEL= (explicitly empty)"; return 0; fi
-  if [[ "$AGY_MODEL" == *[$'\x01'-$'\x1f'$'\x7f']* ]]; then printf '%s' "AGY_MODEL (a value carrying a control byte)"; return 0; fi
-  printf '%s' "AGY_MODEL='$AGY_MODEL'"
-}
-aw_agy_catalog_check() {
-  local raw="" rc=0 line="" remedy="" reason="" offered=()
-  if [[ -n "$1" ]]; then
-    raw="$("$1" --kill-after=5s "$AGY_CATALOG_TIMEOUT" agy models </dev/null 2>/dev/null)" || rc=$?
-  else
-    raw="$(agy models </dev/null 2>/dev/null)" || rc=$?
-  fi
-  if (( rc == 0 )); then
-    while IFS= read -r line; do
-      line="${line%$'\r'}"
-      [[ "$line" == *$'\t'* ]] || continue
-      line="${line#*$'\t'}"
-      if [[ -n "$line" && "$line" != *[$'\x01'-$'\x1f'$'\x7f']* ]]; then offered+=("$line"); fi
-    done <<<"$raw"
-  fi
-  if (( rc == 124 || rc == 137 )); then
-    reason="it exceeded $AGY_CATALOG_TIMEOUT"
-  elif (( rc != 0 )); then
-    reason="agy models exited $rc"
-  elif (( ${#offered[@]} == 0 )); then
-    reason="it offers no model"
-  fi
-  if [[ -n "$reason" ]]; then
-    echo "warning: the agy model catalog is unreadable ($reason) — the run proceeds unchecked; agy itself refuses a model it does not serve." >&2
-    return 0
-  fi
-  for line in "${offered[@]}"; do
-    if [[ "$line" == "$AGY_MODEL" ]]; then return 0; fi
-  done
-  remedy="${offered[0]}"
-  for line in "${offered[@]}"; do
-    if [[ "$line" == "$2" ]]; then remedy="$line"; fi
-  done
-  echo "error: $(aw_agy_shown_model) ($AGY_MODEL_SOURCE) is not a model the installed agy offers — refusing before any run is spent." >&2
-  printf -v line '%s, ' "${offered[@]}"
-  echo "       offered: ${line%, }" >&2
-  aw_agy_remedy "$remedy"
-  exit 2
-}
 if [[ -n "$AGY_MODEL" && -z "${AW_AGY_CATALOG_READ:-}" ]]; then
   aw_agy_catalog_check "$timeout_bin" "$DEFAULT_AGY_MODEL"
 fi
@@ -505,7 +450,7 @@ if [[ -n "$AGY_MODEL" ]]; then
   model_flag=(--model "$AGY_MODEL")
 fi
 
-agy_cmd=(agy "${model_flag[@]}" --print-timeout "$AGY_TIMEOUT" "${passthrough[@]}" -p "$prompt")
+agy_cmd=(agy ${model_flag[@]+"${model_flag[@]}"} --print-timeout "$AGY_TIMEOUT" ${passthrough[@]+"${passthrough[@]}"} -p "$prompt")
 
 aw_passed_names=""
 if [[ "${AW_AGY_REVIEW_CHILD:-}" != "1" ]]; then

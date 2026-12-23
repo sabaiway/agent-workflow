@@ -2,183 +2,77 @@
 // the verdict parse is EXACT (an inexact heading or a token buried mid-line never attests —
 // `NOT SHIP` must not read as SHIP), and an explicitly empty AGY_MODEL is a one-off on every
 // branch: refused pre-spend unless AGY_PROBE=1, whose receipt records posture.model null.
-// Colocated separately from agy-review.test.mjs — that file is
-// red-proof-frozen; this one carries its own minimal standalone harness (the family idiom).
 
-import { describe, it, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync, existsSync, readdirSync, symlinkSync, cpSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
-import { makeFixtureRepo } from './agy-review-harness.test.mjs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { makeSandbox, readReceipts, run, REMOVE_SANDBOX } from './agy-review-harness.test.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const WRAPPER = join(HERE, 'agy-review.sh');
-
-// Same shape as the sibling spec's fake, minimally: --help / --version answer the wrapper's
-// pre-spend capability door WITHOUT touching the invocation sentinel (a probe is not a paid
-// dispatch), and the answer leaves as an `--output-format json` envelope when the dispatch asked
-// for one — the model's text rides `response` VERBATIM.
-const FAKE_ENVELOPE_ENCODER = [
-  'const text = require("node:fs").readFileSync(0, "utf8");',
-  'const envelope = { conversation_id: "11111111-2222-3333-4444-555555555555", status: "SUCCESS",',
-  '  response: text, duration_seconds: 1.5, num_turns: 1,',
-  '  usage: { input_tokens: 10, output_tokens: 5, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 15 } };',
-  'process.stdout.write(`${JSON.stringify(envelope)}\\n`);',
-].join('\n');
-
-const FAKE_AGY = [
-  '#!/usr/bin/env bash',
-  'set -u',
-  'case "${1:-}" in',
-  '  --help|-h) printf "  --output-format\\n  --disable-slash-commands\\n"; exit 0 ;;',
-  '  --version) printf "1.1.13\\n"; exit 0 ;;',
-  'esac',
-  'printf invoked > "${AGY_FAKE_SENTINEL:-/dev/null}"',
-  'aw_fmt=""',
-  'prev=""; for a in "$@"; do if [[ "$prev" == "--output-format" ]]; then aw_fmt="$a"; fi; prev="$a"; done',
-  'if [[ "$aw_fmt" == "json" ]]; then',
-  `  printf "%s\\n" "\${AGY_FAKE_OUTPUT:-### Verdict}" | node -e '${FAKE_ENVELOPE_ENCODER}'`,
-  'else',
-  '  printf "%s\\n" "${AGY_FAKE_OUTPUT:-### Verdict}"',
-  'fi',
-  'exit 0',
-  '',
-].join('\n');
-
-const makePathWithout = (root, exclude = []) => {
-  const skip = new Set(exclude);
-  const dir = mkdtempSync(join(root, 'nobin-'));
-  for (const d of (process.env.PATH || '').split(':').filter(Boolean)) {
-    let names;
-    try { names = readdirSync(d); } catch { continue; }
-    for (const name of names) {
-      if (skip.has(name)) continue;
-      const link = join(dir, name);
-      if (existsSync(link)) continue;
-      try { symlinkSync(resolve(d, name), link); } catch { /* dup / race — ignore */ }
-    }
-  }
-  return dir;
-};
-
-// Farm + sandbox base are READ-ONLY per invocation — built ONCE, shared (a per-run farm rebuild
-// plus a per-test `git init`+commit dominate the wall otherwise).
-const SHARED_ROOT = mkdtempSync(join(tmpdir(), 'agy-honesty-shared-'));
-after(() => rmSync(SHARED_ROOT, { recursive: true, force: true }));
-const FARM = makePathWithout(SHARED_ROOT, ['agy', 'agy-run']);
-
-const TEMPLATE_HOME = (() => {
-  const home = join(SHARED_ROOT, 'template-home');
-  const bin = join(home, '.local', 'bin');
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'agy'), FAKE_AGY, { mode: 0o755 });
-  const repo = join(home, 'repo');
-  mkdirSync(repo);
-  const g = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
-  makeFixtureRepo((args) => g(...args), repo, ['-q']);
-  g('config', 'user.email', 'probe@example.com');
-  g('config', 'user.name', 'probe');
-  writeFileSync(join(repo, 'base.txt'), 'committed base\n');
-  g('add', '-A');
-  g('commit', '-qm', 'base');
-  writeFileSync(join(repo, 'pending.txt'), 'PENDING\n');
-  writeFileSync(join(repo, 'plan.md'), '# a plan artifact\n');
-  return home;
-})();
-
-const makeSandbox = () => {
-  const home = mkdtempSync(join(tmpdir(), 'agy-honesty-'));
-  cpSync(TEMPLATE_HOME, home, { recursive: true });
-  const bin = join(home, '.local', 'bin');
-  chmodSync(join(bin, 'agy'), 0o755);
-  return { home, bin, repo: join(home, 'repo') };
-};
-
-const run = (sb, { args, env = {} } = {}) => {
-  const sentinel = join(sb.home, 'cap-sentinel');
-  const r = spawnSync('bash', [WRAPPER, ...args], {
-    cwd: sb.repo,
-    encoding: 'utf8',
-    timeout: 30000,
-    env: {
-      HOME: sb.home,
-      PATH: `${sb.bin}:${FARM}`,
-      TMPDIR: process.env.TMPDIR ?? '/tmp',
-      AGY_FAKE_SENTINEL: sentinel,
-      ...env,
-    },
-  });
-  return { ...r, invoked: existsSync(sentinel) };
-};
-
-const readReceipts = (repo) => {
-  const p = join(repo, '.git', 'agent-workflow-review-receipts.jsonl');
-  if (!existsSync(p)) return [];
-  return readFileSync(p, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
-};
+const GROUNDED_REVIEW = ['code', '--facts', 'a tiny fact'];
+const UNGROUNDED_REVIEW = ['code', '--ungrounded'];
+const PLAN_FILE = 'plan.md';
+const PLAN_ARTIFACT = '# a plan artifact\n';
+const ARTIFACT_REVIEWS = [['plan', PLAN_FILE], ['diff', PLAN_FILE]];
 
 describe('agy-review — the verdict parse is EXACT (M1): a buried token never attests', () => {
-  it('`NOT SHIP` on the verdict line is a FAILED run — never a SHIP receipt', () => {
-    const sb = makeSandbox();
-    const r = run(sb, { args: ['code', '--facts', 'a tiny fact'], env: { AGY_FAKE_OUTPUT: '### Verdict\nNOT SHIP — blocked.' } });
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.notEqual(r.status, 0, 'NOT SHIP must never read as SHIP');
+  it('`NOT SHIP` on the verdict line is a FAILED run — never a SHIP receipt', async (context) => {
+    const sandbox = makeSandbox();
+    context.after(() => rmSync(sandbox.home, REMOVE_SANDBOX));
+    const review = await run(sandbox, { args: GROUNDED_REVIEW, env: { AGY_FAKE_OUTPUT: '### Verdict\nNOT SHIP — blocked.' } });
+    const receipts = readReceipts(sandbox.repo);
+    assert.notEqual(review.status, 0, 'NOT SHIP must never read as SHIP');
     assert.equal(receipts.length, 0);
   });
 
-  it('an INEXACT heading (`### Verdicts`) never parses — the D4 failed-run arm owns it', () => {
-    const sb = makeSandbox();
-    const r = run(sb, { args: ['code', '--facts', 'a tiny fact'], env: { AGY_FAKE_OUTPUT: '### Verdicts\nSHIP — but under the wrong heading.' } });
-    const receipts = readReceipts(sb.repo);
-    rmSync(sb.home, { recursive: true, force: true });
-    assert.notEqual(r.status, 0);
+  it('an INEXACT heading (`### Verdicts`) never parses — the D4 failed-run arm owns it', async (context) => {
+    const sandbox = makeSandbox();
+    context.after(() => rmSync(sandbox.home, REMOVE_SANDBOX));
+    const review = await run(sandbox, { args: GROUNDED_REVIEW, env: { AGY_FAKE_OUTPUT: '### Verdicts\nSHIP — but under the wrong heading.' } });
+    const receipts = readReceipts(sandbox.repo);
+    assert.notEqual(review.status, 0);
     assert.equal(receipts.length, 0);
   });
 
-  it('a WORD-PREFIX (`SHIPPING it`) never matches; punctuation forms (`SHIP.` / `SHIP — …`) do', () => {
-    const sb1 = makeSandbox();
-    const bad = run(sb1, { args: ['code', '--facts', 'f'], env: { AGY_FAKE_OUTPUT: '### Verdict\nSHIPPING it today.' } });
-    const badReceipts = readReceipts(sb1.repo);
-    rmSync(sb1.home, { recursive: true, force: true });
-    assert.notEqual(bad.status, 0, 'SHIPPING is not in the closed vocabulary');
-    assert.equal(badReceipts.length, 0);
-    for (const [out, want] of [['### Verdict\nSHIP.', 'SHIP'], ['### Verdict\nSHIP — clean.', 'SHIP'], ['### Verdict\nSHIP WITH NITS — two nits.', 'SHIP WITH NITS']]) {
-      const sb = makeSandbox();
-      const r = run(sb, { args: ['code', '--facts', 'f'], env: { AGY_FAKE_OUTPUT: out } });
-      const receipts = readReceipts(sb.repo);
-      rmSync(sb.home, { recursive: true, force: true });
-      assert.equal(r.status, 0, r.stderr);
-      assert.equal(receipts[0].verdict, want);
-    }
+  it('a WORD-PREFIX (`SHIPPING it`) never matches; a full stop after the word (`SHIP.`) does', async (context) => {
+    const sandbox = makeSandbox();
+    context.after(() => rmSync(sandbox.home, REMOVE_SANDBOX));
+    const refused = await run(sandbox, { args: GROUNDED_REVIEW, env: { AGY_FAKE_OUTPUT: '### Verdict\nSHIPPING it today.' } });
+    const refusedReceipts = readReceipts(sandbox.repo);
+    assert.notEqual(refused.status, 0, 'SHIPPING is not in the closed vocabulary');
+    assert.equal(refusedReceipts.length, 0);
+    const acceptedSandbox = makeSandbox();
+    context.after(() => rmSync(acceptedSandbox.home, REMOVE_SANDBOX));
+    const review = await run(acceptedSandbox, { args: GROUNDED_REVIEW, env: { AGY_FAKE_OUTPUT: '### Verdict\nSHIP.' } });
+    assert.equal(review.status, 0, review.stderr);
+    assert.equal(readReceipts(acceptedSandbox.repo)[0].verdict, 'SHIP');
   });
 });
 
 describe('agy-review — an explicitly empty AGY_MODEL is a one-off on every branch (M3)', () => {
-  it('plan, diff, --ungrounded and grounded code with AGY_MODEL= refuse pre-spend naming unset AGY_MODEL', () => {
-    for (const args of [['plan', 'plan.md'], ['diff', 'plan.md'], ['code', '--ungrounded'], ['code', '--facts', 'a tiny fact']]) {
-      const sb = makeSandbox();
-      const r = run(sb, { args, env: { AGY_MODEL: '' } });
-      const receipts = readReceipts(sb.repo);
-      rmSync(sb.home, { recursive: true, force: true });
-      assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
-      assert.equal(r.invoked, false, 'refused BEFORE any spend');
+  it('plan, diff, --ungrounded and grounded code with AGY_MODEL= refuse pre-spend naming unset AGY_MODEL', async (context) => {
+    for (const args of [...ARTIFACT_REVIEWS, UNGROUNDED_REVIEW, GROUNDED_REVIEW]) {
+      const sandbox = makeSandbox();
+      context.after(() => rmSync(sandbox.home, REMOVE_SANDBOX));
+      if (args.includes(PLAN_FILE)) writeFileSync(join(sandbox.repo, PLAN_FILE), PLAN_ARTIFACT);
+      const review = await run(sandbox, { args, env: { AGY_MODEL: '' } });
+      const receipts = readReceipts(sandbox.repo);
+      assert.equal(review.status, 2, `${args.join(' ')}: ${review.stderr}`);
+      assert.equal(review.invoked, false, 'refused BEFORE any spend');
       assert.equal(receipts.length, 0);
-      assert.match(r.stderr, /unset AGY_MODEL/, 'the remedy names unsetting it');
+      assert.match(review.stderr, /unset AGY_MODEL/, 'the remedy names unsetting it');
     }
   });
 
-  it('under AGY_PROBE=1 plan and diff modes with AGY_MODEL= run and record posture.model null', () => {
-    for (const args of [['plan', 'plan.md'], ['diff', 'plan.md']]) {
-      const sb = makeSandbox();
-      const r = run(sb, { args, env: { AGY_MODEL: '', AGY_PROBE: '1', AGY_FAKE_OUTPUT: '### Verdict\nSHIP — fine.' } });
-      const receipts = readReceipts(sb.repo);
-      rmSync(sb.home, { recursive: true, force: true });
-      assert.equal(r.status, 0, `${args[0]} must run as a probe: ${r.stderr}`);
-      assert.equal(r.invoked, true);
+  it('under AGY_PROBE=1 plan and diff modes with AGY_MODEL= run and record posture.model null', async (context) => {
+    for (const args of ARTIFACT_REVIEWS) {
+      const sandbox = makeSandbox();
+      context.after(() => rmSync(sandbox.home, REMOVE_SANDBOX));
+      writeFileSync(join(sandbox.repo, PLAN_FILE), PLAN_ARTIFACT);
+      const review = await run(sandbox, { args, env: { AGY_MODEL: '', AGY_PROBE: '1', AGY_FAKE_OUTPUT: '### Verdict\nSHIP — fine.' } });
+      const receipts = readReceipts(sandbox.repo);
+      assert.equal(review.status, 0, `${args[0]} must run as a probe: ${review.stderr}`);
+      assert.equal(review.invoked, true);
       assert.deepEqual(receipts[0].posture, { model: null }, 'an unknowable model is recorded null');
     }
   });

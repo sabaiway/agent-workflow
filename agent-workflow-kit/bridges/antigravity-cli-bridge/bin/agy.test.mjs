@@ -1,13 +1,16 @@
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, existsSync, readdirSync, symlinkSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, existsSync, readdirSync, symlinkSync, readFileSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, execFile } from 'node:child_process';
+import { REMOVE_SANDBOX, SETTINGS_OPTION, extractSettingsArguments } from './agy-review-harness.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WRAPPER = join(HERE, 'agy.sh');
+const MANIFEST = JSON.parse(readFileSync(join(HERE, '..', 'capability.json'), 'utf8'));
+const DIRECT_PROMPT = 'hello';
 
 // Build a sandbox HOME whose ~/.local/bin holds a STUB `agy`. The wrapper prepends
 // "$HOME/.local/bin" to PATH, so it resolves our stub instead of the real binary — no network,
@@ -22,13 +25,14 @@ const makeSandbox = (stubBody) => {
   return home;
 };
 
-const runWrapper = (home, env, prompt = 'hello') =>
-  spawnSync('bash', [WRAPPER, prompt], {
+const runWrapper = (home, { env = {}, args = [DIRECT_PROMPT], wrapper = WRAPPER, stdio } = {}) =>
+  spawnSync('bash', [wrapper, ...args], {
     // TMPDIR rides along so the wrapper's mktemp keeps working when the suite itself runs inside
     // an OS sandbox whose /tmp is read-only (only $TMPDIR is writable there).
     env: { HOME: home, PATH: `${join(home, '.local', 'bin')}:${process.env.PATH}`, TMPDIR: process.env.TMPDIR ?? '/tmp', ...env },
     encoding: 'utf8',
     timeout: 20000,
+    stdio,
   });
 
 // Async twin of runWrapper for the sleep-bound suites below: spawnSync BLOCKS the event loop
@@ -120,20 +124,26 @@ const runArgs = (home, { args, env = {}, input } = {}) =>
     input,
   });
 
+const PADDED_FILE_CEILING = '0080';
+const LARGE_FILE_PROMPT = 'big.md';
+const BYTE_CEILING_REFUSAL = 2;
+const LARGE_FILE_PROMPT_BYTES = 500;
+const OVER_DEFAULT_PROMPT_BYTES = 121000;
+const RAISED_CEILING = '125000';
+
 describe('agy.sh — argv byte-ceiling guard (AGY_MAX_PROMPT_BYTES)', () => {
   const withSentinel = (home) => join(home, 'sentinel');
 
-  it('fires for an @file prompt over a lowered cap (exit 2; agy never invoked)', () => {
+  it('fires for an @file prompt over a lowered cap with leading zeros (exit 2; agy never invoked)', (context) => {
     const home = makeSandbox(RECORDING_STUB);
-    const big = join(home, 'big.md');
-    writeFileSync(big, 'x'.repeat(500));
+    context.after(() => rmSync(home, REMOVE_SANDBOX));
+    const promptFile = join(home, LARGE_FILE_PROMPT);
+    writeFileSync(promptFile, 'x'.repeat(LARGE_FILE_PROMPT_BYTES));
     const sentinel = withSentinel(home);
-    const r = runArgs(home, { args: [`@${big}`], env: { AGY_MAX_PROMPT_BYTES: '100', AGY_STUB_SENTINEL: sentinel } });
-    const invoked = existsSync(sentinel);
-    rmSync(home, { recursive: true, force: true });
-    assert.equal(r.status, 2, r.stderr);
-    assert.match(r.stderr, /over AGY_MAX_PROMPT_BYTES=100/);
-    assert.equal(invoked, false, 'agy must NOT be invoked when the size guard fires');
+    const dispatch = runArgs(home, { args: [`@${promptFile}`], env: { AGY_MAX_PROMPT_BYTES: PADDED_FILE_CEILING, AGY_STUB_SENTINEL: sentinel } });
+    assert.equal(dispatch.status, BYTE_CEILING_REFUSAL, dispatch.stderr);
+    assert.match(dispatch.stderr, /over AGY_MAX_PROMPT_BYTES=0*80\b/);
+    assert.equal(existsSync(sentinel), false);
   });
 
   it('fires for a stdin (-) prompt over a lowered cap (exit 2; agy never invoked)', () => {
@@ -159,16 +169,15 @@ describe('agy.sh — argv byte-ceiling guard (AGY_MAX_PROMPT_BYTES)', () => {
     assert.equal(invoked, true, 'a within-ceiling prompt must reach agy');
   });
 
-  it('an AGY_MAX_PROMPT_BYTES override raises the ceiling so a large prompt passes', () => {
+  it('an AGY_MAX_PROMPT_BYTES override above the default lets a prompt over the default pass', (context) => {
     const home = makeSandbox(RECORDING_STUB);
-    const big = join(home, 'big.md');
-    writeFileSync(big, 'z'.repeat(500));
+    context.after(() => rmSync(home, REMOVE_SANDBOX));
+    const promptFile = join(home, LARGE_FILE_PROMPT);
+    writeFileSync(promptFile, 'z'.repeat(OVER_DEFAULT_PROMPT_BYTES));
     const sentinel = withSentinel(home);
-    const r = runArgs(home, { args: [`@${big}`], env: { AGY_MAX_PROMPT_BYTES: '10000', AGY_STUB_SENTINEL: sentinel } });
-    const invoked = existsSync(sentinel);
-    rmSync(home, { recursive: true, force: true });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(invoked, true, 'the raised ceiling must let the large prompt through');
+    const dispatch = runArgs(home, { args: [`@${promptFile}`], env: { AGY_MAX_PROMPT_BYTES: RAISED_CEILING, AGY_STUB_SENTINEL: sentinel } });
+    assert.equal(dispatch.status, 0, dispatch.stderr);
+    assert.equal(existsSync(sentinel), true);
   });
 
   it('rejects a non-integer AGY_MAX_PROMPT_BYTES (exit 2; agy never invoked)', () => {
@@ -189,7 +198,7 @@ describe('agy.sh — argv byte-ceiling guard (AGY_MAX_PROMPT_BYTES)', () => {
     const invoked = existsSync(sentinel);
     rmSync(home, { recursive: true, force: true });
     assert.equal(r.status, 2, r.stderr);
-    assert.match(r.stderr, /exceeds the OS single-argv ceiling/);
+    assert.match(r.stderr, /AGY_MAX_PROMPT_BYTES=200000 is over the 131000 bytes this wrapper allows/);
     assert.equal(invoked, false, 'raising the ceiling past the OS limit must fail loud, not pass through to E2BIG');
   });
 });
@@ -448,23 +457,61 @@ describe('agy.sh — bridge settings file (bridges 2.3.0)', { concurrency: true 
 });
 
 // ── the wrapper's OWN default model (fork (a), round-1 council F3) ────────────────
-describe('agy.sh — default model pin', () => {
-  it('absent AGY_MODEL → the stub argv carries --model and the manifest default', () => {
-    const home = makeSandbox(ARGV_STUB);
-    const argvFile = join(home, 'argv.txt');
-    const r = runWrapper(home, { AGY_STUB_ARGV: argvFile });
-    const argv = readFileSync(argvFile, 'utf8');
-    rmSync(home, { recursive: true, force: true });
-    assert.equal(r.status, 0, r.stderr);
-    const lines = argv.split('\n');
-    assert.ok(lines.includes('--model'), 'the default run passes --model');
-    assert.equal(lines[lines.indexOf('--model') + 1], MANIFEST.posture.model, 'the wrapper default is the manifest display string');
+const CALLER_SETTINGS = ' { "label": "two  spaces",\t"toolPermission": "strict" } ';
+const CAPTURED_ARGUMENTS = 'argv.txt';
+const SETTINGS_FORMS = [
+  { label: 'no settings option', settings: [] },
+  { label: 'a separate caller settings value', settings: [SETTINGS_OPTION, CALLER_SETTINGS] },
+  { label: 'a joined caller settings value', settings: [`${SETTINGS_OPTION}=${CALLER_SETTINGS}`] },
+];
+
+const CALLER_DESCRIPTORS = [7, 8];
+const UNUSED_DESCRIPTORS = ['ignore', 'ignore', 'ignore', 'ignore'];
+const CALLER_TEXT = 'held by the caller';
+const CATALOG_READ_MARK = 'catalog-read';
+const descriptorStub = [
+  '#!/usr/bin/env bash',
+  `if [[ "$1" == models ]]; then : >"$HOME/${CATALOG_READ_MARK}"; printf '%s\\t%s\\n' '${MANIFEST.posture.model}' offered; exit 0; fi`,
+  'printf "7:%s\\n8:%s\\n" "$(cat <&7)" "$(cat <&8)"',
+  '',
+].join('\n');
+
+describe('agy.sh — default model id and direct settings passthrough — spec:agy-review-boundary/S2', () => {
+  for (const { label, settings } of SETTINGS_FORMS) {
+    it(`a direct run uses the default id and carries ${label}`, (context) => {
+      const home = makeSandbox(ARGV_STUB);
+      context.after(() => rmSync(home, REMOVE_SANDBOX));
+      const argvFile = join(home, CAPTURED_ARGUMENTS);
+      const args = settings.length === 0 ? [DIRECT_PROMPT] : [DIRECT_PROMPT, '--', ...settings];
+      const dispatch = runWrapper(home, { args, env: { AGY_STUB_ARGV: argvFile } });
+      assert.equal(dispatch.status, 0, dispatch.stderr);
+      const argumentsPassed = readFileSync(argvFile, 'utf8').split('\n');
+      const modelIndex = argumentsPassed.indexOf('--model');
+      assert.notEqual(modelIndex, -1);
+      assert.equal(argumentsPassed[modelIndex + 1], MANIFEST.posture.model);
+      assert.deepEqual(extractSettingsArguments(argumentsPassed), settings);
+    });
+  }
+
+  it('a direct run through its managed symlink finds its sibling, reads the catalog and leaves the caller\'s descriptors to agy', (context) => {
+    const home = makeSandbox(descriptorStub);
+    context.after(() => rmSync(home, REMOVE_SANDBOX));
+    const callerFile = join(home, 'caller.txt');
+    writeFileSync(callerFile, CALLER_TEXT);
+    const descriptors = CALLER_DESCRIPTORS.map(() => openSync(callerFile, 'r'));
+    context.after(() => descriptors.forEach((descriptor) => closeSync(descriptor)));
+    const link = join(home, '.local', 'bin', 'agy-run');
+    symlinkSync(WRAPPER, link);
+    const dispatch = runWrapper(home, { wrapper: link, stdio: ['ignore', 'pipe', 'pipe', ...UNUSED_DESCRIPTORS, ...descriptors] });
+    assert.equal(dispatch.status, 0, dispatch.stderr);
+    assert.equal(existsSync(join(home, CATALOG_READ_MARK)), true);
+    assert.equal(dispatch.stdout.trim(), CALLER_DESCRIPTORS.map((number) => `${number}:${CALLER_TEXT}`).join('\n'));
   });
 
   it("explicit AGY_MODEL='' drops --model entirely (settings.json takes over)", () => {
     const home = makeSandbox(ARGV_STUB);
     const argvFile = join(home, 'argv.txt');
-    const r = runWrapper(home, { AGY_MODEL: '', AGY_STUB_ARGV: argvFile });
+    const r = runWrapper(home, { env: { AGY_MODEL: '', AGY_STUB_ARGV: argvFile } });
     const argv = readFileSync(argvFile, 'utf8');
     rmSync(home, { recursive: true, force: true });
     assert.equal(r.status, 0, r.stderr);
@@ -479,7 +526,6 @@ describe('agy.sh — default model pin', () => {
 // to the bridges' capability.json `settings` blocks. The sibling manifest path
 // resolves identically in the repo layout and in the kit's bridges/ mirror layout.
 const SETTINGS_HEADER = 'Settings file (KEY=VALUE, parsed never sourced; env wins over file, file wins over built-in default):';
-const MANIFEST = JSON.parse(readFileSync(join(HERE, '..', 'capability.json'), 'utf8'));
 const ALL_SETTINGS = [MANIFEST, ...['codex-cli-bridge', 'typesafe-jev-bridge'].map((bridge) =>
   JSON.parse(readFileSync(join(HERE, '..', '..', bridge, 'capability.json'), 'utf8')))].flatMap((manifest) => manifest.settings ?? []);
 const SETTINGS_CMD = 'agy-run';
