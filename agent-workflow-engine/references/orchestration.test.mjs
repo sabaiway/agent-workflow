@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CARRIER_CLAUSE, EMPTY, LINE_FEED, ORCHESTRATION_FILE, PARAGRAPH_BREAK, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, normalize, readLastSection, readNormalizedSection, referencesRoot,
+  CARRIER_CLAUSE, EMPTY, LINE_FEED, ORCHESTRATION_FILE, PARAGRAPH_BREAK, SENTENCE_BOUNDARY, SINGLE_OCCURRENCE, SINGLE_SPACE, UTF8, declareClauseGroups, normalize, readLastSection, readNormalizedSection, referencesRoot, splitBullets,
 } from './canon-text.test.mjs';
 
 const PACKAGE_DIRECTORY = '..';
@@ -21,19 +21,27 @@ const AGENT_LIST_PATTERN = /\bagent[- ]list\b/i;
 const everyAgentListPattern = new RegExp(AGENT_LIST_PATTERN, 'gi');
 const DEGRADATION_HEADING = '4. Graceful degradation (never silent)';
 const RECIPES_HEADING = '2. The five recipes';
+const RECIPE_CHOICE_HEADING = '3. When / why to reach for each (the decision vocabulary)';
+const SOLO_ITEM_PATTERN = /^[ \t]*(?:[-*+]|\d+[.)])\s+\*\*Solo\*\*/mu;
+// Only a line that opens as prose is wrapped text; a line of any other form stays a line of its own.
+const WRAPPED_LINE_BREAK = /\n {2}(?=[A-Za-z(—]|\[[^^]|\d+(?![\d.)])|\*{1,2}[^\s*]|`[^`])/gu;
+const SOLO_LAST_SENTENCE = 'A recipe says who does the work, never how many sessions it takes, which [`planning.md`](planning.md), *The story flow*, states.';
+const AGENT_LIST_CONDITION = "The author vehicle is a Claude Code lane loaded at session start — dispatch only when this session's agent list shows author with exactly Read, Grep, Glob, Write and Edit; otherwise, a file placed or written during this session included, carry the slice solo and say so; never another subagent.";
+const SHELL_FORM_RULE = 'the shell form binds only a command an allow rule approves';
 
 const SPEC_REVIEW_CLEAN_ROUND = 'The spec review converges when one round returns **0 blockers + 0 majors** from every member the recipe names, each verdict ship-class.';
 const SPEC_REVIEW_CROSSOVER = 'In the spec review **backend divergence** (one backend grounded-ships while another keeps revising mechanics) is the crossover: the loop stops there and the open point is resolved at **altitude**, never by exhausting the strictest backend.';
-const SPEC_REVIEW_RUNS = 'In the spec review run both, every round, until one round comes back clean or **backend divergence** marks the crossover (§4).';
+const SPEC_REVIEW_RUN_RULE = 'In the spec review run both, every round, until one round comes back clean or **backend divergence** marks the crossover (§4).';
+const VEHICLE_ROLES_CLAUSE = "the vehicles' roles (the executor for `carry`, the no-shell author vehicle for the `author` role)";
 const REVIEW_STOP_PATTERN = /\bcrossover\b|\bdiverg\w*|\bconverge\w*|\bcomes? back clean\b|\bclean round\b|\b0 blockers\b/giu;
 
 const orchestration = readFileSync(join(referencesRoot, ORCHESTRATION_FILE), UTF8);
 const slot = readFileSync(join(referencesRoot, SLOT_FILE), UTF8).trim();
 const readSection = (heading) => readNormalizedSection(orchestration, heading);
 const sections = {
-  roles: readSection('1. The role vocabulary recipes are built over'),
-  recipes: readSection(RECIPES_HEADING),
-  reasons: readSection('3. When / why to reach for each (the decision vocabulary)'),
+  roleVocabulary: readSection('1. The role vocabulary recipes are built over'),
+  recipeSection: readSection(RECIPES_HEADING),
+  reasonSection: readSection(RECIPE_CHOICE_HEADING),
   degradation: readSection(DEGRADATION_HEADING),
   guard: readSection('5. Quota & health guard (advisory)'),
   commit: readSection('6. The orchestrator always commits'),
@@ -55,7 +63,7 @@ const clauseGroups = [
       { wrongText: '§4 stops the diff review at a crossover', text: sections.degradation, clause: SPEC_REVIEW_CROSSOVER },
       { wrongText: '§4 leaves the end of the diff review unsaid', text: sections.degradation, clause: 'The diff review ends as `plan-execution` step 5 states.' },
       { wrongText: '§4 lets a round of either review skip a ready backend', text: sections.degradation, clause: 'When the resolved recipe is `council` and BOTH reviewers are `ready`, EVERY review round runs BOTH — skipping a ready backend for quota, convenience, or "the other one already shipped" is a **SILENT downgrade of Council → Reviewed, and is forbidden**.' },
-      { wrongText: '§5 runs the diff review to a clean round or a crossover', text: sections.guard, clause: SPEC_REVIEW_RUNS },
+      { wrongText: '§5 runs the diff review to a clean round or a crossover', text: sections.guard, clause: SPEC_REVIEW_RUN_RULE },
       { wrongText: '§5 leaves the end of the diff review unsaid', text: sections.guard, clause: 'The diff review runs until it has ended as `plan-execution` step 5 states.' },
       { wrongText: '§5 reads the quota guard as a licence to drop a ready backend', text: sections.guard, clause: 'This guides *which recipe to choose up front* — it is **never a licence to drop a ready backend mid-Council** (that is the §4 fidelity breach, not a quota saving).' },
     ],
@@ -64,16 +72,16 @@ const clauseGroups = [
     name: 'spec:carriers/S9 orchestration.md, the two summaries and the slot fragment give each role its vehicle',
     rows: [
       { wrongText: 'the opening sentence names one vehicle for every slot', text: normalize(openingParagraph), clause: "Canonical, on-demand reference for **how an orchestrating agent composes the carriers of a step** — itself, the optional execution-backends (the family's subscription-CLI bridges) and a frontier subagent (the no-shell author vehicle for an author slot, the full-tool executor for every other slot) — into the `plan → execute → review` flow." },
-      { wrongText: '§1 names no subagent among the carriers of a step', text: sections.roles, clause: "It names **who carries a step** — the **orchestrator** itself (Solo), a **bridge backend** (Reviewed / Council / Delegated), or a **frontier subagent** dispatched from the placed vehicle of the slot's role (Subagent)." },
-      { wrongText: '§1 lets another carrier decide, act alone or commit', text: sections.roles, clause: 'The orchestrator (the main agent) always owns the decisions, the edits it accepts, verification, and the **single commit** — every other carrier is **advisory or delegated, never autonomous, and never commits**.' },
-      { wrongText: '§1 gives a role the other vehicle or another file', text: sections.roles, clause: 'the **no-shell author vehicle** for the `author` role (`plan-authoring.author`, `plan-authoring.fold` and `epic.author`), dispatched from the placed `.claude/agents/author.md`, and the **full-tool executor vehicle** for the `carry` role (every other subagent slot), dispatched from the placed `.claude/agents/executor.md`.' },
+      { wrongText: '§1 names no subagent among the carriers of a step', text: sections.roleVocabulary, clause: "It names **who carries a step** — the **orchestrator** itself (Solo), a **bridge backend** (Reviewed / Council / Delegated), or a **frontier subagent** dispatched from the placed vehicle of the slot's role (Subagent)." },
+      { wrongText: '§1 lets another carrier decide, act alone or commit', text: sections.roleVocabulary, clause: 'The orchestrator (the main agent) always owns the decisions, the edits it accepts, verification, and the **single commit** — every other carrier is **advisory or delegated, never autonomous, and never commits**.' },
+      { wrongText: '§1 gives a role the other vehicle or another file', text: sections.roleVocabulary, clause: 'the **no-shell author vehicle** for the `author` role (`plan-authoring.author`, `plan-authoring.fold` and `epic.author`), dispatched from the placed `.claude/agents/author.md`, and the **full-tool executor vehicle** for the `carry` role (every other subagent slot), dispatched from the placed `.claude/agents/executor.md`.' },
       { wrongText: '§2 sends an authoring slice to the executor or takes a draft unread', text: subagentRow, clause: 'The orchestrator hands a **bounded, file-disjoint** slice to a frontier subagent: an authoring slice (a plan, a contract, a fold or an epic) rides the no-shell author vehicle, and the orchestrator reviews the returned draft as its own;' },
       { wrongText: '§2 sends execution to the author vehicle or takes a slice unverified', text: subagentRow, clause: 'execution (including one prompt the orchestrator wrote from one ledger row run inside its Files) or routine work rides the full-tool executor, and the orchestrator verifies the returned slice by running its suites.' },
       { wrongText: '§2 sends a read-only chore to the executor', text: subagentRow, clause: 'A routine slice is classified first: a read-only one rides a placed read-only vehicle (or is carried Solo with a stated reason when that vehicle is absent); a write-capable one rides the executor.' },
       { wrongText: '§2 satisfies a role with the other vehicle', text: subagentRow, clause: "| the slot's `author` or `carry` role | the placed author vehicle for the `author` role, the executor vehicle for the `carry` role |" },
-      { wrongText: '§2 hands the folds, the gates, the asks or the commit to a carrier', text: sections.recipes, clause: 'The orchestrator keeps the folds, the gates, the release documents, the asks and the **one commit** whatever the recipe resolves to.' },
-      { wrongText: "§2 lets a subagent review, stand in for a bridge, commit or ride the other role's vehicle", text: sections.recipes, clause: "A subagent is **never a review backend**, **never a bridge substitute**, and is **never told to commit**; it **degrades to Solo** when the vehicle of the slot's role is not ready, never to the other role's vehicle." },
-      { wrongText: '§3 names one vehicle for every subagent slot', text: sections.reasons, clause: 'An author slot rides the no-shell author vehicle, and every other subagent slot rides the full-tool executor (routine work is classified as in §2).' },
+      { wrongText: '§2 hands the folds, the gates, the asks or the commit to a carrier', text: sections.recipeSection, clause: 'The orchestrator keeps the folds, the gates, the release documents, the asks and the **one commit** whatever the recipe resolves to.' },
+      { wrongText: "§2 lets a subagent review, stand in for a bridge, commit or ride the other role's vehicle", text: sections.recipeSection, clause: "A subagent is **never a review backend**, **never a bridge substitute**, and is **never told to commit**; it **degrades to Solo** when the vehicle of the slot's role is not ready, never to the other role's vehicle." },
+      { wrongText: '§3 names one vehicle for every subagent slot', text: sections.reasonSection, clause: 'An author slot rides the no-shell author vehicle, and every other subagent slot rides the full-tool executor (routine work is classified as in §2).' },
       { wrongText: '§4 judges the executor by other states', text: sections.degradation, clause: 'for `carry`, the **executor vehicle** at `.claude/agents/executor.md` — `placed` or `customized` is dispatchable, `unusable` or `missing` is not, and the state is the human reason' },
       { wrongText: '§4 dispatches an author vehicle that is stale or widened', text: sections.degradation, clause: 'For the `author` role, the **no-shell author vehicle** at `.claude/agents/author.md` is ready only when `placed`; `stale`, `widened`, `unusable` and `missing` are not ready.' },
       { wrongText: '§4 degrades to the other vehicle or without its reason', text: sections.degradation, clause: '- **Subagent → Solo.** The executor vehicle for a `carry` slot is `missing` or `unusable`, or the author vehicle for an `author` slot is `stale`, `widened`, `unusable` or `missing` → Solo, naming the vehicle, its state and reason and the remedy `/agent-workflow-kit agents` (fix or remove an unusable path first), never the other vehicle.' },
@@ -83,8 +91,8 @@ const clauseGroups = [
       { wrongText: '§5 reports a form followed by hand as a dispatch', text: sections.guard, clause: 'On a host that cannot dispatch the vehicle, the rendered dispatch form is an **instruction the orchestrator follows by hand** and reports as such — never reported as a subagent dispatch.' },
       { wrongText: '§6 lets a carrier commit, write to git or edit past its bound', text: sections.commit, clause: 'No recipe lets a carrier commit or perform a git write: a review backend reads and returns findings; a delegated backend edits inside its own sandbox and returns a diff the orchestrator reviews; a subagent edits only the files its brief names — and the orchestrator alone stages and commits.' },
       { wrongText: '§6 names one vehicle for every subagent slot', text: sections.commit, clause: 'The orchestrator executes the chosen recipe through the bridge skills, the no-shell author vehicle for an author slot or the full-tool executor for every other subagent slot,' },
-      { wrongText: 'the SKILL.md summary leaves out a role or swaps the vehicles', text: readSummary(SKILL_FILE), clause: "the vehicles' roles (the executor for `carry`, the no-shell author vehicle for the `author` role)" },
-      { wrongText: 'the README.md summary leaves out a role or swaps the vehicles', text: readSummary(README_FILE), clause: "the vehicles' roles (the executor for `carry`, the no-shell author vehicle for the `author` role)" },
+      { wrongText: 'the SKILL.md summary leaves out a role or swaps the vehicles', text: readSummary(SKILL_FILE), clause: VEHICLE_ROLES_CLAUSE },
+      { wrongText: 'the README.md summary leaves out a role or swaps the vehicles', text: readSummary(README_FILE), clause: VEHICLE_ROLES_CLAUSE },
       { wrongText: 'the slot fragment names no Subagent recipe or no vehicle of the role', text: slot, clause: "**Subagent** (a frontier subagent from the placed vehicle of the slot's role carries a bounded slice)" },
     ],
   },
@@ -131,7 +139,7 @@ declareClauseGroups(clauseGroups);
 
 const boundStopCases = [
   { place: '§4', text: sections.degradation, boundClauses: [SPEC_REVIEW_CLEAN_ROUND, SPEC_REVIEW_CROSSOVER] },
-  { place: '§5', text: sections.guard, boundClauses: [SPEC_REVIEW_RUNS] },
+  { place: '§5', text: sections.guard, boundClauses: [SPEC_REVIEW_RUN_RULE] },
 ];
 
 describe('orchestration.md: no stop unbound to the spec review stands beside the bound one', () => {
@@ -143,9 +151,17 @@ describe('orchestration.md: no stop unbound to the spec review stands beside the
   }
 });
 
+describe('orchestration.md: when to reach for each recipe', () => {
+  it('spec:story-flow/S37 catches a Solo bullet that lets a recipe set the number of sessions, or says otherwise only in another bullet or before its last sentence, or a text added to the bullet after that sentence, a nested bullet included', () => {
+    const soloBullets = splitBullets(readLastSection(orchestration, RECIPE_CHOICE_HEADING)).filter((bullet) => SOLO_ITEM_PATTERN.test(bullet));
+    const soloLines = soloBullets.flatMap((bullet) => bullet.trimEnd().replace(WRAPPED_LINE_BREAK, SINGLE_SPACE).split(LINE_FEED));
+    assert.deepEqual(soloLines.map((line) => normalize(line).trim().split(SENTENCE_BOUNDARY).pop()), [SOLO_LAST_SENTENCE]);
+  });
+});
+
 const RETIRED_CLAUSES = [
-  { rule: 'the shell form binds only a command an allow rule approves', clause: 'own shell form' },
-  { rule: 'the shell form binds only a command an allow rule approves', clause: 'each such call is a prompt' },
+  { rule: SHELL_FORM_RULE, clause: 'own shell form' },
+  { rule: SHELL_FORM_RULE, clause: 'each such call is a prompt' },
   { rule: 'the bar on commits holds for every carrier, not for a backend alone', clause: 'no recipe makes a backend write to the repo or create a commit' },
   { rule: 'a delegated backend edits inside its sandbox', clause: 'a backend never writes to the repo at all' },
 ];
@@ -157,35 +173,33 @@ describe('orchestration.md keeps no clause its rules retired', () => {
   }
 });
 
-describe('orchestration.md: the recipes table, the agent-list condition and the slot fragment', () => {
+describe('orchestration.md: the recipes table and the agent-list condition', () => {
   it('catches a table where Subagent is not the fifth recipe', () => {
     assert.deepEqual([...recipesTable.matchAll(RECIPE_ROW_PATTERN)].map((match) => match.groups.id), RECIPE_IDS);
   });
 
   it('catches a §4 condition with other tools, no session list or another subagent in place of solo', () => {
     const condition = readLastSection(orchestration, DEGRADATION_HEADING).split(PARAGRAPH_BREAK).find((paragraph) => AGENT_LIST_PATTERN.test(normalize(paragraph)));
-    assert.equal(normalize(condition ?? EMPTY), "The author vehicle is a Claude Code lane loaded at session start — dispatch only when this session's agent list shows author with exactly Read, Grep, Glob, Write and Edit; otherwise, a file placed or written during this session included, carry the slice solo and say so; never another subagent.");
+    assert.equal(normalize(condition ?? EMPTY), AGENT_LIST_CONDITION);
   });
 
   it('catches a canon that states the agent-list condition twice', () => {
     assert.equal([...normalize(orchestration).matchAll(everyAgentListPattern)].length, SINGLE_OCCURRENCE);
   });
-
-  it('catches a slot fragment that claims full tools for every subagent', () => {
-    assert.ok(!slot.includes(FULL_TOOL));
-  });
 });
 
-describe('orchestration-slot.md is one line of the kit block', () => {
+const FORBIDDEN_SLOT_PARTS = [
+  { wrongText: 'slot fragment that claims full tools for every subagent', part: FULL_TOOL },
+  { wrongText: 'fragment that carries a marker or a comment of its own', part: COMMENT_OPEN },
+  { wrongText: 'fragment that points at the reference a deployed project does not hold', part: ORCHESTRATION_FILE },
+];
+
+describe('orchestration-slot.md is one line of the kit block with no part it may not hold', () => {
   it('catches a fragment of several lines', () => {
     assert.deepEqual(slot.split(LINE_FEED), [slot]);
   });
 
-  it('catches a fragment that carries a marker or a comment of its own', () => {
-    assert.ok(!slot.includes(COMMENT_OPEN));
-  });
-
-  it('catches a fragment that points at the reference a deployed project does not hold', () => {
-    assert.ok(!slot.includes(ORCHESTRATION_FILE));
-  });
+  for (const { wrongText, part } of FORBIDDEN_SLOT_PARTS) {
+    it(`catches a ${wrongText}`, () => assert.ok(!slot.includes(part)));
+  }
 });

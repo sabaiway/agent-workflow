@@ -21,12 +21,13 @@ const RELEASE_25_0_0 = '25.0.0';
 const RELEASE_28_0_0 = '28.0.0';
 const RELEASE_28_3_0 = '28.3.0';
 const RELEASE_28_6_0 = '28.6.0';
+const RELEASE_28_7_0 = '28.7.0';
 const INJECTED_RELEASE = '14.0.0';
 const FIXTURE_EXTENSION = '.md';
 const CATALOG_SCENARIO = 'spec:project-rules/S24 the frozen catalog of the bodies earlier releases shipped, and the refresh of a deployed engine-homed one';
 const SESSION_SCENARIO = 'spec:session-rules/S2 a deployed kit-homed body the catalog holds is refreshed, and any other is replaced';
 const CATALOG_CASE = 'catches an entry lost, added, moved or changed, and a catalog that can be written to';
-const FIXTURE_CASE = 'catches a fixture whose bytes moved and a default catalog that does not know them';
+const FIXTURE_CASE = 'catches a fixture whose bytes moved, and a default catalog that does not know them or knows them under another theme';
 const CURRENT_DIGEST_CASE = 'catches a template changed with no new digest, and a current template listed as a prior';
 const LENS_REFRESH_CASE = 'catches a refresh that leaves the kit file, its effective copy or its record on the old body';
 const PRIOR_REFRESH_CASE = 'catches a body the kit shipped treated as the work of the user';
@@ -59,13 +60,14 @@ const EXPECTED_PRIORS = Object.freeze([
   Object.freeze({ theme: LENS_THEME_NAME, release: RELEASE_28_3_0, sha256: 'c9895deef344d6b9bf801c19d72cb8e0a94dcdde35f57fb3da7da96dd2e08c92' }),
   Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_6_0, sha256: 'f56f4fd82a6af99fa164ee369c5126815bd7bed042a4b502d9f702ea291694d9' }),
   Object.freeze({ theme: LENS_THEME_NAME, release: RELEASE_28_6_0, sha256: 'ec45b6f0116daddce208bff9aa08091703fdcdc9fb969ab8706bca9ce8864537' }),
+  Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_7_0, sha256: '9ce7bea451e9ea3c7383acf5ba56d9edfe7a0cc927ac868da72e95eb8a9fddfc' }),
 ]);
 
 const CURRENT_DIGESTS = Object.freeze({
   [PROJECT_LAYOUT_THEME_NAME]: 'e885948f6981d8e5b5a9da05d61567234dcfdd31f34c7099edf9009b6eb214fb',
   [COMMUNICATION_THEME_NAME]: '15200a1367f64610caf52780bf518499ce14444458c830f2682d216c6d95ca7b',
   [LENS_THEME_NAME]: '84a4ba27f61ebf804932d6bec12e97a98a3d763f822dcc221a5b154f19094994',
-  [STORY_SESSIONS_THEME_NAME]: '9ce7bea451e9ea3c7383acf5ba56d9edfe7a0cc927ac868da72e95eb8a9fddfc',
+  [STORY_SESSIONS_THEME_NAME]: '136eb9572f75ade53a8bea6e47ec39933e499c4bcbdec77a8ef6d467145874a2',
   [CORE_RULES_THEME_NAME]: 'cc8c0f14482e59bc36a4ae82b2e2c80acbd8fafee3eac7f0710ec39cb07e6618',
   [JAVASCRIPT_TYPESCRIPT_RULES_THEME_NAME]: '69ab950b04057b50293bd23cc1c8ac19e68b5a8191ad4c66e7eb566a7a4ab3e1',
 });
@@ -111,7 +113,7 @@ describe(CATALOG_SCENARIO, () => {
     it(`${prior.theme} ${prior.release}: ${FIXTURE_CASE}`, () => {
       const bytes = readFixture(prior);
       assert.equal(digestOf(bytes), prior.sha256);
-      assert.equal(isKnownPrior({ theme: prior.theme, bytes }), true);
+      assert.deepEqual(Object.keys(CURRENT_DIGESTS).filter((theme) => isKnownPrior({ theme, bytes })), [prior.theme]);
     });
   }
 

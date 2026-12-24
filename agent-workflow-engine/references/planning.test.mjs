@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BOLD_MARK, BULLET_LEAD, EMPTY, LINE_FEED, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING,
-  ROUND_LIMIT, SECTION_MARKER, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readLastSection, readNormalizedSection, referencesRoot, splitBullets,
+  EMPTY, LINE_FEED, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING,
+  ROUND_LIMIT_PATTERN, SECTION_MARKER, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readBetween, readLastSection, readNamedBullet, readNormalizedSection, referencesRoot, splitBullets,
 } from './canon-text.test.mjs';
 
 const CODE_FENCE = '```';
@@ -14,10 +14,13 @@ const HAND_OUT_READ = 'only then does the orchestrator run';
 const HAND_OUT_REFUSAL = 'A run whose tests answer otherwise';
 const CHECK_FIELD = ' Check: ';
 const COST_FIELD = ' Cost: ';
+const DIFF_REVIEW_CHECK = 'the diff review has ended as plan-execution step 5 states, the review obligations for the current tree satisfied.';
+const DIFF_REVIEW_COST = 'session 4; one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5 requires.';
 const COUNT_QUESTION = 'When a plan exceeds a count, ask whether every part is needed, whether the work belongs in one plan and whether the plan is logical and optimal.';
 const CUT_OR_SPLIT = 'Otherwise, cut what is not needed or split by task along independently verifiable boundaries, never to fit the count.';
 const EXCLUDED_COPY = "The orchestrator also copies, into its scratch directory, every git-excluded path a run could write that the flow keeps there (in a hidden deployment `docs/ai`, the governing contracts included): the excluded paths' pre-run tree.";
 const EXCLUDED_RESTORE = "each copied path is restored wholesale from its pre-run copy, entries the copy lacks deleted, and only then does the orchestrator run each row's tests on that tree";
+const SPLIT_DEFINITION = 'A split (code and its existing cases moved into modules, no new logic, no new case)';
 const BUDGET_PATTERN = /\bbudgets?\b/iu;
 const BUDGET_OR_TOTAL_PATTERN = /\bbudgets?\b|\btotal\b/iu;
 const LEDGER_BUDGET_OR_TOTAL_PATTERN = /\bbudgets?\b|\btotal:|\*\*Total\b/iu;
@@ -31,18 +34,43 @@ const QUEUE_OPT_IN = 'The opening sentence has a rung too: append `--require-nam
   + 'refuses. It is an OPT-IN a project adds once its rows are named \u2014 without the flag a nameless row is' + LINE_FEED
   + 'only a note, so the gate line a project wrote before this rule keeps its verdict byte for byte.' + LINE_FEED;
 
+const repairParagraphs = [
+  [
+    'A repair makes a released version, the published version or the deployed commit its users run, keep a promise that version already makes: a sentence of its contract, its help text or a document it shipped. ',
+    'The promise does not change; a value the contract quotes may be corrected so that the same promise holds. ',
+    'A repair is one session in place of four, over the same stages: `spec-and-plan`, `waiting-on-approval`, `tests`, `code` and `diff-review`, each written through the slot writer and rendered in turn, so a repair broken off resumes at its stage. ',
+    'It starts from a tree that holds no other uncommitted change and with no held plan claiming a file it edits. ',
+    "Where that is not so, the user is asked which work goes first, before the repair's first slot file is written or, where a claim shows later, at once. ",
+    'Where it is the other work, the repair stays a queue row, and one already begun is given up, to start anew in its turn. ',
+    'Where it is the repair, all that the other work changed or wrote, in git or out of it, what is staged told apart, is first copied to a folder under the plans directory, checked against its source and taken out. ',
+    'The report becomes one queue row, which the first slot file names; a slot file in place that names other work is copied before it. ',
+    'When the repair has ended or is given up, the work taken out is put back, as a change to the tree as it then stands, never as old files laid over it, and that slot file after it.',
+  ].join(EMPTY),
+  [
+    "A repair's plan is short and, its contract rows included, takes no spec review: steps 4 and 5 of plan-authoring are skipped. ",
+    "Its Goal and boundary quotes the promise and names the released version, the input and the wrong outcome reported, and each file whose unmoved text and layout are left as they are; its checks are the plan-shape gate, the spec gate as for any plan, and the user's recorded yes before any test or code. ",
+    "The smallest test that catches the break, made in the order the code rules' Tests section sets, is red for the reported reason on scratch copies of the released version and of the commit the repair starts from; both runs, each with its version and outcome, stand in the session record before `code` is rendered, and a repair resumed without them goes back to `tests`. ",
+    'Where the test passes on that commit, the fix already stands there: none is written, and that test is reviewed and released with it. ',
+    'The diff holds only that test, what turns it green, the unavoidable edits of files that read what the fix changes (an old assertion that pins the wrong value, a generated copy), a corrected quoted value, the version and changelog lines and the tracked records; an edit beyond that is taken out, and an independent defect the released version already has becomes its own queue row. ',
+    'A first-level file the plan does not name, or another change of a contract that keeps the promise, is written into the approved part of the plan, the contract change into its revision too. ',
+    'The spec gate and the structure command the Module ledger names run again; where `node <kit>/tools/plan-approval/cli.mjs check <plan>` then refuses for anything but the missing yes, that is settled first; the yes is asked and recorded again, and every member that has read the change reads that too.',
+  ].join(EMPTY),
+  [
+    "The yes covers the old rule breaks in the unmoved text and the layout of the files Goal and boundary names for it: the decided register carries that from the first read, they become one debt row per file, and none is brought to the user; a break the repair's own change makes is not covered. ",
+    "The diff review's brief also carries the plan, both runs, and the approved and the landed text of each changed contract, since a contract outside git is in no diff, and asks whether the quoted promise stands in the released version and whether the diff changes any other promise or adds behaviour the quoted one does not state. ",
+    'Where the released version proves to keep its promise, the report is answered and its queue row closed. ',
+    'Where that version makes no such promise, or the fix needs such a behaviour or a changed promise, the work is a story, and the queue row stays open for it, to start at `spec-and-plan` in its turn; the slot writer takes that stage from any other. ',
+    'In both cases, and where a repair is given up, its own changes, and no other, are taken out of the tree and, by a copy taken before its first edit there, of the contract store, and its plan takes the Cleanup of an aborted plan, without `--verify`, since its rows were not delivered.',
+  ].join(EMPTY),
+];
+
 const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
-const flattened = normalize(planning);
+const normalizedPlanning = normalize(planning);
 const tierHeadings = [PLANNING_HEADING.epic, PLANNING_HEADING.task, PLANNING_HEADING.queue];
 const paragraphs = planning.split(PARAGRAPH_BREAK);
 const readSection = (heading) => readNormalizedSection(planning, heading);
 const readParagraph = (lead) => normalize(paragraphs.find((paragraph) => paragraph.startsWith(lead)) ?? EMPTY);
-const readFlowStep = (name) => normalize(paragraphs.flatMap(splitBullets).find((bullet) => bullet.startsWith(`${BULLET_LEAD}${name}${BOLD_MARK}`)) ?? EMPTY);
-const readBetween = (text, { start, end }) => {
-  const [, afterStart = EMPTY] = text.split(start);
-  const [between] = afterStart.split(end);
-  return between;
-};
+const readFlowStep = (name) => readNamedBullet(paragraphs.flatMap(splitBullets), name);
 
 const sections = {
   shape: normalize(readBetween(planning, { start: `${SECTION_MARKER}${PLANNING_HEADING.shape}${LINE_FEED}`, end: readLastSection(planning, PLANNING_HEADING.moduleLedger) })),
@@ -180,7 +208,7 @@ const clauseGroups = [
   {
     name: 'spec:stage-render/S10 the split is approved and recorded before edits, and the task prompt carries the dispatch part',
     rows: [
-      { wrongText: 'a split is edited before its Module list is approved and recorded', text: sections.storyFlow, clause: 'A split (code and its existing cases moved into modules, no new logic, no new case) is one session in two parts: its Module list is a plan approved and recorded before the first edit,' },
+      { wrongText: 'a split is edited before its Module list is approved and recorded', text: sections.storyFlow, clause: `${SPLIT_DEFINITION} is one session in two parts: its Module list is a plan approved and recorded before the first edit,` },
       { wrongText: 'the Module list hides the breaks of a moved file or holds code', text: sections.storyFlow, clause: 'naming per moved file its recorded violations and the rule breaks a read-only review finds, with no code and no test;' },
       { wrongText: 'the split leaves the fixes of its moved files out', text: sections.storyFlow, clause: 'then the split, which carries the fixes of its moved files that change no contract, case or printed text' },
       { wrongText: 'a split takes a break that changes a contract, or fixes code no test covers', text: sections.storyFlow, clause: '(any other break makes the work a story; a fix in code no test covers needs a characterizing case first, which makes the work a story)' },
@@ -208,14 +236,14 @@ const forbiddenWords = [
   { wrongText: 'The task holds a fence that cuts its section (S10 of checkpoint)', text: sections.task, pattern: /```/ },
   { wrongText: "the quota retry starts from the task's checkpoint (S7)", text: sections.task, pattern: /from the task's checkpoint/ },
   { wrongText: 'the quota retry is a recorded dispatch (S7)', text: sections.task, pattern: /as a recorded dispatch/ },
-  { wrongText: 'the deleted whole-file byte cap is back (S13)', text: flattened, pattern: /8000 bytes/ },
+  { wrongText: 'the deleted whole-file byte cap is back (S13)', text: normalizedPlanning, pattern: /8000 bytes/ },
   { wrongText: 'an old file that grew takes a debt row and a raise naming it (S47)', text: diffLimit, pattern: OLD_FILE_RAISE_PATTERN },
   { wrongText: 'the Module ledger holds a budget or a total line (S21)', text: sections.ledger, pattern: LEDGER_BUDGET_OR_TOTAL_PATTERN },
   { wrongText: 'the Module ledger commits per row beside the one commit of the story (S14)', text: sections.ledger, pattern: /each row is one logical commit/iu },
   { wrongText: 'Verification names a budget or a total (S21)', text: sections.verification, pattern: BUDGET_OR_TOTAL_PATTERN },
   { wrongText: 'The plan must read cold names a budget or a total (S21)', text: sections.readCold, pattern: BUDGET_OR_TOTAL_PATTERN },
   { wrongText: 'the Plan step names a budget (S21)', text: flowSteps.plan, pattern: BUDGET_PATTERN },
-  { wrongText: 'the Diff review step limits the rounds by at most, within, no more than, ≤, two rounds, or round two, the last round or a third round (S34)', text: flowSteps.diffReview, pattern: ROUND_LIMIT },
+  { wrongText: 'the Diff review step limits the rounds by at most, within, no more than, ≤, two rounds, or round two, the last round or a third round (S34)', text: flowSteps.diffReview, pattern: ROUND_LIMIT_PATTERN },
   { wrongText: 'every debt row of the diff review waits for folds, a minor that moved nothing included (S34)', text: sections.cleanup, pattern: /a debt row the diff review opens is staged with that round's folds;/ },
   { wrongText: 'the Code step tells the proof of a kind again (S14)', text: flowSteps.code, pattern: NO_PROOF_RESTATEMENT },
   { wrongText: 'the Tests step tells the order again (S23)', text: flowSteps.tests, pattern: NO_ORDER_RESTATEMENT },
@@ -234,33 +262,40 @@ describe('planning.md: what a scenario keeps out of a place', () => {
 
 describe('planning.md: the check and the cost of the Diff review step (S34)', () => {
   it('catches a check of its own beside the end step 5 states', () => {
-    assert.equal(readBetween(flowSteps.diffReview, { start: CHECK_FIELD, end: COST_FIELD }), 'the diff review has ended as plan-execution step 5 states, the review obligations for the current tree satisfied.');
+    assert.equal(readBetween(flowSteps.diffReview, { start: CHECK_FIELD, end: COST_FIELD }), DIFF_REVIEW_CHECK);
   });
 
   it('catches a cost that has every member read the whole change each round', () => {
     const [, cost] = flowSteps.diffReview.split(COST_FIELD);
-    assert.equal(cost, 'session 4; one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5 requires.');
+    assert.equal(cost, DIFF_REVIEW_COST);
   });
 });
+
+const orderCases = [
+  { wrongText: 'Shape that cuts or splits before it asks (S47)', text: sections.shape, earlier: COUNT_QUESTION, later: CUT_OR_SPLIT },
+  { wrongText: 'read that restores the excluded paths before their copy is taken (S20)', text: sections.task, earlier: EXCLUDED_COPY, later: EXCLUDED_RESTORE },
+];
 
 describe('planning.md: places and order', () => {
   it('spec:checkpoint/S10 catches The task away from its place between The epic and The queue', () => {
     assert.deepEqual(listHeadings(planning).filter((heading) => tierHeadings.includes(heading)), tierHeadings);
   });
 
+  it("spec:story-flow/S35 catches a story flow that ends with no repair route, or with a sentence of the route added, dropped, changed or moved, or the route put before the split's paragraph or apart from it", () => {
+    const flowParagraphs = readLastSection(planning, PLANNING_HEADING.storyFlow).trim().split(PARAGRAPH_BREAK).map(normalize);
+    const [, ...paragraphsAfterSplit] = flowParagraphs.slice(flowParagraphs.findIndex((paragraph) => paragraph.includes(SPLIT_DEFINITION)));
+    assert.deepEqual(paragraphsAfterSplit, repairParagraphs);
+  });
+
   it('catches a skeleton heading that is renamed, moved, added or dropped', () => {
     assert.deepEqual(readBetween(planning, { start: CODE_FENCE, end: CODE_FENCE }).trim().split(LINE_FEED), SKELETON_LINES);
   });
 
-  it('catches a Shape that cuts or splits before it asks (S47)', () => {
-    assert.ok(sections.shape.indexOf(COUNT_QUESTION) < sections.shape.indexOf(CUT_OR_SPLIT));
-  });
-
-  it('catches a read that restores the excluded paths before their copy is taken (S20)', () => {
-    assert.ok(sections.task.indexOf(EXCLUDED_COPY) < sections.task.indexOf(EXCLUDED_RESTORE));
-  });
+  for (const { wrongText, text, earlier, later } of orderCases) {
+    it(`catches a ${wrongText}`, () => assert.ok(text.indexOf(earlier) < text.indexOf(later)));
+  }
 
   it('catches a canon that states the dropped size field and total line twice (S21)', () => {
-    assert.equal([...flattened.matchAll(DROPPED_FIELDS_PATTERN)].length, SINGLE_OCCURRENCE);
+    assert.equal([...normalizedPlanning.matchAll(DROPPED_FIELDS_PATTERN)].length, SINGLE_OCCURRENCE);
   });
 });

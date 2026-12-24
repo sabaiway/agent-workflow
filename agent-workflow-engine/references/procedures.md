@@ -74,8 +74,10 @@ Slots: author, fold, review
 4. **review {recipe}** — the spec review: it reads the spec and every contract the story creates or
    revises (a live sibling's revision as the new contract states it) and the plan's ledger with its
    Goal and boundary and Verification, in the same rounds, at most two rounds; the plan has no rounds of
-   its own. Solo (self-review only) / Reviewed (one backend) / Council (both; you
-   synthesize), as the resolved `review` recipe selects. Before each review brief, run
+   its own. A repair's plan and its contract rows skip this step and step 5, and with them all that the
+   stage asks of a review, as [`planning.md`](planning.md), *The story flow*, states. Solo (self-review
+   only) / Reviewed (one backend) / Council (both; you synthesize), as the resolved `review` recipe
+   selects. Before each review brief, run
    `node <kit>/tools/plan-shape-cli.mjs --check <plan>` on the exact plan. If that run prints a note,
    carry it in the brief. If it prints none, drop the earlier note. The review brief of EVERY member (bridge
    focus, agy `--facts`, the lens brief) carries the walk-around lens: for every check bullet of each

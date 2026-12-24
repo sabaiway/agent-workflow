@@ -4,6 +4,19 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.4.0 — a repair of a released defect is one session in place of four (AD-262)
+
+The canon gains one route: work that makes a released version keep a promise it already makes runs the same stages in one
+session, with a short plan and no spec review. MINOR: no activity, step or slot is added or removed, and no other plan
+changes its sessions or its reviews. The kit's story-sessions rules theme says the same from kit 28.8.0: run
+`npx @sabaiway/agent-workflow-kit@latest init`, then finish `/agent-workflow-kit upgrade`.
+
+- `references/planning.md`, The story flow: three new paragraphs after the split's hold the whole route: what a repair is, how it
+  starts beside unfinished work, what its plan names, the test that is red on the released version and on the current commit before the
+  fix is written, what the diff may hold, what the user's yes covers, and when the work turns out to be a story or is given up.
+- `references/procedures.md`, plan-authoring step 4: a repair's plan and its contract rows skip steps 4 and 5.
+- `references/orchestration.md`, the Solo recipe: a recipe says who does the work, never how many sessions it takes.
+
 ## 8.3.0 — a diff review reads the whole change once, then only the moves, and ends by itself (AD-261)
 
 The canon states one end for the diff review and drops its limit of two rounds. MINOR: no activity, step or slot is added or
@@ -11,8 +24,8 @@ removed. The spec review and the epic review keep their rounds and their routes.
 the same from kit 28.7.0: run `npx @sabaiway/agent-workflow-kit@latest init`, then finish `/agent-workflow-kit upgrade`.
 
 - `references/procedures.md`, plan-execution step 5: every member reads the whole staged diff once and is asked for all breaks;
-  after every read exactly one of five next steps follows; the fold ask is skipped where every raiser has already given
-  or accepted the exact text and no flow chain is armed, a store that cannot be read or holds a broken line keeping the ask; a second finding on one fix replaces the fix or takes the part out; a finding
+  after every read exactly one of five next steps follows; outside an armed flow chain the fold ask is skipped where every raiser of the findings a
+  fold touches has already given or accepted the exact text; a second finding on one fix replaces the fix or takes the part out; a finding
   still disputed is folded where its fold breaks nothing, else settled by the text of the rule or contract, else by the simpler form that keeps every checked behaviour; the review ends when every member has shipped the current tree or carries a
   degrade record the gate admits, with no finding open, none sent to the maintainer, and what the commit gate requires of that tree met.
 - The re-check in the same step: a member reads the diff from the tree it last judged and what that diff breaks elsewhere, and a file

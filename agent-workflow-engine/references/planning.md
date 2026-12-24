@@ -62,6 +62,55 @@ then the split, which carries the fixes of its moved files that change no contra
 text (any other break makes the work a story; a fix in code no test covers needs a characterizing case
 first, which makes the work a story), the diff review, the release, Cleanup. One yes covers both parts.
 
+A repair makes a released version, the published version or the deployed commit its users run, keep a
+promise that version already makes: a sentence of its contract, its help text or a document it shipped.
+The promise does not change; a value the contract quotes may be corrected so that the same promise
+holds. A repair is one session in place of four, over the same stages: `spec-and-plan`,
+`waiting-on-approval`, `tests`, `code` and `diff-review`, each written through the slot writer and
+rendered in turn, so a repair broken off resumes at its stage. It starts from a tree that holds no other
+uncommitted change and with no held plan claiming a file it edits. Where that is not so, the user is
+asked which work goes first, before the repair's first slot file is written or, where a claim shows
+later, at once. Where it is the other work, the repair stays a queue row, and one already begun is given
+up, to start anew in its turn. Where it is the repair, all that the other work changed or wrote, in git
+or out of it, what is staged told apart, is first copied to a folder under the plans directory, checked
+against its source and taken out. The report becomes one queue row, which the first slot file names; a
+slot file in place that names other work is copied before it. When the repair has ended or is given up,
+the work taken out is put back, as a change to the tree as it then stands, never as old files laid over
+it, and that slot file after it.
+
+A repair's plan is short and, its contract rows included, takes no spec review: steps 4 and 5 of
+plan-authoring are skipped. Its Goal and boundary quotes the promise and names the released version, the
+input and the wrong outcome reported, and each file whose unmoved text and layout are left as they are;
+its checks are the plan-shape gate, the spec gate as for any plan, and the user's recorded yes before
+any test or code. The smallest test that catches the break, made in the order the code rules' Tests
+section sets, is red for the reported reason on scratch copies of the released version and of the commit
+the repair starts from; both runs, each with its version and outcome, stand in the session record before
+`code` is rendered, and a repair resumed without them goes back to `tests`. Where the test passes on
+that commit, the fix already stands there: none is written, and that test is reviewed and released with
+it. The diff holds only that test, what turns it green, the unavoidable edits of files that read what
+the fix changes (an old assertion that pins the wrong value, a generated copy), a corrected quoted
+value, the version and changelog lines and the tracked records; an edit beyond that is taken out, and an
+independent defect the released version already has becomes its own queue row. A first-level file the
+plan does not name, or another change of a contract that keeps the promise, is written into the
+approved part of the plan, the contract change into its revision too. The spec gate and the structure
+command the Module ledger names run again; where `node <kit>/tools/plan-approval/cli.mjs check <plan>`
+then refuses for anything but the missing yes, that is settled first; the yes is asked and recorded
+again, and every member that has read the change reads that too.
+
+The yes covers the old rule breaks in the unmoved text and the layout of the files Goal and boundary
+names for it: the decided register carries that from the first read, they become one debt row per file,
+and none is brought to the user; a break the repair's own change makes is not covered. The diff review's
+brief also carries the plan, both runs, and the approved and the landed text of each changed contract,
+since a contract outside git is in no diff, and asks whether the quoted promise stands in the released
+version and whether the diff changes any other promise or adds behaviour the quoted one does not state.
+Where the released version proves to keep its promise, the report is answered and its queue row closed.
+Where that version makes no such promise, or the fix needs such a behaviour or a changed promise, the
+work is a story, and the queue row stays open for it, to start at `spec-and-plan` in its turn; the slot
+writer takes that stage from any other. In both cases, and where a repair is given up, its own changes,
+and no other, are taken out of the tree and, by a copy taken before its first edit there, of the
+contract store, and its plan takes the Cleanup of an aborted plan, without `--verify`, since its rows
+were not delivered.
+
 ## Shape
 
 A plan's approved part is capped at **100 lines and at most 45 ledger rows**. While it is drafted

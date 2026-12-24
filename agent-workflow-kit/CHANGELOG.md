@@ -4,6 +4,34 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.8.0 — a ready fix of a released defect can ship the same day (AD-262)
+
+A fix that was ready still had to pass four sessions, a review of its plan among them, before your users could get it. Now a
+repair is one session: a short plan you approve, a test that fails on the released version, the fix, the full review of the change and
+the release. It works together with engine 8.4.0 and adds no command, no gate and no setting.
+
+- **What counts as a repair:** a released version breaks something it already promises in its contract, its help text or a
+  document it shipped, and the fix makes it keep that promise. New behaviour or a changed promise is ordinary work and
+  still takes the four sessions.
+- **What you approve:** a short plan that quotes the promise and names the released version, the input and the wrong outcome. No
+  test and no code is written before your yes. That yes also leaves the old rule breaks in the text the fix does not move, and
+  the layout, of the files the plan names for it as they are; they are written down as debt.
+- **The test comes first.** It has to fail for the reported reason on the released version and on the current commit, and
+  both runs are recorded before the fix is written. Where it passes on the current commit, the fix is already there, and
+  the test ships with it.
+- **The change stays small.** It holds the test, the fix, the edits the fix makes unavoidable, a corrected quoted value, the version
+  and changelog lines and the tracked records. Another defect the released version already had becomes its own queue row.
+- **Every reviewer your recipe names still reads the whole change,** and is asked whether it adds behaviour or changes a promise.
+- **Unfinished work in the way:** you are asked which goes first. Work set aside is copied and checked, and put back after the repair.
+- **An unedited copy of the story-sessions rules theme from 28.7.0 is recognized,** so the upgrade replaces it and does not
+  report it as your edit.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade` and say yes in the chat. If it
+reports a rules merge as pending, have the agent complete the merge and record it.
+
+What it does not promise: the order "test first, then the fix" rests on the rule text and the reviewers; no code enforces it. How
+much time a repair saves is not measured.
+
 ## 28.7.0 — a review of your changes ends by itself (AD-261)
 
 A finished fix could wait for hours, because a new round of review read the whole change again and found

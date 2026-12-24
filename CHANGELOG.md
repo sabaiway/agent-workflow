@@ -7,6 +7,15 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-24 — AD-262: a repair of a released defect is one session in place of four (kit 28.8.0 MINOR, engine 8.4.0 MINOR; memory and the bridges unchanged)
+
+The engine's **`references/planning.md`** holds the whole route in three paragraphs at the end of The story flow; **`references/procedures.md`**
+plan-authoring step 4 and the Solo bullet of **`references/orchestration.md`** gain one sentence each that points there. The kit's
+**`references/rules/story-sessions.md`** names the repair as the second exception beside the split, and
+**`tools/project-rules/rules-priors.mjs`** gains the 28.7.0 body with its fixture. The engine's suites beside these texts hold the new texts by
+equality, take their shared readers from **`references/canon-text.test.mjs`** and name their patterns by the code rules. Specs
+`kit/tier/story-flow` 16 with the new part repair, `kit/project-rules` 28.
+
 ## 2026-12-24 — AD-261: a diff review reads the whole change once, then only the moves, and ends by itself (kit 28.7.0 MINOR, engine 8.3.0 MINOR; memory and the bridges unchanged)
 
 The engine's **`references/procedures.md`** plan-execution step 5 holds the first read, the one next step after every read, the fold ask with

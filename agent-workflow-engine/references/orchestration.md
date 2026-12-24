@@ -59,7 +59,8 @@ role is not ready, never to the other role's vehicle.
 - **Solo** — the default for small, self-contained, low-risk work where a second opinion would not
   change the outcome: typos, one-line fixes, mechanical edits, doc tweaks. It is also the **floor**
   every other recipe degrades to; a diff review that owes a bridge verdict still ends only as
-  `plan-execution` step 5 states.
+  `plan-execution` step 5 states. A recipe says who does the work, never how many sessions it takes,
+  which [`planning.md`](planning.md), *The story flow*, states.
 - **Reviewed** — the everyday choice when work carries real risk (a bug class, a security surface, a
   non-obvious refactor) and an independent reviewer is worth one backend's quota. When **both**
   backends can review, prefer **`codex`** (deterministic tie-break — `agy` carries a standing health

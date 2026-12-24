@@ -2771,10 +2771,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Origin: `docs/ai/specs/kit/tier/session-rules/index.md`, S14 ends with "and the procedures ratio holds", while the
   ratio case left the procedures suite as a size no contract states. Narrow fix: the clause leaves S14 at the
   contract's next revision. Proof: a read of the line. Residual exposure, NOT live: no reader acts on it.
-- **LENS-TEMPLATE-CHANGE-COUNTED-TWO-WAYS** — invariant: a count of changes is stated once and is true. Origin:
-  `docs/ai/specs/kit/project-rules/rules-priors.md`, revision 27 says three bullets of the lens template change, and
-  `themes.md` beside it states five. Narrow fix: rules-priors names the part themes and drops its count. Proof: a read
-  of both lines. Residual exposure, NOT live: the digest pins the text itself.
 - **PLAN-AUTHORING-ROSTER-LINES-DIFFER-FROM-THE-ROSTER-CONTRACT** — invariant: the contract and the render state the
   same lines. Origin: `docs/ai/specs/kit/review-roster/renders.md` states the emission and divergence lines of a
   lens-only plan-authoring roster otherwise than `agent-workflow-kit/tools/procedures/review/review-loop.mjs` prints
@@ -2812,9 +2808,32 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `agent-workflow-kit/tools/epic-shape.test/cli.test.mjs:58` and `agent-workflow-kit/tools/tier-guide.test.mjs:50`. Named
   fact: those files are other stories' rewrites. Narrow fix: none. Direction: each suite takes the helper when it is
   rewritten whole. Residual exposure, NOT live: a copy that records fewer facts sees fewer changes, in its suite alone.
+- **SIZE-ROUTE-ADMITS-ONE-REASON-FORM-OF-THREE** — invariant: the size route admits every reason form of the lens theme.
+  Origin: `agent-workflow-engine/references/planning.md:151` lets only a named fact that blocks the fix take a recorded
+  raise, while a repair may not split a file and its layout rests on the user's yes. Narrow fix: the line points to the
+  lens theme's reason forms; spec kit/plan-review-loop S47 pins it, so it is a contract change. Proof: the S47 row of
+  `planning.test.mjs`. Residual exposure, NOT live: the lens theme already admits the user's decision.
+- **ADOPTED-PLAN-CANNOT-TAKE-ITS-OWN-AMENDMENT** — invariant: a plan may take the edits the canon tells its session to write.
+  Origin: `agent-workflow-kit/tools/flow-writer.mjs:400` resolves an armed flow's plan by the bytes adoption bound, and
+  `agent-workflow-kit/tools/flow-adoption-mint.mjs:59` refuses to adopt an edited plan again, while `planning.md` has a code
+  session write `amendments:` entries and a repair write a file found late. Narrow fix: none, it needs a decision of the flow
+  contract. Direction: adoption binds the approved part alone, or a record moves the bound bytes. Proof: a round opened after an
+  amendment entry. Residual exposure: live on an armed flow only, for every plan; `round-open` refuses there by name.
+- **RENDERER-DROPPED-STEP-TEXT-IS-CAUGHT-BY-NO-TEST** — invariant: a stage prints the whole text of each step it names.
+  Origin: `agent-workflow-kit/tools/stage-render/index.mjs:123-125` ends a step at its first unindented line or second
+  empty line, and `agent-workflow-kit/tools/stage-render/stages.test.mjs:231` asserts only that a printed item is part of
+  its section, not that the step's text is whole. Narrow fix: none here, the engine's suite may not import the kit.
+  Direction: the case "resolves <stage> against the sibling engine override" compares each item with all the text from its
+  number line to the next step's or the part's end; the section's opening and the Definition of Done paragraph after
+  plan-authoring step 6 are no step text and are named there. Proof: that case, red on a canon copy with one step line
+  unindented. Residual exposure, NOT live: today only that Definition of Done paragraph is not printed, and step 6
+  itself names the approval record and the next-session line.
 
 ## Closed
 
+- **LENS-TEMPLATE-CHANGE-COUNTED-TWO-WAYS** — invariant: a count of changes is stated once and is true. Origin:
+  `docs/ai/specs/kit/project-rules/rules-priors.md`, revision 27 said three bullets of the lens template change, and
+  `themes.md` beside it states five. Closed with kit 28.8.0: rules-priors names the part themes and drops its count.
 - **ORCHESTRATION-CANON-HAS-TWO-SUITES** — invariant: a text's tests live beside it, in one suite. Origin:
   `agent-workflow-engine/test/orchestration-canon.test.mjs` pinned `references/orchestration.md` from `test/` beside a
   second suite in `references/`. Closed in engine 8.3.0: the cells a contract or a consumer needs stand in `agent-workflow-engine/references/orchestration.test.mjs`, and the old suite is deleted.

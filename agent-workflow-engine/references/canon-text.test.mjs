@@ -17,10 +17,11 @@ export const SECTION_MARKER = '## ';
 export const SECTION_LEAD = LINE_FEED + SECTION_MARKER;
 export const NO_ORDER_RESTATEMENT = /existing case[^.]*unchanged[^.]*tightened case|new row of the table[^.]*new case only/i;
 export const NO_PROOF_RESTATEMENT = /\btest of new behaviour\b[^.;]*\b(?:fails?|red)\b|absence of a name the plan adds|fails? (?:first )?for the reason its scenario|unintended change|still caught|break of the case it replaces|assertion that (?:already )?catch/i;
-export const ROUND_LIMIT = /\b(?:at most|within|no more than)\b[^.]*\brounds?\b|≤\s*\d+\s*rounds?\b|\b(?:two|2) rounds\b|\bround two\b|\blast round\b|\bthird round\b/iu;
+export const ROUND_LIMIT_PATTERN = /\b(?:at most|within|no more than)\b[^.]*\brounds?\b|≤\s*\d+\s*rounds?\b|\b(?:two|2) rounds\b|\bround two\b|\blast round\b|\bthird round\b/iu;
 export const CARRIER_CLAUSE = 'a task that needs to run commands keeps a full-tool subagent; an authoring slice rides the no-shell author vehicle';
 export const PROOF_BAR = 'a finding counts only if it quotes the broken rule, contract sentence or promise with the breaking text at file:line, or gives the input and the wrong outcome;';
 export const REPLACEMENT_BAR = 'a second finding on one fix **routes to SUBTRACTION** or to a replacement of the fix, never to one more patch.';
+export const SENTENCE_BOUNDARY = /(?<=[.!?])\s+/u;
 export const PARAGRAPH_BREAK = /\r?\n\s*\r?\n/;
 export const ACTIVITY = Object.freeze({
   authoring: 'plan-authoring', execution: 'plan-execution', routine: 'routine', triage: 'feedback-triage', epic: 'epic', task: 'task',
@@ -31,21 +32,32 @@ export const PLANNING_HEADING = Object.freeze({
   epic: 'The epic', task: 'The task', queue: 'The queue', storyFlow: 'The story flow',
 });
 
+const BULLET_BREAK = /\n(?=- )/;
 const WHITESPACE_RUN = /\s+/g;
-const SINGLE_SPACE = ' ';
+export const SINGLE_SPACE = ' ';
 
 export const normalize = (text) => text.replace(WHITESPACE_RUN, SINGLE_SPACE);
-export const splitBullets = (paragraph) => paragraph.split(LINE_FEED + BULLET_LEAD).map((part, index) => (index === 0 ? part : BULLET_LEAD + part));
+export const splitBullets = (paragraph) => paragraph.split(BULLET_BREAK);
+export const readNamedBullet = (bullets, name) => normalize(bullets.find((bullet) => bullet.startsWith(`${BULLET_LEAD}${name}${BOLD_MARK}`)) ?? EMPTY);
 export const listHeadings = (text) => text.split(LINE_FEED).filter((line) => line.startsWith(SECTION_MARKER))
   .map((line) => line.slice(SECTION_MARKER.length).trim());
+export const extractBlock = (lines, { start, isEnd }) => {
+  const end = lines.findIndex((line, index) => index > start && isEnd(line));
+  return lines.slice(start, end === NOT_FOUND ? undefined : end).join(LINE_FEED);
+};
 // The last heading, so a fenced skeleton that repeats a heading earlier is never read.
 export const readLastSection = (text, heading) => {
-  const start = text.lastIndexOf(`${SECTION_LEAD}${heading}${LINE_FEED}`);
+  const lines = text.split(LINE_FEED);
+  const start = lines.findLastIndex((line) => line.trimEnd() === SECTION_MARKER + heading);
   assert.notEqual(start, NOT_FOUND, `no ${SECTION_MARKER}${heading}`);
-  const end = text.indexOf(SECTION_LEAD, start + SECTION_LEAD.length + heading.length);
-  return text.slice(start, end === NOT_FOUND ? undefined : end);
+  return extractBlock(lines, { start, isEnd: (line) => line.startsWith(SECTION_MARKER) });
 };
 export const readNormalizedSection = (text, heading) => normalize(readLastSection(text, heading));
+export const readBetween = (text, { start, end }) => {
+  const [, afterStart = EMPTY] = text.split(start);
+  const [between] = afterStart.split(end);
+  return between;
+};
 export const readTextsAfter = (text, lead) => {
   const [, ...textsAfter] = text.split(lead);
   return textsAfter;
