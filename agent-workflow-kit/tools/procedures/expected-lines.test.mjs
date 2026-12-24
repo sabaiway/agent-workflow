@@ -1,12 +1,20 @@
 const LOOP_HEADING = 'Review-loop economics (procedures.md Fold + loop · orchestration.md §4) — the review this recipe runs:';
 const THIN_PLAN_LINE = '  • Route an all-mechanics/CI or prose-only artifact to a thin plan + diff-review; run a self-consistency read before every re-review.';
+const ROUND_EMISSION_LEAD = '  • Each round MUST emit {round N · finding-origin tally (first-draft / fold-induced / mechanics) · per-backend verdict}';
+const ROUND_EMISSION_SOURCE = ": the verdicts read from the round's receipts and each lens member's answer.";
+const FOLD_LIKE_ANY_OTHER = " is a fold like any other, through the fold ask and its raiser's re-read";
 
-const ASK_RULE = '  • Before every fold of a finding raised by a review member (a bridge backend or a placed lens): after the round, ASK each member that raised a finding in ONE ask per round carrying all of its findings with their proposed folds, whether each fold solves its finding and adds no new problem; WAIT for its answer, READ it, then edit only as accepted or corrected';
+const ASK_LEAD = '  • Before every fold of a finding raised by a review member (a bridge backend or a placed lens): after the round, ASK each member that raised a finding in ONE ask per round';
+const ASK_COUNT_AFTER_THE_LAST_ROUND = ', or after the last round of a spec review in ONE ask per set of folds proposed then,';
+const WAIT_AND_READ = 'WAIT for a usable answer or its recorded failure, READ, then';
+const ASK_PAYLOAD = ` carrying all of its findings with their proposed folds, whether each fold solves its finding and adds no new problem; ${WAIT_AND_READ} edit only as accepted or corrected`;
 const ASK_ROUTE_FOR_A_HELD_FINDING = ", or by step 5's route for a finding still held";
 const ASK_FORMS = ' — agy: agy-review --continue --decided @f --focus "Findings and proposed folds: <each finding with the decision it settles, its exact fold and every place the search found>. '
   + 'Does each proposed fold solve its finding and add no new problem? If a finding is the second case against the same check, reply with the replacement invariant, not an added case. '
   + 'Reply accept, or correct with exact replacement text, per fold."; codex: fresh codex-review plan <consult-brief> with the same payload written before the working tree changes; a placed lens: re-dispatch the same lens vehicle with the same payload. '
   + "A self-review finding, or any finding when no review member ran, is folded directly — the exemption is the finding's ORIGIN, never the recipe word on the slot line.";
+const ASK_HOME_AFTER_THE_LAST_ROUND = ' After the last round of a spec review plan-authoring step 5 governs every edit instead, that of a self-review finding included.';
+const DIFF_REVIEW_ASK_LINE = ASK_LEAD + ASK_PAYLOAD + ASK_ROUTE_FOR_A_HELD_FINDING + ASK_FORMS;
 const ASK_SKIP = ' With no armed flow chain the ask is skipped in one case: every raiser of the findings a fold touches has already given or accepted that exact text; a yes given to one text does not cover a changed one.';
 const ARMED_ASK_LINE = '  • ARMED pre-fold sequence for a bridge-raised finding: the round is open → dispatch that bridge\'s consult with a nonce → WAIT and READ → fold accepted or corrected → flow-writer consult-attestation <planId> --backend <id> --nonce <n> --proposed-fix-digest <the-sha256-of-the-fold-text> → then edit. '
   + 'A lens-raised finding re-dispatches the lens without a nonce, WAIT and READ, then edit as accepted or corrected — it mints no manifest and no attestation — only its per-round participation rides its internal-attestation.';
@@ -17,25 +25,33 @@ const DIFF_REVIEW_TAIL = Object.freeze([
   '  • A second finding on one fix, whichever member raises it: never patch that fix again; settle the missing decision, state the whole broken invariant and replace the fix so that it holds against every finding raised on it so far; a part the change does not need is taken out instead; where no replacement holds, the part is taken out or the work stops with the finding open.',
   '  • The end: the review ends when every member the recipe names has shipped the current tree or carries a degrade record the commit gate admits for that tree, no finding is open and what the commit gate requires of that tree is met.',
   THIN_PLAN_LINE,
-  "  • Each round MUST emit {round N · finding-origin tally (first-draft / fold-induced / mechanics) · per-backend verdict}: the verdicts read from the round's receipts and each lens member's answer.",
+  ROUND_EMISSION_LEAD + ROUND_EMISSION_SOURCE,
   "  • The computed instrument for THIS loop: a test a code fold adds or changes shows the proof the code rules' Tests section sets for its kind, and a fix that changes checked behaviour is run red before the fix, the session record naming that run; an unavailable backend gets an explicit core-evidence degrade record, never a silent skip; "
   + 'then stage everything, run the reviews on the STAGED tree, and mint the ONE receipt with run-gates --final; the commit is gated by commit-guard --check (the D13 ordering: any edit after the final run re-stales it); read the loop state statelessly with core-evidence summary.',
 ]);
 
 export const EXPECTED_DIFF_REVIEW_LINES = Object.freeze({
-  unarmed: Object.freeze([LOOP_HEADING, ASK_RULE + ASK_ROUTE_FOR_A_HELD_FINDING + ASK_FORMS + ASK_SKIP, ...DIFF_REVIEW_TAIL]),
-  broken: Object.freeze([LOOP_HEADING, ASK_RULE + ASK_ROUTE_FOR_A_HELD_FINDING + ASK_FORMS, ...DIFF_REVIEW_TAIL]),
-  armed: Object.freeze([LOOP_HEADING, ASK_RULE + ASK_ROUTE_FOR_A_HELD_FINDING + ASK_FORMS, ARMED_ASK_LINE, ...DIFF_REVIEW_TAIL]),
+  unarmed: Object.freeze([LOOP_HEADING, DIFF_REVIEW_ASK_LINE + ASK_SKIP, ...DIFF_REVIEW_TAIL]),
+  broken: Object.freeze([LOOP_HEADING, DIFF_REVIEW_ASK_LINE, ...DIFF_REVIEW_TAIL]),
+  armed: Object.freeze([LOOP_HEADING, DIFF_REVIEW_ASK_LINE, ARMED_ASK_LINE, ...DIFF_REVIEW_TAIL]),
 });
 
 export const EXPECTED_SPEC_REVIEW_LINES = Object.freeze([
   LOOP_HEADING,
-  ASK_RULE + ASK_FORMS,
-  "  • Cap architecture review at ≤2 rounds, with no third round: a surviving blocker or major goes to one fold — raising it to an acceptance invariant or handing its mechanics to the diff review included — through the fold ask and its raiser's re-read, or to the maintainer, who cuts the clause or rules; never by exhausting the strictest backend.",
-  "  • Round two gives every member the folded artifact whole, the decided register (each round-one finding with its disposition: the fold, the debt row, or the reason it was declined) and each fold's diff; a fold of the last round is re-read by the member that raised it, and one not accepted or whose re-read is not ship-class goes to the maintainer; after the last round nothing is folded unread.",
-  "  • Backend divergence (one backend grounded-ships while another keeps revising mechanics) IS the crossover stop: resolving it at altitude is a fold like any other, through the fold ask and its raiser's re-read.",
+  ASK_LEAD + ASK_COUNT_AFTER_THE_LAST_ROUND + ASK_PAYLOAD + ASK_FORMS + ASK_HOME_AFTER_THE_LAST_ROUND,
+  `  • Cap architecture review at ≤2 rounds, with no third round: raising a surviving blocker or major to an acceptance invariant or handing its mechanics to the diff review${FOLD_LIKE_ANY_OTHER}; never by exhausting the strictest backend.`,
+  "  • Round two gives every member the folded artifact whole, the decided register (each round-one finding with its disposition: the fold, the debt row, the reason it was declined, or that it is still open) and each fold's diff; a fold of the last round is re-read by the member that raised it; after the last round nothing is folded unread.",
+  '  • What is still open after the last round of a spec review is settled as plan-authoring step 5 states, never taken to the maintainer.',
+  `  • Backend divergence (one backend grounded-ships while another keeps revising mechanics) IS the crossover stop: resolving it at altitude${FOLD_LIKE_ANY_OTHER}.`,
   THIN_PLAN_LINE,
-  "  • Each round MUST emit {round N · finding-origin tally (first-draft / fold-induced / mechanics) · per-backend verdict} so the crossover is a computed signal: the verdicts read from the round's receipts and each lens member's answer.",
+  `${ROUND_EMISSION_LEAD} so the crossover is a computed signal${ROUND_EMISSION_SOURCE}`,
+]);
+
+export const EXPECTED_EPIC_REVIEW_LINES = Object.freeze([
+  'Review loop (procedures.md epic · the lens review) — whatever epic.review resolves to, no bridge run is spent on an epic:',
+  '  • One review-lens read per round over the brief epic-shape-cli --review-brief <epic> renders, never the file; where no lens gives any answer over it, the review closes with a stated degrade the maintainer weighs at the go.',
+  `  • Before every fold of a finding the lens raised: ASK it in ONE ask per round, or after the last round in ONE ask per set of folds proposed then, carrying all of its findings with their proposed folds (a re-dispatch of the same lens vehicle), ${WAIT_AND_READ} fold only as accepted or corrected, or, after the last round, as the epic's step 5 settles it, through epic-shape-cli --fold, at concept altitude.`,
+  "  • At most two rounds: what is open after the last is settled as the epic's step 5 states, never taken to the maintainer.",
 ]);
 
 export const EXPECTED_RULES_BRIEF = Object.freeze([

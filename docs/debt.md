@@ -502,12 +502,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   checked run beside `makeFixtureGit` of `scripts/testing/fixture-git.mjs`, which S1 of
   NAME-AND-CYCLE-RULES-SAY-WHAT-THEY-CHECK gave the rules-table and kit-run suites; the suite was untouched there.
   Direction: the suite takes `makeFixtureGit` with its next edit. Residual not live: a test helper, each copy hermetic.
-- **SPEC-STAGE-NAMES-NO-CONSULT-OR-EPIC-AS-ITS-NEXT** — invariant: a stage's next stages hold every stage its own rules lead to. Origin:
-  `agent-workflow-kit/tools/stage-render/stages.json:31`, `spec-and-plan.next`: a measurement that meets its stop in a spec session
-  leads to a design consult, then to an epic session, and neither is offered, so the slot was `pause`. Narrow fix: `design-consult` and
-  `epic` join that list, with the cell that pins it. Proof: the stage table's suite. Residual exposure, not live: a session
-  that stops there is started by the user naming the consult; decided in the consult of 2026-12-03 (S3 of PROMPTING-COMMAND-REACHES-THE-USER).
-
 - **ATOMIC-WRITE-FAILURE-LEAVES-AN-UNNAMED-TEMP-FILE** — invariant: a failed contained write names the temporary file it
   left, or leaves none. Origin: `agent-workflow-kit/tools/atomic-write.mjs` (`writeContainedFileAtomic`): the `wx` write of
   the temporary file stands outside the `try`, so a write that breaks off part way throws with the file left and unnamed,
@@ -2821,16 +2815,33 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   amendment entry. Residual exposure: live on an armed flow only, for every plan; `round-open` refuses there by name.
 - **RENDERER-DROPPED-STEP-TEXT-IS-CAUGHT-BY-NO-TEST** — invariant: a stage prints the whole text of each step it names.
   Origin: `agent-workflow-kit/tools/stage-render/index.mjs:123-125` ends a step at its first unindented line or second
-  empty line, and `agent-workflow-kit/tools/stage-render/stages.test.mjs:231` asserts only that a printed item is part of
+  empty line, and `agent-workflow-kit/tools/stage-render/stages.test.mjs:286` asserts only that a printed item is part of
   its section, not that the step's text is whole. Narrow fix: none here, the engine's suite may not import the kit.
   Direction: the case "resolves <stage> against the sibling engine override" compares each item with all the text from its
   number line to the next step's or the part's end; the section's opening and the Definition of Done paragraph after
   plan-authoring step 6 are no step text and are named there. Proof: that case, red on a canon copy with one step line
   unindented. Residual exposure, NOT live: today only that Definition of Done paragraph is not printed, and step 6
   itself names the approval record and the next-session line.
+- **SPEC-REVIEW-CLOSE-WORDS-OF-THREE-CONTRACTS** — invariant: a contract's sentence says which review it speaks of and
+  counts one way. Origin: the final re-read of the spec review, 2026-12-24. (1)
+  `docs/ai/specs/kit/tier/story-flow/out-of-flow.md:65`, "a round's verdicts are its receipts", can be
+  read to admit the receipt of an incomplete spec read; (2) `docs/ai/specs/kit/plan-review-loop/index.md:69`, S18, "after
+  the last round" does not say it is the spec review's, though the scenario covers plan-execution too; (3)
+  `docs/ai/specs/kit/tier/story-flow/flow-steps.md:24` and `:53`, and with them
+  `agent-workflow-engine/references/planning.md:22`, "the second ask of a read left incomplete", leaves the count open when both bridges leave a read incomplete and can count a lens retry as a bridge run. Narrow fix, with the
+  next revision of each contract: (1) "the spec review's tally follows the close in the part review-loop, and the diff
+  review reads verdicts from its receipts and lens answers"; (2) "one fold ask per member per round in both review steps,
+  with one per raising member per proposed set of folds after the last round of the spec review"; (3) "one same-round
+  bridge retry for each scheduled spec bridge read left incomplete", in all three places. Proof: a read of the five lines.
+  Residual exposure, NOT live: `procedures.md` states each of the three as meant.
 
 ## Closed
 
+- **SPEC-STAGE-NAMES-NO-CONSULT-OR-EPIC-AS-ITS-NEXT** — invariant: a stage's next stages hold every stage its own rules
+  lead to. Origin: `agent-workflow-kit/tools/stage-render/stages.json`, `spec-and-plan.next` offered neither a design
+  consult nor an epic session, to which a spec session's stop leads. Closed with kit 28.9.0: the list holds
+  `design-consult` and `epic`. Proof: the case of `agent-workflow-kit/tools/stage-render/stages.test.mjs` that compares
+  the whole list (`spec:stage-render/S18`).
 - **LENS-TEMPLATE-CHANGE-COUNTED-TWO-WAYS** — invariant: a count of changes is stated once and is true. Origin:
   `docs/ai/specs/kit/project-rules/rules-priors.md`, revision 27 said three bullets of the lens template change, and
   `themes.md` beside it states five. Closed with kit 28.8.0: rules-priors names the part themes and drops its count.

@@ -5,18 +5,18 @@
       "title": "Epic session",
       "goal": "Write the epic file: its intent, value, non-goals, acceptance, specs and stories in order, at concept altitude.",
       "steps": [{ "activity": "epic", "part": null, "from": 1, "to": 6 }],
-      "doNot": ["Write code.", "Write a test.", "Copy the tree.", "Run a trial suite.", "Name a mechanism or a file line in the epic."],
+      "doNot": ["Write code.", "Write a test.", "Copy the tree.", "Run a trial suite.", "Name a mechanism or a file line in the epic.", "Take an open finding of the review to the maintainer: for it the route the epic's step 5 states stands in place of the \"Cannot proceed\" line."],
       "output": "The epic file the shape check accepts, its review folded, and its queue row.",
-      "done": "The epic shape check accepts the file and the lens read is folded or carried to the maintainer.",
+      "done": "The epic shape check accepts the file and the review has closed as the epic's steps 4 and 5 state.",
       "next": ["epic", "design-consult", "spec-and-plan", "pause", "empty-queue"],
       "slots": { "queue-row": "queue-row", "decisions": "decisions" }
     },
     "design-consult": {
       "title": "Design consult session",
-      "goal": "Settle one design question with the council and Fable before any plan is written.",
+      "goal": "Settle one design question with the council and Fable before the work that waits on it goes on.",
       "steps": [{ "activity": "epic", "part": "Design consult", "from": 1, "to": 4 }],
       "doNot": ["Write code.", "Write a test.", "Copy the tree.", "Run a trial suite.", "Size the work by a prototype."],
-      "output": "The design record the epic's brief reads, each answer saved under the plans directory.",
+      "output": "The design record the waiting work reads, each answer saved under the plans directory.",
       "done": "Every member's fold is read back, and any fork left open is put to the maintainer.",
       "next": ["design-consult", "epic", "spec-and-plan", "pause"],
       "slots": { "queue-row": "queue-row", "decisions": "decisions" }
@@ -25,10 +25,10 @@
       "title": "Spec and plan session",
       "goal": "Write every contract the story creates or revises and the plan's ledger beside them, through one review of at most two rounds.",
       "steps": [{ "activity": "plan-authoring", "part": null, "from": 1, "to": 5 }],
-      "doNot": ["Write code.", "Write a test before the approval; a fold names its scenario instead.", "Copy the tree.", "Run a trial suite.", "Size a file in the plan."],
+      "doNot": ["Write code.", "Write a test before the approval; a fold names its scenario instead.", "Copy the tree.", "Run a trial suite.", "Size a file in the plan.", "Take an open finding of the review to the maintainer: for it the route plan-authoring step 5 states stands in place of the \"Cannot proceed\" line."],
       "output": "The contracts as drafts or revisions and the plan, folded with the review.",
-      "done": "The spec gate and the plan-shape gate accept, and the review is clean or its open findings are with the maintainer.",
-      "next": ["spec-and-plan", "waiting-on-approval", "pause"],
+      "done": "The spec gate and the plan-shape gate accept, and the review has ended as plan-authoring step 5 states.",
+      "next": ["spec-and-plan", "waiting-on-approval", "design-consult", "epic", "pause"],
       "slots": { "queue-row": "queue-row", "decisions": "decisions" }
     },
     "waiting-on-approval": {

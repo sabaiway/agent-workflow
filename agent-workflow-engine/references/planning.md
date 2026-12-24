@@ -19,7 +19,7 @@ council), so a council round costs two bridge runs.
   out-of-scope list and a Module. Maker: the orchestrator, by the `plan-authoring.author` carrier.
   Check: the spec gate, then one review that reads them and the plan's ledger in the same rounds, at
   most two, by the `plan-authoring.review` members. Cost: session 1; at most two rounds of bridge runs,
-  plus the fold asks and the last-round re-reads.
+  plus the second ask of a read left incomplete, the fold asks and the last-round re-reads.
 - **Plan** — Result: the ledger, with files, order and the Verification commands. Maker: the
   orchestrator, drafting beside the spec after the readers sweep, before the review's first round, and
   folding it with the spec. Check: the plan-shape gate, the spec review's reading of its ledger and the
@@ -296,9 +296,9 @@ repo's own epic — and an epic is reviewed by the lens alone, whatever `epic.re
 review-lens read per round, at most two rounds, of the brief the kit renders,
 `node <kit>/tools/epic-shape-cli.mjs --review-brief docs/ai/epics/<ID>.md`, whose guard holds the round
 at concept altitude, so no bridge run is spent on an epic. The findings that come back are folded
-through the fold ask by the same predicate (`--fold`), a fold of the second round is re-read by the lens
-or taken to the maintainer with the go, and `--close` lands the epic only when every story has landed,
-the result line is a date and the queue row is gone.
+through the fold ask by the same predicate (`--fold`), what is open after the last round is settled as the
+epic's step 5 of [`procedures.md`](procedures.md) states, and `--close` lands the epic only when every
+story has landed, the result line is a date and the queue row is gone.
 
 A claim binds only while a plan carrying its story holds a yes on its current text; a landed story's
 claim is free ground. The first recorded yes wins. For an owns overlap, wait for the running plan's

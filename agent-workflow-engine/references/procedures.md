@@ -91,10 +91,13 @@ Slots: author, fold, review
    own home (the contract's sentence, the name in the ledger row, the test row), before you write the
    fold. Before the ask, search the plan and its contracts by the call, the literal or, in a text, the
    wording the finding is about. Then write every fold you propose and **ASK** each member that raised a
-   finding (a finding raised by a **review member**) in ONE ask per round, carrying all of that
-   member's findings with their proposed folds and every place the search found, whether each fold
-   solves its finding and adds no new problem; **WAIT**, **READ**, then hand the folds as accepted or
-   corrected to the resolved `fold` carrier. A new or resumed prompt that carries a fold carries its
+   finding (a finding raised by a **review member**) in ONE ask per round, or after the last round in ONE
+   ask per set of folds proposed then, carrying all of that member's findings with their proposed folds
+   and every place the search found, whether each fold solves its finding and adds no new problem;
+   **WAIT** for a usable answer or its recorded failure, **READ**, then hand the folds as accepted or
+   corrected, or, after the last round, as settled below, to the resolved `fold` carrier. Before the last
+   round a finding whose fold is refused or left unanswered stays open, unfolded, and goes to the next
+   round. A new or resumed prompt that carries a fold carries its
    decision. Forms: `agy-review --continue --decided @f` for agy, a fresh `codex-review plan
    <consult-brief>` for codex, or a fresh re-dispatch of the same lens vehicle for a lens member; write
    the findings and folds before the tree changes. Self-review findings, or findings with no review
@@ -104,7 +107,7 @@ Slots: author, fold, review
    the round's findings with their dispositions are the slice; dispatch the author vehicle under
    `orchestration.md` §4's condition; it edits the plan or contract and
    returns; orchestrator runs the self-consistency read.
-   CLEAN is **0 blockers + 0 majors** from each named backend, each verdict ship-class on the artifact
+   CLEAN is **0 blockers + 0 majors** from each named member, each verdict ship-class on the artifact
    as it stands; folding ≠ convergence. A break of a project rule in a first-level file counts as a
    major whatever severity, section, verdict or receipt its member gave it. A round holding one
    neither fixed nor reasoned is not clean. A re-read holding such a break is not ship-class.
@@ -113,15 +116,39 @@ Slots: author, fold, review
    enters prose (*Un-run syntax never ships in prose*). Council runs every named backend **every
    round** (recipe fidelity, `orchestration.md` §4). Cap architecture review at **≤2 rounds**, with no
    third round: round two gives every member the folded artifact whole, the decided register (each
-   round-one finding with its disposition) and each fold's diff, and re-raises nothing the register
-   settles unless a fold made it false. A blocker or major still open after round two is folded once,
-   through the fold ask, and a fold of the last round is re-read by the member that raised it, one run
-   over the folded artifact whole, every fold diff of that round and the register; a fold not accepted,
-   or whose re-read is not ship-class, goes to the maintainer, who cuts the clause or rules.
+   round-one finding with its disposition, or that it is still open) and each fold's diff, judges every
+   finding still open, one no fold touched included, and re-raises nothing the register settles unless a
+   fold made it false. A round is judged once every required read is complete or a stated degrade stands
+   for it: a member that leaves its read incomplete is asked once more, and what it still leaves unread
+   the orchestrator reads on the same artifact, whole where the unread part cannot be told, the register
+   naming the reader and the outcome; what the member did find stays, the round tally gives for each named
+   member its usable verdict, one from a completed read, or "no usable verdict", only usable ones count
+   toward CLEAN or the crossover, and CLEAN still takes a ship-class verdict from every named member. The
+   last round is round two, or an earlier one that is CLEAN or that the crossover stops. After
+   each set of folds made after the last round, each member whose findings it folds re-reads the folded
+   artifact whole in one run, with every fold diff made after that round and the register. That re-read judges those diffs and what they break
+   elsewhere; a break it notices outside them is a finding like any other.
    **Backend divergence** (one ships, one keeps revising mechanics) IS the **crossover**: resolving the
    major at altitude is a fold like any other, never a close of its own or the exhausting of that
-   backend. After the last round nothing is folded unread: a new real minor goes to the debt queue,
-   never a break of a project rule in a first-level file; a new blocker or major goes to the maintainer.
+   backend. After the last round nothing is folded unread: a new real minor goes to the debt queue, never
+   a break of a project rule in a first-level file, and every open blocker and major, a new one included,
+   is settled by the orchestrator, none going to the maintainer. Each has one next step, set first by
+   whether it is disputed. A finding is disputed where it is held to be wrong, contradicts another, or has
+   a fold, a replacement or a cut that its raiser refuses or leaves unanswered; it is answered, and an
+   answer that changes a fold made after that round replaces that fold whole, against every finding on it,
+   or cuts it. An undisputed one that a cut of a clause or a row the goal does not need settles is cut, to
+   a debt row or an open item of a later story, the essence of step 6 naming the cut; any other against a
+   fold made after that round has that fold replaced, never patched; every other one is folded. The
+   replacement and the answer take the routes plan-execution step 5 states; a cut is a fold like any other
+   and breaks no rule. A fold of a finding a member raised takes the fold ask, and every fold takes the
+   re-read above, made by one other member the recipe names where its raiser gives no complete answer to
+   that read or no member raised the finding, and by the orchestrator where none does. The review ends
+   when no blocker or major is open, each closed by a ship-class re-read or by a reasoned decision in the
+   register, and a later fold that makes a close false opens it again; a complete answer is ship-class
+   exactly when it lists no blocker or major the register does not settle, and an answer that is not
+   complete closes nothing. Where no fold holds and no cut keeps the goal, the work stops with the finding
+   named in the session record; the design question it leaves, never the finding, goes to a design
+   consult, whose outcome comes back as a fold of that finding.
    A **self-consistency** read precedes each re-review; all-mechanics or prose-only takes a thin plan
    + **diff-review** (*The plan must read cold*). Each round MUST emit
    **{round N · finding-origin tally · per-backend verdict}**: the verdicts read from the round's
@@ -130,7 +157,7 @@ Slots: author, fold, review
    every name the fold changed). Run `node <kit>/tools/plan-shape-cli.mjs --check <plan>` on the exact
    plan, then present its essence with its contracts in the dialogue language the user set in the kit:
    what the user gets, what changes and where, what is not done, the declared residuals and risks,
-   the release and any hand step — short and plain, no internal id and no important detail lost.
+   every cut made to settle a spec-review finding, the release and any hand step — short and plain, no internal id and no important detail lost.
    If `--check <plan>` prints a wait note, no yes is asked until the check runs again with no wait.
    Carry any other note that run prints when presenting the plan for approval. If it prints none, drop the
    earlier note. Save the essence shown in `docs/plans/<plan stem>-essence.txt`; on the chat yes run
@@ -444,13 +471,16 @@ lives in the memory substrate and is committed, where that substrate is tracked,
 3. **Check** — `epic-shape-cli --check <epic>` accepts the file, or nothing is reviewed.
 4. **review {recipe}** — one review-lens read over the RENDERED brief, never the file, whatever
    `epic.review` resolves to: write `epic-shape-cli --review-brief <epic>` to a scratch file and hand it
-   to the lens as its artifact, so no bridge run is spent on an epic. Where no lens can run, the review
-   closes with a stated degrade the maintainer weighs at the go.
+   to the lens as its artifact, so no bridge run is spent on an epic. Where no lens gives any answer over
+   the brief, the review closes with a stated degrade the maintainer weighs at the go.
 5. **Fold** — the findings file goes through `epic-shape-cli --fold`; only the entries it keeps are folded,
    through the fold ask (a lens re-dispatch carrying them), by hand, at concept altitude; then step 3
-   again. At most two rounds: a fold of the second round is re-read by the lens or goes to the
-   maintainer with the go; a surviving finding at altitude becomes a story or a non-goal, never a
-   mechanism.
+   again. At most two rounds: what is open after the last is settled as plan-authoring step 5 states,
+   never taken to the maintainer, each fold of it kept at altitude and re-read by the lens over the brief
+   rendered again; the lens is the one member here, whatever `epic.review` resolves to; once it has given
+   any answer over the brief, a read it can no longer make or complete is the orchestrator's, never a
+   bridge's, and stands as the lens's, and step 4's degrade does not apply; a cut is named when the go is
+   asked; a surviving finding at altitude becomes a story or a non-goal, never a mechanism.
 6. **Land** — the queue row; each story's ledger row is the go for its plan; `--close` after the last
    story lands, as *The epic* states.
 
@@ -462,7 +492,7 @@ lives in the memory substrate and is committed, where that substrate is tracked,
    on arrival.
 3. **Fold** — one fold ask per member per round, at most two rounds; a fold of the last round is
    re-read by its raiser.
-4. **Record** — the design record the epic's brief reads; a fork left open goes to the maintainer.
+4. **Record** — the design record the waiting work reads; a fork left open goes to the maintainer.
 
 ## task
 

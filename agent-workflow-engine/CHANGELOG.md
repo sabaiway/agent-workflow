@@ -4,6 +4,23 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.5.0 — the spec review and the epic review settle their own findings (AD-263)
+
+No blocker or major left open after the last round of a spec or an epic review goes to the maintainer; the orchestrator settles each
+one. MINOR: no activity, step or slot is added or removed, the two rounds stay, and the diff review does not change. The kit's advisor
+and session stages say the same from kit 28.9.0: run `npx @sabaiway/agent-workflow-kit@latest init`.
+
+- `references/procedures.md`, plan-authoring step 5: the one next step of every open blocker and major (an answer, a cut, a replaced
+  fold, a fold, or a stop that leads to a design consult), who re-reads each fold, and when the review ends. A member who leaves a
+  read incomplete is asked once more. The orchestrator reads whatever remains unread, and that substitute read never counts as
+  the member's verdict. Before the last round a finding whose fold is refused or unanswered stays open for the next round.
+- `references/procedures.md`, epic steps 4 and 5: the same route with the lens as the one member, but once the lens has given any answer over
+  the brief, a read it can no longer make or complete is the orchestrator's and stands as the lens's; the degrade weighed at the go holds
+  only where no lens gave any answer over the brief.
+- `references/procedures.md`, plan-authoring step 6: the essence shown for the yes names every cut made to settle a spec-review finding; Design
+  consult step 4: the record is for whatever work waits on it.
+- `references/planning.md`: The epic points to the epic's step 5, and the cost of a spec review names the second ask of an incomplete read.
+
 ## 8.4.0 — a repair of a released defect is one session in place of four (AD-262)
 
 The canon gains one route: work that makes a released version keep a promise it already makes runs the same stages in one

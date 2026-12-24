@@ -4,6 +4,33 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.9.0 — the review of a plan no longer hands its open findings to you (AD-263)
+
+When the review of a spec and its plan, or of an epic, ended with a finding still open, the agent brought that finding to you,
+and you had to judge a mistake in the agent's own text. Now the agent settles it. You decide the goals: your yes on the
+plan and your go on the epic. It works together with engine 8.5.0 and adds no command, no gate and no setting.
+
+- **Every blocker and major still open after the last round has one next step:** it is answered where it is disputed, cut where the
+  goal does not need it, or fixed. A genuine minor goes to the debt queue. A project-rule break in a first-level file counts
+  as a major.
+- **No fix goes in unread.** If a reviewer raised the finding, that reviewer is asked about the fix. In a spec and plan review, the
+  reviewer who raised it re-reads the result. If that reviewer gives no complete re-read or no reviewer raised the finding, another
+  reviewer named by your recipe re-reads it. If none does, the agent re-reads it. In an epic review, the sole reviewer re-reads the
+  revised brief. Once that reviewer has given any answer on the brief, the agent takes over any read the reviewer can no longer
+  make or complete.
+- **You see what was cut:** the summary you approve a plan by names each cut, and so does the ask for your go on an epic.
+- **Where nothing holds, the work stops,** and the design question behind the finding goes to a design consult. The spec and plan
+  session now offers a design consult and an epic session among its next stages.
+- **What still comes to you from a review:** an epic over which no reviewer gave any answer, and a choice that a design
+  consult leaves open.
+- **The `procedures` mode page** now names the list of reviewers a review slot accepts in the config file, and the inputs that end
+  in exit code 1 or 2.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`. This release requires no project migration.
+
+What it does not promise: the route rests on the text the agent reads and on the reviewers; no code enforces it. There is no
+limit on how many times a fix is asked about and read again after the last round.
+
 ## 28.8.0 — a ready fix of a released defect can ship the same day (AD-262)
 
 A fix that was ready still had to pass four sessions, a review of its plan among them, before your users could get it. Now a

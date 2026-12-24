@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  EMPTY, LINE_FEED, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING,
+  EMPTY, LINE_FEED, MAINTAINER_OR_USER_PATTERN, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING,
   ROUND_LIMIT_PATTERN, SECTION_MARKER, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readBetween, readLastSection, readNamedBullet, readNormalizedSection, referencesRoot, splitBullets,
 } from './canon-text.test.mjs';
 
@@ -179,6 +179,7 @@ const clauseGroups = [
       { wrongText: 'the story is committed before its diff review has ended', text: sections.ledger, clause: "The story's staged diff is reviewed and committed once, after its diff review has ended." },
       { wrongText: 'Cleanup writes tracked text after the review', text: sections.cleanup, clause: "**Cleanup writes no tracked text after the review.** Where `docs/ai`, the queue or the debt queue is tracked, the plan's durable outputs (the decision record, the changelog entry, the epic row's state, the queue's update, the debt rows the story closes or its spec review opened) are written and staged before the diff review," },
       { wrongText: 'a bridge reviews an epic, or more than two rounds do', text: sections.epic, clause: 'an epic is reviewed by the lens alone, whatever `epic.review` resolves to: one review-lens read per round, at most two rounds, of the brief the kit renders, `node <kit>/tools/epic-shape-cli.mjs --review-brief docs/ai/epics/<ID>.md`, whose guard holds the round at concept altitude, so no bridge run is spent on an epic.' },
+      { wrongText: 'what is open after the last round of an epic review has no route, or one of its own', text: sections.epic, clause: "what is open after the last round is settled as the epic's step 5 of [`procedures.md`](procedures.md) states" },
       { wrongText: 'a changed test runs on the moved tree or shows no proof of its kind', text: flowSteps.code, clause: "A test found wrong is changed only back to what its scenario states and, run on a scratch copy of the tree the tests session recorded, shows the proof the code rules' Tests section sets for its kind." },
       { wrongText: 'the code session ends on a red suite, a red gate or a rule break left with no reason', text: flowSteps.code, clause: 'Check: the suites and `run-gates --pre-review` pass, and the self-review leaves no rule break in a first-level file neither fixed nor reasoned.' },
     ],
@@ -233,13 +234,14 @@ declareClauseGroups(clauseGroups);
 const forbiddenWords = [
   { wrongText: 'The task calls checkpoint.mjs (S10 of checkpoint)', text: sections.task, pattern: /checkpoint\.mjs/ },
   { wrongText: 'The task calls task-brief.mjs (S10 of checkpoint)', text: sections.task, pattern: /task-brief\.mjs/ },
-  { wrongText: 'The task holds a fence that cuts its section (S10 of checkpoint)', text: sections.task, pattern: /```/ },
+  { wrongText: 'The task holds a fence that cuts its section (S10 of checkpoint)', text: sections.task, pattern: new RegExp(CODE_FENCE) },
   { wrongText: "the quota retry starts from the task's checkpoint (S7)", text: sections.task, pattern: /from the task's checkpoint/ },
   { wrongText: 'the quota retry is a recorded dispatch (S7)', text: sections.task, pattern: /as a recorded dispatch/ },
   { wrongText: 'the deleted whole-file byte cap is back (S13)', text: normalizedPlanning, pattern: /8000 bytes/ },
   { wrongText: 'an old file that grew takes a debt row and a raise naming it (S47)', text: diffLimit, pattern: OLD_FILE_RAISE_PATTERN },
   { wrongText: 'the Module ledger holds a budget or a total line (S21)', text: sections.ledger, pattern: LEDGER_BUDGET_OR_TOTAL_PATTERN },
   { wrongText: 'the Module ledger commits per row beside the one commit of the story (S14)', text: sections.ledger, pattern: /each row is one logical commit/iu },
+  { wrongText: 'The epic names the maintainer or the user (S14)', text: sections.epic, pattern: MAINTAINER_OR_USER_PATTERN },
   { wrongText: 'Verification names a budget or a total (S21)', text: sections.verification, pattern: BUDGET_OR_TOTAL_PATTERN },
   { wrongText: 'The plan must read cold names a budget or a total (S21)', text: sections.readCold, pattern: BUDGET_OR_TOTAL_PATTERN },
   { wrongText: 'the Plan step names a budget (S21)', text: flowSteps.plan, pattern: BUDGET_PATTERN },

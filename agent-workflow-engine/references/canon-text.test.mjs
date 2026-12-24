@@ -18,6 +18,7 @@ export const SECTION_LEAD = LINE_FEED + SECTION_MARKER;
 export const NO_ORDER_RESTATEMENT = /existing case[^.]*unchanged[^.]*tightened case|new row of the table[^.]*new case only/i;
 export const NO_PROOF_RESTATEMENT = /\btest of new behaviour\b[^.;]*\b(?:fails?|red)\b|absence of a name the plan adds|fails? (?:first )?for the reason its scenario|unintended change|still caught|break of the case it replaces|assertion that (?:already )?catch/i;
 export const ROUND_LIMIT_PATTERN = /\b(?:at most|within|no more than)\b[^.]*\brounds?\b|≤\s*\d+\s*rounds?\b|\b(?:two|2) rounds\b|\bround two\b|\blast round\b|\bthird round\b/iu;
+export const MAINTAINER_OR_USER_PATTERN = /\b(?:maintainers?|users?)\b/iu;
 export const CARRIER_CLAUSE = 'a task that needs to run commands keeps a full-tool subagent; an authoring slice rides the no-shell author vehicle';
 export const PROOF_BAR = 'a finding counts only if it quotes the broken rule, contract sentence or promise with the breaking text at file:line, or gives the input and the wrong outcome;';
 export const REPLACEMENT_BAR = 'a second finding on one fix **routes to SUBTRACTION** or to a replacement of the fix, never to one more patch.';

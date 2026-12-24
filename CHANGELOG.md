@@ -7,6 +7,17 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-24 — AD-263: the spec review and the epic review settle their own findings (kit 28.9.0 MINOR, engine 8.5.0 MINOR; memory and the bridges unchanged)
+
+The engine's **`references/procedures.md`** plan-authoring step 5 holds the one next step of every blocker and major open after the last
+round, the read left incomplete, the re-read of each fold and the end; epic step 4 defines the degrade, epic step 5
+points to plan-authoring step 5, and **`references/planning.md`** points to epic step 5. The kit's
+**`tools/procedures/review/review-loop.mjs`** prints the pointer in place of the route to the maintainer, for the spec and the epic
+review; **`tools/stage-render/stages.json`** names the same end in the `epic` and `spec-and-plan` stages, offers `design-consult` and
+`epic` after a spec session and widens the design consult's goal; **`references/modes/procedures.md`** states the value sets once and
+names more of the exit codes' inputs. Specs
+`kit/tier/story-flow` 17, `kit/stage-render` 9, `kit/procedures` 7, `kit/plan-review-loop` 26, `kit/review-roster` 19, `kit/carriers` 21.
+
 ## 2026-12-24 — AD-262: a repair of a released defect is one session in place of four (kit 28.8.0 MINOR, engine 8.4.0 MINOR; memory and the bridges unchanged)
 
 The engine's **`references/planning.md`** holds the whole route in three paragraphs at the end of The story flow; **`references/procedures.md`**
