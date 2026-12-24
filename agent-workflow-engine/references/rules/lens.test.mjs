@@ -1,201 +1,156 @@
-// The engine's lens rules theme and the shell-form clause it shares with the orchestration canon.
-// The engine reads only its own files, so the kit's precedence line and the theme's title are copied here.
-
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BOLD_MARK, EMPTY, LINE_FEED, ORCHESTRATION_FILE, SINGLE_OCCURRENCE, UTF8, normalize, referencesRoot } from '../canon-text.test.mjs';
+import { BOLD_MARK, CARRIER_CLAUSE, EMPTY, LINE_FEED, PROOF_BAR, REPLACEMENT_BAR, SINGLE_OCCURRENCE, UTF8, countOccurrences, readTextsAfter, referencesRoot } from '../canon-text.test.mjs';
 
 const RULES_DIRECTORY = 'rules';
 const LENS_FILE = 'lens.md';
 const themePath = join(referencesRoot, RULES_DIRECTORY, LENS_FILE);
-const orchestrationPath = join(referencesRoot, ORCHESTRATION_FILE);
 const CARRIAGE_LINE_FEED = '\r\n';
-const FRONTMATTER_FENCE = '---';
+const FRONTMATTER_FENCE_LINE = '---' + LINE_FEED;
 const BULLET_MARK = '- ';
 const BOLD_LEAD_PART_COUNT = 2;
 const KIT_NAME = 'agent-workflow-kit';
 const TITLE = '# Planning, review and process-fidelity invariants';
 const PRECEDENCE_LINE = "The kit block of AGENTS.md is the kit's and is rewritten on every upgrade; it and docs/ai/rules/effective/ govern over any copy of kit text elsewhere in this project's files; text of your own goes outside the block, and a change to a kit rule goes in its theme's file under docs/ai/rules/local/.";
-const MAX_LINES_PATTERN = /^maxLines:\s*(\d+)\s*$/u;
+const MAX_LINES_PATTERN = /^maxLines:\s*(\d+)\s*$/mu;
+const FINAL_LINE_FEED_PATTERN = /\n$/u;
 const PLAN_REVIEW_PATTERN = /plan[- ]review|reviews? (a|the) plan/iu;
 const NEVER_REVIEWED_PATTERN = /\bnever reviewed\b/iu;
-const FINAL_LINE_FEED_PATTERN = /\n$/u;
-const ONE_DEFINITION_LINE = "- **One definition per setting and location.** A setting or a location lives once, in its one definition or config, and every reader takes it from there; a check reads a location only where a rule needs it. Every review applies this to the contracts, the plan's ledger and the staged diff alike: a hard-coded or duplicated setting or location is a finding.";
+const RETIRED_SHELL_FORM = 'own shell form';
+
+const FINDING_SCOPE_LEAD = '- **Finding scope';
 const HEAVY_REVIEW_LEAD = '- **Heavy review';
 const CONVERGENCE_LEAD = '- **Convergence bar.**';
-const COST_LANES_LEAD = '- **Cost lanes';
 const EXIT_PLAN_MODE_LEAD = '- **ExitPlanMode';
-const CARRIER_CLAUSE = 'a task that needs to run commands keeps a full-tool subagent; an authoring slice rides the no-shell author vehicle';
+const COST_LANES_LEAD = '- **Cost lanes';
+const FINDING_BARS_LEAD = 'Two bars declared before each round: ';
+const DIVERGENCE_LEAD = 'where a regression fails a gate immediately. ';
+
 const SHELL_FORM_CLAUSE = 'a command an allow rule approves is issued as ONE plain pipeline per call (a `;`/`&&` chain or env-prefixed invocation never matches a prefix allow rule)';
-const RETIRED_SHELL_FORM = 'own shell form';
-const FINDING_SCOPE_LEAD = '- **Finding scope';
-const REVIEW_CLAUSES = [
-  { lead: FINDING_SCOPE_LEAD, clause: "During EXECUTION only — a spec and its plan under authoring have no shipped behaviour to call a live defect in, so the spec review carries none of this." },
-  { lead: '- **Spec-first.**', clause: "A NEW feature's draft spec exists AT the spec review (a `create` row); a change to a governed contract rides the plan as its proposed revision (a `modify` row); approval confirms plan and contract atomically, and the revision lands with the code." },
-  { lead: '- **Fold minimally', clause: "A spec under the spec review, like the ephemeral plan beside it, is prose with no executable checker; fold **minimally, in ONE place** and run a **self-consistency** read across the spec before every re-review" },
-  { lead: HEAVY_REVIEW_LEAD, clause: "The spec review settles the contract and reads the plan's ledger in the same rounds (≤2 rounds, stop at the pre-existing→fold-induced crossover); the plan has no rounds of its own and is checked by its shape gate, that reading and the approval;" },
-];
-
-const FINDING_BAR = "a finding counts only if it changes a **WRITE/REMOVE decision**, is a false statement in shipped text, or is a break of a project rule in a first-level file;";
+const EXECUTION_START = "Continue into execution only after the plan's approval record and next-session line exist, as a DELIBERATE transition, never an implicit slide.";
+const DIVERGENCE_SENTENCE = "In the spec review **backend divergence** (one backend grounded-ships while another keeps revising mechanics) IS that crossover — resolve at altitude, don't exhaust the strictest backend; route an all-mechanics/CI or prose-only artifact to a **thin plan + diff-review**.";
+const ONE_DEFINITION_LINE = "- **One definition per setting and location.** A setting or a location lives once, in its one definition or config, and every reader takes it from there; a check reads a location only where a rule needs it. Every review applies this to the contracts, the plan's ledger and the staged diff alike: a hard-coded or duplicated setting or location is a finding.";
+const CONVERGENCE_LINE = "- **Convergence bar.** A spec review is CLEAN only when one round returns **0 blockers + 0 majors** and a ship-class verdict from EVERY member the recipe names (nits + a ship verdict is the stop); any other review but the diff review closes as its own procedure states. The diff review ends only when every member the recipe names has shipped the current tree by the reads plan-execution step 5 states, or carries a degrade record the gate admits for that tree, and no finding is open. Folding ≠ convergence — re-review after folding.";
+const EMISSION_LINE = "- **Per-round emission.** Every review round emits **{round N · finding-origin tally · per-backend verdict}** so the spec review's crossover is a computed, visible signal, not a remembered rule.";
+const TEST_AS_SPEC_LINE = "- **Test-as-spec.** Fold a code-touching finding into a TEST, not a prose paragraph — the gate is the only deterministic checker; a paragraph cannot self-check. The test is found or made in the order the code rules' Tests section sets and shows the proof that section sets for its kind; a file that gains only a scenario's marker is one the story edits for its own work. A fold during authoring names its scenario and which kind its test is; its test is written in the tests session.";
+const CHARACTERIZE_FIRST_LINE = "- **Characterize-first.** Before editing UNCOVERED code (no existing case goes red on an unintended change to it), pin its current behavior in a test made in the order, and with the proof, the code rules' Tests section sets, then edit — any unintended change goes red. Never edit what has no checker; first give it one. Keep edits atomic/reversible; prefer SUBTRACTIVE folds.";
 const REASON_LINE = "- **No half-measure without a reason.** No plan, fold or proposal leaves a part of a first-level file (project-layout, Old code) undone without a named reason in one of three forms: the rule does not apply, and why; a named fact blocks it; the user decided it, which is the plan approval's yes over that named part. More work, the stage's shape or a workaround that keeps a checker quiet is never a reason. A planned undone part lives in the plan's goal and boundary, work left in a debt row, a lint-checked break left in a settings exception with its files and reason, and an ignore only for a file the lint cannot read; a reason covers one change, so an exception standing on a first-level file, a global one included, is named again in that change's plan or removed. The spec review and the diff review judge each reason, and one outside the forms is a major.";
-const MAJOR_LINE = "- **A project-rule break in a first-level file is a major.** Every review brief, for every recipe, solo and degraded included, asks to read every first-level file whole against the effective rules files, and so does the self-review at the end of the tests and the code sessions; a model read is not a gate. A break of a project rule in a first-level file counts as a major whatever a member's own severity scale, section, verdict or receipt says, is folded unless it carries a reason, and is never sent to debt or below the bar; a round is not clean while one stands neither fixed nor reasoned, and in the diff review its fix moves the staged tree, so the old receipts go stale. A dependent file is judged only on its unavoidable edit. This overrides the Finding scope bar and any rule that sends a real minor to debt, for these breaks.";
+const MAJOR_LINE = "- **A project-rule break in a first-level file is a major.** Every review brief, for every recipe, solo and degraded included, asks to read every first-level file whole against the effective rules files, in the diff review at a member's first read and again only where plan-execution step 5 names it, and so does the self-review at the end of the tests and the code sessions; a model read is not a gate. A break of a project rule in a first-level file counts as a major whatever a member's own severity scale, section, verdict or receipt says, is folded unless it carries a reason, and is never sent to debt or below the bar; a round is not clean while one stands neither fixed nor reasoned, and in the diff review its fix moves the staged tree, so the old receipts go stale. A dependent file is judged only on its unavoidable edit. This overrides the Finding scope bar and any rule that sends a real minor to debt, for these breaks.";
 
-const DISCIPLINE_TOKENS = Object.freeze([
-  'fold by code', 'file:line', 'right altitude', '0 blockers + 0 majors', 'no code-mechanics',
-  'at the diff', 'backend divergence', 'diff-review',
-  'checked syntax', 'logic-bearing',
-  'every round', 'finding-origin', 'cheapest adequate executor',
-  'no named guardrail does not move down', 'red lines never move down', 'salvage recorded state first',
-  'forbidden lane downgrade', 'vehicle mandate a host cannot satisfy',
-  'stay at the frontier lane', 'no deterministic gate classifies a dispatch', 'unbatched writer scatter',
-  'finding scope (plan-execution)', 'narrow fix', 'never queued', 'routes to subtraction',
-  'governing spec', 'zero, one or many', 'no global union', 'before approval', 'adoption shim', 'adoption state', 'never a licence',
-]);
-
-const ORCHESTRATION_KEPT = Object.freeze([
-  'a command an allow rule approves is issued as one plain pipeline per call',
-  'never matches a prefix allow rule',
-]);
-const ORCHESTRATION_GONE = Object.freeze([RETIRED_SHELL_FORM, 'each such call is a prompt']);
-
-const EXIT_PLAN_MODE_CLAUSES = Object.freeze([
-  {
-    label: 'ExitPlanMode continues into execution only after the approval record and next-session line exist',
-    lead: EXIT_PLAN_MODE_LEAD,
-    patterns: [
-      /\b(?:execution|execute)\b[^.]*\b(?:only after|once|only when)\b|\b(?:only after|only when)\b[^.]*\b(?:execution|execute)\b/iu,
-      /\bapproval record\b/iu,
-      /\bnext-session line\b/iu,
-    ],
-  },
-]);
+const SPEC_REVIEW_CLAUSES = [
+  { wrongText: 'the spec review looks for live defects', lead: FINDING_SCOPE_LEAD, clause: 'During EXECUTION only — a spec and its plan under authoring have no shipped behaviour to call a live defect in, so the spec review carries none of this.' },
+  { wrongText: 'a draft spec or a revision comes after the spec review', lead: '- **Spec-first.**', clause: "A NEW feature's draft spec exists AT the spec review (a `create` row); a change to a governed contract rides the plan as its proposed revision (a `modify` row); approval confirms plan and contract atomically, and the revision lands with the code." },
+  { wrongText: 'a spec under review is folded in many places', lead: '- **Fold minimally', clause: 'A spec under the spec review, like the ephemeral plan beside it, is prose with no executable checker; fold **minimally, in ONE place** and run a **self-consistency** read across the spec before every re-review' },
+  { wrongText: 'the plan has rounds of its own beside the spec review', lead: HEAVY_REVIEW_LEAD, clause: "The spec review settles the contract and reads the plan's ledger in the same rounds (≤2 rounds, stop at the pre-existing→fold-induced crossover); the plan has no rounds of its own and is checked by its shape gate, that reading and the approval;" },
+];
 
 // A Windows checkout may hold CRLF.
 const readNormalized = (path) => readFileSync(path, UTF8).replaceAll(CARRIAGE_LINE_FEED, LINE_FEED);
-const readTheme = () => readNormalized(themePath);
-const foldWhitespace = (text) => normalize(text).toLowerCase();
-const countOccurrences = (text, part) => text.split(part).length - 1;
+const theme = readNormalized(themePath);
+const [textBeforeFrontmatter, frontmatter, ...textAfterFrontmatter] = theme.split(FRONTMATTER_FENCE_LINE);
+const [title, precedence, ...bullets] = textAfterFrontmatter.join(FRONTMATTER_FENCE_LINE).split(LINE_FEED).filter((line) => line.trim() !== EMPTY);
+const body = bullets.join(LINE_FEED);
 
-const parseTheme = (text) => {
-  const lines = text.split(LINE_FEED);
-  assert.equal(lines[0], FRONTMATTER_FENCE, 'the theme opens with frontmatter');
-  const fenceIndex = lines.indexOf(FRONTMATTER_FENCE, 1);
-  assert.ok(fenceIndex > 0, 'the frontmatter closes');
-  const [title, precedence, ...body] = lines.slice(fenceIndex + 1).filter((line) => line.trim() !== EMPTY);
-  return { frontmatter: lines.slice(1, fenceIndex), title, precedence, body };
+const findBullets = (lead) => bullets.filter((line) => line.startsWith(lead));
+const readBullet = (lead) => {
+  const bulletsWithLead = findBullets(lead);
+  assert.equal(bulletsWithLead.length, SINGLE_OCCURRENCE, `the ${lead} bullet stands once`);
+  return bulletsWithLead.join(LINE_FEED);
 };
-const readBody = () => parseTheme(readTheme()).body;
-const findBullet = (lead) => readBody().find((line) => line.startsWith(lead)) ?? EMPTY;
+const readBoldLead = (line) => line.split(BOLD_MARK, BOLD_LEAD_PART_COUNT).join(BOLD_MARK);
+const findBulletsLedAs = (lines) => lines.flatMap((line) => findBullets(readBoldLead(line)));
 
 describe('the lens rules theme references/rules/lens.md', () => {
-  it('fits its maxLines and opens with the title and the precedence line', () => {
-    const text = readTheme();
-    const { frontmatter, title, precedence } = parseTheme(text);
-    const maxLines = frontmatter.map((line) => MAX_LINES_PATTERN.exec(line)?.[1]).find((limit) => limit !== undefined);
-    const lineCount = text.replace(FINAL_LINE_FEED_PATTERN, EMPTY).split(LINE_FEED).length;
+  it('catches a theme longer than its own maxLines', () => {
+    const [, maxLines] = MAX_LINES_PATTERN.exec(frontmatter);
+    const lineCount = theme.replace(FINAL_LINE_FEED_PATTERN, EMPTY).split(LINE_FEED).length;
     assert.ok(lineCount <= Number(maxLines), `${lineCount} lines against maxLines ${maxLines}`);
-    assert.deepEqual([title, precedence], [TITLE, PRECEDENCE_LINE]);
   });
 
-  it('holds bullets alone after the precedence line', () => {
-    const body = readBody();
-    assert.ok(body.length > 0, 'the theme carries bullets');
-    assert.deepEqual(body.filter((line) => !line.startsWith(BULLET_MARK)), []);
+  it('catches text before the frontmatter, another title or a changed precedence line', () => {
+    assert.deepEqual([textBeforeFrontmatter, title, precedence], [EMPTY, TITLE, PRECEDENCE_LINE]);
   });
 
-  it('carries every discipline token', () => {
-    const theme = readTheme().toLowerCase();
-    assert.deepEqual(DISCIPLINE_TOKENS.filter((token) => !theme.includes(token)), []);
+  it('catches a line of the body that is no bullet', () => {
+    assert.deepEqual(bullets.filter((line) => !line.startsWith(BULLET_MARK)), []);
   });
 
-  it('keeps full tools for commands and the no-shell author vehicle for authoring in the cost lanes', () => {
-    assert.ok(findBullet(COST_LANES_LEAD).includes(CARRIER_CLAUSE));
+  it('catches cost lanes that give an authoring slice a shell or a command task no full tools', () => {
+    assert.ok(readBullet(COST_LANES_LEAD).includes(CARRIER_CLAUSE));
   });
 
-  it('names no kit path', () => {
-    assert.ok(!readTheme().includes(KIT_NAME));
+  it('catches a theme that names a kit path', () => {
+    assert.ok(!theme.includes(KIT_NAME));
   });
 });
 
-it('spec:project-rules/S40 carries the one-definition bullet once between Heavy review at the diff and Convergence bar', () => {
-  const body = readBody();
-  assert.deepEqual(body.filter((line) => line === ONE_DEFINITION_LINE), [ONE_DEFINITION_LINE]);
-  const index = body.indexOf(ONE_DEFINITION_LINE);
-  assert.ok(body[index - 1]?.startsWith(HEAVY_REVIEW_LEAD), 'the previous bullet is Heavy review at the diff');
-  assert.ok(body[index + 1]?.startsWith(CONVERGENCE_LEAD), 'the next bullet is Convergence bar');
+it('spec:project-rules/S40 catches a one-definition bullet reworded, doubled or away from its place between Heavy review and Convergence bar', () => {
+  const [, lineAfterHeavyReview, lineAfterOneDefinition] = bullets.slice(bullets.indexOf(readBullet(HEAVY_REVIEW_LEAD)));
+  assert.deepEqual(findBulletsLedAs([ONE_DEFINITION_LINE]), [ONE_DEFINITION_LINE]);
+  assert.equal(lineAfterHeavyReview, ONE_DEFINITION_LINE);
+  assert.equal(lineAfterOneDefinition, readBullet(CONVERGENCE_LEAD));
 });
 
 describe('spec:project-rules/S54 the shell form is the form of a command an allow rule approves', () => {
-  it('the lens cost lanes carry the clause exactly once and no shell form for every call', () => {
-    const body = readBody().join(LINE_FEED);
-    assert.ok(findBullet(COST_LANES_LEAD).includes(SHELL_FORM_CLAUSE));
+  it('catches cost lanes that drop the clause and a second place that says it again', () => {
+    assert.ok(readBullet(COST_LANES_LEAD).includes(SHELL_FORM_CLAUSE));
     assert.equal(countOccurrences(body, SHELL_FORM_CLAUSE), SINGLE_OCCURRENCE);
-    assert.ok(!body.includes(RETIRED_SHELL_FORM));
   });
 
-  it('the orchestration canon says the same and no longer calls each such call a prompt', () => {
-    const orchestration = foldWhitespace(readNormalized(orchestrationPath));
-    assert.deepEqual({
-      missing: ORCHESTRATION_KEPT.filter((phrase) => !orchestration.includes(phrase)),
-      standing: ORCHESTRATION_GONE.filter((phrase) => orchestration.includes(phrase)),
-    }, { missing: [], standing: [] });
+  it('catches a theme that gives every call of the orchestrator one shell form', () => {
+    assert.ok(!theme.includes(RETIRED_SHELL_FORM));
   });
 });
 
 describe('spec:story-flow/S4 the spec review reads the plan and the plan has no review of its own', () => {
-  for (const { lead, clause } of REVIEW_CLAUSES) {
-    it('the ' + lead + ' bullet stands once and carries its spec-review rule', () => {
-      const bullets = readBody().filter((line) => line.startsWith(lead));
-      assert.equal(bullets.length, SINGLE_OCCURRENCE);
-      assert.ok(foldWhitespace(bullets[0]).includes(foldWhitespace(clause)), 'missing spec-review clause: ' + clause);
-    });
+  for (const { wrongText, lead, clause } of SPEC_REVIEW_CLAUSES) {
+    it(`catches a theme where ${wrongText}`, () => assert.ok(readBullet(lead).includes(clause), `missing: ${clause}`));
   }
 
-  it('the heavy-review bullet does not keep the plan out of the spec review', () => {
-    assert.doesNotMatch(findBullet(HEAVY_REVIEW_LEAD), NEVER_REVIEWED_PATTERN);
+  it('catches a heavy-review bullet that keeps the plan out of the spec review', () => {
+    assert.doesNotMatch(readBullet(HEAVY_REVIEW_LEAD), NEVER_REVIEWED_PATTERN);
   });
 
-  it('no bullet gives the plan a review of its own', () => {
-    assert.deepEqual(readBody().filter((line) => PLAN_REVIEW_PATTERN.test(line)), []);
+  it('catches a bullet that gives the plan a review of its own', () => {
+    assert.deepEqual(bullets.filter((line) => PLAN_REVIEW_PATTERN.test(line)), []);
   });
 });
 
-describe('spec:stage-render/S9 execution waits for the approval record and next-session line', () => {
-  for (const { label, lead, patterns } of EXIT_PLAN_MODE_CLAUSES) {
-    it(label, () => {
-      const bullet = findBullet(lead);
-      assert.deepEqual(patterns.filter((pattern) => !pattern.test(bullet)), []);
-    });
-  }
+it('spec:stage-render/S9 catches an execution that starts before the approval record and the next-session line exist', () => {
+  assert.ok(readBullet(EXIT_PLAN_MODE_LEAD).includes(EXECUTION_START), `missing: ${EXECUTION_START}`);
 });
 
-const TEST_AS_SPEC_LINE = "- **Test-as-spec.** Fold a code-touching finding into a TEST, not a prose paragraph — the gate is the only deterministic checker; a paragraph cannot self-check. The test is found or made in the order the code rules' Tests section sets and shows the proof that section sets for its kind; a file that gains only a scenario's marker is one the story edits for its own work. A fold during authoring names its scenario and which kind its test is; its test is written in the tests session.";
-const CHARACTERIZE_FIRST_LINE = "- **Characterize-first.** Before editing UNCOVERED code (no existing case goes red on an unintended change to it), pin its current behavior in a test made in the order, and with the proof, the code rules' Tests section sets, then edit — any unintended change goes red. Never edit what has no checker; first give it one. Keep edits atomic/reversible; prefer SUBTRACTIVE folds.";
-const assertFindingBarAndFinalBullets = (body, lines) => {
-  assert.equal(countOccurrences(body.join(LINE_FEED), FINDING_BAR), SINGLE_OCCURRENCE, 'the first-level finding bar stands once');
-  assert.ok(findBullet(FINDING_SCOPE_LEAD).includes(FINDING_BAR));
-  assert.deepEqual(body.slice(-lines.length), lines);
-  assert.ok(body.at(-lines.length - 1)?.startsWith(COST_LANES_LEAD));
-};
-const assertAdjacentInOrder = (body, lines) => {
-  const start = body.indexOf(lines[0]);
-  assert.deepEqual(body.slice(start, start + lines.length), lines);
-};
-const exactClauses = [
-  { name: 'spec:project-rules/S55 the finding bar and final two bullets pin the first-level rules', lines: [REASON_LINE, MAJOR_LINE], assertClauseContext: assertFindingBarAndFinalBullets },
-  { name: 'spec:project-rules/S56 Test-as-spec and Characterize-first point to the proof the Tests section sets and tell the proof of no kind again, byte-equal once each, in this order', lines: [TEST_AS_SPEC_LINE, CHARACTERIZE_FIRST_LINE], assertClauseContext: assertAdjacentInOrder },
-];
-
-for (const { name, lines, assertClauseContext } of exactClauses) {
-  it(name, () => {
-    const body = readBody();
-    const actualLines = lines.flatMap((line) => {
-      const lead = line.split(BOLD_MARK, BOLD_LEAD_PART_COUNT).join(BOLD_MARK);
-      return body.filter((bullet) => bullet.startsWith(lead));
-    });
-    assert.deepEqual(actualLines, lines);
-    assertClauseContext(body, lines);
+describe('spec:project-rules/S55 the two bars of a finding and the last two bullets', () => {
+  it('catches a bar that counts a finding with no broken text and no wrong outcome, one that patches a fix again, and the two doubled or in another order', () => {
+    assert.deepEqual(readTextsAfter(readBullet(FINDING_SCOPE_LEAD), FINDING_BARS_LEAD), [`${PROOF_BAR} ${REPLACEMENT_BAR}`]);
+    assert.deepEqual([PROOF_BAR, REPLACEMENT_BAR].map((bar) => countOccurrences(body, bar)), [SINGLE_OCCURRENCE, SINGLE_OCCURRENCE]);
   });
-}
+
+  it('catches a reason outside the three forms, a whole-file read at every re-check, and the two bullets doubled or away from the end after Cost lanes', () => {
+    const [, ...linesAfterCostLanes] = bullets.slice(bullets.indexOf(readBullet(COST_LANES_LEAD)));
+    assert.deepEqual(linesAfterCostLanes, [REASON_LINE, MAJOR_LINE]);
+    assert.deepEqual(findBulletsLedAs([REASON_LINE, MAJOR_LINE]), [REASON_LINE, MAJOR_LINE]);
+  });
+});
+
+describe('spec:project-rules/S57 the clean round and the crossover are the spec review\'s, and the diff review ends by its own reads', () => {
+  it('catches a convergence bar that holds the diff review to one clean round', () => {
+    assert.deepEqual(findBulletsLedAs([CONVERGENCE_LINE]), [CONVERGENCE_LINE]);
+  });
+
+  it('catches an emission that computes a crossover for the diff review', () => {
+    assert.deepEqual(findBulletsLedAs([EMISSION_LINE]), [EMISSION_LINE]);
+  });
+
+  it('catches a divergence stop that ends the diff review', () => {
+    assert.deepEqual(readTextsAfter(readBullet(HEAVY_REVIEW_LEAD), DIVERGENCE_LEAD), [DIVERGENCE_SENTENCE]);
+  });
+});
+
+it('spec:project-rules/S56 catches Test-as-spec or Characterize-first telling a kind\'s proof again, reworded, doubled or in another order', () => {
+  const [, lineAfterTestAsSpec] = bullets.slice(bullets.indexOf(TEST_AS_SPEC_LINE));
+  assert.deepEqual(findBulletsLedAs([TEST_AS_SPEC_LINE, CHARACTERIZE_FIRST_LINE]), [TEST_AS_SPEC_LINE, CHARACTERIZE_FIRST_LINE]);
+  assert.equal(lineAfterTestAsSpec, CHARACTERIZE_FIRST_LINE);
+});

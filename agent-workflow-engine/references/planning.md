@@ -40,12 +40,13 @@ council), so a council round costs two bridge runs.
   scenario states and, run on a scratch copy of the tree the tests session recorded, shows the proof
   the code rules' Tests section sets for its kind. The diff review's brief lists it. Cost: session 3;
   one bridge run per row handed out, plus every repair run that reaches a CLI.
-- **Diff review** — Result: a ship-class verdict from every member on the staged diff, every committable
-  output (package changelogs, version bumps, release notes, tracked records) staged before it. Maker: the
-  `plan-execution.review` members. Check: the convergence bar within at most two rounds, a fold of the
-  last round re-read by its raiser and a staged tree that moves after it re-checked. Cost: session 4; at
-  most two rounds of bridge runs, plus the fold asks and the re-check of a staged tree that moves after
-  the last round, which carries the last-round re-reads.
+- **Diff review** — Result: the review of the staged diff ended as plan-execution step 5 states, every
+  committable output of the story (package changelogs, version bumps, release notes, tracked records)
+  staged before it; a member the recipe names but cannot run takes the routes step 5 states, never a
+  quiet drop. Maker: the `plan-execution.review` members. Check: the diff review has ended as
+  plan-execution step 5 states, the review obligations for the current tree satisfied. Cost: session 4;
+  one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5
+  requires.
 - **Release and record** — Result: the one commit of the reviewed staged diff, the release where the
   story ships one, the machine-local records (the
   session changelog and the handover where they are not tracked) and the plan's Phase: Cleanup, none of
@@ -115,7 +116,7 @@ row carries `—` in its anchor alone.
 
 **The rows ARE the steps.** They execute top to bottom in the tests and code sessions and none of them
 commits; a row may only anchor on a path above it or on existing code. The story's staged diff is
-reviewed whole and committed once, after its diff review. There is no separate step/phase numbering —
+reviewed and committed once, after its diff review has ended. There is no separate step/phase numbering —
 the only phases are session boundaries in a multi-session plan, and Cleanup.
 
 **A contract change is a row, present at the spec review.** A NEW feature's draft spec is a `create` row
@@ -221,9 +222,16 @@ must be green. An aborted plan still runs Cleanup — partial outputs land in `k
 **Cleanup writes no tracked text after the review.** Where `docs/ai`, the queue or the debt queue is
 tracked, the plan's durable outputs (the decision record, the changelog entry, the epic row's state, the
 queue's update, the debt rows the story closes or its spec review opened) are written and staged before
-the diff review, and a debt row the diff review opens is staged with that round's folds; Cleanup then
+the diff review, and a debt row the diff review opens is staged with that round's folds and shares their
+re-check or, where nothing else moves the tree, takes the route of a minor below; Cleanup then
 verifies the plan, deletes it and its scratch, and checks the grep and the docs caps. Where they are
 excluded from git, Cleanup writes them as above.
+
+Before it deletes the session record, Cleanup writes each real minor that moved nothing to the debt
+queue where `git check-ignore` confirms git ignores that file, else to the hand-over file, the git-ignored
+`docs/plans/debt-handoff.md`. The next plan's Research reads that file, its change stages the rows, and
+its Cleanup deletes from it the rows that plan's commit holds, and the file once it is empty, before it
+writes its own minors.
 
 ## The epic
 

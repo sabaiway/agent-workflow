@@ -58,7 +58,8 @@ role is not ready, never to the other role's vehicle.
 
 - **Solo** — the default for small, self-contained, low-risk work where a second opinion would not
   change the outcome: typos, one-line fixes, mechanical edits, doc tweaks. It is also the **floor**
-  every other recipe degrades to, so the flow never blocks on a backend.
+  every other recipe degrades to; a diff review that owes a bridge verdict still ends only as
+  `plan-execution` step 5 states.
 - **Reviewed** — the everyday choice when work carries real risk (a bug class, a security surface, a
   non-obvious refactor) and an independent reviewer is worth one backend's quota. When **both**
   backends can review, prefer **`codex`** (deterministic tie-break — `agy` carries a standing health
@@ -120,18 +121,16 @@ reviewers are `ready`, EVERY review round runs BOTH — skipping a ready backend
 or "the other one already shipped" is a **SILENT downgrade of Council → Reviewed, and is forbidden**.
 The distinction is strict: an *unavailable* backend is a LOUD, stated degrade (the lattice above); a
 *ready* backend you quietly drop is a fidelity breach, not a degrade. The same holds for any recipe
-that names ≥2 backends. Folding a finding and re-reviewing (the convergence bar, [`procedures.md`](procedures.md)
-*Fold + loop*) re-runs **every named backend each round** — convergence is reached only when one round
-comes back clean from all of them.
+that names ≥2 backends, in the spec review and in the diff review alike.
 
-**Backend divergence is the crossover stop — it bounds the ROUNDS, never the backends.** Running every
-named backend every round CONVERGES when one round returns **0 blockers + 0 majors** from all of them.
-But when the backends **diverge** — one grounded-**ships** while another keeps line-by-line **revising**
-mechanics round after round — that **backend divergence** IS the crossover the loop must stop at: resolve
-at **altitude** (raise the surviving major to an explicit acceptance invariant Execute must meet, or hand
-the mechanics to the diff), NOT by exhausting the strictest line-by-line backend. This is the exact
-converse of the fidelity rule above: divergence bounds how many ROUNDS the loop runs, and never licenses
-dropping a ready backend within a round — both still run every round.
+**How each review ends — never by dropping a ready backend.** The spec review converges when one round
+returns **0 blockers + 0 majors** from every member the recipe names, each verdict ship-class. In the
+spec review **backend divergence** (one backend grounded-ships while another keeps revising mechanics)
+is the crossover: the loop stops there and the open point is resolved at **altitude**, never by
+exhausting the strictest backend. At altitude the surviving major is raised to an explicit acceptance
+invariant Execute must meet, or its mechanics are handed to the diff, a fold like any other
+([`procedures.md`](procedures.md), plan-authoring step 5). The diff review ends as `plan-execution`
+step 5 states.
 
 ## 5. Quota & health guard (advisory)
 
@@ -144,9 +143,9 @@ recipe: remember that **Council spends two backends' quota** for one decision.
 This guides *which recipe to choose up front* — it is
 **never a licence to drop a ready backend mid-Council** (that is the §4 fidelity breach, not a quota
 saving). Once `council` is the resolved recipe and both backends are `ready`, the two-backend cost is
-already accepted: run both, every round, until a round comes back clean — or until **backend divergence**
-marks the crossover (§4), resolved at altitude rather than by exhausting the strictest backend. Spending
-quota to line-by-line re-review mechanics past that crossover is the over-run the divergence stop prevents.
+already accepted. In the spec review run both, every round, until one round comes back clean or
+**backend divergence** marks the crossover (§4). The diff review runs until it has ended as
+`plan-execution` step 5 states.
 
 ### Cost lanes — route every step to the cheapest adequate executor
 
@@ -231,9 +230,9 @@ makes `agy` a **sound** second opinion — it removes the stale-model / partial-
 that the old ungrounded, `--add-dir`-roaming reviews produced — so `agy` is no longer something to
 merely avoid. But the *service* stall is a **separate, real** risk that grounding does **not** remove,
 so keep reviews **focused** (the inherited hard timeout is the guard) and **prefer `codex`** for large
-or latency-sensitive substantive reviews and for the `--add-dir` escalation path (the deterministic
-Reviewed tie-break in §3). The recipe machinery **never runs a subscription CLI** to check — detection
-stays read-only.
+or latency-sensitive substantive reviews (the deterministic Reviewed
+tie-break in §3). The recipe machinery **never runs a subscription CLI** to check — detection stays
+read-only.
 
 ## 6. The orchestrator always commits
 

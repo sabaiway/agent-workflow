@@ -4,6 +4,26 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.3.0 — a diff review reads the whole change once, then only the moves, and ends by itself (AD-261)
+
+The canon states one end for the diff review and drops its limit of two rounds. MINOR: no activity, step or slot is added or
+removed. The spec review and the epic review keep their rounds and their routes. The kit's advisor, rules themes and review subagent say
+the same from kit 28.7.0: run `npx @sabaiway/agent-workflow-kit@latest init`, then finish `/agent-workflow-kit upgrade`.
+
+- `references/procedures.md`, plan-execution step 5: every member reads the whole staged diff once and is asked for all breaks;
+  after every read exactly one of five next steps follows; the fold ask is skipped where every raiser has already given
+  or accepted the exact text and no flow chain is armed, a store that cannot be read or holds a broken line keeping the ask; a second finding on one fix replaces the fix or takes the part out; a finding
+  still disputed is folded where its fold breaks nothing, else settled by the text of the rule or contract, else by the simpler form that keeps every checked behaviour; the review ends when every member has shipped the current tree or carries a
+  degrade record the gate admits, with no finding open, none sent to the maintainer, and what the commit gate requires of that tree met.
+- The re-check in the same step: a member reads the diff from the tree it last judged and what that diff breaks elsewhere, and a file
+  whole again only where its earlier whole read does not cover it.
+- Finding scope: a finding quotes the broken rule, contract sentence or promise with the breaking text, or gives an input and the
+  wrong outcome.
+- `references/planning.md`: the Diff review step ends as step 5 states; Cleanup keeps a real minor that moved nothing, in the debt
+  queue where git ignores that file, else in the git-ignored `docs/plans/debt-handoff.md`, which plan-authoring's Research step reads.
+- `references/orchestration.md`: the crossover stop and the one clean round belong to the spec review; no review drops a ready backend.
+- `references/rules/lens.md`: the Finding scope, Heavy review, Convergence bar, Per-round emission and last bullets say the same.
+
 ## 8.2.0 — the contract decides every state, the plan names what exists, and a fix starts from its decision (AD-260)
 
 The canon now gives each decision a home before the first line of code. MINOR: no activity, step or slot is added or removed.

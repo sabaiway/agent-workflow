@@ -1,9 +1,10 @@
-import { lstatSync } from 'node:fs';
-import { resolveFlowStorePath, readFlowStore } from '../../flow-store-read.mjs';
+import { lstatNoFollowRead, readFlowStore, resolveFlowStorePath } from '../../flow-store-read.mjs';
 import { CHAIN_KIND } from '../../flow-record.mjs';
+import { escapeForDisplay } from '../../repo-lex.mjs';
 
-const ABSENT = 'ENOENT';
-const UNSTATABLE_STORE = 'the store leaf cannot be stat-ed (fail closed)';
+const NO_MALFORMED_LINES = 0;
+const DEBT_QUEUE_KEY = 'debtQueue';
+const CONVERGENCE_SUMMARY_KEY = 'convergenceSummary';
 const UNSET = '(unset)';
 const NONE_DECLARED = '(none declared)';
 const ADOPTION = 'adoption';
@@ -13,28 +14,30 @@ const UNADOPTED_CHAIN_LINE = '  chain: UNARMED — a store file exists but no ch
 const EXCLUDED_BOOKKEEPING = 'DECLARED-EXCLUDED (loud, #31)';
 const TRACKED_BOOKKEEPING = 'declared non-excluded (the tracked-file floor verifies on the set-flow arming path, #37)';
 
-export const flowStates = Object.freeze({ absent: 'absent', unadopted: 'unadopted', armed: 'armed', broken: 'broken' });
+export const FLOW_STATES = Object.freeze({ absent: 'absent', unadopted: 'unadopted', armed: 'armed', broken: 'broken' });
 export const FLOW_ARMED_HALVES_HEADER = 'Flow (schema 1) — armed halves (config · chain · bookkeeping):';
-const absentStore = Object.freeze({ state: flowStates.absent });
-export const probeFlowStore = (workingDirectory, lstat = lstatSync) => {
+const absentStore = Object.freeze({ state: FLOW_STATES.absent });
+const composeBrokenStore = (storePath, cause) => ({ state: FLOW_STATES.broken, failure: `${storePath}: ${cause}` });
+export const probeFlowStore = (workingDirectory, readStatusWithoutFollowingLinks) => {
   const storePath = resolveFlowStorePath(workingDirectory, {});
   if (storePath == null) return absentStore;
   try {
-    lstat(storePath);
+    if (lstatNoFollowRead(storePath, readStatusWithoutFollowingLinks) === null) return absentStore;
   } catch (error) {
-    if (error?.code === ABSENT) return absentStore;
-    return { state: flowStates.broken, failure: UNSTATABLE_STORE };
+    return composeBrokenStore(storePath, `cannot be stat-ed (${error?.code ?? error})`);
   }
   const storeRead = readFlowStore(storePath);
-  if (storeRead.readError != null) return { state: flowStates.broken, failure: storeRead.readError };
-  if (storeRead.malformed > 0) return { state: flowStates.broken, failure: `${storeRead.malformed} malformed line(s) (${storeRead.malformedReasons[0]})` };
+  if (storeRead.readError != null) return composeBrokenStore(storePath, storeRead.readError);
+  const [firstReason] = storeRead.malformedReasons;
+  if (storeRead.malformed > NO_MALFORMED_LINES) return composeBrokenStore(storePath, `${storeRead.malformed} malformed line(s) (${firstReason})`);
   const adopted = storeRead.records.some((record) => record.kind === CHAIN_KIND && record.purpose === ADOPTION);
-  return { state: adopted ? flowStates.armed : flowStates.unadopted };
+  return { state: adopted ? FLOW_STATES.armed : FLOW_STATES.unadopted };
 };
+const describeBroken = (probe) => `store BROKEN — ${escapeForDisplay(probe.failure)}; every composed checker fails closed on it`;
 const describeChain = (probe) => {
-  if (probe.state === flowStates.broken) return `  chain: store BROKEN — ${probe.failure}; every composed checker fails closed on it`;
-  if (probe.state === flowStates.absent) return ABSENT_CHAIN_LINE;
-  if (probe.state === flowStates.armed) return ADOPTED_CHAIN_LINE;
+  if (probe.state === FLOW_STATES.broken) return `  chain: ${describeBroken(probe)}`;
+  if (probe.state === FLOW_STATES.absent) return ABSENT_CHAIN_LINE;
+  if (probe.state === FLOW_STATES.armed) return ADOPTED_CHAIN_LINE;
   return UNADOPTED_CHAIN_LINE;
 };
 const describeBookkeeping = ([key, path, excluded]) => {
@@ -45,8 +48,8 @@ const describeBookkeeping = ([key, path, excluded]) => {
 export const composeFlowHalves = (flow, probe) => {
   if (flow == null || probe == null) return undefined;
   const bookkeeping = [
-    ['debtQueue', flow.debtQueue, flow.debtQueueExcluded],
-    ['convergenceSummary', flow.convergenceSummary, flow.convergenceSummaryExcluded],
+    [DEBT_QUEUE_KEY, flow.debtQueue, flow.debtQueueExcluded],
+    [CONVERGENCE_SUMMARY_KEY, flow.convergenceSummary, flow.convergenceSummaryExcluded],
   ].map(describeBookkeeping);
   return [
     FLOW_ARMED_HALVES_HEADER,
@@ -54,4 +57,8 @@ export const composeFlowHalves = (flow, probe) => {
     describeChain(probe),
     ...bookkeeping,
   ];
+};
+export const listStoreWarnings = (flow, probe) => {
+  if (flow != null || probe?.state !== FLOW_STATES.broken) return [];
+  return [`flow ${describeBroken(probe)}; the fold ask is never skipped`];
 };

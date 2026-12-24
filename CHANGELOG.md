@@ -7,6 +7,20 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-24 — AD-261: a diff review reads the whole change once, then only the moves, and ends by itself (kit 28.7.0 MINOR, engine 8.3.0 MINOR; memory and the bridges unchanged)
+
+The engine's **`references/procedures.md`** plan-execution step 5 holds the first read, the one next step after every read, the fold ask with
+its one skip, the replacement of a fix that drew a second finding, the settlement of a disputed finding, the end and the re-check;
+**`references/planning.md`**, **`references/orchestration.md`** and **`references/rules/lens.md`** point to it and leave the crossover stop and the
+clean round to the spec review. The kit's **`tools/procedures/review/review-loop.mjs`** prints the diff review's own lines in place of the
+cap, the last-round re-read and the divergence line, and tells an unreadable or malformed flow store from an unarmed one; **`tools/procedures/review/rules-brief.mjs`**
+bounds the whole-file read; **`references/agents/review-lens.md`** asks for every break and reads a move as a move;
+**`references/rules/story-sessions.md`**, **`references/modes/procedures.md`** and **`tools/stage-render/stages.json`** name the same end;
+**`tools/project-rules/rules-priors.mjs`** gains the two 28.6.0 bodies, each with its fixture. The suites of these files are rewritten to the
+test rules: the derived cheap-agents suite is split into **`tools/cheap-agents.test/`**, and the engine's orchestration cells stand beside their
+text. Specs `kit/tier/story-flow` 15 with the new part diff-review, `kit/project-rules` 27, `kit/review-roster` 18, `kit/procedures` 6,
+`kit/plan-review-loop` 25, `kit/carriers` 20, `kit/tier/session-rules` 11, `kit/stage-render` 8.
+
 ## 2026-12-23 — AD-260: each decision gets a home before the first line of code (kit 28.6.0 MINOR, engine 8.2.0 MINOR; memory and the bridges unchanged)
 
 The engine's **`references/specs.md`** gains the bullet by which a contract decides the outcome of every state, and loses two

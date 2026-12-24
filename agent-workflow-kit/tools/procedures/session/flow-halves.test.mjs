@@ -1,131 +1,138 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { EXECUTION, JSON_FLAG, SUCCESS, buildContext, buildProject, emptyFlow, readyFlowConfig, run } from '../harness.test.mjs';
-import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FLOW_STORE_BASENAME } from '../../flow-store-read.mjs';
-import { hermeticGitEnv } from '../../git-env.mjs';
-import { makeFixtureRepo } from '../../../../scripts/testing/fixture-repo.mjs';
-import { FLOW_ARMED_HALVES_HEADER, runProcedures } from '../index.mjs';
-import { flowStates, probeFlowStore } from './index.mjs';
+import { EMPTY_TEXT } from '../../../../scripts/testing/process-text/index.mjs';
+import { GIT_DIRECTORY, initializeRepository } from '../../../../scripts/testing/repository-builders/index.mjs';
+import { AUTHORING, EXECUTION, JSON_FLAG, LINE_END, SUCCESS, WARNING_PREFIX, buildProject, emptyFlow, readyFlowConfig, run } from '../harness.test.mjs';
+import { composeFlowHalves, FLOW_STATES, probeFlowStore } from './index.mjs';
 
-const ARMED_BLOCK_LENGTH = 5;
-const armedProbe = { state: flowStates.armed };
-const unadoptedProbe = { state: flowStates.unadopted };
-const malformedProbe = { state: flowStates.broken, failure: 'malformed' };
-const chainWordingCases = [
-  [armedProbe, /chain: ARMED — the flow store carries an adoption record/],
-  [unadoptedProbe, /chain: UNARMED — a store file exists but no chain is adopted \(semantic arms stay inert, #52\)/],
-  [{ state: flowStates.broken, failure: '2 malformed line(s)' }, /chain: store BROKEN — 2 malformed line\(s\); every composed checker fails closed on it/],
-];
+const HEADER = 'Flow (schema 1) — armed halves (config · chain · bookkeeping):';
+const CONFIG_LINE = '  config: ARMED — preset council · councilRounds 3 · kitMinVersion 5.1.0';
+const TRACKED_QUEUE_LINE = '  bookkeeping.debtQueue: docs/debt.md — declared non-excluded (the tracked-file floor verifies on the set-flow arming path, #37)';
+const EXCLUDED_SUMMARY_LINE = '  bookkeeping.convergenceSummary: docs/convergence.md — DECLARED-EXCLUDED (loud, #31)';
+const ARMED_CHAIN_LINE = '  chain: ARMED — the flow store carries an adoption record';
 
-describe('procedures CLI — the flow armed-halves block (P8)', () => {
-  const runWithProbe = async (commandArguments, { workingDirectory, probe }) => {
-    const calls = [];
-    const answer = await run(commandArguments, { workingDirectory, seams: {
-      probeFlowStore: (probeDirectory) => { calls.push(probeDirectory); return probe; },
-    } });
-    return { ...answer, calls };
+const composeExpectedBlock = (chainLine) => [HEADER, CONFIG_LINE, chainLine, TRACKED_QUEUE_LINE, EXCLUDED_SUMMARY_LINE];
+const assertHalves = (probe, chainLine) => assert.deepEqual(composeFlowHalves(readyFlowConfig, probe), composeExpectedBlock(chainLine));
+
+const unarmedCases = Object.freeze([
+  { name: 'no store file', probe: emptyFlow, chainLine: '  chain: UNARMED — no flow store file yet' },
+  { name: 'a store with no adopted chain', probe: Object.freeze({ state: FLOW_STATES.unadopted }), chainLine: '  chain: UNARMED — a store file exists but no chain is adopted (semantic arms stay inert, #52)' },
+].map(Object.freeze));
+describe('spec:story-flow/S33 the unarmed chain line of the flow block names no command that arms the chain', () => {
+  for (const { name, probe, chainLine } of unarmedCases) it(name, () => assertHalves(probe, chainLine));
+});
+
+const runWithProbe = async (project, { probe, activity = EXECUTION }) => {
+  const probedDirectories = [];
+  const probeStore = (probedDirectory) => {
+    probedDirectories.push(probedDirectory);
+    return probe;
   };
+  const answer = await run([activity, JSON_FLAG], { ...project, seams: { probeFlowStore: probeStore } });
+  assert.equal(answer.code, SUCCESS, answer.stderr);
+  return { envelope: JSON.parse(answer.stdout), probedDirectories };
+};
 
-  it('no flow block → byte-neutral: no armed-halves header and NO store probe', async (testContext) => {
+const WARNINGS_START = `${LINE_END}warnings:${LINE_END}`;
+const FAILURE_WITH_LINE_BREAK = '/work\nspace/flow.jsonl: 2 malformed line(s)';
+const BROKEN_DIAGNOSIS = 'store BROKEN — /work\\u000aspace/flow.jsonl: 2 malformed line(s); every composed checker fails closed on it';
+const BROKEN_WARNING = `flow ${BROKEN_DIAGNOSIS}; the fold ask is never skipped`;
+const BROKEN_CHAIN_LINE = `  chain: ${BROKEN_DIAGNOSIS}`;
+const brokenStore = Object.freeze({ state: FLOW_STATES.broken, failure: FAILURE_WITH_LINE_BREAK });
+const readBothRenders = async (project, activity) => {
+  const { envelope, probedDirectories } = await runWithProbe(project, { probe: brokenStore, activity });
+  const { stdout } = await run([activity], { ...project, seams: { probeFlowStore: () => brokenStore } });
+  return { envelope, probedDirectories, humanText: stdout };
+};
+describe('the store probe of a run', () => {
+  it('plan-execution with no flow block probes the store once and still prints no flow block', async (testContext) => {
     const project = buildProject(testContext);
-    const { workingDirectory } = project;
-    const answer = await runWithProbe([EXECUTION], { workingDirectory, probe: emptyFlow });
-    assert.equal(answer.code, SUCCESS, answer.stderr);
-    assert.ok(!answer.stdout.includes(FLOW_ARMED_HALVES_HEADER), 'an unarmed config renders no flow block');
-    assert.deepEqual(answer.calls, [], 'the store probe never runs without a flow block');
+    const { envelope, probedDirectories } = await runWithProbe(project, { probe: { state: FLOW_STATES.armed } });
+    assert.deepEqual([probedDirectories, envelope.flowHalves], [[project.workingDirectory], undefined]);
   });
+  it('another activity with no flow block never probes the store', async (testContext) => {
+    const { probedDirectories } = await runWithProbe(buildProject(testContext), { probe: emptyFlow, activity: AUTHORING });
+    assert.deepEqual(probedDirectories, []);
+  });
+  it('a broken store with no flow block is one warning line naming its failure in both renders, never silence and never two lines', async (testContext) => {
+    const { envelope, humanText } = await readBothRenders(buildProject(testContext), EXECUTION);
+    assert.deepEqual(envelope.warnings, [BROKEN_WARNING]);
+    assert.equal(humanText.slice(humanText.indexOf(WARNINGS_START)), `${WARNINGS_START}${WARNING_PREFIX}${BROKEN_WARNING}`);
+  });
+  it('a flow block has every activity probe the store once, a broken one told by its chain line alone in both renders', async (testContext) => {
+    const project = buildProject(testContext);
+    project.writeConfig({ flow: readyFlowConfig });
+    const { envelope, probedDirectories, humanText } = await readBothRenders(project, AUTHORING);
+    const humanLines = [...humanText.split(LINE_END), EMPTY_TEXT];
+    const blockStart = humanLines.indexOf(HEADER);
+    const humanBlock = humanLines.slice(blockStart, humanLines.indexOf(EMPTY_TEXT, blockStart));
+    const expectedBlock = composeExpectedBlock(BROKEN_CHAIN_LINE);
+    assert.deepEqual(probedDirectories, [project.workingDirectory]);
+    assert.deepEqual([envelope.flowHalves, humanBlock], [expectedBlock, expectedBlock]);
+    assert.deepEqual([envelope.warnings, humanText.includes(WARNINGS_START)], [[], false]);
+  });
+  it('plan-execution with a flow block probes once, and a probe answering null or undefined leaves the block out and the run alive', async (testContext) => {
+    const project = buildProject(testContext);
+    project.writeConfig({ flow: readyFlowConfig });
+    const withNull = await runWithProbe(project, { probe: null });
+    const withUndefined = await runWithProbe(project, { probe: undefined });
+    assert.deepEqual([withNull.envelope.flowHalves, withUndefined.envelope.flowHalves], [undefined, undefined]);
+    assert.deepEqual(withUndefined.probedDirectories, [project.workingDirectory]);
+  });
+});
 
-  it('a flow block renders the three halves — config, chain (probe-driven), bookkeeping tracked/declared-excluded', async (testContext) => {
-    const project = buildProject(testContext);
-    const { workingDirectory } = project;
-    project.writeConfig(JSON.stringify({ flow: readyFlowConfig }));
-    const answer = await runWithProbe([EXECUTION], { workingDirectory, probe: emptyFlow });
-    assert.equal(answer.code, SUCCESS, answer.stderr);
-    assert.ok(answer.stdout.includes(FLOW_ARMED_HALVES_HEADER));
-    assert.match(answer.stdout, /config: ARMED — preset council · councilRounds 3 · kitMinVersion 5\.1\.0/);
-    assert.match(answer.stdout, /chain: UNARMED — no flow store file yet/);
-    assert.match(answer.stdout, /bookkeeping\.debtQueue: docs\/debt\.md — declared non-excluded \(the tracked-file floor verifies on the set-flow arming path, #37\)/);
-    assert.match(answer.stdout, /bookkeeping\.convergenceSummary: docs\/convergence\.md — DECLARED-EXCLUDED \(loud, #31\)/);
-    assert.deepEqual(answer.calls, [workingDirectory], 'the probe runs exactly once, on the config cwd');
-  });
+const ACCESS_DENIED = 'EACCES';
+const ADOPTION_TIME = '2026-08-01T00:00:00.000Z';
+const ADOPTION_RECORD = Object.freeze({
+  schema: 1, kind: 'chain', purpose: 'adoption', planId: 'p1', cycle: 1, round: 0, commitEpoch: 0,
+  owner: 'main', base: null, timestamp: ADOPTION_TIME, stepId: null,
+  fingerprint: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', planLabel: 'p1', createdAt: ADOPTION_TIME,
+  planDigest: '1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a',
+});
+const adoptedStoreText = `${JSON.stringify(ADOPTION_RECORD)}${LINE_END}`;
+const MALFORMED_STORE_TEXT = `not json${LINE_END}`;
+const leaveStoreAbsent = () => undefined;
+const refuseStat = () => {
+  throw Object.assign(new Error(ACCESS_DENIED), { code: ACCESS_DENIED });
+};
+const storeCases = Object.freeze([
+  { name: 'no store file is absent', placeStore: leaveStoreAbsent, readStatus: lstatSync, composeExpectedProbe: () => ({ state: 'absent' }) },
+  { name: 'an empty store has no adopted chain', placeStore: (storePath) => writeFileSync(storePath, EMPTY_TEXT), readStatus: lstatSync, composeExpectedProbe: () => ({ state: 'unadopted' }) },
+  { name: 'a malformed line breaks the store, the file and the line named', placeStore: (storePath) => writeFileSync(storePath, MALFORMED_STORE_TEXT), readStatus: lstatSync,
+    composeExpectedProbe: (storePath) => ({ state: 'broken', failure: `${storePath}: 1 malformed line(s) (line 1: invalid JSON)` }) },
+  { name: 'a folder in the place of the store is broken, the file and the cause named', placeStore: (storePath) => mkdirSync(storePath), readStatus: lstatSync,
+    composeExpectedProbe: (storePath) => ({ state: 'broken', failure: `${storePath}: the store is a directory, not a regular file — refusing to read it (fail closed)` }) },
+  { name: 'a store that cannot be stat-ed is broken, never absent, the file and the error code named', placeStore: leaveStoreAbsent, readStatus: refuseStat,
+    composeExpectedProbe: (storePath) => ({ state: 'broken', failure: `${storePath}: cannot be stat-ed (EACCES)` }) },
+].map(Object.freeze));
 
-  it('the chain half tracks the probe: armed, unadopted, and fail-closed BROKEN wordings', async (testContext) => {
+describe('the real store on the path the checkers read', () => {
+  const repository = buildProject();
+  const buildStoreProject = (testContext, placeStore) => {
     const project = buildProject(testContext);
-    const { workingDirectory } = project;
-    project.writeConfig(JSON.stringify({ flow: readyFlowConfig }));
-    for (const [probe, wording] of chainWordingCases) {
-      assert.match((await runWithProbe([EXECUTION], { workingDirectory, probe })).stdout, wording);
-    }
-  });
-  for (const probe of [null, undefined]) {
-    it(`a probe answering ${probe} omits the armed halves and the armed sequence in both renders`, async (testContext) => {
-      const project = buildProject(testContext);
-      const { workingDirectory } = project;
-      project.writeConfig(JSON.stringify({ flow: readyFlowConfig }));
-      const human = await runWithProbe([EXECUTION], { workingDirectory, probe });
-      const json = await runWithProbe([EXECUTION, JSON_FLAG], { workingDirectory, probe });
-      for (const answer of [human, json]) {
-        assert.equal(answer.code, SUCCESS, answer.stderr);
-        assert.ok(!answer.stdout.includes(FLOW_ARMED_HALVES_HEADER));
-      }
-      const { flowHalves, reviewLoop } = JSON.parse(json.stdout);
-      assert.equal(flowHalves, undefined);
-      assert.ok(!reviewLoop.some((line) => line.includes('consult-attestation')));
+    const gitDirectory = join(project.workingDirectory, GIT_DIRECTORY);
+    cpSync(join(repository.workingDirectory, GIT_DIRECTORY), gitDirectory, { recursive: true });
+    const storePath = join(realpathSync(gitDirectory), FLOW_STORE_BASENAME);
+    placeStore(storePath);
+    return { project, storePath };
+  };
+  before(() => initializeRepository(repository.workingDirectory));
+  after(repository.removeProject);
+
+  for (const { name, placeStore, readStatus, composeExpectedProbe } of storeCases) {
+    it(name, (testContext) => {
+      const { project, storePath } = buildStoreProject(testContext, placeStore);
+      assert.deepEqual(probeFlowStore(project.workingDirectory, readStatus), composeExpectedProbe(storePath));
     });
   }
-  it('the pre-fold attestation sequence renders only for an armed chain', async (testContext) => {
-    const project = buildProject(testContext);
-    const { workingDirectory } = project;
-    project.writeConfig(JSON.stringify({ flow: readyFlowConfig }));
-    const sequence = JSON.parse((await runWithProbe([EXECUTION, JSON_FLAG], { workingDirectory, probe: armedProbe })).stdout).reviewLoop.find((line) => line.includes('consult-attestation')) ?? '';
-    for (const token of ['for a bridge-raised finding', 'round is open', 'nonce', 'WAIT', 'READ', 'accepted or corrected', 'flow-writer consult-attestation', '--proposed-fix-digest', 'then edit', 'A lens-raised finding re-dispatches the lens without a nonce']) assert.ok(sequence.includes(token), `armed sequence names ${token}`);
-    const lensBranch = sequence.slice(sequence.indexOf('A lens-raised finding'));
-    assert.ok(!lensBranch.includes('consult-attestation') && lensBranch.includes('no attestation'), 'the lens branch mints nothing');
-    for (const probe of [emptyFlow, unadoptedProbe, malformedProbe]) {
-      const reviewLoop = JSON.parse((await runWithProbe([EXECUTION, JSON_FLAG], { workingDirectory, probe })).stdout).reviewLoop;
-      assert.ok(!reviewLoop.some((line) => line.includes('consult-attestation')), JSON.stringify(probe));
-    }
-  });
-
-  it('the DEFAULT probe reads the real store on the checker path — absent, broken, unadopted and armed lanes', async (testContext) => {
-    const project = buildProject(testContext);
-    const { workingDirectory } = project;
-    const runGit = (argumentsList) => {
-      const answer = spawnSync('git', argumentsList, { cwd: workingDirectory, encoding: 'utf8', env: hermeticGitEnv({}, workingDirectory) });
-      assert.equal(answer.status, 0, answer.stderr);
-    };
-    makeFixtureRepo(runGit, workingDirectory, ['-q', '-b', 'main']);
-    project.writeConfig(JSON.stringify({ flow: readyFlowConfig }));
-    const renderProbe = () => runProcedures([EXECUTION], buildContext({ workingDirectory }));
-    assert.match(renderProbe().stdout, /chain: UNARMED — no flow store file yet/, 'absent store → the no-store lane');
-    const store = join(workingDirectory, '.git', FLOW_STORE_BASENAME);
-    writeFileSync(store, 'not json\n');
-    assert.match(renderProbe().stdout, /chain: store BROKEN — 1 malformed line/, 'malformed store → the fail-closed lane');
-    writeFileSync(store, '');
-    assert.match(renderProbe().stdout, /chain: UNARMED — a store file exists but no chain is adopted/, 'empty store → the unadopted lane');
-    const adoption = {
-      schema: 1, kind: 'chain', purpose: 'adoption', planId: 'p1', cycle: 1, round: 0, commitEpoch: 0,
-      owner: 'main', base: null, timestamp: '2026-08-01T00:00:00.000Z', stepId: null,
-      fingerprint: 'a1'.repeat(32), planLabel: 'p1', createdAt: '2026-08-01T00:00:00.000Z', planDigest: '1a'.repeat(32),
-    };
-    writeFileSync(store, `${JSON.stringify(adoption)}\n`);
-    assert.match(renderProbe().stdout, /chain: ARMED — the flow store carries an adoption record/, 'adopted store → the armed lane');
-    const unstatable = probeFlowStore(workingDirectory, () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); });
-    assert.deepEqual(unstatable, { state: flowStates.broken, failure: 'the store leaf cannot be stat-ed (fail closed)' }, 'a non-ENOENT stat failure reads as present-but-broken (fail closed)');
-  });
-
-  it('--json carries the structured flowHalves (empty without a flow block)', async (testContext) => {
-    const project = buildProject(testContext);
-    const { workingDirectory } = project;
-    const empty = await runWithProbe([EXECUTION, JSON_FLAG], { workingDirectory, probe: emptyFlow });
-    assert.equal('flowHalves' in JSON.parse(empty.stdout), false, 'no flow block → no flowHalves key (unarmed JSON neutrality)');
-    project.writeConfig(JSON.stringify({ flow: readyFlowConfig }));
-    const armed = await runWithProbe([EXECUTION, JSON_FLAG], { workingDirectory, probe: armedProbe });
-    const halves = JSON.parse(armed.stdout).flowHalves;
-    assert.equal(halves[0], FLOW_ARMED_HALVES_HEADER);
-    assert.equal(halves.length, ARMED_BLOCK_LENGTH, 'header + config + chain + two bookkeeping lines');
+  it('a run with no injected probe reads that store, an adoption record arming the chain', async (testContext) => {
+    const { project } = buildStoreProject(testContext, (storePath) => writeFileSync(storePath, adoptedStoreText));
+    project.writeConfig({ flow: readyFlowConfig });
+    const answer = await run([EXECUTION, JSON_FLAG], project);
+    assert.equal(answer.code, SUCCESS, answer.stderr);
+    assert.deepEqual(JSON.parse(answer.stdout).flowHalves, composeExpectedBlock(ARMED_CHAIN_LINE));
   });
 });

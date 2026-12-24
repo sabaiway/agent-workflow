@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
+import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 export const UTF8 = 'utf8';
@@ -14,11 +15,12 @@ export const PLANNING_FILE = 'planning.md';
 export const ORCHESTRATION_FILE = 'orchestration.md';
 export const SECTION_MARKER = '## ';
 export const SECTION_LEAD = LINE_FEED + SECTION_MARKER;
-export const TEST_ORDER = /order.*code rules' Tests section/i;
 export const NO_ORDER_RESTATEMENT = /existing case[^.]*unchanged[^.]*tightened case|new row of the table[^.]*new case only/i;
-export const TEST_PROOF = /proof (?:that section|the code rules' Tests section) sets for (?:its|each|a test's) kind/i;
 export const NO_PROOF_RESTATEMENT = /\btest of new behaviour\b[^.;]*\b(?:fails?|red)\b|absence of a name the plan adds|fails? (?:first )?for the reason its scenario|unintended change|still caught|break of the case it replaces|assertion that (?:already )?catch/i;
-export const UNCOVERED_FIX_IS_A_STORY = /fix in code no test covers[^.]*characteriz\w* case first[^.]*makes the work a story/i;
+export const ROUND_LIMIT = /\b(?:at most|within|no more than)\b[^.]*\brounds?\b|≤\s*\d+\s*rounds?\b|\b(?:two|2) rounds\b|\bround two\b|\blast round\b|\bthird round\b/iu;
+export const CARRIER_CLAUSE = 'a task that needs to run commands keeps a full-tool subagent; an authoring slice rides the no-shell author vehicle';
+export const PROOF_BAR = 'a finding counts only if it quotes the broken rule, contract sentence or promise with the breaking text at file:line, or gives the input and the wrong outcome;';
+export const REPLACEMENT_BAR = 'a second finding on one fix **routes to SUBTRACTION** or to a replacement of the fix, never to one more patch.';
 export const PARAGRAPH_BREAK = /\r?\n\s*\r?\n/;
 export const ACTIVITY = Object.freeze({
   authoring: 'plan-authoring', execution: 'plan-execution', routine: 'routine', triage: 'feedback-triage', epic: 'epic', task: 'task',
@@ -44,3 +46,17 @@ export const readLastSection = (text, heading) => {
   return text.slice(start, end === NOT_FOUND ? undefined : end);
 };
 export const readNormalizedSection = (text, heading) => normalize(readLastSection(text, heading));
+export const readTextsAfter = (text, lead) => {
+  const [, ...textsAfter] = text.split(lead);
+  return textsAfter;
+};
+export const countOccurrences = (text, part) => readTextsAfter(text, part).length;
+export const declareClauseGroups = (groups) => {
+  for (const { name, rows } of groups) {
+    describe(name, () => {
+      for (const { wrongText, text, clause } of rows) {
+        it(`catches a text where ${wrongText}`, () => assert.equal(countOccurrences(text, clause), SINGLE_OCCURRENCE, `not there once: ${clause}`));
+      }
+    });
+  }
+};

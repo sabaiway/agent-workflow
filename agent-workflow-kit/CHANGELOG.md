@@ -4,6 +4,40 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.7.0 — a review of your changes ends by itself (AD-261)
+
+A finished fix could wait for hours, because a new round of review read the whole change again and found
+something else in the old text. Now each reviewer reads the whole change once and is asked for every break it can find; after
+that it reads only what moved. The review ends when no known finding remains open, every reviewer your recipe names has
+approved the current version or has an unavailability record the commit check accepts for that version, and the version meets every
+requirement of the commit check. Its findings are settled by the agent and the reviewers, not handed to you. It works together with engine 8.3.0 and adds no command, no gate and no setting.
+
+- **One whole read, then the moves.** Every reviewer gets the whole staged change once. A later read covers the difference
+  from the version that reviewer last judged, and what that difference breaks elsewhere. A file is read whole again only
+  where the first read does not cover it.
+- **A finding has to show its break:** the broken rule or promise beside the text that breaks it, or an input and the wrong
+  outcome. The review subagent now reports every break, the minor ones too, and its verdict follows from what it lists.
+- **A fix that fails twice is replaced, not patched.** A second finding on one fix makes the agent settle the missing
+  decision and replace the fix, or take out a part the change does not need.
+- **No limit of rounds, and no finding of this review sent to you.** Where no fix holds, nothing ships and the work stops
+  with the finding named; the design question goes to a spec session or a design consult. A small real defect goes to the
+  debt list and does not start another read.
+- **One question fewer.** The question put to a reviewer before a fix is skipped when every reviewer who raised any finding the fix addresses has already given or accepted that exact text and no
+  flow chain is armed. A project with an armed chain, or with a flow store that cannot tell, keeps the question; an armed chain keeps its own round limit too.
+- **`procedures plan-execution` reads the flow store even where your config has no flow block,** since an adopted flow chain binds the
+  question before a fix by itself. An unreadable or malformed store is named with its file and the cause: in the chain line where a flow block is set, in
+  one warning otherwise.
+- **An unedited copy of the lens or story-sessions rules theme from 28.6.0 is recognized,** so a later upgrade replaces it and
+  does not report it as your edit.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade` and say yes in the chat: the
+upgrade brings the two rules themes and the review subagent's new text. If it reports a rules merge as pending, have the agent
+complete the merge and record it.
+
+What it does not promise: that no break is left. A break every reviewer missed at the first read ships until its file is
+edited again. The codex bridge still receives the whole change and is held to the moved part by its instructions alone. That a
+failed fix is replaced rests on the agent; no code enforces it. The review of a spec and the review of an epic keep their two rounds.
+
 ## 28.6.0 — the rules ask for the decisions before the first line of code (AD-260)
 
 Much of what a review finds at the end was never decided at the start: what happens when a read fails, which existing

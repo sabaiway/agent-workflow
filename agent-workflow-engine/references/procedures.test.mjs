@@ -3,890 +3,674 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ACTIVITY, EMPTY, LINE_FEED, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, NOT_FOUND, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, SECTION_LEAD, SECTION_MARKER,
-  SINGLE_OCCURRENCE, TEST_ORDER, TEST_PROOF, UNCOVERED_FIX_IS_A_STORY, UTF8, listHeadings, normalize, readLastSection, readNormalizedSection, referencesRoot,
+  ACTIVITY, EMPTY, LINE_FEED, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, NOT_FOUND, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, PROOF_BAR, REPLACEMENT_BAR, ROUND_LIMIT,
+  SECTION_LEAD, SECTION_MARKER,
+  UTF8, listHeadings, normalize, readLastSection, referencesRoot,
 } from './canon-text.test.mjs';
 
 const PROCEDURES_FILE = 'procedures.md';
-const activityNames = Object.values(ACTIVITY);
 const AUTHORING_STEP = Object.freeze({ research: 1, draft: 2, selfReview: 3, review: 4, fold: 5, approval: 6 });
-const EXECUTION_STEP = Object.freeze({ dispatch: 2, implement: 3, selfReview: 4, review: 5, gates: 6, closing: 8 });
-const EPIC_STEP = Object.freeze({ draft: 2, review: 4 });
+const EXECUTION_STEP = Object.freeze({ dispatch: 2, implement: 3, selfReview: 4, review: 5, gates: 6, commit: 7, closing: 8 });
+const EPIC_STEP = Object.freeze({ draft: 2, check: 3, review: 4, fold: 5, land: 6 });
 const SPLIT_STEP = Object.freeze({ moduleList: 1, split: 3 });
-const TRIAGE_STEP = Object.freeze({ fold: 6 });
+const TRIAGE_STEP = Object.freeze({ check: 3, review: 4, rows: 5, fold: 6 });
 const TASK_STEP = Object.freeze({ prompt: 1, verify: 3, return: 4 });
-const ROUTINE_STEP = Object.freeze({ verify: 4 });
-const FOUR_STEP_NUMBERS = Object.freeze([1, 2, 3, 4]);
-const SIX_STEP_NUMBERS = Object.freeze([1, 2, 3, 4, 5, 6]);
-const EIGHT_STEP_NUMBERS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]);
-const TASK_STEP_TITLES = Object.freeze(['**Prompt**', '**Execute**', '**Verify**', '**Return**']);
-const TRIAGE_STEP_TITLES = Object.freeze(['Record', 'Verify', 'Check', 'review {recipe}', 'Rows', 'Fold']);
-const EPIC_STEP_TITLES = Object.freeze(['Brief', 'Draft', 'Check', 'review', 'Fold', 'Land']);
-const SLOTS_LINE = Object.freeze({
-  authoring: 'Slots: author, fold, review', execution: 'Slots: execute, review', routine: 'Slots: carrier, parallel',
-  triage: 'Slots: review', epic: 'Slots: author, review', task: 'Slots: author, execute',
-});
-const SLOTS_CONTENT_LINE_INDEX = 1;
+const ROUTINE_STEP = Object.freeze({ name: 1, resolve: 2, carry: 3, verify: 4, commit: 5 });
+const PART = Object.freeze({ split: 'Split', designConsult: 'Design consult' });
+
+const PART_STEP_NUMBERS = Object.freeze([1, 2, 3, 4]);
+const EXECUTION_STEP_NUMBERS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]);
 
 const PART_MARKER = '### ';
-const SPLIT_PART = 'Split';
-const DESIGN_CONSULT_PART = 'Design consult';
-const SUBAGENT_ARM = 'Subagent:';
-const CLEAN_MARK = 'CLEAN';
-const DONE_MARKER = 'Definition of Done';
+const SLOTS_LEAD = 'Slots:';
+const HEADING_LINE_COUNT = 1;
+const NEXT_LINE_OFFSET = 1;
+const FIRST_STEP_OPENING = `${LINE_FEED}1. `;
 const RE_CHECK_MARK = '**The re-check**';
 const INSTRUMENTS_MARK = 'Its instruments:';
-const FINDING_SCOPE_MARK = '**Finding scope**';
 const AMENDMENTS_MARK = '`amendments:`';
-const PROJECT_STAGES_MARK = 'workflow:kit';
-const CLEANUP_PHASE_MARK = 'Phase: Cleanup';
-const DIRECT_IMPLEMENTATION = 'Otherwise implement directly.';
-const DISPATCH_BRIEF_OPENING = 'The dispatch brief';
-const RETIRED_TASK_BRIEF = 'each brief';
-const FINAL_GATE = 'run-gates --final';
-const RETIRED_LEDGER = 'review-ledger';
-const STRUCTURE_COMMAND = 'plan-structure/cli.mjs <plan>';
-const HELD_SESSION_SENTENCE_GROUP = Object.freeze({ start: 'when `execute` resolved to Delegated', end: 'what the delegate cannot reach.', maxBytes: 726 });
 
-const MAX_PROCEDURES_TO_PLANNING_RATIO = 1.45;
+const RULES_BRIEF_SENTENCE = "Every member's brief, for every recipe, carries the procedures tool's rules brief.";
+const NO_EARLIER_NOTE_SENTENCE = 'If it prints none, drop the earlier note.';
+const DIRECT_IMPLEMENTATION_SENTENCE = 'Otherwise implement directly.';
+const DISPATCH_ORDER_SENTENCE = "Before a row's dispatch, and before `flow-writer adoption` on an armed flow, run `node <kit>/tools/robustness-brief.mjs --plan <plan> --coverage`, fix the tags, run `node <kit>/tools/plan-structure/cli.mjs <plan>`, and only then generate the brief.";
+const ROBUSTNESS_BLOCK_SENTENCE = 'The dispatch brief — Delegated or Subagent — carries the generated robustness-literals block for every tagged row.';
+const WRITER_LIST_SENTENCE = '**What every writer has before the first edit.** Every Delegated or Subagent execution brief and every new or resumed task prompt quotes its ledger rows verbatim, their overflow declarations (the declared edge of the governing contract or the *Goal and boundary* line that holds what a row could not) and the applicable scenario lines or, where no spec governs, the Verification lines.';
+const FILE_READ_WHOLE_AGAIN_SENTENCE = "A file is read whole again, once each time, only where that member's earlier whole read does not cover it: a fold makes it first-level, a fold rewrites it whole, or a rule that applies to it changed.";
+const NO_JUDGED_TREE_SENTENCE = 'A member with no judged tree, one that has given no complete answer in this review, reads the whole change as its first read; one that returns after a degrade reads from the tree it last judged.';
+const REVIEW_END_SENTENCE = '**The end** — the review ends when every member the recipe names has shipped the current tree by these reads or carries a degrade record the gate admits for it, and no finding is open, with no limit of rounds and no finding sent to the maintainer.';
+
+const NEXT_STEP_ROWS = Object.freeze([
+  { catches: 'two next steps after one read, or a read of the tree told from an ask on it', sentence: "**After every read, one next step** — a read is a member's read of the tree or its ask on an unmoved one." },
+  { catches: 'an incomplete answer, or a ship with no receipt, taken for a verdict, or its finding lost', sentence: "(1) No complete answer (silence, a refused run, a required read not given, a ship without the receipt the gate requires): it gives no usable verdict and leaves that member's base where it was, but a finding it supports by what it did read is settled like any other." },
+  { catches: 'a member never asked again after a cause that can be corrected, or a failed lens read made by nobody', sentence: "A cause that can be corrected is named and corrected and the member is asked again; otherwise the failure is recorded, and for a lens the orchestrator makes the read and says so, that read standing as the lens's verdict." },
+  { catches: 'a fold made before every point of the round is settled', sentence: '(2) Every read of the round answered or its failure recorded: each point is settled by itself, whatever the verdict says, and all of them before any fold.' },
+  { catches: 'a settled point argued again on the same evidence, or kept against new evidence', sentence: 'A point settled on unchanged evidence stays settled; new evidence that disproves its disposition opens it again.' },
+  { catches: 'an open point folded past the ask, or one nothing resolves left with the work going on', sentence: 'An open point a member raised moves the tree only through the fold ask, its one skip or the route for a finding still held, the rule for a second finding on one fix included; one that no permitted fold and no reason resolves stops the work.' },
+  { catches: 'a move, or a changed rule or amendment, read by its raiser alone', sentence: '(3) The tree moved, or a rule or plan amendment it is judged by changed: every member reads the move from its own base.' },
+  { catches: 'a dead veto on an unmoved tree, or a member asked again with nothing new to give it', sentence: "(4) Nothing moved and a member's verdict is not ship-class with no blocker or major of its open: it is asked again on the same tree, a bridge by a fresh grounded code-mode run, once where its verdict breaks the rule on verdicts, with the inconsistency and the register named, and once for each decision or withdrawal no read has given it yet, a fold ask being no such read." },
+  { catches: 'an earlier verdict left beside the new one, or a veto lifted by words', sentence: "The new answer replaces the earlier one, and only a ship receipt the gate takes lifts a bridge's veto." },
+  { catches: 'the work stopped over settled points a harmless fold would close', sentence: '(5) Nothing moved and nothing is left to ask: where settled points their members still hold are all that keeps a needed verdict from ship, they are folded together if no such fold breaks a test, rule, contract or other finding, and (3) follows.' },
+  { catches: 'a failed bridge closed with no record, or a degrade beside its own veto', sentence: 'Otherwise a bridge whose read failed closes with a degrade record where the gate admits one and no veto of its stands.' },
+  { catches: 'a close with a needed verdict missing', sentence: 'Where a verdict the end needs is still missing, nothing ships and the work stops.' },
+]);
 
 const composeAnchor = (heading) => `*${heading}*`;
-const taskAnchor = composeAnchor(PLANNING_HEADING.task);
-const planningAnchors = [
+const pointedPlanningHeadings = [
   PLANNING_HEADING.moduleLedger, PLANNING_HEADING.whatGetsCut, PLANNING_HEADING.unrunSyntax, PLANNING_HEADING.readCold,
   PLANNING_HEADING.cleanup, PLANNING_HEADING.epic, PLANNING_HEADING.task,
 ];
-const PLANNING_ONLY_TOKENS = ['Substep', '<check-id>'];
-const CONVERGENCE_TOKENS = [
-  '0 blockers + 0 majors', 'test-as-spec', 'no code-mechanics', 'at the diff', 'characterize-first',
-  '≤2 rounds', 'crossover', 'backend divergence', 'diff-review', 'self-consistency',
-  'checked syntax', 'logic-bearing',
+const EXECUTION_ONLY_WORDS = [/Finding scope/u, /SUBTRACTION/u, /REPLACEMENT invariant/u];
+const RETIRED_ROUND_WORDS = [/round render/u, /review-rounds/u, /ARMED flow/u, /consult-attestation/u, /internal-attestation/u, /--proposed-fix-digest/u, /round-open/u];
+const RETIRED_TRIAGE_WORDS = [/fixable-bug/u, /inherent-layer-residual/u, /\*\*escalate\*\*/u];
+const RETIRED_FLOW_WORDS = [
+  /--walk\b/u, /owes a walk/u, /custody-lost/u, /cap reached/u, /core-evidence red-proof/u, /red-proofs/u, /`queued`/u, /`escalated`/u, /`rejected`/u,
 ];
-const DEFERRAL_ROW_FIELDS = ['the invariant', 'the origin `file:line`', 'the narrow fix', 'its proof', 'a residual exposure declared NOT live'];
-const EXECUTION_ONLY_TOKENS = ['Finding scope', 'WRITE/REMOVE', 'SUBTRACTION'];
-const EXECUTION_INSTRUMENT_TOKENS = ['core-evidence degrade', FINAL_GATE, 'commit-guard --check'];
-const FOLD_GROUP_TOKENS = ['--resume', 'runs the suites', 'owns the commit'];
-const DISPATCH_ORDER_TOKENS = ['--coverage', 'fix the tags', STRUCTURE_COMMAND, 'generated robustness-literals block'];
-const READERS_SWEEP_TOKENS = ['config key', 'registry entry', 'exported constant', 'receipt field', 'canon sentence', 'ledger row', 'stated non-goal', 'unchanged'];
-const CONSULT_ORDER = ['ASK', 'WAIT', 'READ', 'accepted or corrected'];
-const FOLD_ASK_TOKENS = ['raised by a **review member**', ...CONSULT_ORDER, 'folded directly'];
-const RETIRED_ROUND_TOKENS = ['round render', 'review-rounds', 'ARMED flow', 'consult-attestation', 'internal-attestation', '--proposed-fix-digest', 'round-open'];
-const FOLD_ASK_FORMS = [
-  '`agy-review --continue --decided @f` for agy', '`codex-review plan <consult-brief>` for codex', 'a fresh re-dispatch of the same lens vehicle for a lens member',
-];
-const FOLD_CARRIER_TOKENS = ['resolved `fold` carrier', 'Solo', 'Subagent', 'self-consistency read'];
-const taskTokens = [taskAnchor, 'no commit boundary', "row's tests"];
-const TASK_RETURN_TOKENS = ['--resume', 'exec receipt'];
-const TASK_ROW_TOKENS = ['When a row is carried as tasks', 'each prompt and each run'];
-const TRIAGE_DONE_TOKENS = ['a checked record', 'its rows in the queue', 'the ratchet moved by exactly the rows rendered'];
-const TRIAGE_COMMAND_TOKENS = ['--check <record>', '--excerpts', '--rows <record>', 'queue-audit --check'];
-const EPIC_TOKENS = [
-  '*The epic*', 'no commit boundary of its own', 'epic-shape-cli --check <epic>', 'epic-shape-cli --review-brief <epic>', 'never the file',
-  'epic-shape-cli --fold', 'At most two rounds', '--close',
-];
-
-const SUBTRACTION_BAR = 'a repeat finding in one subarea routes to SUBTRACTION, not a fourth patch.';
-const WALK_AROUND_CLAUSE = 'The review brief of EVERY member (bridge focus, agy `--facts`, the lens brief) carries the walk-around lens: for every check bullet of each governing spec, name the invariant it proves and one state that walks around it; a named state rewrites the spec BEFORE code, as a `modify` row of the plan.';
-const SECOND_CASE_CLAUSE = 'When the repeat finding named by bar 2 is a second case against the same check bullet, the fold proposes the REPLACEMENT invariant — the closing clause — never an added case, and its consult asks for it.';
-const STRUCTURE_BEFORE_BRIEF_CLAUSE = 'Before each diff-review or re-check brief is sent, `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief lists every amendment entry it prints;';
-const AMENDMENT_APPROVAL_CLAUSE = "An entry takes no new approval and the diff review's brief lists it.";
-const EXECUTION_FOLD_ASK_CLAUSE = '**ASK**, **WAIT**, **READ** in the fold ask, ONE ask per member per round, fold only as accepted or corrected';
-const ROBUSTNESS_BLOCK_CLAUSE = 'The dispatch brief — Delegated or Subagent — carries the generated robustness-literals block for every tagged row.';
-const TRIAGE_FOLD_CLAUSE = '**Fold** only a false statement in shipped copy';
-const AUTHORING_FOLD_CLAUSES = [
-  "round two gives every member the folded artifact whole, the decided register (each round-one finding with its disposition) and each fold's diff",
-  'a fold of the last round is re-read by the member that raised it, one run over the folded artifact whole, every fold diff of that round and the register; a fold not accepted, or whose re-read is not ship-class, goes to the maintainer, who cuts the clause or rules.',
-  'resolving the major at altitude is a fold like any other, never a close of its own',
-  'with no third round',
-];
-const EXECUTION_REVIEW_CLAUSES = [
-  "story's staged diff",
-  'a fold of the last round is re-read by its raiser inside the re-check; one not accepted or not ship-class goes to the maintainer.',
-  "**The re-check** — when the staged tree moves after a member's last ship-class verdict (a fold of the last round, a tracked record edited, a version bumped), every member, the lens included, reads",
-];
-const EPIC_REVIEW_CLAUSES = [
-  'one review-lens read over the RENDERED brief, never the file, whatever `epic.review` resolves to:',
-  'so no bridge run is spent on an epic.',
-];
+const RETIRED_ENDING_WORDS = [/Authoring loop applies/u, /\bCLEAN\b/u, /0 blockers/u, /never folded and re-checked/u, /crossover|divergence/iu];
+const RETIRED_HELD_SESSION_WORDS = [/held id/iu, /substitution/iu, /<fold-brief>/u, /held until the row's commit/u];
+const RETIRED_TASK_WORDS = [/checkpoint/iu, /task-brief/u, /\bstamp\b/u, /dispatch open/u, /--dispatch\b/u, /held[- ]session/iu, /chain/u];
+const RETIRED_ROW_COMMIT_WORDS = [/commits per ledger row/iu, /Each ledger row is one logical commit/iu];
 
 const PROJECT_PATH_PATTERN = /docs\/|agent-workflow-kit\/|agent-workflow-engine\//u;
-const FIRST_LEVEL_MAJOR_PATTERN = /(?:break of a project rule|project-rule break)[^.]*first-level file[^.]*(?:counts?|counted) as (?:a )?major[^.]*whatever[^.]*severity[^.]*section[^.]*verdict[^.]*receipt/i;
-const BRIEF_CONTENT = /\b(?:brief|it)\b(?: also)? (?:includes|lists|carries|gives)\b/i;
+const MAINTAINER = /\bmaintainer\b/iu;
+const WHOLE_READ = /\bwhole\b/iu;
+const SCENARIO_LINES = /\bscenario lines\b/iu;
+const COMMIT = /\bcommit\b/iu;
+const BUDGET_WORDS = /\bbudgets?\b|\bbackstops?\b/iu;
+const AMENDMENT_SIZE_WORDS = /\b(?:budgets?|(?:size|tolerance) bands?|rais(?:e[sd]?|ing))\b|--write-baseline/iu;
 const SENTENCE_BOUNDARY = /(?<=[.!?])\s+/u;
-const STEP_LINE = /^(\d+)\. /;
+const STEP_LINE = /^(?<number>\d+)\. /u;
+const STEP_TITLE = /^(?<number>\d+\.) \*\*(?<title>.+?)\*\*/u;
 const partBoundary = new RegExp(`${LINE_FEED}(?=${PART_MARKER})`);
 
 const procedures = readFileSync(join(referencesRoot, PROCEDURES_FILE), UTF8);
 const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
 
-const readAfter = (text, marker) => text.split(marker)[1] ?? EMPTY;
-const readStepNumber = (line) => STEP_LINE.exec(line)?.[1];
+const readStepNumber = (line) => STEP_LINE.exec(line)?.groups.number;
 const getStepNumbers = (section) => section.split(LINE_FEED).map(readStepNumber).filter((number) => number !== undefined).map(Number);
+const getStepTitles = (section) => section.split(LINE_FEED).map((line) => STEP_TITLE.exec(line)?.groups).filter(Boolean).map(({ number, title }) => `${number} ${title}`);
 const getContentLines = (text) => text.split(LINE_FEED).map((line) => line.trim()).filter(Boolean);
 const extractBlock = (lines, { start, isEnd }) => {
-  const remaining = lines.slice(start + 1);
+  const remaining = lines.slice(start + NEXT_LINE_OFFSET);
   const end = remaining.findIndex(isEnd);
   return [lines[start], ...remaining.slice(0, end === NOT_FOUND ? undefined : end)].join(LINE_FEED);
 };
-const getSection = (text, { heading, part }) => {
-  const lines = text.split(LINE_FEED);
-  const start = lines.findIndex((line) => line.trim() === SECTION_MARKER + heading);
-  if (start === NOT_FOUND) return undefined;
+const readSection = (activity, part) => {
+  const lines = procedures.split(LINE_FEED);
+  const start = lines.findIndex((line) => line.trim() === SECTION_MARKER + activity);
+  assert.notEqual(start, NOT_FOUND, `no ${SECTION_MARKER}${activity}`);
   const [main, ...parts] = extractBlock(lines, { start, isEnd: (line) => line.startsWith(SECTION_MARKER) }).split(partBoundary);
-  return part === undefined ? main : parts.find((body) => body.split(LINE_FEED)[0] === PART_MARKER + part);
+  return part === undefined ? main : parts.find((body) => body.startsWith(PART_MARKER + part + LINE_FEED)) ?? EMPTY;
 };
-const getSlotsLine = (section) => getContentLines(section)[SLOTS_CONTENT_LINE_INDEX] ?? EMPTY;
-
-const getStep = (section, number) => {
+const readStep = (section, number) => {
   const lines = section.split(LINE_FEED);
   const start = lines.findIndex((line) => readStepNumber(line) === String(number));
   assert.notEqual(start, NOT_FOUND, `numbered step ${number} exists`);
-  return extractBlock(lines, { start, isEnd: (line) => readStepNumber(line) !== undefined });
-};
-const preamble = normalize(procedures.split(SECTION_LEAD)[0]);
-const readSectionStep = (section, number) => normalize(getStep(section, number));
-const readActivitySection = (activity, part) => getSection(procedures, { heading: activity, part });
-const readStep = (activity, number) => readSectionStep(readActivitySection(activity), number);
-const readPlace = (activity, number) => ({ place: `${activity} step ${number}`, text: readStep(activity, number) });
-const readPlanningPlace = (heading) => ({ place: `planning.md ${heading}`, text: readNormalizedSection(planning, heading) });
-const readReCheck = (reviewStep) => readAfter(reviewStep, RE_CHECK_MARK).split(INSTRUMENTS_MARK)[0];
-const readHeldSessionGroup = (text) => {
-  const start = text.indexOf(HELD_SESSION_SENTENCE_GROUP.start);
-  assert.notEqual(start, NOT_FOUND, 'the held-session sentence group keeps its opening anchor');
-  const end = text.indexOf(HELD_SESSION_SENTENCE_GROUP.end, start);
-  assert.notEqual(end, NOT_FOUND, 'the held-session sentence group keeps its closing anchor');
-  return text.slice(start, end + HELD_SESSION_SENTENCE_GROUP.end.length);
+  return extractBlock(lines, { start, isEnd: (line) => readStepNumber(line) !== undefined }).replace(STEP_LINE, EMPTY);
 };
 
-const assertClause = (text, clause) => assert.ok(text.includes(clause), `missing clause: ${clause}`);
-const assertClauses = (text, clauses) => {
-  for (const clause of clauses) assertClause(text, clause);
+const composePlace = (name, rawText) => {
+  const text = normalize(rawText).trim();
+  return { name, text, sentences: text.split(SENTENCE_BOUNDARY) };
 };
-const assertStepTitles = (section, titles) => {
-  for (const [index, title] of titles.entries()) assert.ok(readSectionStep(section, index + 1).includes(title), `step ${index + 1} names ${title}`);
+const readStepPlace = (activity, number) => composePlace(`${activity} step ${number}`, readStep(readSection(activity), number));
+const readSplitPlace = (number) => composePlace(`${PART.split} step ${number}`, readStep(readSection(ACTIVITY.execution, PART.split), number));
+const readIntroductionPlace = (activity) => {
+  const [introduction] = readSection(activity).split(FIRST_STEP_OPENING);
+  return composePlace(`the opening of ${activity}`, getContentLines(introduction).slice(HEADING_LINE_COUNT).filter((line) => !line.startsWith(SLOTS_LEAD)).join(LINE_FEED));
 };
-const filterSentences = (text, patterns) => text.split(SENTENCE_BOUNDARY).filter((sentence) => patterns.every((pattern) => pattern.test(sentence)));
-const assertSentence = (text, { catches, patterns }) => assert.ok(filterSentences(text, patterns).length > 0, `no one sentence rules out ${catches}`);
-const declareSentenceCases = (rows) => {
-  for (const { place, text, catches, patterns } of rows) it(`${place} rules out ${catches}`, () => assertSentence(text, { catches, patterns }));
-};
+const readPlanningPlace = (heading) => composePlace(`planning.md ${heading}`, getContentLines(readLastSection(planning, heading)).slice(HEADING_LINE_COUNT).join(LINE_FEED));
 
-const assertAuthorFoldAsk = (step) => {
-  assert.match(step, /whether each fold solves its finding and adds no new problem/i);
-  for (const [reason, pattern] of [
-    ['one ask per member', /\bONE ask\b/i],
-    ['one ask per round', /\bper round\b/i],
-    ["all of that member's findings with their proposed folds", /\ball\b[^.]*\bfindings\b[^.]*\bproposed folds\b/i],
-  ]) assert.match(step, pattern, `the fold ask is not ${reason}`);
-  assertClauses(step, FOLD_ASK_FORMS);
-  assertClauses(step, FOLD_CARRIER_TOKENS);
+const declareSentenceCases = (place, rows) => {
+  for (const { catches, sentence } of rows) {
+    it(`${place.name} rules out ${catches}`, () => assert.deepEqual(place.sentences.filter((placeSentence) => placeSentence === sentence), [sentence]));
+  }
 };
-const assertExecutionFoldAsk = (step) => assertClause(step, EXECUTION_FOLD_ASK_CLAUSE);
+const listMatchedPatterns = ({ text }, patterns) => patterns.filter((pattern) => pattern.test(text));
+const listMatchingSentences = ({ sentences }, pattern) => sentences.filter((sentence) => pattern.test(sentence));
 
-const authoringResearch = readPlace(ACTIVITY.authoring, AUTHORING_STEP.research);
-const authoringDraft = readPlace(ACTIVITY.authoring, AUTHORING_STEP.draft);
-const authoringReview = readPlace(ACTIVITY.authoring, AUTHORING_STEP.review);
-const authoringFold = readPlace(ACTIVITY.authoring, AUTHORING_STEP.fold);
-const executionDispatch = readPlace(ACTIVITY.execution, EXECUTION_STEP.dispatch);
-const executionImplement = readPlace(ACTIVITY.execution, EXECUTION_STEP.implement);
-const executionReview = readPlace(ACTIVITY.execution, EXECUTION_STEP.review);
-const routineVerify = readPlace(ACTIVITY.routine, ROUTINE_STEP.verify);
-const taskPrompt = readPlace(ACTIVITY.task, TASK_STEP.prompt);
-const taskVerify = readPlace(ACTIVITY.task, TASK_STEP.verify);
+const [preambleText] = procedures.split(SECTION_LEAD);
+const preamble = composePlace('the start of a session', preambleText);
+const authoringResearch = readStepPlace(ACTIVITY.authoring, AUTHORING_STEP.research);
+const authoringDraft = readStepPlace(ACTIVITY.authoring, AUTHORING_STEP.draft);
+const authoringSelfReview = readStepPlace(ACTIVITY.authoring, AUTHORING_STEP.selfReview);
+const authoringReview = readStepPlace(ACTIVITY.authoring, AUTHORING_STEP.review);
+const authoringFold = readStepPlace(ACTIVITY.authoring, AUTHORING_STEP.fold);
+const authoringApproval = readStepPlace(ACTIVITY.authoring, AUTHORING_STEP.approval);
+const executionDispatch = readStepPlace(ACTIVITY.execution, EXECUTION_STEP.dispatch);
+const executionImplement = readStepPlace(ACTIVITY.execution, EXECUTION_STEP.implement);
+const executionSelfReview = readStepPlace(ACTIVITY.execution, EXECUTION_STEP.selfReview);
+const executionReview = readStepPlace(ACTIVITY.execution, EXECUTION_STEP.review);
+const executionGates = readStepPlace(ACTIVITY.execution, EXECUTION_STEP.gates);
+const executionCommit = readStepPlace(ACTIVITY.execution, EXECUTION_STEP.commit);
+const executionClosing = readStepPlace(ACTIVITY.execution, EXECUTION_STEP.closing);
+const [reviewBeforeReCheckText, afterReCheckMark = EMPTY] = executionReview.text.split(RE_CHECK_MARK);
+const [reCheckText] = afterReCheckMark.split(INSTRUMENTS_MARK);
+const reviewBeforeReCheck = composePlace(executionReview.name, reviewBeforeReCheckText);
+const executionReCheck = composePlace(`the re-check of ${executionReview.name}`, RE_CHECK_MARK + reCheckText);
+const routineVerify = readStepPlace(ACTIVITY.routine, ROUTINE_STEP.verify);
+const taskPrompt = readStepPlace(ACTIVITY.task, TASK_STEP.prompt);
+const taskVerify = readStepPlace(ACTIVITY.task, TASK_STEP.verify);
+const moduleLedger = readPlanningPlace(PLANNING_HEADING.moduleLedger);
+const theTask = readPlanningPlace(PLANNING_HEADING.task);
 
-describe('procedures.md — canonical activity-procedures reference', () => {
-  it('spec:plan-shape-ownership/S17 stops the ask on waits and recovers by the cause of refusal', () => {
-    const author = readStep(ACTIVITY.authoring, AUTHORING_STEP.approval);
-    assert.match(author, /--check <plan>.*wait note.*no yes is asked/i);
-    assert.match(author, /amendment.*changes the story's claims.*record.*from its essence file.*before any work/i);
-    assert.match(preamble, /waiting-on-approval.*only when.*approval check.*recording or a new yes/i);
-    assert.match(preamble, /every other refusal's step.*check.*again before rendering/i);
+const pointerRows = pointedPlanningHeadings.map((heading) => ({
+  heading, pointer: composeAnchor(heading), text: heading === PLANNING_HEADING.whatGetsCut ? authoringSelfReview.text : normalize(procedures),
+}));
+
+describe('procedures.md declares its activities, their Slots lines and their steps', () => {
+  it('rules out an activity dropped, renamed or added past the registry', () => {
+    assert.deepEqual(listHeadings(procedures), Object.values(ACTIVITY));
   });
 
-  it('declares all six activities as their own `## <activity>` section', () => {
-    assert.deepEqual(listHeadings(procedures), activityNames);
-  });
-
-  for (const [activity, slotsLine] of [[ACTIVITY.authoring, SLOTS_LINE.authoring], [ACTIVITY.execution, SLOTS_LINE.execution]]) {
-    it(`${activity} declares \`${slotsLine}\` as its first content line`, () => {
-      assert.equal(getSlotsLine(readActivitySection(activity)), slotsLine);
+  for (const [activity, slotsLine] of [
+    [ACTIVITY.authoring, 'Slots: author, fold, review'], [ACTIVITY.execution, 'Slots: execute, review'], [ACTIVITY.routine, 'Slots: carrier, parallel'],
+    [ACTIVITY.triage, 'Slots: review'], [ACTIVITY.epic, 'Slots: author, review'], [ACTIVITY.task, 'Slots: author, execute'],
+  ]) {
+    it(`${activity} rules out a slot renamed, reordered or moved below its first content line`, () => {
+      const [firstContentLine] = getContentLines(readSection(activity)).slice(HEADING_LINE_COUNT);
+      assert.equal(firstContentLine, slotsLine);
     });
   }
 
-  it('binds to planning.md by named anchor — every anchor is a live heading, no numbered pointer', () => {
-    const headings = listHeadings(planning);
-    const flattened = normalize(procedures);
-    for (const anchor of planningAnchors) {
-      assert.ok(flattened.includes(composeAnchor(anchor)), `names the planning.md anchor *${anchor}*`);
-      assert.ok(headings.includes(anchor), `planning.md still carries the heading "${anchor}"`);
-    }
-    assert.doesNotMatch(flattened, /planning\.md\)? ?§/, 'no numbered pointer into planning.md');
-    for (const token of PLANNING_ONLY_TOKENS) assert.ok(!procedures.includes(token), `does not restate the planning.md vocabulary or row grammar (${token})`);
+  for (const { name, section, titles } of [
+    { name: ACTIVITY.triage, section: readSection(ACTIVITY.triage), titles: ['1. Record', '2. Verify', '3. Check', '4. review {recipe}', '5. Rows', '6. Fold'] },
+    { name: ACTIVITY.epic, section: readSection(ACTIVITY.epic), titles: ['1. Brief', '2. Draft', '3. Check', '4. review {recipe}', '5. Fold', '6. Land'] },
+    { name: ACTIVITY.task, section: readSection(ACTIVITY.task), titles: ['1. Prompt', '2. Execute', '3. Verify', '4. Return'] },
+  ]) {
+    it(`${name} rules out a step added, dropped, renamed or renumbered`, () => assert.deepEqual(getStepTitles(section), titles));
+  }
+
+  for (const { heading, pointer, text } of pointerRows) {
+    it(`the pointer ${pointer} rules out a lost pointer and a heading planning.md no longer holds`, () => {
+      assert.deepEqual({ isPointedTo: text.includes(pointer), isHeading: listHeadings(planning).includes(heading) }, { isPointedTo: true, isHeading: true });
+    });
+  }
+});
+
+describe('the opening of procedures.md names the one who commits', () => {
+  declareSentenceCases(preamble, [
+    { catches: 'a commit owned or made by another carrier', sentence: '**When an activity has a commit boundary, the orchestrator owns that commit; every other carrier never commits** (`orchestration.md` §6).' },
+  ]);
+});
+
+describe('spec:plan-shape-ownership/S17 the approval waits and the recovery follows the cause of a refusal', () => {
+  declareSentenceCases(authoringApproval, [
+    { catches: 'a yes asked while the check still prints a wait note', sentence: 'If `--check <plan>` prints a wait note, no yes is asked until the check runs again with no wait.' },
+    { catches: 'work under an amendment that changes the claims before the plan is recorded again', sentence: "If an amendment changes the story's claims, record the plan again from its essence file before any work under the amendment, with no new ask." },
+  ]);
+  declareSentenceCases(preamble, [
+    { catches: 'waiting-on-approval written for a refusal no approval answers', sentence: 'With no matching record, write `waiting-on-approval` only when the approval check names recording or a new yes as its next step and the named stage is record-gated or none was named.' },
+    { catches: 'a render made after a refusal nobody followed, or a free stage held for a record', sentence: "Follow every other refusal's step and check again before rendering; a stage that is not record-gated is written as named." },
+  ]);
+});
+
+describe('spec:stage-render/S8 the start recovery, the two parts, the recorded approval and the dispatch part', () => {
+  declareSentenceCases(preamble, [
+    { catches: 'a start from free text, or from the main tree alone', sentence: "**Render the stage at session start.** Run the next-session line under the handover's `## Next session`: `node <kit>/tools/stage-render/cli.mjs <slot file>`, or the linked work tree's start prompt command or the main work tree's start prompt command." },
+    { catches: "a prompt's first line taken for an explicit opening, or a different render left unsaid", sentence: "The start prompt's first line is a label, not an explicit opening for any recovery trigger; when the rendered stage, plan or queue row differs from the label, say so and follow the render." },
+    { catches: 'a recovery run over a good render', sentence: 'When the render succeeds, run no recovery, whatever started the session.' },
+    { catches: 'a recovery trigger dropped or invented', sentence: 'Otherwise recover only when there is no Next session section, it is free text, its slot file is absent or refused, the slot file names a record-gated stage whose plan has no matching record, or a valid slot file names another plan or another stage than the session was explicitly opened for (a plan or stage the session did not name is no difference).' },
+    { catches: 'an approved plan sent to any stage but the named one or tests', sentence: 'With a matching record, write the stage the session was opened for, or `tests`, the first stage after an approval, when none was named.' },
+    { catches: 'a plan asked for a stage that needs none', sentence: 'A stage whose slots name no plan is written as named.' },
+    { catches: 'an empty queue the agent decided on by itself', sentence: 'Write `empty-queue` only when the user says no work is open.' },
+    { catches: 'a slot file written by hand, or never rendered', sentence: "Use the writer (`--write`) with the slots the stage's config names, then render the slot file." },
+    { catches: 'a second slot file beside a valid one', sentence: 'Write the one slot file over a valid one too, never a second file, and put its render line in the handover at the close.' },
+  ]);
+
+  for (const { name, section } of [
+    { name: `${ACTIVITY.epic}, ${PART.designConsult}`, section: readSection(ACTIVITY.epic, PART.designConsult) },
+    { name: `${ACTIVITY.execution}, ${PART.split}`, section: readSection(ACTIVITY.execution, PART.split) },
+  ]) {
+    it(`${name} rules out a part missing, renumbered or read as an activity with slots`, () => {
+      assert.deepEqual({ numbers: getStepNumbers(section), slotsLines: getContentLines(section).filter((line) => line.startsWith(SLOTS_LEAD)) }, { numbers: PART_STEP_NUMBERS, slotsLines: [] });
+    });
+  }
+
+  declareSentenceCases(authoringDraft, [
+    { catches: 'a test written before the approval', sentence: 'Write no code and no test before the approval; a fold names its scenario instead.' },
+  ]);
+  declareSentenceCases(authoringApproval, [
+    { catches: 'a yes given to a text nobody saved, or never recorded', sentence: 'Save the essence shown in `docs/plans/<plan stem>-essence.txt`; on the chat yes run `node <kit>/tools/plan-approval/cli.mjs record <plan> --essence-file <file>`.' },
+    { catches: 'a plan called done with no record, no next-session line or no Cleanup', sentence: '**Definition of Done:** a plan in `docs/plans/` ending with **Phase: Cleanup**, its approval record and the next-session line the writer prints — all without the user asking.' },
+  ]);
+  declareSentenceCases(executionDispatch, [
+    { catches: 'a dispatch brief with no approval block', sentence: 'It also carries the `aw-plan-approval` block printed by `node <kit>/tools/stage-render/cli.mjs --dispatch <plan>`.' },
+  ]);
+  declareSentenceCases(taskPrompt, [
+    { catches: 'a task prompt with no approval block', sentence: 'The prompt carries the dispatch part, the `aw-plan-approval` block the stage renderer prints for the plan, as plan-execution step 2 names it.' },
+  ]);
+});
+
+describe('spec:plan-review-loop/S18 the readers sweep, one fold ask per member per round and the replacement invariant', () => {
+  declareSentenceCases(authoringSelfReview, [
+    { catches: 'a sweep after the first review, by name alone, or past what the search lists', sentence: '**Self-review** — run the **readers sweep before the first review**: for every config key, registry entry, exported constant, receipt field or canon sentence the plan changes, use literal repository searches by name and by value to list its readers (validators, renders, seeds, docs and the tests that pin the text), bounded to what the search instrument lists.' },
+    { catches: 'a reader found and left with no answer', sentence: 'Every reader becomes a ledger row, a stated non-goal, or unchanged with the test or fixture that proves it.' },
+  ]);
+  declareSentenceCases(authoringFold, [
+    { catches: 'one ask per finding, a fold edited before the answer, or an ask silent on the other places found', sentence: "Then write every fold you propose and **ASK** each member that raised a finding (a finding raised by a **review member**) in ONE ask per round, carrying all of that member's findings with their proposed folds and every place the search found, whether each fold solves its finding and adds no new problem; **WAIT**, **READ**, then hand the folds as accepted or corrected to the resolved `fold` carrier." },
+    { catches: 'a member with no form to be asked in', sentence: 'Forms: `agy-review --continue --decided @f` for agy, a fresh `codex-review plan <consult-brief>` for codex, or a fresh re-dispatch of the same lens vehicle for a lens member; write the findings and folds before the tree changes.' },
+  ]);
+  declareSentenceCases(executionReview, [
+    { catches: 'an edit before the answer, one ask per finding, or a finding still held left with no route', sentence: '**The fold ask** — a finding raised by a **review member** takes **ASK**, **WAIT** for a usable answer or its recorded failure, **READ**, in ONE ask per member per round (forms: plan-authoring step 5), and is folded only as accepted or corrected, or by the route below for a finding still held; a self-review finding is folded directly.' },
+    { catches: 'a second case against one check answered with one more case', sentence: 'When a second finding on one fix is a second case against the same check bullet, the fold proposes the REPLACEMENT invariant — the closing clause — never an added case, and its consult asks for it.' },
+  ]);
+
+  for (const place of [authoringFold, executionReview]) {
+    it(`${place.name} rules out the armed sequence and the round render`, () => assert.deepEqual(listMatchedPatterns(place, RETIRED_ROUND_WORDS), []));
+  }
+});
+
+describe("the spec review's walk-around lens (spec story-flow, part review-loop)", () => {
+  declareSentenceCases(authoringReview, [
+    { catches: 'a brief that names no state walking around a check', sentence: 'The review brief of EVERY member (bridge focus, agy `--facts`, the lens brief) carries the walk-around lens: for every check bullet of each governing spec, name the invariant it proves and one state that walks around it; a named state rewrites the spec BEFORE code, as a `modify` row of the plan.' },
+  ]);
+});
+
+describe('spec:plan-review-loop/S48 the exact plan is checked before each review brief and before the approval', () => {
+  declareSentenceCases(authoringReview, [
+    { catches: 'a brief sent over an unchecked plan', sentence: 'Before each review brief, run `node <kit>/tools/plan-shape-cli.mjs --check <plan>` on the exact plan.' },
+    { catches: 'a brief silent on the note its check printed', sentence: 'If that run prints a note, carry it in the brief.' },
+    { catches: 'a brief that still carries an earlier note', sentence: NO_EARLIER_NOTE_SENTENCE },
+  ]);
+  declareSentenceCases(authoringApproval, [
+    { catches: 'an unchecked plan, or no essence, shown for the yes', sentence: 'Run `node <kit>/tools/plan-shape-cli.mjs --check <plan>` on the exact plan, then present its essence with its contracts in the dialogue language the user set in the kit: what the user gets, what changes and where, what is not done, the declared residuals and risks, the release and any hand step — short and plain, no internal id and no important detail lost.' },
+    { catches: 'an approval silent on the note its check printed', sentence: 'Carry any other note that run prints when presenting the plan for approval.' },
+    { catches: 'an approval that still carries an earlier note', sentence: NO_EARLIER_NOTE_SENTENCE },
+  ]);
+});
+
+describe('spec:plan-structure/S9 the order from coverage to brief, and the amendment entries a review is told', () => {
+  it('spec:robustness-literals/S8 plan-execution step 2 rules out a brief with no literals block, or one written before the coverage run, the tag fix and the structure check', () => {
+    const orderedSentences = [DIRECT_IMPLEMENTATION_SENTENCE, DISPATCH_ORDER_SENTENCE, ROBUSTNESS_BLOCK_SENTENCE];
+    assert.deepEqual(executionDispatch.sentences.filter((sentence) => orderedSentences.includes(sentence)), orderedSentences);
   });
 
-  it('lands the regression-free and convergence tokens in the procedures region', () => {
-    const start = procedures.indexOf(SECTION_MARKER + ACTIVITY.authoring);
-    assert.notEqual(start, NOT_FOUND, 'has a plan-authoring region');
-    const region = procedures.slice(start).toLowerCase();
-    for (const token of CONVERGENCE_TOKENS) {
-      assert.ok(region.includes(token), `procedures region carries the "${token}" token`);
-    }
-  });
+  declareSentenceCases(executionReview, [
+    { catches: 'a brief sent over a broken plan, silent on an amendment entry, or left as it was when the list changed', sentence: 'Before each diff-review or re-check brief is sent, `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief lists every amendment entry it prints; when that list changes after a brief was sent, the brief is refreshed and the members read the change before their verdicts are relied on.' },
+  ]);
+  declareSentenceCases(moduleLedger, [
+    { catches: 'an entry that waits for a new yes, or that no review is told of', sentence: "An entry takes no new approval and the diff review's brief lists it." },
+    { catches: 'a changed contract or a foreign path taken in as an entry', sentence: "A path another story owns, a change of an approved contract, a new Module and a new file under an approved sweep's glob return to the spec review." },
+    { catches: 'entries nothing judges', sentence: "Mid-flow, `node <kit>/tools/plan-structure/cli.mjs <plan>` judges the plan's structure and prints every entry." },
+  ]);
 
-  it('pins the per-round emission (round N · finding-origin · per-backend verdict) in BOTH activity sections', () => {
-    for (const activity of [ACTIVITY.authoring, ACTIVITY.execution]) {
-      const section = readActivitySection(activity);
-      assert.match(section, /round N/, `${activity} §5 requires the per-round emission (round N)`);
-      assert.match(section, /finding-origin/i, `${activity} §5 emits a finding-origin tally`);
-      assert.match(section, /per-backend verdict/i, `${activity} §5 emits a per-backend verdict`);
-    }
-  });
-
-  it('the plan-execution review STEP (5) carries the finding-scope rule + the two round bars; plan-authoring carries none', () => {
-    const reviewStep = readStep(ACTIVITY.execution, EXECUTION_STEP.review);
-    assert.match(reviewStep, /\*\*Finding scope\*\*/, 'the rule is named');
-    assert.match(reviewStep, /NAMES the invariant its fix enforces, BEFORE the edit/, 'the decision is pre-edit, not post-hoc');
-    assert.match(reviewStep, /\*\*fold here\*\*/, 'the in-scope arm');
-    assert.match(reviewStep, /\*\*narrow fix\*\* for the found site ships now/, 'the deferral arm ships the narrow fix first');
-    assert.match(reviewStep, /ONLY the generalization is queued/, 'only the generalization defers');
-    for (const field of DEFERRAL_ROW_FIELDS) {
-      assert.ok(reviewStep.includes(field), `a deferral row carries the field "${field}"`);
-    }
-    assert.match(reviewStep, /\*\*blocking\*\* — the phase does not close, and it is never queued/, 'the blocking arm is never a queue row');
-    assert.match(reviewStep, /finding counts only if it changes a (?:\*\*)?WRITE\/REMOVE decision(?:\*\*)?,? (?:or )?is a false statement in shipped text,? or is a break of a project rule in a first-level file/, 'bar 1 — what counts as a finding');
-    assert.match(readAfter(reviewStep, FINDING_SCOPE_MARK), /(?:break of a project rule|project-rule break)[^.]*first-level file[^.]*never (?:queued|sent to debt)/i, 'a first-level rule break is never queued');
-    assertClause(reviewStep, SUBTRACTION_BAR);
-    const authoring = normalize(readActivitySection(ACTIVITY.authoring));
-    for (const token of EXECUTION_ONLY_TOKENS) {
-      assert.ok(!authoring.includes(token), `plan-authoring must not carry "${token}" — the rule is plan-execution-scoped`);
-    }
-  });
-
-  it('split Module list names violations and split carries fixes that change no contract, case or printed text', () => {
-    const split = readActivitySection(ACTIVITY.execution, SPLIT_PART);
-    const moduleList = readSectionStep(split, SPLIT_STEP.moduleList);
-    assert.match(moduleList, /Goal and boundary[^.]*per moved file[^.]*recorded violations[^.]*(?:lens[^.]*rule breaks|rule breaks[^.]*lens)/i, 'the Goal and boundary names recorded violations and lens rule breaks per moved file');
-    assert.doesNotMatch(moduleList, /ledger row per moved file[^.]*recorded violations/i, 'the 200-byte ledger row never carries the violation list');
-    const splitStep = readSectionStep(split, SPLIT_STEP.split);
-    assert.match(splitStep, /(?:carries|includes)[^.]*fixes[^.]*change no contract, case or printed text/i);
-    assert.match(splitStep, UNCOVERED_FIX_IS_A_STORY, 'a fix in uncovered code makes the work a story');
-  });
-
-  it('pins the walk-around and second-case sentences in only their owning activity', () => {
-    const authoring = readActivitySection(ACTIVITY.authoring);
-    const execution = readActivitySection(ACTIVITY.execution);
-    assert.ok(readSectionStep(authoring, AUTHORING_STEP.review).includes(WALK_AROUND_CLAUSE));
-    assert.ok(!authoring.includes(SECOND_CASE_CLAUSE));
-    const reviewStep = readSectionStep(execution, EXECUTION_STEP.review);
-    assert.ok(reviewStep.includes(SECOND_CASE_CLAUSE));
-    assert.ok(reviewStep.indexOf(SECOND_CASE_CLAUSE) > reviewStep.indexOf(SUBTRACTION_BAR), 'the second-case sentence follows bar 2 inside step 5');
-    assert.ok(!execution.includes(WALK_AROUND_CLAUSE));
-  });
-
-  it('the plan-execution review STEP (5) names the degrade record and the final-gate instruments (incl. commit-guard --check); plan-authoring never does', () => {
-    for (const token of EXECUTION_INSTRUMENT_TOKENS) assert.ok(executionReview.text.includes(token), `plan-execution step 5 names "${token}"`);
-    const authoring = readActivitySection(ACTIVITY.authoring);
-    assert.ok(!authoring.includes(FINAL_GATE) && !authoring.includes(RETIRED_LEDGER), 'plan-authoring points at neither the plan-execution loop instruments nor the retired ledger');
-  });
-
-  it('spec:held-session/S6 pins that plan-execution step 5 names no held id, no substitution and no fold brief', () => {
-    const execution = readActivitySection(ACTIVITY.execution);
-    const reviewStep = readSectionStep(execution, EXECUTION_STEP.review);
-    const group = readHeldSessionGroup(reviewStep);
-    for (const [name, pattern] of [['a held id', /held id/i], ['a substitution', /substitution/i], ['<fold-brief>', /<fold-brief>/], ["a hold until the row's commit", /held until the row's commit/]]) {
-      assert.doesNotMatch(reviewStep, pattern, `S6: step 5 still names ${name}`);
-    }
-    for (const token of FOLD_GROUP_TOKENS) assert.ok(group.includes(token), `S6: the fold group lost ${token}`);
-    assert.deepEqual(getStepNumbers(execution), EIGHT_STEP_NUMBERS);
-  });
-
-  it('spec:plan-structure/S9 plan-execution pins coverage-to-brief order and review amendments, and planning caps the approved part and defines amendments', () => {
-    const execution = readActivitySection(ACTIVITY.execution);
-    const dispatchStep = readSectionStep(execution, EXECUTION_STEP.dispatch);
-    const positions = DISPATCH_ORDER_TOKENS.map((token) => dispatchStep.indexOf(token));
-    assert.ok(positions.every((position, index) => position !== NOT_FOUND && (index === 0 || position > positions[index - 1])), `coverage, tags, structure command, block order: ${positions.join(' < ')}`);
-    assert.ok(dispatchStep.indexOf(DIRECT_IMPLEMENTATION) < dispatchStep.indexOf(DISPATCH_BRIEF_OPENING), 'direct implementation precedes the dispatch brief');
-    assert.doesNotMatch(dispatchStep, /plan-shape --check/);
-    const reviewStep = readSectionStep(execution, EXECUTION_STEP.review);
-    assertClause(reviewStep, STRUCTURE_BEFORE_BRIEF_CLAUSE);
-    assert.doesNotMatch(reviewStep, /(?:after|once) (?:each |a |the )?(?:diff-review or re-check )?brief (?:is |was )?sent[^.]*plan-structure/);
-    const shape = normalize(getSection(planning, { heading: PLANNING_HEADING.shape }));
-    assert.doesNotMatch(shape, /The whole file is capped at/);
+  it('planning.md Module ledger rules out a second amendment paragraph and a budget, a size band or a raise in the one it has', () => {
     const amendmentParagraphs = readLastSection(planning, PLANNING_HEADING.moduleLedger).split(PARAGRAPH_BREAK).filter((paragraph) => paragraph.includes(AMENDMENTS_MARK));
-    assert.equal(amendmentParagraphs.length, SINGLE_OCCURRENCE, 'Module ledger has exactly one `amendments:` paragraph');
-    const amendment = normalize(amendmentParagraphs[0]);
-    assert.ok(amendment.includes(STRUCTURE_COMMAND));
-    assert.match(amendment, /\breturn\w* to the spec review\b/i);
-    assertClause(amendment, AMENDMENT_APPROVAL_CLAUSE);
-    assert.doesNotMatch(amendment, /(?:an|each|every) (?:amendment )?entry (?:takes|needs|requires) (?:a )?(?:new )?(?:approval|yes)|(?:approval|yes) (?:is required|must be asked) for (?:an|each|every) (?:amendment )?entry/i);
-    assert.doesNotMatch(amendment, /\b(?:budgets?|(?:size|tolerance) bands?|rais(?:e[sd]?|ing))\b|--write-baseline/i);
-  });
-
-  it('spec:plan-review-loop/S48 plan-authoring checks the exact plan before each review brief and approval and carries the current note', () => {
-    const authoring = readActivitySection(ACTIVITY.authoring);
-    const review = readSectionStep(authoring, AUTHORING_STEP.review);
-    const approval = readSectionStep(authoring, AUTHORING_STEP.approval);
-    assert.match(approval, /plan-shape-cli\.mjs --check <plan>.*?\bpresent\w*\b/i, 'step 6 checks the exact plan before presenting it');
-    assert.match(review, /plan-shape-cli\.mjs --check <plan>.*?\bbrief\b/i, 'step 4 names the exact-plan check before its brief');
-    assert.match(review, /\bbefore\b[^.]*\b(?:each|every)\b[^.]*\bbrief\b/i, 'the check precedes each review brief');
-
-    const printedNote = /\b(?=[^.!?]*\b(?:carr\w*|includ\w*|present\w*)\b)(?=[^.!?]*\bprint\w*\b)[^.!?]*\bnote\b/i;
-    assert.match(review, printedNote, 'the brief carries the note printed by its check');
-    assert.match(approval, printedNote, 'the approval carries the note printed by its check');
-    const dropsEarlierNote = /\b(?=[^.!?]*\bdrop\w*\b)(?=[^.!?]*\bearlier\b)(?=[^.!?]*\bnote\b)[^.!?]*\bprint\w* (?:none|nothing|no note)\b/i;
-    assert.match(review, dropsEarlierNote, 'step 4 drops an earlier note when its check prints none');
-    assert.match(approval, dropsEarlierNote, 'step 6 drops an earlier note when its check prints none');
-  });
-
-  it('spec:story-flow/S22 Draft decides layout before implementation code and judges size at the diff', () => {
-    const section = readActivitySection(ACTIVITY.authoring);
-    const draft = readSectionStep(section, AUTHORING_STEP.draft);
-    assert.ok(draft.includes(composeAnchor(PLANNING_HEADING.moduleLedger)), 'the Draft step points at the ledger');
-    assert.ok(readSectionStep(section, AUTHORING_STEP.selfReview).includes(composeAnchor(PLANNING_HEADING.whatGetsCut)), 'the Self-review step applies the subtraction rubric');
-    assert.ok(!readActivitySection(ACTIVITY.execution).includes(PLANNING_HEADING.moduleLedger), 'the layout rule lives in plan-authoring');
-    assert.match(draft, /\*Module ledger\*[^.]*\b(?:decides|determines|sets|settles)\b[^.]*\blayout\b[^.]*\bbefore any implementation code is written\b/i);
-    assert.match(draft, /\b(?:judg\w*[^.]*\bsize|size\b[^.]*\bjudg\w*)\b[^.]*\bat the diff\b/i);
-    assert.match(draft, /\bnever in a plan\b/i);
-    assert.doesNotMatch(draft, /\b(?:budgets?|backstops?)\b/i);
-  });
-
-  it('plan-authoring step 3 opens with the readers sweep before its existing checks', () => {
-    const selfReviewStep = readStep(ACTIVITY.authoring, AUTHORING_STEP.selfReview);
-    assert.match(selfReviewStep, /^3\. \*\*Self-review\*\* — run the \*\*readers sweep before the first review\*\*/u);
-    for (const token of READERS_SWEEP_TOKENS) {
-      assert.ok(selfReviewStep.includes(token), `readers sweep names ${token}`);
-    }
-  });
-
-  it('both step 5s ASK each raising member ONE ask per round, WAIT and READ before the fold edit, with no armed sequence or round render (spec:plan-review-loop/S18)', () => {
-    for (const [activity, number, assertFoldAsk] of [[ACTIVITY.authoring, AUTHORING_STEP.fold, assertAuthorFoldAsk], [ACTIVITY.execution, EXECUTION_STEP.review, assertExecutionFoldAsk]]) {
-      const reviewStep = readStep(activity, number);
-      for (const token of FOLD_ASK_TOKENS) assert.ok(reviewStep.includes(token), `${activity} names ${token}`);
-      assertFoldAsk(reviewStep);
-      assert.ok(CONSULT_ORDER.every((token, index) => index === 0 || reviewStep.indexOf(CONSULT_ORDER[index - 1]) < reviewStep.indexOf(token)), `${activity} consult order`);
-      for (const token of RETIRED_ROUND_TOKENS) assert.ok(!reviewStep.includes(token), `${activity} step 5 still names the round render or the armed sequence (${token})`);
-    }
-  });
-
-  it('carries the terse ExitPlanMode and recipe-fidelity pointers', () => {
-    assert.match(procedures, /ExitPlanMode/, 'names the ExitPlanMode boundary');
-    assert.match(procedures, /recipe fidelity/i, 'names recipe fidelity');
-    assert.match(procedures, /every round/i, 'every named backend every round');
-  });
-
-  it('pins the review lens inside both activity sections; the plan-prose rubric judges plans only', () => {
-    const planAuthoring = readActivitySection(ACTIVITY.authoring);
-    const planExecution = readActivitySection(ACTIVITY.execution);
-
-    for (const section of [planAuthoring, planExecution]) {
-      assert.match(section, /fold by code/i, 'section carries the fold-by-code lens');
-      assert.match(section, /planning\.md/, 'section references planning.md');
-    }
-    assert.ok(!planExecution.includes(PLANNING_HEADING.whatGetsCut), 'the plan-prose rubric never judges a code change');
-    assert.match(planExecution, /ledger row/, 'execution self-review is bound to the ledger row');
-  });
-
-  it('carries the load-bearing "Delegated → dispatch first" phrasing', () => {
-    assert.match(
-      procedures,
-      /Delegated[^]*?dispatch execution FIRST/i,
-      'plan-execution dispatches a Delegated execution before integrating',
-    );
-  });
-
-  it('states the commit rule as a commit-BOUNDARY rule (not every activity commits; a backend never commits)', () => {
-    const flattened = normalize(procedures).toLowerCase();
-    assert.match(flattened, /when an activity has a commit boundary, the orchestrator owns that commit/, 'the rule is conditional on a commit boundary');
-    assert.match(flattened, /never commits/, 'a backend never commits');
-    assert.match(flattened, /ends at \*?\*?approval/, 'plan-authoring produces no commit (ends at approval)');
-    assert.match(flattened, /plans are ephemeral, never committed/, 'plans are ephemeral and never committed');
-    assert.match(procedures, /orchestration\.md/, 'cross-references the commit-rule canon');
-  });
-
-  it('stays GENERIC — no concrete project release-publishing bake-in', () => {
-    assert.deepEqual([/outside the `workflow:kit`\s+block/.test(procedures), /workflow:methodology/.test(procedures)], [true, false], 'defers project stages to the project text outside the kit block, never the retired slot');
-    const closing = readStep(ACTIVITY.execution, EXECUTION_STEP.closing);
-    const atStages = closing.indexOf(PROJECT_STAGES_MARK);
-    const atCleanup = closing.indexOf(CLEANUP_PHASE_MARK);
-    assert.ok(atStages !== NOT_FOUND && atCleanup !== NOT_FOUND && atStages < atCleanup, 'plan-execution closes with the project stages, then Phase: Cleanup');
-    assert.ok(!/release-engineering/.test(procedures), 'no concrete release-engineering skill bake-in');
-    assert.ok(!/release-marketing/.test(procedures), 'no concrete release-marketing skill bake-in');
-    assert.ok(!/Phase:\s*Release Publishing/i.test(procedures), 'no mandatory Release-Publishing phase bake-in');
-  });
-
-  it('is terse — stays within a bounded margin of the planning.md canon it binds to', () => {
-    const sentenceGroup = readHeldSessionGroup(procedures);
-    assert.ok(Buffer.byteLength(sentenceGroup, UTF8) < HELD_SESSION_SENTENCE_GROUP.maxBytes, 'the held-session sentence group stays under its own byte cap');
-    assert.ok(procedures.length - sentenceGroup.length < planning.length * MAX_PROCEDURES_TO_PLANNING_RATIO, 'the procedures canon stays a terse pointer, not a restatement of planning.md');
-  });
-
-  it('tells the agent to READ the orchestration preference at session start', () => {
-    const flattened = normalize(procedures);
-    assert.match(flattened, /at the start of a planning or execution session, read/i, 'a read-at-start clause');
-    assert.match(procedures, /docs\/ai\/orchestration\.json/, 'names the config to read');
-    assert.match(procedures, /set-recipe/, 'points at the set-recipe writer');
-  });
-
-  it('tells the agent to READ the autonomy policy at the same session-start moment', () => {
-    const flattened = normalize(procedures);
-    assert.match(flattened, /Read the \*\*autonomy policy\*\* the same way and at the same moment/i, 'the autonomy read-at-start clause');
-    assert.match(procedures, /docs\/ai\/autonomy\.json/, 'names the policy file to read');
-    assert.match(flattened, /computed defaults ARE the policy/i, 'absent-file semantics stated');
-    assert.match(flattened, /malformed\s+→ STOP loudly, never guess/i, 'malformed is a loud STOP');
-    assert.match(procedures, /set-autonomy/, 'points at the set-autonomy writer');
-    assert.match(flattened, /orchestration\.md.*§7/, 'points at the §7 policy canon, never restates it');
-  });
-
-  describe('spec:stage-render/S8 the start recovery, new parts, recorded approval and dispatch part', () => {
-    it('the start renders the next-session line and names every recovery trigger', () => {
-      assert.match(preamble, /\brender\w*\b[^.]*\bnext[- ]session\b|\bnext[- ]session\b[^.]*\brender\w*\b/i);
-      assert.match(preamble, /\bstart prompt\b[^.]*\bcommand\b|\bcommand\b[^.]*\bstart prompt\b/i);
-      assert.match(preamble, /\bfirst line\b[^.]*\blabel\b|\blabel\b[^.]*\bfirst line\b/i);
-      assert.match(preamble, /\b(?:no|not an?)\b[^.]*\bexplicit opening\b/i);
-      assert.match(preamble, /\b(?:render\w*|rendered stage)\b[^.]*\b(?:differs?|different|mismatch)\b[^.]*\b(?:says? so|report\w*|tell\w*|state\w*)\b|\b(?:says? so|report\w*|tell\w*|state\w*)\b[^.]*\b(?:render\w*|rendered stage)\b[^.]*\b(?:differs?|different|mismatch)\b/i);
-      assert.match(preamble, /\b(?:render\w*\b[^.]*\bsucceed\w*|successful render\w*)\b[^.]*\b(?:no|never|not)\b[^.]*\brecover\w*\b|\b(?:no|never|not)\b[^.]*\brecover\w*\b[^.]*\b(?:successful render\w*|render\w*\b[^.]*\bsucceed\w*)\b/i);
-      for (const phrase of [
-        /\brecover\w*\b/i, /\b(?:no|absent|missing)\b[^.;]*\b(?:section|Next session)\b/i, /\bfree[- ]text\b/i,
-        /\bslot file\b[^.]*\b(?:absent|missing)\b/i, /\bslot file\b[^.]*\brefus\w*\b/i,
-        /\brecord-gated\b[^.]*\b(?:no matching record|no record match\w*|record does not match)\b/i,
-        /\b(?:another|different|wrong) plan\b/i, /\b(?:another|different|wrong) (?:plan(?: or| and) (?:another )?)?stage\b/i,
-      ]) assert.match(preamble, phrase);
-    });
-
-    it('the recovery writes waiting-on-approval without a matching record, tests by default with a match, and the named stage otherwise', () => {
-      assert.match(preamble, /\bwaiting-on-approval\b[^.]*\b(?:no matching record|no record match\w*|without a match)\b|\b(?:no matching record|no record match\w*|without a match)\b[^.]*\bwaiting-on-approval\b/i);
-      assert.match(preamble, /\b(?:matching record|record matches|with a match)\b[^.]*\btests\b|\btests\b[^.]*\b(?:matching record|record matches|with a match)\b/i);
-      assert.match(preamble, /\btests\b[^.]*\b(?:none|no stage|default)\b|\b(?:none|no stage|default)\b[^.]*\btests\b/i);
-      assert.match(preamble, /\b(?:not record-gated|non-record-gated)\b[^.]*\b(?:as named|named stage|opened for)\b/i);
-      assert.match(preamble, /\b(?:no plan|name[s]? no plan)\b[^.]*\b(?:as named|named stage|opened for)\b/i);
-      assert.match(preamble, /\bwriter\b|--write\b/i);
-      assert.doesNotMatch(preamble, /\bnever\s+overwrite\b|\bwrite\s+another\b/i);
-      assert.match(preamble, /\bwrite\w*\b[^.]*\b(?:one|single|same) slot file\b[^.]*\b(?:over|overwriting|replacing)\b[^.]*\bvalid\w*\b|\boverwrite\w*\b[^.]*\bvalid\w*\b[^.]*\b(?:one|single|same) slot file\b/i);
-      assert.match(preamble, /\bempty-queue\b[^.]*\b(?:user|maintainer)\b[^.]*\bno work\b|\b(?:user|maintainer)\b[^.]*\bno work\b[^.]*\bempty-queue\b/i);
-    });
-
-    for (const [activity, part] of [[ACTIVITY.epic, DESIGN_CONSULT_PART], [ACTIVITY.execution, SPLIT_PART]]) {
-      it(`${activity} contains the ${part} part with steps 1–4 and no Slots line`, () => {
-        const body = readActivitySection(activity, part);
-        assert.ok(body, `### ${part} inside ## ${activity}`);
-        assert.deepEqual(getStepNumbers(body), FOUR_STEP_NUMBERS);
-        assert.doesNotMatch(body, /^\s*Slots:/m);
-      });
-    }
-
-    it('authoring steps 2 and 3 name the scenario instead of writing a test before approval and sweep by name and value', () => {
-      const draft = readStep(ACTIVITY.authoring, AUTHORING_STEP.draft);
-      assert.match(draft, /\b(?:no|never|not)\b[^.]*\btest\b[^.]*\bapproval\b|\bbefore (?:the )?approval\b[^.]*\b(?:no|never|not)\b[^.]*\btest\b/i);
-      assert.match(draft, /\bfold\w*\b[^.]*\bscenario\b|\bscenario\b[^.]*\bfold\w*\b/i);
-      const sweep = readStep(ACTIVITY.authoring, AUTHORING_STEP.selfReview);
-      assert.match(sweep, /by (?:its )?name and by (?:its )?value/i);
-      assert.match(sweep, /(?:bounded|limited|only|every reader)[^.]*\b(?:search|instrument|tool)\b[^.]*\b(?:lists?|returns?|finds?)\b/i);
-    });
-
-    it('authoring step 6 presents the essence and records the yes; Definition of Done names the record and next-session line', () => {
-      const approval = readStep(ACTIVITY.authoring, AUTHORING_STEP.approval);
-      assert.match(approval, /\b(?:present|show)\w*\b[^.]*\bessence\b/i);
-      assert.match(approval, /\byes\b.*plan-approval\/cli\.mjs record\b|plan-approval\/cli\.mjs record\b.*\byes\b/i);
-      const done = readAfter(readActivitySection(ACTIVITY.authoring), DONE_MARKER);
-      for (const phrase of [/approval record/i, /next-session line/i, /without the user asking/i, /Phase: Cleanup/]) assert.match(done, phrase);
-    });
-
-    for (const [activity, step, prompt] of [[ACTIVITY.execution, EXECUTION_STEP.dispatch, 'brief'], [ACTIVITY.execution, EXECUTION_STEP.review, 'fold prompt'], [ACTIVITY.task, TASK_STEP.prompt, 'prompt']]) {
-      it(`${activity} step ${step} carries the dispatch part in its ${prompt}`, () => {
-        assert.match(readStep(activity, step), /aw-plan-approval|stage-render\/cli\.mjs --dispatch\b/);
-      });
-    }
-  });
-
-  it('pins the communication contract (deliver the artifact inline; never a bare pointer as a substitute)', () => {
-    const flattened = normalize(procedures);
-    assert.match(flattened, /Communication contract/i);
-    assert.match(flattened, /delivers the artifact \*\*inline\*\*/, 'deliver the artifact inline');
-    assert.match(procedures, /see §X/, 'names the banned bare-pointer anti-pattern');
-  });
-
-  describe('spec:carriers/S10 — the author slots dispatch the author vehicle under the agent-list condition', () => {
-    const assertAuthorDispatch = (arm) => {
-      assert.match(arm, /\bauthor vehicle\b/i, 'the author vehicle carries the authoring slice');
-      assert.match(arm, /orchestration\.md[^.]*§4|§4[^.]*orchestration\.md/i, 'the dispatch points to orchestration.md §4');
-      assert.match(arm, /\bcondition\b|\bagent[- ]list\b/i, 'the reference is to the agent-list condition');
-    };
-
-    it('plan-authoring step 2 drafts the plan and spec rows on the author vehicle; the execution branch rides beside Delegated', () => {
-      const draft = readStep(ACTIVITY.authoring, AUTHORING_STEP.draft);
-      assert.match(draft, /The resolved `author` carrier drafts/, 'the Draft step resolves the author carrier');
-      assert.match(draft, /Solo: the orchestrator writes it/, 'the Solo arm writes the plan itself');
-      assert.match(draft, /Subagent: the orchestrator writes a BRIEF/, 'the Subagent arm starts from a brief');
-      assert.match(draft, /goal, governing specs, ledger\s+constraints, files/, 'what the brief carries');
-      assert.match(draft, /drafts the plan and any `create` \/ `modify` spec row from it/, 'the author vehicle drafts the plan and its spec rows');
-      assertAuthorDispatch(readAfter(draft, SUBAGENT_ARM));
-      assert.match(draft, /reviews the draft as its own before step 3/, 'the orchestrator owns the draft it accepts');
-      const dispatch = readStep(ACTIVITY.execution, EXECUTION_STEP.dispatch);
-      assert.match(dispatch, /\*\*If `execute` resolved to Subagent\*\*, split the ledger into file-disjoint slices/, 'the subagent branch splits the ledger');
-      assert.match(dispatch, /exact wording where wording is a red line/, 'wording is copied where it is a red line');
-      assert.match(dispatch, /the executor vehicle in the background/, 'the dispatch is backgrounded');
-      assert.match(dispatch, /For either recipe, verify every returned slice by running its suites yourself before step 3/, 'the orchestrator verifies every returned slice, a Delegated one included');
-    });
-
-    it('plan-authoring step 5 folds the round on the author vehicle', () => {
-      const fold = readStep(ACTIVITY.authoring, AUTHORING_STEP.fold);
-      const arm = readAfter(fold, SUBAGENT_ARM).split(CLEAN_MARK)[0];
-      assert.match(arm, /round's findings with their dispositions/, 'the slice is the round and its dispositions');
-      assertAuthorDispatch(arm);
-    });
-
-    it('epic step 2 drafts from the brief on the author vehicle', () => {
-      const draft = readStep(ACTIVITY.epic, EPIC_STEP.draft);
-      const arm = readAfter(draft, SUBAGENT_ARM);
-      assert.match(arm, /the orchestrator writes the brief of step 1/, 'the orchestrator supplies the brief');
-      assertAuthorDispatch(arm);
-    });
-  });
-
-  it('S8 pins the generated robustness block in the plan-execution dispatch brief (spec:robustness-literals/S8)', () => {
-    const dispatch = readStep(ACTIVITY.execution, EXECUTION_STEP.dispatch);
-    assertClause(dispatch, ROBUSTNESS_BLOCK_CLAUSE);
-  });
-
-  it(`the routine activity declares \`${SLOTS_LINE.routine}\` and carries its five steps`, () => {
-    const routine = readActivitySection(ACTIVITY.routine);
-    assert.equal(getSlotsLine(routine), SLOTS_LINE.routine);
-    const flattened = normalize(routine);
-    assert.match(flattened, /1\. \*\*Name the chore and its slices\*\*/, 'step 1 names the chore and its slices');
-    assert.match(flattened, /each slice bounded and file-disjoint/, 'the slices are bounded and file-disjoint');
-    assert.match(flattened, /2\. \*\*Resolve the recipe\*\* — `carrier` and `parallel` from `docs\/ai\/orchestration\.json` \+ readiness/, 'step 2 resolves both slots');
-    assert.match(flattened, /`--override <slot>=<value>` per run/, 'the per-run override');
-    assert.match(flattened, /3\. \*\*Carry it\*\* — Solo: the orchestrator does it\. Subagent classifies each slice: read-only \(a sweep, gate triage\) rides its placed read-only vehicle, or is carried Solo with a stated reason when that vehicle is absent; write-capable \(a regeneration, a fixture build\) rides the executor\./, 'step 3 picks the vehicle by the slice class, never the executor for read-only work');
-    assert.match(flattened, /never the changelog/, 'the changelog stays the orchestrator\'s');
-    assert.match(flattened, /concurrently when `parallel` is on/, 'the parallel switch drives concurrency');
-    assert.match(flattened, /4\. \*\*Verify\*\* — every returned slice, by running its suites yourself/, 'step 4 verifies every returned slice');
-    assert.match(flattened, /5\. \*\*The commit boundary is unchanged\*\* — when an accepted slice changed the tree, the orchestrator alone commits; a read-only chore has no commit boundary; a carrier never commits/, 'step 5 keeps the commit boundary, and a read-only chore has none');
-  });
-
-  describe('epic and task canon (spec:carriers/S17)', () => {
-    it('task carries its slots and the four steps Prompt, Execute, Verify, Return, with no retired tool and no held session (spec:carriers/S21)', () => {
-      const section = readActivitySection(ACTIVITY.task);
-      assert.equal(getSlotsLine(section), SLOTS_LINE.task);
-      assert.deepEqual(getStepNumbers(section), FOUR_STEP_NUMBERS, 'S21: task has four steps');
-      assertStepTitles(section, TASK_STEP_TITLES);
-      const flattened = normalize(section);
-      const returnStep = readSectionStep(section, TASK_STEP.return);
-      for (const token of taskTokens) assert.ok(flattened.includes(token), `S21: task names ${token}`);
-      for (const [name, pattern] of [['checkpoint', /checkpoint/i], ['task-brief', /task-brief/], ['stamp', /\bstamp\b/], ['dispatch open', /dispatch open/], ['--dispatch', /--dispatch\b/], ['a held session', /held[- ]session/i], ["a brief's chain", /chain/]]) assert.doesNotMatch(flattened, pattern, `S21: task still names ${name}`);
-      for (const token of TASK_RETURN_TOKENS) assert.ok(returnStep.includes(token), `S21: Return folds on the run's receipt session (${token})`);
-    });
-    it('keeps epic and task project-neutral', () => {
-      for (const activity of [ACTIVITY.epic, ACTIVITY.task]) {
-        const section = readActivitySection(activity);
-        assert.doesNotMatch(section, PROJECT_PATH_PATTERN, `${activity} stays project-neutral`);
-      }
-    });
-    it('plan-execution step 2 names each prompt and each run of a row carried as tasks and keeps the row boundary', () => {
-      const section = readActivitySection(ACTIVITY.execution);
-      const dispatchStep = readSectionStep(section, EXECUTION_STEP.dispatch);
-      for (const token of TASK_ROW_TOKENS) assert.ok(dispatchStep.includes(token), `S17: step 2 names ${token}`);
-      assert.ok(!dispatchStep.includes(RETIRED_TASK_BRIEF), 'S17: step 2 still carries each brief');
-    });
-  });
-
-  describe('feedback-triage canon [spec:feedback-triage/S12]', () => {
-    it('carries the review-only six-step procedure and its completion rule', () => {
-      const section = readActivitySection(ACTIVITY.triage);
-      assert.equal(getSlotsLine(section), SLOTS_LINE.triage);
-      assert.deepEqual(getStepNumbers(section), SIX_STEP_NUMBERS);
-      assertStepTitles(section, TRIAGE_STEP_TITLES);
-      assertClause(readStep(ACTIVITY.triage, TRIAGE_STEP.fold), TRIAGE_FOLD_CLAUSE);
-      const done = getContentLines(section).find((line) => line.includes(DONE_MARKER)) ?? EMPTY;
-      for (const token of TRIAGE_DONE_TOKENS) assert.ok(done.includes(token), `Definition of Done names ${token}`);
-      for (const token of TRIAGE_COMMAND_TOKENS) assert.ok(section.includes(token), `section names ${token}`);
-      assert.doesNotMatch(section, PROJECT_PATH_PATTERN, 'the canon stays project-neutral');
-    });
-  });
-
-  it('spec:story-flow/S11 plan-authoring folds, re-reads and never sends a first-level rule break to debt', () => {
-    const fold = readStep(ACTIVITY.authoring, AUTHORING_STEP.fold);
-    assertClauses(fold, AUTHORING_FOLD_CLAUSES);
-    assert.doesNotMatch(fold, /fixable-bug|inherent-layer-residual|\*\*escalate\*\*/);
-    assert.match(fold, /real minor(?: goes to the debt queue[^.]*(?:never|not)[^.]*(?:break of a project rule|project-rule break) in a first-level file|[^.]*(?:never|not)[^.]*(?:break of a project rule|project-rule break) in a first-level file[^.]*goes to the debt queue)/i, 'S11: during rounds a first-level rule break never goes to debt');
-    assert.match(fold, /After the last round[^.]*real minor(?:[^.]*debt queue[^.]*never[^.]*first-level|[^.]*never[^.]*first-level[^.]*debt queue)/i, 'S11: last-round rule breaks never go to debt');
-    assert.match(fold, /(?:rule break|break of a project rule)[^.]*folded unless[^.]*reason/i, 'S11: a rule break is folded unless reasoned');
-    assert.match(fold, FIRST_LEVEL_MAJOR_PATTERN, 'S11: count major across member scales');
-    assert.match(fold, /(?:neither fixed nor reasoned)[^.]*not clean|not clean[^.]*neither fixed nor reasoned/i);
-    assert.match(fold, /re-read[^.]*(?:first-level|holding (?:one|such a break))[^.]*not ship-class|first-level[^.]*re-read[^.]*not ship-class/i);
-  });
-
-  describe('spec:story-flow/S12 plan-execution reviews the staged diff, re-checks moves whole, and its briefs carry the evidence of every changed test and of every behaviour fix', () => {
-    it('reviews the staged diff, re-reads folds and re-checks moves whole, and names no armed sequence, walk, flow disposition or red-proof record', () => {
-      const review = executionReview.text;
-      assertClauses(review, EXECUTION_REVIEW_CLAUSES);
-      assert.match(readReCheck(review), /reads[^.]*move[^.]*diff from the tree (?:it|they) judged[^.]*every first-level file[^.]*move changes[^.]*whole[^.]*register/i, 'S12: re-check reads the move, diff, whole first-level files and register');
-      assert.match(review, FIRST_LEVEL_MAJOR_PATTERN);
-      assert.match(review, /fix[^.]*moves?[^.]*staged tree[^.]*receipts?[^.]*stale/i);
-      assert.match(review, /re-check[^.]*(?:first-level|holding (?:one|such a break))[^.]*not ship-class|first-level[^.]*re-check[^.]*not ship-class/i);
-      assert.doesNotMatch(review, /--walk\b|owes a walk|custody-lost|cap reached|core-evidence red-proof|red-proofs/);
-      assert.doesNotMatch(review, /`queued`|`escalated`|`rejected`/);
-    });
-
-    declareSentenceCases([
-      { ...executionReview, catches: 'an account of an old assertion written after its test is edited or deleted', patterns: [
-        /\bsession record\b/i, /\baccount\w*\b.*\b(?:every|each) (?:affected )?old[- ]assertion|\b(?:every|each) (?:affected )?old[- ]assertion\b.*\baccount/i,
-        /\bbefore\b.*\btest\b.*\b(?:edited|changed) or (?:deleted|removed)\b|\bbefore (?:editing|changing) or (?:deleting|removing)\b.*\btest\b/i,
-      ] },
-      { ...executionReview, catches: 'a session record that never takes the proof', patterns: [/\brecord\w*\b/i, /\bproof\b.*\b(?:once|when|after)\b.*\bobtained\b/i] },
-      { ...executionReview, catches: 'a brief blind to a test path changed since the recorded tree or the base of a split', patterns: [
-        BRIEF_CONTENT, /\bevery test path\b/i, /`git diff --cached --name-only <base>`/, /\bthe tree the tests session recorded\b/i, /\bfor a split\b.*\bbase of (?:the|its) diff\b/i,
-      ] },
-      { ...executionReview, catches: 'a brief that drops the test a fold deleted', patterns: [
-        BRIEF_CONTENT, /\b(?:every|each) test a fold (?:touche[ds]|[a-z]+, [a-z]+ or (?:deletes|deleted|removes|removed))\b/i,
-      ] },
-      { ...executionReview, catches: 'a listed test without its two texts, its scenario line or its proof by pointer', patterns: [
-        BRIEF_CONTENT, /\btext before and after\b/i, /\bscenario line\b/i, TEST_PROOF,
-      ] },
-      { ...executionReview, catches: 'a brief whose old-assertion accounts leave out those of the tests session', patterns: [
-        BRIEF_CONTENT, /\bold[- ]assertion accounts?\b|\baccounts? of (?:every|each) (?:affected )?old[- ]assertion\b/i,
-        /\b(?:changed or deleted|deleted or changed) since (?:the story's base|the base of the story)/i, /\btests session's own\b.*\binclud|\binclud\w*\b.*\btests session's own\b/i,
-      ] },
-      { ...executionReview, catches: 'a re-check brief that lists a proof alone', patterns: [/\bre-check's brief\b/i, /\bsame evidence\b/i, /\bits own (?:changes|move)\b/i] },
-      { ...executionReview, catches: 'a behaviour fix judged with no failing run cited because its test is unchanged', patterns: [
-        /\bdiff[- ]review\b.*\bre-check\b.*\bbriefs?\b|\bboth briefs\b/i, /\bcites?\b/i, /\bpre-fix run\b|\brun before the fix\b/i, /\bfailed for the stated reason\b/i,
-        /\bevery fix\b.*\bchanges checked behaviour\b/i, /\b(?:when|where|if) the test is unchanged\b/i,
-      ] },
-      { ...executionReview, catches: 'a fold test made outside the order or without the proof of its kind', patterns: [
-        /test.*fold.*adds or changes|fold.*test.*adds or changes/i, TEST_ORDER, /\bkind\b.*\bproof\b|\bproof\b.*\bsets for its kind\b/i,
-      ] },
-      { ...executionReview, catches: 'a behaviour fix folded before its test ran failing', patterns: [
-        /\bfix\b.*changes checked behaviour.*failing.*before.*fix|failing.*before.*fix.*changes checked behaviour/i,
-      ] },
-    ]);
-
-    it('tells the proof of no kind of test again', () => assert.doesNotMatch(executionReview.text, NO_PROOF_RESTATEMENT));
-  });
-
-  it("spec:story-flow/S13 plan-execution runs steps 1-4 per row and steps 5-7 once on the staged diff, no row commits, and step 8's stages write before step 5", () => {
-    assert.doesNotMatch(normalize(procedures), /commits per ledger row|Each ledger row is one logical commit/i);
-    const execution = normalize(readActivitySection(ACTIVITY.execution));
-    assert.match(execution, /steps 1 (to|–|-) ?4[^.]*\bper row\b/i);
-    assert.match(execution, /steps 5 (to|–|-) ?7[^.]*\bonce\b[^.]*\bstaged diff\b/i);
-    assert.doesNotMatch(readStep(ACTIVITY.execution, EXECUTION_STEP.dispatch), /\bcommit\b/);
-    const closing = readStep(ACTIVITY.execution, EXECUTION_STEP.closing);
-    assert.match(closing, /\bbefore step 5\b/);
-    assert.doesNotMatch(closing, /each through steps 1.7/);
-  });
-
-  it('spec:story-flow/S15 the epic keeps Brief, Draft, Check, the review, Fold (at most two rounds) and Land, the review one lens over the rendered brief whatever its slot resolves to', () => {
-    const section = readActivitySection(ACTIVITY.epic);
-    assert.equal(getSlotsLine(section), SLOTS_LINE.epic, 'S15: the Slots line changed');
-    assert.deepEqual(getStepNumbers(section), SIX_STEP_NUMBERS, 'S15: the epic lost a step');
-    assertStepTitles(section, EPIC_STEP_TITLES);
-    for (const token of EPIC_TOKENS) assert.ok(normalize(section).includes(token), `S15: epic names ${token}`);
-    const review = readStep(ACTIVITY.epic, EPIC_STEP.review);
-    assertClauses(review, EPIC_REVIEW_CLAUSES);
-    assert.doesNotMatch(review, /a bridge in plan mode|pays them|every member/);
+    assert.deepEqual(amendmentParagraphs.map((paragraph) => AMENDMENT_SIZE_WORDS.test(normalize(paragraph))), [false]);
   });
 });
 
-const NAMED_EXECUTION_GATES_POINTER = /plan-execution[^.]*?(?:step 6|gates step)|gates step[^.]*plan-execution/i;
-const gatesPointer = new RegExp(`step 6|${NAMED_EXECUTION_GATES_POINTER.source}`, NAMED_EXECUTION_GATES_POINTER.flags);
-const RUN_RULE_PATTERNS = [
-  ['mandated runs and receipts, no purposeless repeats', [/every run.*stage.*mandates.*receipt/i, /repeat.*no duty.*(?:does not|never) run/i]],
-  ['red gate fixed and proved by that gate alone', [/red gate.*(?:never|not).*re-run.*nothing changed/i, /cause.*fixed.*(?:tree|outside).*gate alone/i, /--only <id>/i,
-    /never attests/i, /never.*stands in for.*final run.*coverage/i]],
-  ['final-only red proven by the next final run', [/red.*only.*final run.*next final run.*cause.*fixed/i]],
-  ['final-run preconditions and moved-tree gates', [/final run.*only when no known red/i, /folds.*evidence records.*done/i, /every declared gate.*suite.*checks only.*final run.*green.*tree/i,
-    /fix.*moves the tree.*again/i]],
-  ['red final rerun and moved-tree receipt', [/red final run.*cause.*fixed.*proven.*once more.*same tree/i, /moved tree.*own/i]],
-  ['stage-mandated runs', [/run-gates --pre-review/i, /run-gates --final/i, /returned slice.*suites/i]],
-];
-const RESTATED_RUN_RULE = /--only <id>|no known red|red gate[^.]*re-run|red final run[^.]*same tree|repeat[^.]*no duty|every declared gate[^.]*green|never attests|red[^.]*next final run/i;
-const runPointers = [
-  { activity: ACTIVITY.execution, number: EXECUTION_STEP.dispatch, pointer: gatesPointer, patterns: [] },
-  { activity: ACTIVITY.execution, number: EXECUTION_STEP.selfReview, pointer: gatesPointer, patterns: [/test files.*rows.*touch/i, /whole suite.*gates/i, /red gate.*(?:step 6|gates step)/i] },
-  { activity: ACTIVITY.routine, number: ROUTINE_STEP.verify, pointer: NAMED_EXECUTION_GATES_POINTER, patterns: [] },
-  { activity: ACTIVITY.task, number: TASK_STEP.verify, pointer: NAMED_EXECUTION_GATES_POINTER, patterns: [] },
-];
+describe('spec:held-session/S6 a fold of code a bridge wrote goes back to that run', () => {
+  declareSentenceCases(executionReview, [
+    { catches: 'a fold sent to a new session, or with no nonce or no approval block', sentence: "Its instruments: when `execute` resolved to Delegated, a fold of a review finding in code a bridge wrote is handed back to that run's session, `codex-exec --resume <session id> --nonce <n> <prompt file>`, with a new prompt and a fresh nonce, the session id read from the `sessionId` of the run's exec receipt; the new prompt carries the dispatch part (`node <kit>/tools/stage-render/cli.mjs --dispatch <plan>`)." },
+    { catches: 'suites or a commit left to the delegate', sentence: 'The orchestrator may make the fold itself, still runs the suites, verifies the returned diff and owns the commit, and folds by hand what the delegate cannot reach.' },
+  ]);
+
+  it('plan-execution step 5 rules out a held id, a substitution, a fold brief and a hold until the commit', () => assert.deepEqual(listMatchedPatterns(executionReview, RETIRED_HELD_SESSION_WORDS), []));
+  it('plan-execution rules out a step added, dropped or renumbered', () => assert.deepEqual(getStepNumbers(readSection(ACTIVITY.execution)), EXECUTION_STEP_NUMBERS));
+});
+
+describe('spec:carriers/S10 the author slots ride the author vehicle, the subagent branch stands beside Delegated and the routine keeps its steps', () => {
+  declareSentenceCases(authoringDraft, [
+    { catches: 'a draft with no carrier, no brief, no agent-list condition or no owner', sentence: "The resolved `author` carrier drafts — Solo: the orchestrator writes it; Subagent: the orchestrator writes a BRIEF (goal, governing specs, ledger constraints, files), dispatches the author vehicle under `orchestration.md` §4's condition; it drafts the plan and any `create` / `modify` spec row from it, and the orchestrator reviews the draft as its own before step 3." },
+  ]);
+  declareSentenceCases(authoringFold, [
+    { catches: 'a Solo round nobody folds', sentence: 'Solo: orchestrator edits.' },
+    { catches: 'a round folded on another vehicle, or with no self-consistency read', sentence: "Subagent: the round's findings with their dispositions are the slice; dispatch the author vehicle under `orchestration.md` §4's condition; it edits the plan or contract and returns; orchestrator runs the self-consistency read." },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.epic, EPIC_STEP.draft), [
+    { catches: 'an epic drafted without its brief, off the author vehicle or unchecked', sentence: "Solo: the orchestrator writes it; Subagent: the orchestrator writes the brief of step 1, dispatches the author vehicle under `orchestration.md` §4's condition; it drafts the file from it, and the orchestrator runs the shape check on the draft as its own before step 3." },
+  ]);
+  declareSentenceCases(executionDispatch, [
+    { catches: 'a Delegated run started after the integration', sentence: '**If `execute` resolved to Delegated, dispatch execution FIRST** — the backend returns a diff (codex-exec) *before* you integrate.' },
+    { catches: 'overlapping slices, reworded red lines or a dispatch that blocks', sentence: '**If `execute` resolved to Subagent**, split the ledger into file-disjoint slices, exact wording where wording is a red line, dispatch each slice to the executor vehicle in the background.' },
+    { catches: 'a returned slice taken on its word', sentence: 'For either recipe, verify every returned slice by running its suites yourself before step 3 (for the runs, see step 6).' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.routine, ROUTINE_STEP.name), [
+    { catches: 'an open-ended chore, overlapping slices or a changelog handed out', sentence: '**Name the chore and its slices** — gate triage, sweeps, regeneration, fixture builds; never the changelog; each slice bounded and file-disjoint.' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.routine, ROUTINE_STEP.resolve), [
+    { catches: 'a slot of the routine left unresolved', sentence: '**Resolve the recipe** — `carrier` and `parallel` from `docs/ai/orchestration.json` + readiness (`--override <slot>=<value>` per run).' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.routine, ROUTINE_STEP.carry), [
+    { catches: 'a Solo chore handed out', sentence: '**Carry it** — Solo: the orchestrator does it.' },
+    { catches: 'a read-only chore sent to the executor', sentence: 'Subagent classifies each slice: read-only (a sweep, gate triage) rides its placed read-only vehicle, or is carried Solo with a stated reason when that vehicle is absent; write-capable (a regeneration, a fixture build) rides the executor.' },
+    { catches: 'the parallel switch left with no effect', sentence: 'Dispatch in the background, concurrently when `parallel` is on.' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.routine, ROUTINE_STEP.commit), [
+    { catches: 'a carrier that commits, or a commit made for a read-only chore', sentence: '**The commit boundary is unchanged** — when an accepted slice changed the tree, the orchestrator alone commits; a read-only chore has no commit boundary; a carrier never commits.' },
+  ]);
+});
+
+describe('spec:carriers/S17 epic and task bind to their planning headings, and a row carried as tasks keeps its boundary', () => {
+  declareSentenceCases(readIntroductionPlace(ACTIVITY.epic), [
+    { catches: 'an epic read against another heading', sentence: "An epic binds to [`planning.md`](planning.md)'s *The epic*." },
+    { catches: 'an epic committed at a boundary of its own', sentence: 'It has no commit boundary of its own: the file lives in the memory substrate and is committed, where that substrate is tracked, by the orchestrator.' },
+  ]);
+  declareSentenceCases(readIntroductionPlace(ACTIVITY.task), [
+    { catches: 'a task with a commit or a review of its own', sentence: "A task binds to *The task* and runs inside its story's tests or code session: no commit boundary and no review of its own — the row's tests are its one check, and the story commits after its diff review." },
+  ]);
+  declareSentenceCases(executionDispatch, [
+    { catches: "a row's fold, review or gates handed to its tasks", sentence: "When a row is carried as tasks, the `task` activity carries each prompt and each run (its section below): the orchestrator writes the prompt, whatever `task.author` resolves to, the `task.execute` carrier runs it, and the read after the hand-out and the row's tests verify it before it is accepted as above; the row's fold and the story's review and gates stay here." },
+  ]);
+
+  for (const activity of [ACTIVITY.triage, ACTIVITY.epic, ACTIVITY.task]) {
+    it(`${activity} rules out a path only one project has`, () => assert.doesNotMatch(readSection(activity), PROJECT_PATH_PATTERN));
+  }
+});
+
+describe('spec:carriers/S21 the task names no retired tool and folds on its own run', () => {
+  declareSentenceCases(readStepPlace(ACTIVITY.task, TASK_STEP.return), [
+    { catches: 'a fold that starts a new session', sentence: "**Return** — an accepted run's Files are staged and are the story's row from plan-execution step 3 onward; a fold of code a bridge wrote resumes that run's session with `--resume`, its session id read from the run's exec receipt." },
+  ]);
+
+  it('task rules out every retired tool, a held session and a chain', () => {
+    assert.deepEqual(listMatchedPatterns(composePlace(ACTIVITY.task, readSection(ACTIVITY.task)), RETIRED_TASK_WORDS), []);
+  });
+});
+
+describe('spec:feedback-triage/S12 a field report ends in checked rows', () => {
+  declareSentenceCases(readStepPlace(ACTIVITY.triage, TRIAGE_STEP.check), [
+    { catches: 'a row written from an unchecked record', sentence: '**Check** — `feedback-record-cli --check <record>` exits 0 before any row is written: the shape, every anchor on the checkout, the HEAD.' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.triage, TRIAGE_STEP.review), [
+    { catches: 'a review of the report in place of the record', sentence: "**review {recipe}** over the verdicts — the record is the artifact: `--excerpts` first, then the bridges in plan mode over the record, the excerpts as agy's `--facts` payload, the round table on the record." },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.triage, TRIAGE_STEP.rows), [
+    { catches: 'rows worded by hand and never audited', sentence: '**Rows** — `feedback-record-cli --rows <record>` renders the skeleton queue rows and the ratchet line; paste and word them, then `queue-audit --check`.' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.triage, TRIAGE_STEP.fold), [
+    { catches: 'a fold of anything but a false shipped statement', sentence: '**Fold** only a false statement in shipped copy, red-first; everything else is a row, or an already-queued / declined disposition that opens none.' },
+    { catches: 'a triage called done with no rows, or a ratchet moved by another count', sentence: 'Definition of Done: a checked record, its rows in the queue, the ratchet moved by exactly the rows rendered (unmoved when the record opens none).' },
+  ]);
+});
+
+describe('spec:story-flow/S11 plan-authoring folds, re-reads and never sends a first-level rule break to debt', () => {
+  declareSentenceCases(authoringFold, [
+    { catches: 'a third round, or a round two that reads less than the folded artifact, the register and the diffs', sentence: "Cap architecture review at **≤2 rounds**, with no third round: round two gives every member the folded artifact whole, the decided register (each round-one finding with its disposition) and each fold's diff, and re-raises nothing the register settles unless a fold made it false." },
+    { catches: 'a fold of the last round left unread by its raiser', sentence: 'A blocker or major still open after round two is folded once, through the fold ask, and a fold of the last round is re-read by the member that raised it, one run over the folded artifact whole, every fold diff of that round and the register; a fold not accepted, or whose re-read is not ship-class, goes to the maintainer, who cuts the clause or rules.' },
+    { catches: 'a major closed by being raised to altitude', sentence: '**Backend divergence** (one ships, one keeps revising mechanics) IS the **crossover**: resolving the major at altitude is a fold like any other, never a close of its own or the exhausting of that backend.' },
+    { catches: 'a rule break sent to debt during the rounds, or a self-review finding put to a member', sentence: 'Self-review findings, or findings with no review member, are folded directly before a remaining round; a real minor goes to the debt queue, never a break of a project rule in a first-level file.' },
+    { catches: 'a rule break or an unread fold let through after the last round', sentence: 'After the last round nothing is folded unread: a new real minor goes to the debt queue, never a break of a project rule in a first-level file; a new blocker or major goes to the maintainer.' },
+    { catches: 'a rule break dropped with no reason', sentence: 'Such a rule break is folded unless it carries a reason.' },
+    { catches: "a rule break counted by its member's own scale", sentence: 'A break of a project rule in a first-level file counts as a major whatever severity, section, verdict or receipt its member gave it.' },
+    { catches: 'a round called clean over a standing rule break', sentence: 'A round holding one neither fixed nor reasoned is not clean.' },
+    { catches: 'a re-read that ships over a rule break', sentence: 'A re-read holding such a break is not ship-class.' },
+    { catches: 'a round called clean by its folds, or by one member alone', sentence: 'CLEAN is **0 blockers + 0 majors** from each named backend, each verdict ship-class on the artifact as it stands; folding ≠ convergence.' },
+    { catches: 'a ready backend dropped from a round', sentence: 'Council runs every named backend **every round** (recipe fidelity, `orchestration.md` §4).' },
+    { catches: 'a round that emits no verdicts', sentence: "Each round MUST emit **{round N · finding-origin tally · per-backend verdict}**: the verdicts read from the round's receipts and each lens's answer, plus the orchestrator's finding-origin tally." },
+  ]);
+
+  it('plan-authoring step 5 rules out the cap-triage vocabulary', () => assert.deepEqual(listMatchedPatterns(authoringFold, RETIRED_TRIAGE_WORDS), []));
+});
+
+describe('spec:story-flow/S12 plan-execution step 5 reviews the staged diff, its re-check reads the move, and its briefs carry the evidence of every changed test and behaviour fix', () => {
+  declareSentenceCases(executionReview, [
+    { catches: 'a review of anything but the whole staged story', sentence: "**review {recipe}** — the **heavy review at the diff** (*The plan must read cold*), once, on the story's staged diff (from the tree the previous story's diff review judged when stories of one release are staged together, else from HEAD), every committable output staged before it: real code + full suite." },
+    { catches: 'an ask skipped with an armed chain, on one raiser alone or on a changed text', sentence: 'Outside an armed flow chain the ask is skipped where every raiser of the findings a fold touches has already given or accepted that exact text; a yes to one text does not cover a changed one.' },
+    { catches: "a rule break counted by its member's own scale, or fixed under the old receipts", sentence: 'A break of a project rule in a first-level file counts as a major whatever severity, section, verdict or receipt its member gave it; its fix moves the staged tree and makes the old receipts stale.' },
+    { catches: 'an account written after its test is edited or deleted, or a proof never recorded', sentence: 'The session record takes the account of every affected old assertion before its test is edited or deleted, and the proof once it is obtained.' },
+    { catches: 'a brief that drops a changed or deleted test, its two texts, its scenario line, its proof or an old-assertion account', sentence: "From that record the brief lists, for every test path shown by `git diff --cached --name-only <base>` (the tree the tests session recorded, or for a split the base of the diff) and for every test a fold touched, its text before and after, its scenario line and the proof the code rules' Tests section sets for its kind, and it lists the old-assertion accounts of every test changed or deleted since the story's base, the tests session's own included." },
+    { catches: 'a re-check brief with no evidence for its own changes', sentence: "Each re-check's brief carries the same evidence for its own changes." },
+    { catches: 'a behaviour fix judged with no failing run cited because its test is unchanged', sentence: 'The diff-review and re-check briefs cite the pre-fix run that failed for the stated reason for every fix they judge that changes checked behaviour, including when the test is unchanged.' },
+    { catches: 'a fold test made outside the order or without the proof of its kind', sentence: "A test a fold adds or changes is found or made in the order the code rules' Tests section sets and shows its kind's proof." },
+    { catches: 'a behaviour fix folded before its test ran failing', sentence: 'A fix that changes checked behaviour is folded red first, its test run failing before the fix, the run named in the session record.' },
+  ]);
+  declareSentenceCases(executionReCheck, [
+    { catches: 'a move the lens never reads, a read from another base, or a move read without what it breaks elsewhere', sentence: '**The re-check** — whatever moves the staged tree (a fold, a tracked record, a version) makes the old receipts stale, and every member, the lens included, reads the diff from the tree it last judged to the staged tree and what that diff breaks elsewhere, with the decided register, one fresh grounded code-mode run per bridge.' },
+    { catches: 'a changed rule or amendment that no member reads, or one re-check per move', sentence: 'A changed rule outside git or a changed plan amendment is a move of what it governs though the tree is the same, and the moves made before one re-check share it.' },
+    { catches: 'a base nobody recorded, or one moved by an incomplete answer', sentence: "At each read the session record names the judged tree (`git write-tree` of the index) and the rules and amendments it was judged by, together the base of that member's next read; a base moves only with a complete answer, whatever its verdict." },
+    { catches: 'a file read whole at every move, or never again', sentence: FILE_READ_WHOLE_AGAIN_SENTENCE },
+    { catches: 'a member with no judged tree handed the move alone, or one back from a degrade handed the whole change', sentence: NO_JUDGED_TREE_SENTENCE },
+    { catches: 'a break outside the move ignored, or its fix left unread', sentence: 'A break noticed outside the move is a finding like any other, and its fix is read as a move.' },
+    { catches: 'a re-check made for an ignored path, or skipped for a changed rule', sentence: 'A move confined to paths no review reads needs no re-check, unless it changes a rule that applies to the reviewed files.' },
+  ]);
+
+  it(`${executionReCheck.name} rules out any other whole read`, () => {
+    const allowedSentences = [FILE_READ_WHOLE_AGAIN_SENTENCE, NO_JUDGED_TREE_SENTENCE];
+    assert.deepEqual(listMatchingSentences(executionReCheck, WHOLE_READ).filter((sentence) => !allowedSentences.includes(sentence)), []);
+  });
+  it('plan-execution step 5 rules out a walk, a flow disposition and a red-proof record', () => assert.deepEqual(listMatchedPatterns(executionReview, RETIRED_FLOW_WORDS), []));
+  it('plan-execution step 5 rules out the proof of a kind of test told again', () => assert.doesNotMatch(executionReview.text, NO_PROOF_RESTATEMENT));
+});
+
+describe('spec:story-flow/S29 each member reads the whole change once, a finding carries its proof, and every read has one next step', () => {
+  declareSentenceCases(reviewBeforeReCheck, [
+    { catches: 'a tree, a rule or an amendment moved under a running read', sentence: '**One set of bytes** — at every round every reviewable output is staged first, the work tree equals the staged tree, and neither they nor the rules and plan amendments the reads are judged by move until every read of the round has a complete answer or a recorded failure.' },
+    { catches: 'verdicts of an interrupted round counted, or its findings thrown away', sentence: "Where one moves all the same, the round's verdicts count for nothing and no base moves: the findings its reads support are kept and checked against the new inputs before a fold, and the reads are made again on one fixed set." },
+    { catches: 'a bridge handed a portion, or a first-level file read in part', sentence: '**The first read** — every member the recipe names reads the whole staged diff once, with every first-level file whole, a bridge in one run and never a portion.' },
+    { catches: 'a lens of the roster with no read, one lens over the whole change, or parts with nobody on what joins them', sentence: 'Beside the bridges stands one read by each lens the roster names, or by the review lens where no roster names one, the orchestrator making it and saying so where that lens cannot run; each such read is split by module directory, the parts in parallel, plus one part that reads what joins the modules.' },
+    { catches: 'the verdict of the last part taken for the lens, or one verdict for two lenses', sentence: "The parts of one lens give that lens's one verdict, after every part has completed and over all their findings, and the orchestrator completes a failed part on the same bytes and says so." },
+    { catches: 'a brief that asks for the worst break', sentence: 'Every brief asks for all breaks, not the worst.' },
+    { catches: 'a member left to its own bar of a finding or of a verdict', sentence: 'Every brief also states what counts as a finding and when a verdict is ship-class, as below.' },
+    { catches: 'a member that opens no files judging bytes it never got', sentence: 'A member that opens no files gets, at its first read, the bytes of every first-level file it must read whole and, at a later read, the move and the callers or contracts the move touches; a required read whose bytes could not be given is stated.' },
+    { catches: 'a ship over an open major, a revise over a minor, or a settled point listed as blocking', sentence: 'A verdict is ship-class (`ship`, `ship with nits`) exactly when it lists no blocker or major the decided register does not settle; a settled point is never listed again as blocking.' },
+    { catches: 'a minor that opens a read of its own, or is lost', sentence: 'A real minor goes to the debt queue and moves nothing by itself: its debt row rides a move another fold makes, else the session record marks it closed to debt and Cleanup writes it.' },
+  ]);
+
+  it(`${executionReview.name} rules out a next step lost, reworded, cut from its case or put before an earlier one`, () => {
+    const [firstRow] = NEXT_STEP_ROWS;
+    const start = reviewBeforeReCheck.sentences.indexOf(firstRow.sentence);
+    assert.notEqual(start, NOT_FOUND, `missing: ${firstRow.sentence}`);
+    assert.deepEqual(NEXT_STEP_ROWS.map(({ catches }, index) => ({ catches, sentence: reviewBeforeReCheck.sentences[start + index] })), NEXT_STEP_ROWS);
+  });
+});
+
+describe('spec:story-flow/S30 a second finding replaces the fix, a finding held to be wrong is decided, and the review ends by itself', () => {
+  declareSentenceCases(reviewBeforeReCheck, [
+    { catches: 'a fix patched once more, for the found example or against the last finding alone', sentence: '**A second finding on one fix**, its patches included and whichever member raises it, never takes one more patch: settle the missing decision, state the whole broken invariant rather than the found example, and replace the fix so that it holds against every finding raised on it, or take out a part the change does not need, its contract kept.' },
+    { catches: 'replacements that go round in a circle, or a review that ships over one', sentence: 'A replacement that does not hold against one of those findings, or that returns to a form a standing finding or decision of this review took out, is no such fix: the part is taken out or the work stops with the finding open.' },
+    { catches: 'a finding declined with no word to its raiser, or argued without end', sentence: '**A finding held to be wrong**, or two that contradict each other, is answered by the disproving fact, given to the raiser once in the fold ask.' },
+    { catches: 'a refused or unanswered ask that blocks the work, or a preference put over a rule', sentence: 'Where the raiser still holds the finding, refuses the fold or gives no usable answer, the finding is folded if its fold breaks no test, rule, contract or other finding; otherwise the text of the rule or contract decides, and where none decides, the orchestrator picks the simpler form that keeps every checked behaviour.' },
+    { catches: 'a decided finding raised again, or an armed chain left without its evidence', sentence: "The decision enters the decided register with its reason, in one of the three reason forms where it concerns a rule, and is no finding again while the text it judged stands; an armed chain's own evidence before a fold still binds." },
+    { catches: 'a stop that leaves its finding or missing verdict unnamed, or sends the finding on in place of the question', sentence: '**Where a stop goes** — what is open, a finding or a verdict with no finding behind it, stays named in the session record; the design question it leaves, never the finding, goes to the spec session or a design consult, by its own procedure.' },
+    { catches: 'a review closed by degrade records alone', sentence: 'What the commit gate requires of that tree holds beside it, so degrade records alone never close a review that owes a bridge verdict.' },
+    { catches: 'a Solo review nobody makes, or a lens a roster names dropped', sentence: "In Solo with no roster the orchestrator's own reads are the review; a roster keeps every lens it names." },
+    { catches: 'a round that emits no verdicts, or a round number read as a limit', sentence: "Each round MUST emit **{round N · finding-origin tally · per-backend verdict}**, its verdicts read from the round's receipts and each lens's answer; it names a round and limits none." },
+  ]);
+  declareSentenceCases(executionReview, [
+    { catches: 'a degrade with no record, or a review of an unstaged tree', sentence: "`core-evidence degrade` records an unavailable backend; reviews run on the STAGED tree; step 6's `run-gates --final` mints the ONE receipt `commit-guard --check` gates the commit against." },
+  ]);
+
+  it(`${executionReview.name} rules out the spec review's ending left beside the new one`, () => assert.deepEqual(listMatchedPatterns(executionReview, RETIRED_ENDING_WORDS), []));
+  it(`${executionReview.name} rules out a limit of rounds worded as at most, within, no more than, ≤, two rounds, or round two, the last round or a third round`, () => assert.deepEqual(listMatchingSentences(executionReview, ROUND_LIMIT), []));
+  it(`${executionReview.name} rules out a review ended by a count of rounds, by one member or by the maintainer, and a finding sent to the maintainer`, () => assert.deepEqual(listMatchingSentences(executionReview, MAINTAINER), [REVIEW_END_SENTENCE]));
+});
+
+describe('the finding scope of plan-execution step 5, the rule tools/fold-scope.mjs checks and whose bars spec project-rules, part themes, fixes', () => {
+  declareSentenceCases(executionReview, [
+    { catches: 'an invariant named after the edit', sentence: '**Finding scope** — every finding NAMES the invariant its fix enforces, BEFORE the edit, every round.' },
+    { catches: 'a first-level rule break queued with no reason', sentence: 'A project-rule break in a first-level file is never queued without a reason: fold it, or name its reason, and only the work that reason leaves goes to a debt row.' },
+    { catches: 'a finding inside the acceptance criteria deferred', sentence: "Already an acceptance criterion (*Verification*'s `- ` bullets) → **fold here**." },
+    { catches: 'the found site queued with its generalization, or a deferral row with a field missing', sentence: 'It would have to be ADDED → the **narrow fix** for the found site ships now (red first where it changes checked behaviour) and ONLY the generalization is queued, as a row carrying five fields: the invariant, the origin `file:line`, the narrow fix, its proof, and a residual exposure declared NOT live.' },
+    { catches: 'a finding with no narrow fix queued', sentence: 'No correct narrow fix → **blocking** — the phase does not close, and it is never queued.' },
+    { catches: 'a finding counted with neither proof, or a second finding on one fix patched once more', sentence: `Two bars, before each round: ${PROOF_BAR} ${REPLACEMENT_BAR}` },
+  ]);
+
+  it('plan-authoring rules out the finding scope, which judges shipped behaviour alone', () => {
+    assert.deepEqual(listMatchedPatterns(composePlace(ACTIVITY.authoring, readSection(ACTIVITY.authoring)), EXECUTION_ONLY_WORDS), []);
+  });
+});
+
+describe('the Split part (spec story-flow, the four sessions bullet)', () => {
+  declareSentenceCases(readSplitPlace(SPLIT_STEP.moduleList), [
+    { catches: "a moved file's violations left out, or put in its ledger row", sentence: "**Module list** — a plan under the plans directory accepted by plan-shape's structure check (`node <kit>/tools/plan-structure/cli.mjs <plan>`): its Goal and boundary names the governing spec or adoption state and, per moved file, its recorded violations and the read-only lens's rule breaks; one ledger row per moved file names where it lands with its tests beside it, and the plan carries Verification." },
+  ]);
+  declareSentenceCases(readSplitPlace(SPLIT_STEP.split), [
+    { catches: 'a split that changes a contract, a case or a printed text, or fixes code no test covers', sentence: "The split carries the moved files' fixes that change no contract, case or printed text; any other break makes the work a story, and a fix in code no test covers needs a characterizing case first, which makes the work a story." },
+  ]);
+});
+
+describe('spec:story-flow/S13 the rows run first, one diff review and one commit follow, and release outputs stand before the review', () => {
+  declareSentenceCases(readIntroductionPlace(ACTIVITY.execution), [
+    { catches: 'a review or a commit per row', sentence: "Steps 1 to 4 run per row, in the tests and code sessions; steps 5 to 7 run once, on the story's staged diff, so no row commits before the diff review." },
+  ]);
+  declareSentenceCases(executionCommit, [
+    { catches: 'a commit before the review closes, or by another carrier', sentence: "**Commit boundary** — the orchestrator makes the single commit of the reviewed staged diff once the review closes (a release that ships several stories carries their diffs in its one commit); every other carrier never commits; the commit-approval policy lives in the project's own rules." },
+  ]);
+  declareSentenceCases(executionClosing, [
+    { catches: "release outputs no review judged, a Cleanup that changes one, or one project's stages baked in", sentence: "**After the last row** — the project-declared release or extra stages (the project's own text, outside the `workflow:kit` block; this canon bakes in none) write their committable outputs before step 5, so the diff review judges them; `## Phase: Cleanup` (*Cleanup, and the plan's own life*) runs after the commit and changes nothing the review judged." },
+  ]);
+
+  it('plan-execution step 2 rules out a commit at the dispatch', () => assert.deepEqual(listMatchingSentences(executionDispatch, COMMIT), []));
+  it('procedures.md rules out a commit per ledger row', () => assert.deepEqual(listMatchedPatterns(composePlace(PROCEDURES_FILE, procedures), RETIRED_ROW_COMMIT_WORDS), []));
+});
+
+describe('spec:story-flow/S15 the epic is checked, read once by the lens and folded in at most two rounds', () => {
+  declareSentenceCases(readStepPlace(ACTIVITY.epic, EPIC_STEP.check), [
+    { catches: 'a review of an epic the shape gate refused', sentence: '**Check** — `epic-shape-cli --check <epic>` accepts the file, or nothing is reviewed.' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.epic, EPIC_STEP.review), [
+    { catches: 'a bridge run spent on an epic, or a lens handed the file', sentence: '**review {recipe}** — one review-lens read over the RENDERED brief, never the file, whatever `epic.review` resolves to: write `epic-shape-cli --review-brief <epic>` to a scratch file and hand it to the lens as its artifact, so no bridge run is spent on an epic.' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.epic, EPIC_STEP.fold), [
+    { catches: 'a finding folded past the altitude filter or without the ask', sentence: '**Fold** — the findings file goes through `epic-shape-cli --fold`; only the entries it keeps are folded, through the fold ask (a lens re-dispatch carrying them), by hand, at concept altitude; then step 3 again.' },
+    { catches: 'a third round, or a last fold nobody reads', sentence: 'At most two rounds: a fold of the second round is re-read by the lens or goes to the maintainer with the go; a surviving finding at altitude becomes a story or a non-goal, never a mechanism.' },
+  ]);
+  declareSentenceCases(readStepPlace(ACTIVITY.epic, EPIC_STEP.land), [
+    { catches: 'an epic never closed after its last story', sentence: "**Land** — the queue row; each story's ledger row is the go for its plan; `--close` after the last story lands, as *The epic* states." },
+  ]);
+});
+
+describe('spec:story-flow/S22 Draft decides layout before implementation code and judges size at the diff', () => {
+  declareSentenceCases(authoringDraft, [
+    { catches: 'a layout decided after the code, or a ledger that names no exports and no tests', sentence: "**Draft** — [`planning.md`](planning.md)'s *Module ledger* decides layout before any implementation code is written by naming the module, its exports and the tests beside it." },
+    { catches: 'a size predicted in a plan', sentence: 'Size is judged at the diff, never in a plan.' },
+  ]);
+
+  it('plan-authoring step 2 rules out a budget and a backstop', () => assert.deepEqual(listMatchingSentences(authoringDraft, BUDGET_WORDS), []));
+});
+
+const RESTATED_RUN_RULE = /--only <id>|no known red|red gate[^.]*re-run|red final run[^.]*same tree|repeat[^.]*no duty|every declared gate[^.]*green|never attests|red[^.]*next final run/iu;
 
 describe('spec:story-flow/S24 plan-execution step 6 holds the runs and every other step points to it', () => {
-  const runRules = readStep(ACTIVITY.execution, EXECUTION_STEP.gates);
-  for (const [name, patterns] of RUN_RULE_PATTERNS) {
-    it(`Gates: ${name}`, () => {
-      for (const pattern of patterns) assert.match(runRules, pattern);
-    });
-  }
+  declareSentenceCases(executionGates, [
+    { catches: 'a mandated run dropped, or kept with no receipt', sentence: "Every run a stage mandates stays with its receipt: the code session's `run-gates --pre-review`, the diff review's `run-gates --final`, and every returned slice verified by its suites." },
+    { catches: 'a run repeated for no duty', sentence: 'A repeat that meets no duty of its own does not run.' },
+    { catches: 'a red gate run again unchanged, or one gate taken for the final run', sentence: "A red gate is never re-run with nothing changed: its cause is fixed, in the tree or outside it, and the fix is proven by that gate alone (`--only <id>`, which never attests and never stands in for the final run's coverage check)." },
+    { catches: 'a red only the final run judges proven by another run', sentence: 'A red only the final run judges is proven by the next final run once its cause is fixed.' },
+    { catches: 'a final run started over a known red, or over gates a later fix voided', sentence: "The final run starts only when no known red stands: the review's folds and evidence records done, and every declared gate but the suite and the checks only the final run judges green on that tree, so a fix that moves the tree runs them there again." },
+    { catches: 'a moved tree passed on an old final run, or a moved tree, rule or amendment that no member reads', sentence: "A red final run whose cause was fixed and proven runs once more on the same tree; a fix that moves the reviewed tree, or a rule or plan amendment it was judged by, goes back to step 5's re-check first, and a moved tree needs its own final run." },
+  ]);
+  declareSentenceCases(executionSelfReview, [
+    { catches: 'the whole suite run by hand in a session', sentence: "Run the test files the session's rows touch, with the whole suite running in the gates." },
+    { catches: 'a red gate answered in step 4', sentence: 'A red gate goes to step 6.' },
+  ]);
+  declareSentenceCases(routineVerify, [
+    { catches: "a chore's slice taken on its word", sentence: '**Verify** — every returned slice, by running its suites yourself.' },
+    { catches: 'a chore with a run rule or an acceptance rule of its own', sentence: 'For the runs, see plan-execution step 6; accept the slice by plan-execution step 2.' },
+  ]);
+  declareSentenceCases(taskVerify, [
+    { catches: 'a task with a run rule or an acceptance rule of its own, or tests run before the read restores the tree', sentence: "**Verify** — the read after the hand-out, once every run has stopped: a path written outside the out rows' Files is restored from the index and each copied path from its copy, and only then does the orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run by plan-execution step 2; a run not accepted is restored the same way and retried in the next hand-out, and a run of the executor vehicle refused for its model's quota is retried once on the fallback model, as *The task* states." },
+  ]);
 
-  for (const { activity, number, pointer, patterns } of runPointers) {
-    it(`${activity} step ${number} points to the gates step and restates none of its run rules`, () => {
-      const step = readStep(activity, number);
-      assert.match(step, pointer);
-      for (const pattern of patterns) assert.match(step, pattern);
-      assert.doesNotMatch(step, RESTATED_RUN_RULE);
-    });
+  for (const place of [executionDispatch, executionSelfReview, routineVerify, taskVerify]) {
+    it(`${place.name} rules out a run rule told again`, () => assert.doesNotMatch(place.text, RESTATED_RUN_RULE));
   }
 });
 
-const RULES_BRIEF_POINTER = /brief[^.]*carr(?:ies|y)[^.]*(?:`?procedures`? tool's rules brief|rules brief[^.]*`?procedures`? tool)|`?procedures`? tool's rules brief[^.]*brief/i;
 const RESTATED_BRIEF_LINES = [
-  /(?:every|each) (?:existing )?first-level file whole[^.]*effective rules files/i,
-  /not yet created[^.]*proposed contract|unavailable (?:required )?read|orchestrator[^.]*reads[^.]*no member runs/i,
-  /read-only lens[^.]*(?:otherwise|else)[^.]*orchestrator|(?:record )?findings by file and line|model read is (?:not a|no) gate/i,
-  /(?:codex focus|lens brief)[^.]*name[^.]*rules files|grounding[^.]*--rules/i,
-  /(?:project-rule break|break of a project rule)[^.]*first-level file[^.]*major[^.]*folded unless|dependent file[^.]*unavoidable edit/i,
-  /cheapest form[^.]*code rules' Tests section|which break only[^.]*catches[^.]*neighbou?r|deleted test[^.]*approved contract change|old assertion it touched[^.]*\baccount/i,
-  /last test report[^.]*unit-tests|missing time[^.]*extra run|time[^.]*signal[^.]*finding alone/i,
+  /(?:every|each) (?:existing )?first-level file whole[^.]*effective rules files/iu,
+  /not yet created[^.]*proposed contract|unavailable (?:required )?read|orchestrator[^.]*reads[^.]*no member runs/iu,
+  /read-only lens[^.]*(?:otherwise|else)[^.]*orchestrator|(?:record )?findings by file and line|model read is (?:not a|no) gate/iu,
+  /(?:codex focus|lens brief)[^.]*name[^.]*rules files|grounding[^.]*--rules/iu,
+  /(?:project-rule break|break of a project rule)[^.]*first-level file[^.]*major[^.]*folded unless|dependent file[^.]*unavoidable edit/iu,
+  /cheapest form[^.]*code rules' Tests section|which break only[^.]*catches[^.]*neighbou?r|deleted test[^.]*approved contract change|old assertion it touched[^.]*\baccount/iu,
+  /last test report[^.]*unit-tests|missing time[^.]*extra run|time[^.]*signal[^.]*finding alone/iu,
   NO_ORDER_RESTATEMENT,
 ];
+
 describe('spec:story-flow/S25 the review steps carry the rules brief by pointer, and step 4 points to the order', () => {
-  const reviewStep = executionReview.text;
-  const rulesBriefPointers = [
-    { name: 'plan-authoring step 4', text: authoringReview.text, patterns: [] },
-    { name: 'plan-execution step 4 self-review', text: readStep(ACTIVITY.execution, EXECUTION_STEP.selfReview), patterns: [
-      /end of the tests and (?:the )?code sessions/i, /characterize-first.*test-as-spec/i, TEST_ORDER, /per module directory/i, /parallel.*restricted-tool vehicles/i,
-    ] },
-    { name: 'plan-execution step 5', text: reviewStep.split(RE_CHECK_MARK)[0], patterns: [] },
-    { name: 'plan-execution re-check', text: readReCheck(reviewStep), patterns: [] },
-  ];
-  for (const { name, text, patterns } of rulesBriefPointers) {
-    it(`${name} carries the rules brief by pointer`, () => {
-      assert.match(text, RULES_BRIEF_POINTER);
-      for (const pattern of patterns) assert.match(text, pattern);
-      for (const pattern of RESTATED_BRIEF_LINES) assert.doesNotMatch(text, pattern);
-    });
+  for (const place of [authoringReview, reviewBeforeReCheck]) {
+    declareSentenceCases(place, [{ catches: 'a brief sent without the rules brief', sentence: RULES_BRIEF_SENTENCE }]);
+  }
+  declareSentenceCases(executionReCheck, [
+    { catches: 'a re-check sent without the rules brief, or without its diff', sentence: "The re-check's brief names the git-ignored file that holds that diff and carries the procedures tool's rules brief." },
+  ]);
+  declareSentenceCases(executionSelfReview, [
+    { catches: 'code pinned or tested outside the order of the code rules', sentence: "**Self-review** — the change against its [`planning.md`](planning.md) ledger row and the plan's Verification, under the project's reuse and clean-code rules; fold by code (cite the `file:line`); **characterize-first** and **test-as-spec** follow the order the code rules' Tests section sets; atomic, reversible edits." },
+    { catches: 'a session closed with no self-review read, or one read over every module', sentence: "At the end of the tests and code sessions, the self-review brief carries the procedures tool's rules brief; the read is per module directory, in parallel where restricted-tool vehicles exist." },
+  ]);
+
+  for (const place of [authoringReview, executionSelfReview, reviewBeforeReCheck, executionReCheck]) {
+    it(`${place.name} rules out a line of the rules brief told again`, () => assert.deepEqual(listMatchedPatterns(place, RESTATED_BRIEF_LINES), []));
   }
 });
 
 describe('spec:story-flow/S26 each outcome is decided in the contract before the code', () => {
-  declareSentenceCases([
-    { ...authoringDraft, catches: 'a brief that lists only the added calls, not those whose handling changes', patterns: [
-      /\bbrief\b/i, /\blists?\b/i, /\b(?:each|every) read and (?:(?:each|every) )?write\b/i, /\badds\b.*\bwhose handling it changes\b/i,
-    ] },
-    { ...authoringDraft, catches: 'a draft written with no brief and no list before it', patterns: [
-      /\b(?:with no|without a) brief\b/i, /\borchestrator\b/i, /\bbefore (?:it drafts|drafting)\b/i, /\blists?\b/i,
-    ] },
-    { ...authoringDraft, catches: 'reads and writes listed from memory, those of a child process missing', patterns: [
-      /\bfrom the calls the code makes\b/i, /\bchild process itself reads\b/i,
-    ] },
-    { ...authoringDraft, catches: 'a list that loses the names Research found', patterns: [/\blists?\b/i, /\bnames (?:that )?Research found\b/i] },
-    { ...authoringReview, catches: 'a review that matches only writes, only added calls or a list it was handed, or nothing where no spec governs', patterns: [
-      /\bmatches each read and each write the change adds or whose handling it changes, found the way step 2 finds them\b/i, /\bgoverning contract\b/i, /\b(?:with|where) no (?:governing spec|spec governs)\b/i, /\bVerification bullet\b/i,
-    ] },
-    { ...authoringReview, catches: 'a review that never asks for the silent outcome', patterns: [/\bask\w*\b.*\bwhich\b.*\bsilent\b/i] },
-    { ...readPlanningPlace(PLANNING_HEADING.whatGetsCut), catches: 'such an outcome refused as a request for more completeness', patterns: [
-      /\boutcomes?\b/i, /\bcounts?\b.*\ba check\b|\b(?:is|as) a check\b/i, /\b(?:never|not)\b.*\bmore completeness\b/i,
-    ] },
+  declareSentenceCases(authoringDraft, [
+    { catches: "a list of the added calls alone, one made from memory, one that loses Research's names, or a draft with no list before it", sentence: 'That brief, or with no brief the orchestrator before it drafts, lists each read and each write the change adds or whose handling it changes, found from the calls the code makes, what a child process itself reads included, and the names Research found.' },
+  ]);
+  declareSentenceCases(authoringReview, [
+    { catches: 'a review that matches only writes, only added calls or a list it was handed, does nothing where no spec governs, or never asks for the silent outcome', sentence: 'The review matches each read and each write the change adds or whose handling it changes, found the way step 2 finds them, to the governing contract, or with no governing spec to a Verification bullet, and asks on which of them that text is silent ([`specs.md`](specs.md)).' },
+  ]);
+  declareSentenceCases(readPlanningPlace(PLANNING_HEADING.whatGetsCut), [
+    { catches: 'such an outcome refused as a request for more completeness', sentence: 'The outcome of a read or a write the change adds or whose handling it changes counts as a check, never as a request for more completeness.' },
   ]);
 });
 
-const WRITER_PROMPT = /\bnew or resumed task prompt\b/i;
-const SCENARIO_LINES_PATTERN = /\bscenario lines\b/i;
-const WRITER_LIST = /overflow declarations?|reused modules?|test harness(?:es)?|scenario lines|rows? verbatim|paired suite/i;
-const SLICE_ACCEPTANCE = /suite map|mapped suite|reconcil\w+ (?:its|the) changed|actual outcome|current stage requires/i;
-const ACCEPTANCE_POINTER = /\baccept\w*\b[^.;]*\bplan-execution(?:'s)? step 2\b|\bplan-execution(?:'s)? step 2\b[^.;]*\baccept\w*\b/i;
-const moduleLedger = readPlanningPlace(PLANNING_HEADING.moduleLedger);
-const theTask = readPlanningPlace(PLANNING_HEADING.task);
-const writerPointers = [
-  { ...executionDispatch, catches: 'an execution brief that names no list to follow', subject: /\b(?:brief|prompt)\b/i },
-  { ...executionImplement, catches: 'a direct edit made before the reads', subject: /\breads?\b/i },
-  { ...executionReview, catches: 'a fold prompt that names no list to follow', subject: /\bprompt\b/i },
-  { ...taskPrompt, catches: 'a task prompt that names no list to follow', subject: /\bprompt\b/i },
-];
+const WRITER_LIST = /overflow declarations?|reused modules?|test harness(?:es)?|scenario lines|rows? verbatim|paired suite/iu;
+const SLICE_ACCEPTANCE = /suite map|mapped suite|reconcil\w+ (?:its|the) changed|actual outcome|current stage requires/iu;
 
 describe('spec:story-flow/S27 what a row names reaches every writer, and a returned slice is accepted by its checks', () => {
-  declareSentenceCases([
-    { ...authoringResearch, catches: 'a search by the name one would give the addition', patterns: [
-      /\bsearch\w*\b.*\badd\b/i, /\bby the call\b/i, /\bby the literal\b/i, /\b(?:never|not) by the name\b/i,
-    ] },
-    { ...authoringResearch, catches: 'a search owed by a change that adds neither a call nor a literal', patterns: [
-      /\bneither\b.*\b(?:search\w* nothing|(?:needs|owes) no search)\b/i,
-    ] },
-    { ...authoringResearch, catches: 'a closed door walked around with no row and no reason', patterns: [
-      /\bclosed door\b|\bdoor\b.*\bclosed\b/i, /\brows? that opens? it\b/i, /\bcontract's revision\b/i, /\bnamed fact that blocks\b/i,
-    ] },
-    { ...moduleLedger, catches: 'a row that leaves the reused name for the writer to find', patterns: [
-      /\brow\b/i, /\bnames?\b.*\bexported names?\b/i, /\bmodule\b.*\btakes?\b/i,
-    ] },
-    { ...moduleLedger, catches: 'a name dropped because the row has no bytes left for it', patterns: [
-      /\b(?:does|do) not fit\b/i, /\bdeclared edge of the governing contract\b/i, /\b(?:with|where|if) (?:there is )?(?:none|no)\b/i, /\bline of \*?Goal and boundary\b/i,
-    ] },
-    { ...theTask, catches: 'a new or resumed prompt sent without the row, its declarations or its lines', patterns: [
-      /\bDelegated or Subagent execution brief\b/i, WRITER_PROMPT, /\bquot\w+\b.*\bledger rows? verbatim\b/i, /\boverflow declarations?\b/i,
-      SCENARIO_LINES_PATTERN, /\bno spec governs\b.*\bVerification lines\b/i,
-    ] },
-    { ...theTask, catches: 'a writer left to find the contract, the modules or the harness', patterns: [
-      /\blists?\b.*\bpaths?\b/i, /\bgoverning contract\b/i, /\breused modules?\b/i, /\btest harness(?:es)?\b/i, /\bevery other file it must read\b/i,
-    ] },
-    { ...theTask, catches: 'Reads that are a second list beside those paths', patterns: [/\bpaths\b(?! the carrier may write)[^.;]*\bReads\b|\bReads\b[^.;]*\bpaths\b/] },
-    { ...theTask, catches: 'a touched file with no suite named to run', patterns: [
-      /\bnames?\b.*\bsuites and gates\b/i, /\b(?:for|per|of) (?:each|every) file\b|\bper file\b/i, /\bpaired suite\b.*\bno other is named\b/i,
-    ] },
-    { ...theTask, catches: 'a direct edit made without the reads a brief would give', patterns: [
-      /\bedit(?:s|ing)? directly\b/i, /\breads?\b/i, /\bsame rows, declarations, lines and files\b/i, /\b(?:before|first)\b/i,
-    ] },
-    { ...theTask, catches: 'a rollback after which only the tests of the remaining runs are repeated', patterns: [/\beach such rollback\b.*\bevery required check of the remaining runs\b.*\brepeated\b/i] },
-    { ...executionDispatch, catches: 'a slice accepted before its changed code paths are reconciled', patterns: [
-      /\bbefore\b.*\baccept/i, /\breconcil\w+\b/i, /\bchanged code paths\b/i, /\bsuite map\b/i, /\bthe return\b/i,
-    ] },
-    { ...executionDispatch, catches: 'a path with no mapped suite accepted unchecked', patterns: [
-      /\bFor every recipe, Solo included, name and run a check\b/i, /\b(?:every|each) path (?:without|with no) (?:a )?mapped suite\b/i,
-    ] },
-    { ...executionDispatch, catches: 'a check whose outcome is assumed, not recorded', patterns: [/\brecords?\b.*\bactual outcome\b/i] },
-    { ...executionDispatch, catches: 'a slice accepted on any green, whatever its stage requires', patterns: [
-      /\baccept\w*\b.*\bonly (?:if|when)\b.*\b(?:every|each) check\b.*\boutcome the current stage requires\b/i,
-    ] },
+  declareSentenceCases(authoringResearch, [
+    { catches: 'a search by the name one would give the addition, or a search owed by a change that adds nothing', sentence: 'Search for what the change is about to add by the call it would make and by the literal it would hold, never by the name one would give it; a change that adds neither searches nothing.' },
+    { catches: 'a closed door walked around with no row and no reason', sentence: "What exists behind a closed door, not exported to where the change needs it, gets the rows that open it, its contract's revision included, or a named fact that blocks it." },
+    { catches: 'the minors an earlier Cleanup handed on left unread', sentence: "Read the hand-over file of debt rows where it exists ([`planning.md`](planning.md), *Cleanup, and the plan's own life*)." },
+  ]);
+  declareSentenceCases(moduleLedger, [
+    { catches: 'a row that leaves the reused name for the writer to find', sentence: 'A row whose code takes something that already exists names the exported name and the module it takes.' },
+    { catches: 'a name dropped because the row has no bytes left for it', sentence: "What does not fit the row's bytes stands as a declared edge of the governing contract or, with no governing spec, as a line of *Goal and boundary*." },
+  ]);
+  declareSentenceCases(theTask, [
+    { catches: 'a writer left to find the contract, the modules, the harness or the suite to run', sentence: "It lists the paths of any governing contract, the reused modules, the test harnesses and every other file it must read, and it names the suites and gates to run for each file the writer may change, a code file's paired suite where no other is named and one exists." },
+    { catches: 'Reads that are a second list beside those paths', sentence: "The orchestrator writes one prompt file from one ledger row, whatever `task.author` resolves to, as scratch under the plans directory (`EXECUTE-PROMPT-<plan stem>-<row id>.md`, deleted with the plan at Cleanup): what every writer has, stated below, the paths listed there being the prompt's Reads; its Files, the paths the carrier may write, none ignored or excluded by git; the other commands the carrier must run and those it must not; and, for a row tagged `robust:`, the generated robustness-literals block." },
+    { catches: 'a direct edit made without the reads a brief would give', sentence: 'Before editing directly, the orchestrator reads those same rows, declarations, lines and files.' },
+    { catches: 'a rollback after which only the tests of the remaining runs are repeated', sentence: 'A run whose tests answer otherwise, that fails another check plan-execution step 2 asks for, or that was interrupted or returned no edit, is not accepted: its Files are restored the same way, and after each such rollback every required check of the remaining runs, their tests included, is repeated on the restored tree and its outcome recorded.' },
+  ]);
+  declareSentenceCases(executionDispatch, [
+    { catches: 'an execution brief that names no list to follow', sentence: "Every execution brief and every prompt gives its writer what [`planning.md`](planning.md)'s *The task* states." },
+    { catches: 'a slice accepted before its changed code paths are reconciled', sentence: "Before you accept a returned slice, reconcile its changed code paths with the brief's suite map and with the return." },
+    { catches: 'a path with no mapped suite accepted unchecked, or a check whose outcome is assumed', sentence: 'For every recipe, Solo included, name and run a check for every path without a mapped suite, and record the actual outcome of each check.' },
+    { catches: 'a slice accepted on any green, whatever its stage requires', sentence: 'Accept the slice only if every check produces the outcome the current stage requires.' },
+  ]);
+  declareSentenceCases(executionImplement, [
+    { catches: 'a direct edit made before the reads', sentence: 'Before you edit directly, read what *The task* gives every writer.' },
+  ]);
+  declareSentenceCases(taskPrompt, [
+    { catches: 'a task prompt that names no list to follow', sentence: '**Prompt** — the orchestrator writes one prompt file from ONE ledger row, whatever `author` resolves to: what every writer has, its Files and the commands, as *The task* states them; a bridge prompt adds a fresh nonce in its contract block.' },
   ]);
 
-  it('planning.md The task rules out an older list of reads left beside the one list of a writer', () => {
-    assert.deepEqual(filterSentences(theTask.text, [SCENARIO_LINES_PATTERN]), filterSentences(theTask.text, [SCENARIO_LINES_PATTERN, WRITER_PROMPT]));
+  it('planning.md The task rules out a new or resumed prompt sent without the row, its declarations or its lines, and an older list of reads left beside the one list of a writer', () => {
+    assert.deepEqual(listMatchingSentences(theTask, SCENARIO_LINES), [WRITER_LIST_SENTENCE]);
   });
 
-  for (const { place, text, catches, subject } of writerPointers) {
-    it(`${place} points to The task, rules out ${catches} and tells none of that list again`, () => {
-      assert.ok(filterSentences(text, [subject]).some((sentence) => sentence.includes(taskAnchor)), `no one sentence rules out ${catches}`);
-      assert.doesNotMatch(text, WRITER_LIST);
-    });
+  for (const place of [executionDispatch, executionImplement, executionReview, taskPrompt]) {
+    it(`${place.name} rules out the list of a writer told again`, () => assert.doesNotMatch(place.text, WRITER_LIST));
   }
 
-  for (const { place, text } of [routineVerify, taskVerify]) {
-    it(`${place} points to plan-execution step 2 for the acceptance of a slice and tells none of it again`, () => {
-      assertSentence(text, { catches: 'an acceptance with no rule', patterns: [ACCEPTANCE_POINTER] });
-      assert.doesNotMatch(text, SLICE_ACCEPTANCE);
-    });
+  for (const place of [routineVerify, taskVerify]) {
+    it(`${place.name} rules out the acceptance of a slice told again`, () => assert.doesNotMatch(place.text, SLICE_ACCEPTANCE));
   }
 });
 
-const LATE_STATE_ROUTE = /closing outcome|state found late|contract sentence[^.;]*\bwrong\b/i;
-const LATE_STATE_RULE = /fails? a listed proof|row (?:is )?added or tightened|used unchanged|takes the closing outcome/i;
-const LATE_STATE_PLACES = ['plan-execution step 5'];
-const foldPlaces = [
-  { ...authoringFold, searchedText: /\bthe plan and its contracts\b/i },
-  { ...executionReview, searchedText: /\bfiles the approved plan names\b/i },
-];
+const LATE_STATE_ROUTE = /closing outcome|state found late|contract sentence[^.;]*\bwrong\b/iu;
+const LATE_STATE_RULE = /fails? a listed proof|row (?:is )?added or tightened|used unchanged|takes the closing outcome/iu;
 
 describe('spec:story-flow/S28 a fold settles its decision first', () => {
-  declareSentenceCases(foldPlaces.flatMap(({ place, text, searchedText }) => [
-    { place, text, catches: 'a fold written before its missing or wrong decision is settled at home', patterns: [
-      /\bsettles?\b/i, /\bwhich decision was (?:missing or wrong|wrong or missing)\b/i, /\bown home\b/i, /\bbefore\b.*\bfold/i,
-    ] },
-    { place, text, catches: 'a search made after the ask, or for the cited place alone', patterns: [
-      /\bsearch\w*\b/i, /\bbefore (?:(?:the|each|that) (?:\*\*)?ask\b|asking\b)/i, searchedText, /\bby the call\b/i, /\bthe literal\b/i, /\bin a text\b.*\bthe wording\b|\bthe wording\b.*\bin a text\b/i,
-    ] },
-    { place, text, catches: 'an ask silent on the other places found', patterns: [
-      /\b(?:lists?|listing|carr(?:y|ies|ying))\b.*\bevery place\b.*\bfound\b/i, /\bask\b/i,
-    ] },
-    { place, text, catches: 'a prompt that carries the fold without its decision', patterns: [
-      /\b(?:new or resumed|resumed or new)\b.*\bprompt\b/i, /\bcarr(?:y|ies|ying)\b.*\bdecision\b/i,
-    ] },
-  ]));
-
-  declareSentenceCases([
-    { ...executionReview, catches: 'a contract rewritten to fit code that breaks its closing outcome', patterns: [
-      /\bcode that breaks a closing outcome\b/i, /\bcontract (?:is |stays |left )?unchanged\b/i, /\broute\b/i, /\bspecs\.md\b/, /\bstate found late\b/i,
-    ] },
-    { ...executionReview, catches: 'a wrong contract sentence patched around in the code', patterns: [
-      /\bcontract sentence\b.*\bwrong\b/i, /\broute\b.*\bcontract change\b|\bcontract change\b.*\broute\b/i,
-    ] },
+  declareSentenceCases(authoringFold, [
+    { catches: 'a fold written before its missing or wrong decision is settled at home', sentence: '**Fold + loop** — after a round, settle for each finding which decision was missing or wrong, in its own home (the contract\'s sentence, the name in the ledger row, the test row), before you write the fold.' },
+    { catches: 'a search made after the ask, or for the cited place alone', sentence: 'Before the ask, search the plan and its contracts by the call, the literal or, in a text, the wording the finding is about.' },
+    { catches: 'a prompt that carries the fold without its decision', sentence: 'A new or resumed prompt that carries a fold carries its decision.' },
+  ]);
+  declareSentenceCases(executionReview, [
+    { catches: 'a fold made before its missing or wrong decision is settled at home', sentence: 'Settle which decision was missing or wrong, in its own home, before a fold is made or handed out.' },
+    { catches: 'a search made after the ask, for the cited place alone, or kept from the member asked', sentence: 'Before the ask, search the files the approved plan names by the call, the literal or, in a text, the wording the finding is about, and list in the ask every place found.' },
+    { catches: 'a prompt that carries the fold without its decision or without the list of a writer', sentence: 'A new or resumed prompt that carries a fold carries its decision, beside what *The task* gives every writer.' },
+    { catches: 'a contract rewritten to fit code that breaks its closing outcome, or a wrong contract sentence patched around in the code', sentence: 'Code that breaks a closing outcome the contract states is fixed with the contract unchanged, by the route the bullet of [`specs.md`](specs.md) on the outcomes a contract decides gives a state found late; a contract sentence that is itself wrong takes the route for a contract change that [`planning.md`](planning.md) states.' },
   ]);
 
-  it('only plan-execution step 5 names the route of a state found late, and it tells none of it again', () => {
-    assert.deepEqual(foldPlaces.filter(({ text }) => LATE_STATE_ROUTE.test(text)).map(({ place }) => place), LATE_STATE_PLACES);
-    assert.doesNotMatch(executionReview.text, LATE_STATE_RULE);
-  });
+  it('plan-authoring step 5 rules out the route of a state found late, which plan-execution alone has', () => assert.doesNotMatch(authoringFold.text, LATE_STATE_ROUTE));
+  it('plan-execution step 5 rules out the rule of that route told again', () => assert.doesNotMatch(executionReview.text, LATE_STATE_RULE));
 });

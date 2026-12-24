@@ -65,10 +65,10 @@
       "title": "Diff review session",
       "goal": "Review the story's staged diff, run the final gates and the release where the story ships one, then commit and clean up.",
       "steps": [{ "activity": "plan-execution", "part": null, "from": 5, "to": 8 }],
-      "doNot": ["Commit before the review is clean.", "Fold a finding without asking the member who raised it.", "Leave a committable output unstaged before the review."],
+      "doNot": ["Commit before the review has ended as plan-execution step 5 states.", "Fold a finding by any route but the ones plan-execution step 5 states.", "Leave a committable output unstaged before the review.", "Take an open finding, or a verdict still missing, to the maintainer: for such a stop the route plan-execution step 5 states stands in place of the \"Cannot proceed\" line."],
       "output": "The reviewed commit, the release where one ships, and the plan's Phase: Cleanup done.",
       "done": "The commit has landed and the Cleanup has run.",
-      "next": ["diff-review", "spec-and-plan", "epic", "pause", "empty-queue"],
+      "next": ["diff-review", "design-consult", "spec-and-plan", "epic", "pause", "empty-queue"],
       "slots": { "plan": "plan" }
     },
     "split-modules": {
@@ -85,10 +85,10 @@
       "title": "Split edits session",
       "goal": "Move the existing code and its cases into the modules the approved list names, carrying the moved files' fixes that change no contract, case or printed text, then review, release and clean up.",
       "steps": [{ "activity": "plan-execution", "part": "Split", "from": 3, "to": 4 }],
-      "doNot": ["Add new logic.", "Add a new case.", "Make a fix that changes a contract, a case or a printed text.", "Move a file the approved list does not name."],
+      "doNot": ["Add new logic.", "Add a new case.", "Make a fix that changes a contract, a case or a printed text.", "Move a file the approved list does not name.", "Take an open finding, or a verdict still missing, to the maintainer: for such a stop the route plan-execution step 5 states stands in place of the \"Cannot proceed\" line."],
       "output": "The moved modules with their tests beside them, the reviewed commit and the Cleanup.",
       "done": "The commit has landed and the Cleanup has run.",
-      "next": ["split-edits", "spec-and-plan", "epic", "pause", "empty-queue"],
+      "next": ["split-edits", "design-consult", "spec-and-plan", "epic", "pause", "empty-queue"],
       "slots": { "plan": "plan" }
     },
     "pause": {

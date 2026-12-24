@@ -1,115 +1,41 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { READY, NEEDS_SKILL } from '../../detect-backends.mjs';
-import { AUTHORING, EXECUTION, GROUNDING_BLOCK, JSON_FLAG, LINE_SEPARATOR, SUCCESS, buildProject, councilOverride, readBlock, run } from '../harness.test.mjs';
-import { rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { PLANS_REL } from '../../plan-files.mjs';
-import { shellQuoteArg } from '../../repo-lex.mjs';
+import { AGY_REVIEW, AUTHORING, CODEX_REVIEW, EXECUTION, REVIEW_SLOT } from '../harness.test.mjs';
+import { composeGroundingStep } from './index.mjs';
 
-const councilConfig = { [EXECUTION]: { review: 'council' } };
+const TOOL_PATHS = Object.freeze({ grounding: '/fixture kit/tools/grounding/cli.mjs' });
+const COUNCIL_SLOTS = Object.freeze([{ slot: REVIEW_SLOT, recipe: 'council', backends: [CODEX_REVIEW, AGY_REVIEW] }]);
+const LISTED = 'listed';
+const PLAN_NAME = 'my-feature.md';
+const HEADER = 'Grounding pre-step (agy is dispatched — assemble the verified facts BEFORE the review; grounding/cli.mjs slices verbatim, judgment additions stay yours):';
+const FACTS_COMMAND = '  run:  node "/fixture kit/tools/grounding/cli.mjs" --constraints --autonomy --rules --plan ';
+const FACTS_OUTPUT = ' --out /tmp/review-facts.md';
+const SPEC_REVIEW_LINE = '  then: agy-review plan <spec-review-file> --facts @/tmp/review-facts.md';
+const CODE_REVIEW_LINE = '  then: agy-review code --facts @/tmp/review-facts.md';
+const NO_PLAN_CAVEAT = '  ↳ plan discovery: no plan in flight under docs/plans — substitute the plan file you are reviewing against, or drop --plan for constraints+autonomy facts.';
+const REFUSED_NAME_CAVEAT = '  ↳ plan discovery: the plan in flight a\\u000ab.md carries a character that either a review receipt or a rendered command cannot carry — --plan stays a placeholder; rename the plan.';
 
-describe('procedures CLI — grounding pre-step population (AD-038, all three discovery branches)', () => {
-  const discoveryCases = [
-    {
-      name: 'exactly ONE plan in flight → the grounding invocation renders POPULATED with that path',
-      plans: ['queue.md', 'my-feature.md', 'EXECUTE-my-feature.md'],
-      patterns: [/Grounding pre-step \(agy is dispatched/, /node "[^"]*grounding\/cli\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/, /agy-review code --facts @/],
-      excluded: /plan discovery:/,
-    },
-    {
-      name: 'ZERO plans in flight → the explicit --plan <path> placeholder + a one-line discovery caveat',
-      plans: [],
-      patterns: [/grounding\/cli\.mjs" --constraints --autonomy --rules --plan <path> --out/, /plan discovery: no plan in flight/, /drop --plan for constraints\+autonomy facts/],
-    },
-    {
-      name: 'SEVERAL plans in flight → the placeholder + the pick-one caveat naming them',
-      plans: ['feature-a.md', 'feature-b.md'],
-      patterns: [/grounding\/cli\.mjs" --constraints --autonomy --rules --plan <path> --out/, /plan discovery: 2 plans in flight .*feature-a\.md, feature-b\.md/],
-    },
-  ];
-  for (const { name, plans, patterns, excluded } of discoveryCases) {
-    it(name, async (testContext) => {
-      const project = buildProject(testContext);
-      project.writeConfig(councilConfig);
-      for (const plan of plans) project.addPlan(plan);
-      const render = await run([EXECUTION], { workingDirectory: project.workingDirectory, codex: READY, agy: READY });
-      assert.equal(render.code, SUCCESS, render.stderr);
-      for (const pattern of patterns) assert.match(render.stdout, pattern);
-      if (excluded) assert.doesNotMatch(render.stdout, excluded, 'a unique plan needs no discovery caveat');
-    });
+const composeStep = (activity, plans) => composeGroundingStep({ activity, slots: COUNCIL_SLOTS, listing: { state: LISTED, plans }, toolPaths: TOOL_PATHS });
+
+const SPEC_REVIEW_CASES = [
+  { name: 'no plan in flight: the spec review file, beside the placeholder and its caveat', plans: [], expectedLines: [HEADER, `${FACTS_COMMAND}<path>${FACTS_OUTPUT}`, SPEC_REVIEW_LINE, NO_PLAN_CAVEAT] },
+  { name: 'one plan in flight: the plan feeds the facts and is never the reviewed file', plans: [PLAN_NAME], expectedLines: [HEADER, `${FACTS_COMMAND}docs/plans/my-feature.md${FACTS_OUTPUT}`, SPEC_REVIEW_LINE] },
+];
+describe('spec:story-flow/S32 the agy review plan-authoring renders is of the spec review file', () => {
+  for (const { name, plans, expectedLines } of SPEC_REVIEW_CASES) {
+    it(name, () => assert.deepEqual(composeStep(AUTHORING, plans), expectedLines));
   }
-
-  it('agy NOT dispatched (codex-only reviewed / solo) → no grounding pre-step at all', async (testContext) => {
-    const project = buildProject(testContext);
-    const inputs = { workingDirectory: project.workingDirectory };
-    const reviewed = await run([EXECUTION], { ...inputs, codex: READY, agy: NEEDS_SKILL });
-    assert.doesNotMatch(reviewed.stdout, /Grounding pre-step/, 'codex grounds automatically — no agy pre-step');
-    const solo = await run([EXECUTION], { ...inputs, codex: NEEDS_SKILL, agy: NEEDS_SKILL });
-    assert.doesNotMatch(solo.stdout, /Grounding pre-step/);
-  });
-
-  it('plan-authoring populates --plan with the unique in-flight plan; --json carries the structured block additively', async (testContext) => {
-    const project = buildProject(testContext);
-    const inputs = { workingDirectory: project.workingDirectory };
-    project.writeConfig(JSON.stringify({ [AUTHORING]: { review: 'council' } }));
-    project.addPlan('my-feature.md');
-    const render = await run([AUTHORING], { ...inputs, codex: READY, agy: READY });
-    assert.match(render.stdout, /grounding\/cli\.mjs" --constraints --autonomy --rules --plan docs\/plans\/my-feature\.md --out/, 'a known plan path never renders a placeholder');
-    const emptyProject = buildProject(testContext);
-    const zeroPlans = await run([AUTHORING, ...councilOverride], { workingDirectory: emptyProject.workingDirectory, codex: READY, agy: READY });
-    assert.match(zeroPlans.stdout, /grounding\/cli\.mjs" --constraints --autonomy --rules --plan <path> --out/, 'zero plans → the placeholder stays');
-    const jsonRender = JSON.parse((await run([AUTHORING, JSON_FLAG], { ...inputs, codex: READY, agy: READY })).stdout);
-    assert.ok(Array.isArray(jsonRender.groundingPreStep) && jsonRender.groundingPreStep.length > 0);
-    assert.ok(jsonRender.groundingPreStep.some((line) => /--plan docs\/plans\/my-feature\.md/.test(line)), 'the populated path rides in --json too');
-    const solo = JSON.parse((await run([AUTHORING, JSON_FLAG], { ...inputs, codex: NEEDS_SKILL, agy: NEEDS_SKILL })).stdout);
-    assert.deepEqual(solo.groundingPreStep, [], 'solo → empty grounding pre-step');
-  });
 });
 
-const activitiesWithGrounding = [AUTHORING, EXECUTION];
-const groundCouncilConfig = { [AUTHORING]: { review: 'council' }, [EXECUTION]: { review: 'council' } };
-const renderableNames = ['a$(x).md', 'a`b.md', 'a b.md', "a'b.md", 'a"b.md', 'a\\b.md'];
-const NEXT_LINE = '\u0085';
-const refusedNames = [`a${LINE_SEPARATOR}b.md`, `a${NEXT_LINE}b.md`, 'a\nb.md'];
-const discoveryPattern = /plan discovery:/;
-const caveatPattern = /plan discovery: the plan in flight .* carries a character that either a review receipt or a rendered command cannot carry — .* stays? (?:a )?placeholders?; rename the plan\.$/u;
-const fallbackPattern = /— (.*) stays? (?:a )?placeholders?;/u;
-const controlCharacterPattern = /[\p{Cc}\p{Zl}\p{Zp}]/u;
-
-const replacePlans = (project, names) => {
-  rmSync(join(project.workingDirectory, PLANS_REL), { recursive: true, force: true });
-  for (const name of names) project.addPlan(name);
-};
-
-const assertRenderableName = async (project, name) => {
-  replacePlans(project, [name]);
-  const operand = shellQuoteArg(`${PLANS_REL}/${name}`);
-  for (const activity of activitiesWithGrounding) {
-    const steps = await readBlock([activity], { ...project, block: GROUNDING_BLOCK, codex: READY, agy: READY });
-    assert.ok(steps.some((line) => line.includes(` --plan ${operand} `)), `${activity} ${JSON.stringify(name)} rides the quoted --plan operand`);
-    assert.ok(!steps.some((line) => discoveryPattern.test(line)), `${activity} ${JSON.stringify(name)}: a populated --plan needs no caveat, and no receipt-bound operand is left to fall back`);
+const PLAN_NAME_CASES = [
+  { name: 'a command substitution stays inert', plan: 'a$(x).md', operand: "'docs/plans/a$(x).md'" },
+  { name: 'a backtick stays inert', plan: 'a`b.md', operand: "'docs/plans/a`b.md'" },
+  { name: 'a double quote, which a review receipt refuses, still fills the operand', plan: 'a"b.md', operand: "'docs/plans/a\"b.md'" },
+  { name: 'a backslash, which a review receipt refuses, still fills the operand', plan: 'a\\b.md', operand: "'docs/plans/a\\b.md'" },
+  { name: 'a line break keeps the placeholder and is named escaped', plan: 'a\nb.md', operand: '<path>', caveats: [REFUSED_NAME_CAVEAT] },
+];
+describe('the plan name in the --plan operand of the grounding pre-step', () => {
+  for (const { name, plan, operand, caveats = [] } of PLAN_NAME_CASES) {
+    it(name, () => assert.deepEqual(composeStep(EXECUTION, [plan]), [HEADER, `${FACTS_COMMAND}${operand}${FACTS_OUTPUT}`, CODE_REVIEW_LINE, ...caveats]));
   }
-};
-
-const assertRefusedName = async (project, name) => {
-  replacePlans(project, [name]);
-  for (const activity of activitiesWithGrounding) {
-    const steps = await readBlock([activity], { ...project, block: GROUNDING_BLOCK, codex: READY, agy: READY });
-    assert.ok(steps.some((line) => line.includes('--plan <path>')), `${activity} ${JSON.stringify(name)}`);
-    const fallback = steps.filter((line) => caveatPattern.test(line)).map((line) => fallbackPattern.exec(line)[1]);
-    assert.deepEqual(fallback, ['--plan'], `${activity} ${JSON.stringify(name)}: only --plan falls back`);
-    for (const line of steps) assert.doesNotMatch(line, controlCharacterPattern, 'no raw control or line-breaking character reaches the render');
-  }
-};
-
-it('a plan name with shell-significant bytes populates --plan through shellQuoteArg; a byte the receipt encoder refuses still populates it with no caveat; a line-breaking character falls back to the placeholder; a list escapes it (the S19 operand rule)', async (testContext) => {
-  const project = buildProject(testContext);
-  project.writeConfig(groundCouncilConfig);
-  for (const name of renderableNames) await assertRenderableName(project, name);
-  for (const name of refusedNames) await assertRefusedName(project, name);
-  replacePlans(project, [`a${LINE_SEPARATOR}b.md`, 'c.md']);
-  const caveat = (await readBlock([AUTHORING], { ...project, block: GROUNDING_BLOCK, codex: READY, agy: READY })).find((line) => /plan discovery: 2 plans in flight/u.test(line)) ?? '';
-  assert.ok(caveat.includes('(a\\u2028b.md, c.md)'), caveat);
-  assert.ok(!caveat.includes(LINE_SEPARATOR));
 });

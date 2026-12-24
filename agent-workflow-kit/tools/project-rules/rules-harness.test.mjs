@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFrontmatter } from '../../references/scripts/docs-size/index.mjs';
@@ -11,6 +10,7 @@ import { ENGINE_ENV, EXPECTED_ENGINE_NAME } from '../engine-source.mjs';
 import { makeEngine as buildEngine, tempDir } from '../inject-methodology.test/engine-harness.test.mjs';
 import { digestOf, readRuleUnits } from './rules-check.mjs';
 
+export { snapshotTree } from '../../../scripts/testing/tree-snapshot/index.mjs';
 export { digestOf };
 
 export const PROJECT_LAYOUT_THEME_NAME = 'project-layout';
@@ -68,11 +68,6 @@ const ABSENT_LOCAL = 'absent';
 const RECORD_SCHEMA = 2;
 const JSON_INDENTATION = 2;
 export const LINE_SEPARATOR = '\n';
-const PATH_SEPARATOR = '/';
-const SNAPSHOT_SEPARATOR = '\t';
-const LINK_KIND = 'link';
-const DIRECTORY_KIND = 'dir';
-const FILE_KIND = 'file';
 export const EMPTY_TEXT = '';
 export const EMPTY_COUNT = 0;
 export const NEXT_LINE_OFFSET = 1;
@@ -129,7 +124,7 @@ export const composeLegacyEntry = ({ kit, local, effective }) => ({ kit, local, 
 export const composeRecordText = (themes, schema = RECORD_SCHEMA) => `${JSON.stringify({ schema, themes }, null, JSON_INDENTATION)}${LINE_SEPARATOR}`;
 
 export const makeProject = (files = {}) => {
-  const root = mkdtempSync(join(tmpdir(), PROJECT_PREFIX));
+  const root = tempDir(PROJECT_PREFIX);
   mkdirSync(join(root, DOCS_TREE), { recursive: true });
   for (const [relativePath, body] of Object.entries(files)) writeFixtureText(root, { relativePath, text: body });
   return root;
@@ -150,18 +145,6 @@ export const makeMergedProject = () => makeProject({
 
 export const removeProject = (root) => rmSync(root, { recursive: true, force: true });
 
-const snapshotDirectory = (root, relativeDirectory) => readdirSync(join(root, relativeDirectory)).sort().flatMap((name) => {
-  const relativePath = relativeDirectory === EMPTY_TEXT ? name : `${relativeDirectory}${PATH_SEPARATOR}${name}`;
-  const absolutePath = join(root, relativePath);
-  const entryStatus = lstatSync(absolutePath);
-  const prefix = `${relativePath}${SNAPSHOT_SEPARATOR}`;
-  if (entryStatus.isSymbolicLink()) return [`${prefix}${LINK_KIND}${SNAPSHOT_SEPARATOR}${readlinkSync(absolutePath)}`];
-  if (entryStatus.isDirectory()) return [`${prefix}${DIRECTORY_KIND}`, ...snapshotDirectory(root, relativePath)];
-  return [`${prefix}${FILE_KIND}${SNAPSHOT_SEPARATOR}${digestOf(readFileSync(absolutePath))}`];
-});
-
-export const snapshotTree = (root) => snapshotDirectory(root, EMPTY_TEXT);
-
 export const addUnknownThemes = (root) => {
   const recordPath = join(root, RECORD_FILE);
   const { schema, themes } = JSON.parse(readFileSync(recordPath, TEXT_ENCODING));
@@ -169,8 +152,7 @@ export const addUnknownThemes = (root) => {
 };
 
 export const readThemeTemplate = async (name) => {
-  const themes = await loadRuleThemes();
-  const theme = themes.find((entry) => entry.name === name);
+  const theme = THEME_ENTRIES.find((entry) => entry.name === name);
   if (!theme) throw new Error(`No theme template registered for ${name}`);
   return readFileSync(join(theme.home === ENGINE_HOME ? engineRoot : kitRoot, theme.template));
 };
@@ -216,9 +198,8 @@ export const listFilesUnder = (root, isPrunedDirectory) => readdirSync(resolve(r
   return entry.isFile() ? [path] : [];
 });
 
-export const composeReplacedLine = async (theme) => {
-  const deriveThemePaths = await loadDeriveThemePaths();
-  const { kit, local } = deriveThemePaths(theme);
+export const composeReplacedLine = (theme) => {
+  const { kit, local } = DERIVED_PATHS[theme];
   return `${kit}: ${REPLACED_LINE_LEAD} ${local}, ${REPLACED_LINE_TAIL}`;
 };
 

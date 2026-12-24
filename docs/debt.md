@@ -381,11 +381,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   TEST-SUITE-FITS-FIVE-MINUTES design consult of 2026-12-06, ruled outside that epic's run). Narrow fix: none (a
   package-content change is a release). Direction: the next kit release that edits `files` excludes the bridge test
   files and the package pin suite follows. Residual not live: the shipped tests are inert files a user never runs.
-- **ORCHESTRATION-CANON-HAS-TWO-SUITES** — invariant: a text's tests live beside it, in one suite. Origin:
-  `agent-workflow-engine/test/orchestration-canon.test.mjs` pins `references/orchestration.md` from `test/`, while kit
-  28.0.0 moved one cell of the procedures suite to `agent-workflow-engine/references/orchestration.test.mjs` beside
-  the text. Narrow fix: none (the old suite is no file of that story). Direction: the next edit of either suite moves
-  the old one's cells beside the text and deletes it. Residual not live: both suites run in CI and the gates.
 - **KIT-PACKAGE-CONTENT-SUITE-HOLDS-EVERY-PACKAGE-PIN** — invariant: a file holds one concern and a module's tests
   live beside it. Origin: `agent-workflow-kit/test/package-content.test.mjs` (1013 lines, a recorded size in
   `docs/ai/source-size.json`) pins the packed files of every kit module from `test/`; kit 28.0.0 edited it only as a
@@ -1611,9 +1606,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   exposure, not live: task step 3 and *The task* point to the acceptance rule of plan-execution step 2, which names every check.
   Proof: read from the texts, not run.
 - **FOLD-ASK-SAYS-SAME-CHECK-NOT-A-GAP-IN-THE-BULLET** — invariant: a reviewer is asked for a replacement invariant only where the check
-  bullet itself has a gap. Origin: codex, the same round: `agent-workflow-kit/tools/procedures/review/review-loop.mjs:9` says "If a finding
+  bullet itself has a gap. Origin: codex, the same round: `ASK_FORMS` of `agent-workflow-kit/tools/procedures/review/review-loop.mjs` says "If a finding
   is the second case against the same check", which can be read as covering code that breaks an outcome the contract already states.
-  The clause is quoted as exact in the contract `docs/ai/specs/kit/plan-review-loop/procedure.md:63`, so the fix needs that contract's
+  The clause is quoted as exact in the contract `docs/ai/specs/kit/plan-review-loop/procedure.md`, so the fix needs that contract's
   revision. Narrow fix: "If a second finding exposes a gap in the same check bullet, propose a replacement invariant. If the code
   violates an outcome the contract already states, follow the late-state route and keep the contract unchanged." Residual exposure,
   not live: the clause is older than the new route, and the orchestrator folds by `procedures.md` plan-execution step 5, which says so.
@@ -1700,6 +1695,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `commit-guard` refuses the veto receipt, so nothing commits unreviewed; (3) a row step 6 adds reaches the
   maintainer's approval and its code the diff review. Raised by the review lens at the S1-S3 diff review
   (2026-10-04).
+  Item (2) closed in kit 28.7.0 and engine 8.3.0: no finding of a diff review goes to the maintainer, so no ruling
+  keeps a vetoed change, and step 5 states that only a ship receipt the gate takes lifts a veto; proof: the
+  S29 and S30 cells of `agent-workflow-engine/references/procedures.test.mjs`.
 - **STORY-FLOW-S2-CANON-TEST-PATTERNS** — `agent-workflow-engine/test/task-wave-canon.test.mjs`: the S11 pattern
   `/\brestore <oid> --nonce\b/` misses a nonced restore without the `<oid>` literal; `RETIRED_COMMANDS` refuses
   `dispatch open|return` but not a bare `dispatch` verb. Narrow fix: widen to `/\brestore\b.*?--nonce\b/`, add
@@ -2769,9 +2767,57 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   consumer copies. Narrow fix: none (S11 of TEST-SUITE-FITS-FIVE-MINUTES allows no further spec revision). Direction: a
   revision of the dispatch-workspace contract exports the kinds through the door and both copies import them. Residual
   exposure, not live: a renamed kind fails the builder by name at its first use (`no dispatch workspace shape of kind`).
+- **SESSION-RULES-S14-NAMES-A-DELETED-RATIO-CHECK** — invariant: a scenario line states only what its test checks.
+  Origin: `docs/ai/specs/kit/tier/session-rules/index.md`, S14 ends with "and the procedures ratio holds", while the
+  ratio case left the procedures suite as a size no contract states. Narrow fix: the clause leaves S14 at the
+  contract's next revision. Proof: a read of the line. Residual exposure, NOT live: no reader acts on it.
+- **LENS-TEMPLATE-CHANGE-COUNTED-TWO-WAYS** — invariant: a count of changes is stated once and is true. Origin:
+  `docs/ai/specs/kit/project-rules/rules-priors.md`, revision 27 says three bullets of the lens template change, and
+  `themes.md` beside it states five. Narrow fix: rules-priors names the part themes and drops its count. Proof: a read
+  of both lines. Residual exposure, NOT live: the digest pins the text itself.
+- **PLAN-AUTHORING-ROSTER-LINES-DIFFER-FROM-THE-ROSTER-CONTRACT** — invariant: the contract and the render state the
+  same lines. Origin: `docs/ai/specs/kit/review-roster/renders.md` states the emission and divergence lines of a
+  lens-only plan-authoring roster otherwise than `agent-workflow-kit/tools/procedures/review/review-loop.mjs` prints
+  them; the suite asserts that roster's heading and ask alone. Narrow fix: the contract's next revision decides which
+  text stands, then the case compares the block whole. Proof: that case. Residual exposure, NOT live: plan-authoring's
+  lines are the ones every other recipe prints.
+- **DIFF-REVIEW-BLOCK-IS-HEADED-BY-THE-SPEC-REVIEW** — invariant: a pointer leads to the text that governs what stands
+  under it. Origin: `agent-workflow-kit/tools/procedures/review/review-loop.mjs`, `REVIEW_LOOP_HEADER` opens the
+  plan-execution block with "procedures.md Fold + loop", which is plan-authoring step 5 with its two rounds. Narrow
+  fix: plan-execution's heading names its own step 5, with the eleventh difference of spec kit/procedures S12 and the
+  suites' expected heading. Proof: the plan-execution cases of `procedures/parity.test.mjs`. Residual exposure, NOT
+  live: the lines under the heading and the printed step 5 state the diff review's own end.
+- **VETO-RECOVERY-NAMES-THE-FOLD-ALONE** — invariant: a tool's refusal names every route that works. Origin:
+  `agent-workflow-kit/tools/review-state-judge.mjs:138` answers a recognized negative with "fold and re-review", while
+  plan-execution step 5 also has a settled or withdrawn finding asked again on the same tree. Narrow fix: "settle it as
+  plan-execution step 5 states, then a fresh grounded run", with the pinned words of `review-state.test.mjs`. Proof:
+  that suite. Residual exposure, NOT live: the gate takes a fresh ship on the same tree either way.
+- **REVIEW-LENS-PAGES-PUT-ITS-READ-AFTER-THE-BRIDGES** — invariant: a page describes the review as step 5 runs it.
+  Origin: `agent-workflow-kit/README.md:268` and `agent-workflow-kit/references/modes/agents.md:11` call the lens an
+  opinion on code the configured backends "have already seen", while its read stands beside theirs on one tree. Narrow
+  fix: "beside your configured backends" in both. Proof: a read of both lines. Residual exposure, NOT live: step 5 as
+  printed sets the order of the reads.
+- **LENS-THEME-SUBTRACTION-TRIGGER-KEEPS-ITS-OLD-NAME** — invariant: one trigger has one wording. Origin:
+  `agent-workflow-engine/references/rules/lens.md:21` says the subtraction rule "fires on a repeat finding", while the
+  Finding scope bullet above it now says a second finding on one fix. Narrow fix: the bullet's words, with spec
+  project-rules, part themes, and the template's digest. Proof: the lens theme suite. Residual exposure, NOT live: the
+  bullet names its own rule as the one above.
+- **TREE-SNAPSHOT-HAS-MANY-COPIES** — invariant: no duplicated logic; a test that proves a folder unchanged takes one
+  snapshot definition. Origin: `scripts/testing/tree-snapshot/` (kit 28.7.0) holds one line per entry with its path,
+  type and a digest of its content or link target, and the suites of `agent-workflow-kit/tools/cheap-agents.test/` and
+  `agent-workflow-kit/tools/project-rules/` take it, while others keep a walker of their own, among them
+  `agent-workflow-kit/test/tier-walk-harness.test.mjs:34`, `agent-workflow-kit/tools/core-seeds/harness.test.mjs:102`,
+  `agent-workflow-kit/tools/script-gate/project-harness.test.mjs:39`,
+  `agent-workflow-kit/tools/kit-lint-adopt/project-harness.test.mjs:315`,
+  `agent-workflow-kit/tools/epic-shape.test/cli.test.mjs:58` and `agent-workflow-kit/tools/tier-guide.test.mjs:50`. Named
+  fact: those files are other stories' rewrites. Narrow fix: none. Direction: each suite takes the helper when it is
+  rewritten whole. Residual exposure, NOT live: a copy that records fewer facts sees fewer changes, in its suite alone.
 
 ## Closed
 
+- **ORCHESTRATION-CANON-HAS-TWO-SUITES** — invariant: a text's tests live beside it, in one suite. Origin:
+  `agent-workflow-engine/test/orchestration-canon.test.mjs` pinned `references/orchestration.md` from `test/` beside a
+  second suite in `references/`. Closed in engine 8.3.0: the cells a contract or a consumer needs stand in `agent-workflow-engine/references/orchestration.test.mjs`, and the old suite is deleted.
 - **ORCHESTRATION-NOTE-S2-SLOT-ORDER-UNPINNED** — invariant: every slot inside an activity keeps its order through
   the note's write. Origin: `agent-workflow-kit/tools/ensure-ops.test.mjs` compared `Object.entries(configOf(dir))`,
   and `assert.deepEqual` does not compare key order inside nested objects. Closed by S11 of
@@ -3417,6 +3463,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   answer ship with minors; (2) the copy is staged and lens-read before round 1; (3) a facts file that keeps the total
   under 240000; (4) re-run once, then degrade; (5) Fold + loop names the stop the planning canon states; (6) none,
   the maintainer's rule. Residual exposure, live: each item costs a run or an ask.
+  Items (1), (5) and (6) closed in kit 28.7.0 and engine 8.3.0: `procedures.md` plan-execution
+  step 5 makes a verdict ship-class exactly when it lists no unsettled blocker or major, replaces a fix on a second
+  finding on it or stops the work, and sends no finding to the maintainer; proof: the S29 and S30 cells of
+  `agent-workflow-engine/references/procedures.test.mjs`.
 - **KIT-TOOL-STOPS-OF-THE-JEV-S13-CODE-AND-RELEASE** — invariant: a kit tool's refusal names a route that works. Origin:
   (1) `run-gates --pre-review` runs no `coverage-check` (`agent-workflow-kit/tools/run-gates.mjs:105-106`), so an
   uncovered branch shows only at `--final`, after the council; (2) `--write-baseline` lists files through

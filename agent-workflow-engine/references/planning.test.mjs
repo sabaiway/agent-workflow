@@ -3,329 +3,264 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BOLD_MARK, BULLET_LEAD, EMPTY, LINE_FEED, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, SECTION_LEAD, SECTION_MARKER,
-  SINGLE_OCCURRENCE, TEST_ORDER, TEST_PROOF, UNCOVERED_FIX_IS_A_STORY, UTF8, normalize, readNormalizedSection, referencesRoot, splitBullets,
+  BOLD_MARK, BULLET_LEAD, EMPTY, LINE_FEED, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING,
+  ROUND_LIMIT, SECTION_MARKER, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readLastSection, readNormalizedSection, referencesRoot, splitBullets,
 } from './canon-text.test.mjs';
 
-const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
-const flattened = normalize(planning);
-const FLOW_STEP = { plan: 'Plan', code: 'Code', tests: 'Tests' };
+const CODE_FENCE = '```';
+const AMENDMENT_LEAD = '**A ledger-only miss found after the approval is an amendment entry.**';
+const DIFF_LIMIT_LEAD = 'When a size limit fires at the diff,';
 const HAND_OUT_READ = 'only then does the orchestrator run';
 const HAND_OUT_REFUSAL = 'A run whose tests answer otherwise';
-const CODE_FENCE = '```';
-const LEADING_PART_COUNT = 1;
-const DIFF_LIMIT_SCENARIO = 'S47';
-const REVIEW_LOOP_SCENARIO = 'S14';
-const EXCLUDED_COPY_SCENARIO = 'S20';
-const AMENDMENT_LEAD = '**A ledger-only miss found after the approval is an amendment entry.**';
-const REASON_LINE_LABEL = 'One plan: ';
-const sectionBudgets = [
-  { heading: 'Goal and boundary', lineBudget: 10 },
-  { heading: PLANNING_HEADING.moduleLedger, lineBudget: 60 },
-  { heading: PLANNING_HEADING.verification, lineBudget: 20 },
-];
-const composeHeadingLine = (heading) => `${SECTION_MARKER}${heading}`;
-const [epicLine, taskLine, queueLine] = [PLANNING_HEADING.epic, PLANNING_HEADING.task, PLANNING_HEADING.queue].map(composeHeadingLine);
-const DIFF_LIMIT_FIRST_LEVEL = "A broken rule in a first-level file is fixed along its seam; only a named fact that blocks the fix takes a recorded raise with its debt row.";
-const DIFF_LIMIT_END = "A dependent file that its unavoidable edit pushes past a limit takes that route: its dependent status is the named fact, and its other old breaks keep their place.";
-const SKELETON_HEADINGS = [
+const CHECK_FIELD = ' Check: ';
+const COST_FIELD = ' Cost: ';
+const COUNT_QUESTION = 'When a plan exceeds a count, ask whether every part is needed, whether the work belongs in one plan and whether the plan is logical and optimal.';
+const CUT_OR_SPLIT = 'Otherwise, cut what is not needed or split by task along independently verifiable boundaries, never to fit the count.';
+const EXCLUDED_COPY = "The orchestrator also copies, into its scratch directory, every git-excluded path a run could write that the flow keeps there (in a hidden deployment `docs/ai`, the governing contracts included): the excluded paths' pre-run tree.";
+const EXCLUDED_RESTORE = "each copied path is restored wholesale from its pre-run copy, entries the copy lacks deleted, and only then does the orchestrator run each row's tests on that tree";
+const BUDGET_PATTERN = /\bbudgets?\b/iu;
+const BUDGET_OR_TOTAL_PATTERN = /\bbudgets?\b|\btotal\b/iu;
+const LEDGER_BUDGET_OR_TOTAL_PATTERN = /\bbudgets?\b|\btotal:|\*\*Total\b/iu;
+const DROPPED_FIELDS_PATTERN = /\b(?:drop(?:ping)?|remov(?:e|ing))\b[^.]*\bsize field\b[^.]*\btotal line\b/giu;
+const OLD_FILE_RAISE_PATTERN = /\bold file\b.*\bdebt row\b.*\braise\b/iu;
+const SKELETON_LINES = [
   '# Plan: <title>', '## Goal and boundary', '## Module ledger',
   '## Verification', '## Phase: Cleanup', '## Next steps',
 ];
-const OPT_IN = 'The opening sentence has a rung too: append `--require-names` and a row whose name is not a sentence' + LINE_FEED
+const QUEUE_OPT_IN = 'The opening sentence has a rung too: append `--require-names` and a row whose name is not a sentence' + LINE_FEED
   + 'refuses. It is an OPT-IN a project adds once its rows are named \u2014 without the flag a nameless row is' + LINE_FEED
   + 'only a note, so the gate line a project wrote before this rule keeps its verdict byte for byte.' + LINE_FEED;
 
+const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
+const flattened = normalize(planning);
+const tierHeadings = [PLANNING_HEADING.epic, PLANNING_HEADING.task, PLANNING_HEADING.queue];
+const paragraphs = planning.split(PARAGRAPH_BREAK);
 const readSection = (heading) => readNormalizedSection(planning, heading);
+const readParagraph = (lead) => normalize(paragraphs.find((paragraph) => paragraph.startsWith(lead)) ?? EMPTY);
+const readFlowStep = (name) => normalize(paragraphs.flatMap(splitBullets).find((bullet) => bullet.startsWith(`${BULLET_LEAD}${name}${BOLD_MARK}`)) ?? EMPTY);
 const readBetween = (text, { start, end }) => {
   const [, afterStart = EMPTY] = text.split(start);
   const [between] = afterStart.split(end);
   return between;
 };
-const findText = (text, pattern) => text.match(pattern)?.[0] ?? EMPTY;
-const readFlowStep = (name) => normalize(planning.split(PARAGRAPH_BREAK).flatMap(splitBullets)
-  .find((bullet) => bullet.startsWith(`${BULLET_LEAD}${name}${BOLD_MARK}`)) ?? EMPTY);
-const assertPatterns = (scenario, cases) => {
-  for (const [text, reason, pattern] of cases) assert.match(text, pattern, `${scenario}: ${reason}`);
+
+const sections = {
+  shape: normalize(readBetween(planning, { start: `${SECTION_MARKER}${PLANNING_HEADING.shape}${LINE_FEED}`, end: readLastSection(planning, PLANNING_HEADING.moduleLedger) })),
+  ledger: readSection(PLANNING_HEADING.moduleLedger),
+  verification: readSection(PLANNING_HEADING.verification),
+  whatGetsCut: readSection(PLANNING_HEADING.whatGetsCut),
+  unrunSyntax: readSection(PLANNING_HEADING.unrunSyntax),
+  cleanup: readSection(PLANNING_HEADING.cleanup),
+  epic: readSection(PLANNING_HEADING.epic),
+  task: readSection(PLANNING_HEADING.task),
+  queue: readSection(PLANNING_HEADING.queue),
+  readCold: readSection(PLANNING_HEADING.readCold),
+  storyFlow: readSection(PLANNING_HEADING.storyFlow),
 };
-const assertNoPatterns = (scenario, cases) => {
-  for (const [text, reason, pattern] of cases) assert.doesNotMatch(text, pattern, `${scenario}: ${reason}`);
-};
+const flowSteps = { plan: readFlowStep('Plan'), tests: readFlowStep('Tests'), code: readFlowStep('Code'), diffReview: readFlowStep('Diff review') };
+const handOutRead = readBetween(sections.task, { start: HAND_OUT_READ, end: HAND_OUT_REFUSAL });
+const amendment = readParagraph(AMENDMENT_LEAD);
+const diffLimit = readParagraph(DIFF_LIMIT_LEAD);
 
-describe('planning.md — the plan shape', () => {
-  it('spec:plan-shape-ownership/S16 names running claims, the first yes and the routes before the ask', () => {
-    const section = readSection(PLANNING_HEADING.epic);
-    for (const rule of [
-      /a claim binds only while a plan carrying its story holds a yes on its current text/i,
-      /the first recorded yes wins/i,
-      /wait for .*Cleanup.*carry the change in/i,
-      /declare a transitive depends-on order between the stories/i,
-      /name the story that carries the file/i,
-      /narrow the claim if the story does not need the path/i,
-      /carry the change in .*revise it; the yes is asked again/i,
-      /claim the path in .*row/i,
-      /approved part.*edited.*yes is asked again at once|yes is asked again at once.*approved part.*edited/i,
-      /wait note.*yes is not asked.*check.*no wait/i,
-      /before a plan is drafted.*Research.*claims of running stories.*intended paths/i,
-      /held plans whose rows meet .*claims.*same next steps/i,
-    ]) assert.match(section, rule);
-  });
-
-  it('spec:plan-structure/S12 re-records a claim-taking amendment before work under it', () => {
-    const paragraph = readBetween(flattened, { start: AMENDMENT_LEAD, end: composeHeadingLine(PLANNING_HEADING.verification) });
-    assert.match(paragraph, /takes the epic row's claim first.*recorded again from its essence file/i);
-    assert.match(paragraph, /no new ask before any work under .*amendment/i);
-    assert.match(paragraph, /record meets the start rule/i);
-  });
-  it('Cleanup checks plan files and tracked and staged trees', () => {
-    const cleanup = readSection(PLANNING_HEADING.cleanup);
-    assert.match(cleanup, /find docs\/plans\b.*\bgit grep\b/i, 'Cleanup checks the plan files before git grep');
-    assert.match(cleanup, /git grep.*(?:tracked.*staged|staged.*tracked|git grep --cached|git grep[^.]*--cached)|(?:tracked.*staged|staged.*tracked)[^.]*git grep/i, 'Cleanup checks both tracked and staged trees');
-    assert.doesNotMatch(cleanup, /grep -rn "<slug>" \./);
-  });
-
-  it('names an epic story with one parseable line and keeps a storyless plan legal', () => {
-    assert.match(flattened, /exactly one line `Story: S<N> of <ID>`/);
-    assert.match(flattened, /zero such lines is a storyless plan and stays legal/);
-  });
-
-  it('checks the epic and renders its review brief through a fence-free canon section', () => {
-    const section = readSection(PLANNING_HEADING.epic);
-    assert.match(section, /epic-shape-cli\.mjs --check/);
-    assert.match(section, /epic-shape-cli\.mjs --review-brief/);
-    assert.ok(!section.includes(CODE_FENCE));
-  });
-
-  it('pins ## The task between The epic and The queue, fence-free, naming neither checkpoint.mjs nor task-brief.mjs (spec:checkpoint/S10)', () => {
-    assert.ok(flattened.includes(taskLine));
-    assert.ok(flattened.indexOf(epicLine) < flattened.indexOf(taskLine));
-    assert.ok(flattened.indexOf(taskLine) < flattened.indexOf(queueLine));
-    const section = readSection(PLANNING_HEADING.task);
-    assert.ok(!section.includes(CODE_FENCE));
-    assert.doesNotMatch(section, /checkpoint\.mjs/, 'S10: The task still calls checkpoint.mjs');
-    assert.doesNotMatch(section, /task-brief\.mjs/, 'S10: The task still calls task-brief.mjs');
-  });
-
-  it('keeps the one quota retry on the posture fallback model with the model named, a second refusal stopping the story, and no checkpoint or recorded dispatch (spec:executor-vehicle/S7)', () => {
-    const section = readSection(PLANNING_HEADING.task);
-    const clauses = [/A run of the executor vehicle refused for its model's quota is retried once/i, /on the fallback model of the resolved vehicle posture/,
-      /the `fallback` of `docs\/ai\/vehicles\.json`/, /the bundled default only when that file is absent/,
-      /the model that ran it/, /a second refusal stops the story/];
-    clauses.reduce((offset, clause) => {
-      const match = clause.exec(section.slice(offset));
-      assert.ok(match, "S7: the retry lost or reordered " + clause);
-      return offset + match.index + match[0].length;
-    }, 0);
-    assert.doesNotMatch(section, /from the task's checkpoint/, "S7: the retry still starts from the task's checkpoint");
-    assert.doesNotMatch(section, /as a recorded dispatch/, 'S7: the retry is still a recorded dispatch');
-  });
-
-  it('caps the plan by lines and ledger rows, names the authoring checker, and budgets its three sections (spec:plan-review-loop/S13)', () => {
-    assert.match(flattened, /A plan's approved part is capped at \*\*100 lines and at most 45 ledger rows\*\*/);
-    assert.match(flattened, /plan-shape-cli\.mjs --check <plan>/);
-    assert.doesNotMatch(flattened, /8000 bytes/, 'the retired whole-file byte cap must not return');
-    for (const { heading, lineBudget } of sectionBudgets) {
-      assert.match(flattened, new RegExp(`\\*\\*${heading}\\*\\* \\(${lineBudget} lines\\)`), `${heading} carries its budget`);
-    }
-  });
-
-  it('asks the plan questions before cutting or splitting and the code rules question at a diff limit (spec:plan-review-loop/S47)', () => {
-    const shape = normalize(planning.slice(planning.indexOf(`${SECTION_LEAD}${PLANNING_HEADING.shape}${LINE_FEED}`), planning.lastIndexOf(`${SECTION_LEAD}${PLANNING_HEADING.moduleLedger}${LINE_FEED}`)));
-    const cutOrSplit = /\bcut\b[^.]*\b(?:not needed|unneeded|unnecessary)\b[^.]*\bsplit\b[^.]*\bby task\b[^.]*\bnever to fit the count\b/i;
-    const [beforeCutOrSplit] = shape.split(cutOrSplit, LEADING_PART_COUNT);
-    assertPatterns(DIFF_LIMIT_SCENARIO, [
-      [beforeCutOrSplit, 'Shape does not ask whether every part is needed before cutting or splitting', /\bevery part\b[^.]*\bneeded\b/i],
-      [beforeCutOrSplit, 'Shape does not ask whether the work belongs in one plan before cutting or splitting', /\bbelongs?\b[^.]*\bone plan\b/i],
-      [beforeCutOrSplit, 'Shape does not ask whether the plan is logical and optimal before cutting or splitting', /\bplan\b[^.]*\blogical and optimal\b/i],
-      [shape, 'Shape does not say to cut unneeded work or split by task, never to fit the count', cutOrSplit],
-      [shape, 'Shape does not name the reason line', /\b(?:reason line|why on one line)\b/i],
-      [shape, 'Shape does not say that a row byte cap takes no reason', /(?=[^.]*\brows?\b)(?=[^.]*\bbytes?\b)[^.]*\bno reason\b/i],
-    ]);
-    assert.ok(shape.includes(REASON_LINE_LABEL), 'S47: Shape does not give the literal reason line label');
-
-    const diffLimit = planning.split(PARAGRAPH_BREAK).map(normalize)
-      .find((paragraph) => /\blimit\b/i.test(paragraph) && /\bdiff\b/i.test(paragraph));
-    assert.ok(diffLimit, 'S47: planning.md has no paragraph on a limit at the diff');
-    assertPatterns(DIFF_LIMIT_SCENARIO, [
-      [diffLimit, 'the limit at the diff does not ask whether the code rules were kept', /\b(?:ask(?:s|ing)?|were)\b[^.]*\bcode rules\b[^.]*\bkept\b/i],
-      [diffLimit, 'the limit at the diff does not rule out splitting or compression for the number', /\b(?:never|do not|no)\b[^.]*\b(?:split(?:ting)?|compress(?:ion|ing)?)\b[^.]*\bfor the number\b/i],
-    ]);
-    assertNoPatterns(DIFF_LIMIT_SCENARIO, [[diffLimit, 'the old-file debt-and-raise route remains', /\bold file\b.*\bdebt row\b.*\braise\b/i]]);
-    assert.ok(diffLimit.includes(DIFF_LIMIT_FIRST_LEVEL), 'S47: the diff limit must carry the first-level fix and reasoned raise rule');
-    assert.ok(diffLimit.trimEnd().endsWith(DIFF_LIMIT_END), 'S47: the diff limit must end with the dependent-file route');
-  });
-
-  it('a zero governing-spec citation names its adoption state, and a bare zero is never a licence', () => {
-    assert.match(flattened, /a ZERO names the adoption state it relies on/);
-    assert.match(flattened, /not adopted · adopting/);
-    assert.match(flattened, /a bare zero is never a licence/);
-  });
-
-  it('pins the literal headings tooling extracts by exact match — the skeleton lines ARE the bare headings', () => {
-    assert.match(flattened, /headings are LITERAL/);
-    const skeleton = readBetween(planning, { start: CODE_FENCE, end: CODE_FENCE }).trim().split(LINE_FEED);
-    assert.deepEqual(skeleton, SKELETON_HEADINGS);
-  });
-
-  it('states the five-field ledger, transition, verification timing and Plan step (spec:story-flow/S21)', () => {
-    const ledger = readSection(PLANNING_HEADING.moduleLedger);
-    const verification = readSection(PLANNING_HEADING.verification);
-    const cleanup = readSection(PLANNING_HEADING.cleanup);
-    const planStep = readFlowStep(FLOW_STEP.plan);
-    assert.match(ledger, /<check-id> \| <verb> \| <path> \| <responsibility> \| <anchor>(?! *\|)/u);
-    assert.match(ledger, /\bdelete\b[^.]*?(?:—[^.]*\banchor\b|\banchor\b[^.]*—)/u);
-    assert.match(ledger, /\b200\b[^.]*\bbytes\b[^.]*\bid\b[^.]*\bverb\b[^.]*\bresponsibility\b/u);
-    assert.doesNotMatch(ledger, /\bbudgets?\b|\btotal:|\*\*Total\b/iu);
-    for (const section of [verification, readSection(PLANNING_HEADING.readCold)]) assert.doesNotMatch(section, /\bbudgets?\b|\btotal\b/iu);
-    const transition = /\b(?:drop(?:ping)?|remov(?:e|ing))\b[^.]*\bsize field\b[^.]*\btotal line\b/giu;
-    assert.equal([...flattened.matchAll(transition)].length, SINGLE_OCCURRENCE);
-    assert.match(ledger, /\bno armed flow\b[^.]*\badopted\b[^.]*\bno contract\b[^.]*\bno new approval\b/iu);
-    const carried = ledger.match(/\ban armed flow\b[^.]*\badopt(?:ed|ion)\b[^.]*\bCleanup\b[^.]*\bkit and engine\b[^.]*\badoption\b/giu);
-    assert.ok(carried?.some((sentence) => /\bold form\b/iu.test(sentence)), ledger);
-    assert.match(verification, /validated by ONE command: `node <kit>\/tools\/plan-shape-cli\.mjs --verify <plan>`/);
-    assert.match(verification, /Per-row assertions in prose are the repetition/);
-    assert.match(verification, /\bbefore the final gates\b[^.]*\b(?:last|final) session\b/iu);
-    assert.match(cleanup, /`node <kit>\/tools\/plan-shape-cli\.mjs --verify <plan>`\s+FIRST, before anything is migrated or deleted/u);
-    assert.match(planStep, /\bfiles\b[^.]*\border\b[^.]*\bVerification\s+commands\b/u);
-    assert.doesNotMatch(planStep, /\bbudgets?\b/iu);
-  });
-
-  it('gives a wide mechanical change one legal row instead of a split', () => {
-    assert.match(flattened, /A SWEEP is one row/);
-    assert.match(flattened, /costs more prose than the sweep/, 'states why splitting a sweep is the worse option');
-  });
-
-  it('makes the acceptance criteria a machine-readable bullet list matched WITHIN ONE bullet', () => {
-    assert.match(flattened, /The acceptance criteria ARE the `- ` bullets/);
-    assert.match(flattened, /nothing outside a bullet is one/, 'the list is closed — prose beside it is not a criterion');
-    assert.match(flattened, /A claim matches WITHIN ONE bullet/);
-    assert.match(flattened, /bullets are reordered, split and deleted independently/, 'states WHY a cross-bullet literal is out of scope');
-    assert.match(flattened, /declares NO criteria/, 'a bullet-less Verification fails closed — no criteria, not "all of them"');
-  });
-
-  it('makes the rows the steps — no second execution model', () => {
-    assert.match(flattened, /The rows ARE the steps/);
-    assert.match(flattened, /no separate step\/phase numbering/);
-  });
-
-  it('owes a create row its exported surface — the one thing not derivable from the checkout', () => {
-    assert.match(flattened, /exported surface/);
-    assert.match(flattened, /cannot be derived from it/);
-  });
-
-  it('keeps review subtractive and un-run logic out of plan prose', () => {
-    assert.match(flattened, /asks what to cut, not what is missing/);
-    assert.match(flattened, /deleting at least as many lower-value lines/);
-    assert.match(flattened, /prose has no checker/);
-  });
-
-  it('keeps plan files ephemeral, never committed, and always cleaned up', () => {
-    assert.match(flattened, /never committed/);
-    assert.match(flattened, /Every plan ends with `## Phase: Cleanup`/);
-  });
-});
-
-const TESTS_SECTION = /code rules' Tests section/i;
-const codeStep = readFlowStep(FLOW_STEP.code);
-const CODE_STEP_CASES = [
-  { wrongText: 'a changed test is judged on the moved tree, not on a scratch copy of the recorded one', pattern: /\bback to (?:what )?its scenario\b[^.]*\bscratch copy\b[^.]*\btree the tests session recorded\b/i },
-  { wrongText: 'a changed test shows no proof of its kind', pattern: TEST_PROOF },
-  { wrongText: 'the pointer to the proof names no section', pattern: TESTS_SECTION },
-  { wrongText: 'the suites and the pre-review gates only run, with no word that they pass', pattern: /\bCheck:[^.;]*\bsuites\b[^.;]*`run-gates --pre-review`[^.;]*\bpass\b/i },
-  { wrongText: 'the session ends on a rule break in a first-level file neither fixed nor reasoned', pattern: /\bself-review\b[^.;]*\bno\b[^.;]*\brule breaks?\b[^.;]*\bfirst-level\b[^.;]*\bneither fixed nor reasoned\b/i },
+const clauseGroups = [
+  {
+    name: "spec:plan-shape-ownership/S16 The epic names running claims, the first yes and each refusal's route",
+    rows: [
+      { wrongText: 'a claim binds with no yes, or a landed one still binds', text: sections.epic, clause: "A claim binds only while a plan carrying its story holds a yes on its current text; a landed story's claim is free ground." },
+      { wrongText: 'a later yes takes the ground', text: sections.epic, clause: 'The first recorded yes wins.' },
+      { wrongText: 'an owns overlap has no route through its story', text: sections.epic, clause: "For an owns overlap, wait for the running plan's Cleanup, or carry the change in its story (revise its plan; the yes is asked again)." },
+      { wrongText: 'a shared overlap has no order route, or a storyless plan no story to name', text: sections.epic, clause: 'For shared overlap in one epic, wait for Cleanup or declare a transitive depends-on order between the stories; for a storyless plan, wait for Cleanup or name the story that carries the file.' },
+      { wrongText: "a start over a held plan's path cannot narrow its claim", text: sections.epic, clause: "When starting a story whose claim meets a held plan's path, wait for that plan's Cleanup or narrow the claim if the story does not need the path; for shared overlap in one epic, the same order route applies." },
+      { wrongText: 'a story another plan holds gets a second plan', text: sections.epic, clause: 'If the story is already held by another plan, carry the change in that plan (revise it; the yes is asked again).' },
+      { wrongText: "a path outside the claims has no route to the story's row", text: sections.epic, clause: "For a path outside the story's claims but inside the declared practice, claim the path in the story's row." },
+      { wrongText: 'an edited approved part keeps its old yes', text: sections.epic, clause: 'When an approved part is edited, the yes is asked again at once.' },
+      { wrongText: 'the yes is asked over a standing wait note', text: sections.epic, clause: 'A wait note from the named-plan check means the yes is not asked until the check runs again with no wait.' },
+      { wrongText: 'a plan is drafted before Research lists the running claims and the held plans', text: sections.epic, clause: "Before a plan is drafted, its Research lists the claims of running stories over the intended paths and, for a story plan, the held plans whose rows meet its story's claims, with the same next steps." },
+    ],
+  },
+  {
+    name: 'spec:plan-structure/S12 the amendment paragraph records a claim-taking entry again before work under it',
+    rows: [
+      { wrongText: 'an unclaimed path is written before its claim', text: amendment, clause: "A path no claim of the story covers takes the epic row's claim first." },
+      { wrongText: 'a claim-taking entry works under the old record or asks a new yes', text: amendment, clause: "An entry that takes the epic row's claim first changes the approved claims, so the plan is recorded again from its essence file, with no new ask before any work under the amendment; that record meets the start rule." },
+    ],
+  },
+  {
+    name: 'planning.md states what a plan holds for the tools that read it (plan-shape, fold-scope, now)',
+    rows: [
+      { wrongText: 'a story line takes another form, or a storyless plan is refused', text: sections.shape, clause: "A plan carrying an epic story names it with exactly one line `Story: S<N> of <ID>` (`<ID>` is the epic's file stem under `docs/ai/epics/`); zero such lines is a storyless plan and stays legal." },
+      { wrongText: 'a plan with no governing spec names no adoption state', text: sections.shape, clause: 'a ZERO names the adoption state it relies on (not adopted · adopting — either with a recorded decline — · nothing spec-covered touched); a bare zero is never a licence.' },
+      { wrongText: 'a sweep is split per file or asserts no count', text: sections.ledger, clause: 'A wide mechanical change — one edit repeated across N files — is a single row whose path is a glob, whose responsibility states the invariant every site must satisfy, and whose count is asserted.' },
+      { wrongText: 'a row commits, or runs out of order', text: sections.ledger, clause: '**The rows ARE the steps.** They execute top to bottom in the tests and code sessions and none of them commits; a row may only anchor on a path above it or on existing code.' },
+      { wrongText: 'the steps carry a numbering of their own', text: sections.ledger, clause: 'There is no separate step/phase numbering — the only phases are session boundaries in a multi-session plan, and Cleanup.' },
+      { wrongText: 'prose beside the bullets counts as a criterion', text: sections.verification, clause: '**The acceptance criteria ARE the `- ` bullets.** Every top-level `- ` bullet in this section is one acceptance criterion, and they are the whole list — nothing outside a bullet is one.' },
+      { wrongText: 'a claim may span two bullets', text: sections.verification, clause: 'A claim matches WITHIN ONE bullet: a literal spanning two is not in scope, because bullets are reordered, split and deleted independently.' },
+      { wrongText: 'a Verification with no bullet still declares criteria', text: sections.verification, clause: 'A Verification written as prose with no bullets therefore declares NO criteria, and every finding against that plan is a new invariant: the closed list fails closed.' },
+      { wrongText: 'the epic gate has no command to declare', text: sections.epic, clause: "`node <kit>/tools/epic-shape-cli.mjs --check docs/ai/epics/<ID>.md`, declared as a project gate over the repo's own epic" },
+      { wrongText: 'a plan file is committed', text: sections.cleanup, clause: 'Plan files are **ephemeral, gitignored, never committed**.' },
+      { wrongText: 'Cleanup searches the tracked tree alone, or before the plan files', text: sections.cleanup, clause: 'checks with `find docs/plans -name "*<plan stem>*"` that no files of the plan remain, then with `git grep "<plan stem>"` and `git grep --cached "<plan stem>"` over the tracked and staged trees that no plan references remain there' },
+    ],
+  },
+  {
+    name: 'spec:executor-vehicle/S7 The task retries a run refused for its quota once',
+    rows: [
+      { wrongText: 'the retry has another model or another file, names no model, or comes twice', text: sections.task, clause: "A run of the executor vehicle refused for its model's quota is retried once on the fallback model of the resolved vehicle posture — the `fallback` of `docs/ai/vehicles.json`, the bundled default only when that file is absent — and the session record names the model that ran it; a second refusal stops the story." },
+    ],
+  },
+  {
+    name: 'spec:plan-review-loop/S13 Shape caps the plan, names the authoring checker and budgets three sections',
+    rows: [
+      { wrongText: 'the cap counts the whole file or other numbers', text: sections.shape, clause: "A plan's approved part is capped at **100 lines and at most 45 ledger rows**." },
+      { wrongText: 'the authoring check runs after the approval', text: sections.shape, clause: "While it is drafted and before the maintainer's approval, run `node <kit>/tools/plan-shape-cli.mjs --check <plan>`." },
+      { wrongText: 'Goal and boundary has another budget', text: sections.shape, clause: '- **Goal and boundary** (10 lines)' },
+      { wrongText: 'Module ledger has another budget', text: sections.shape, clause: '- **Module ledger** (60 lines)' },
+      { wrongText: 'Verification has another budget', text: sections.shape, clause: '- **Verification** (20 lines)' },
+    ],
+  },
+  {
+    name: 'spec:plan-review-loop/S47 Shape asks the plan questions past a count and the code rules question at a diff limit',
+    rows: [
+      { wrongText: 'a count is answered by a cut with no question asked', text: sections.shape, clause: COUNT_QUESTION },
+      { wrongText: 'a justified plan has no reason line or no label for it', text: sections.shape, clause: 'If so, write one unfenced, unindented reason line starting with `One plan: ` in Goal and boundary.' },
+      { wrongText: 'a plan is cut or split to fit the count', text: sections.shape, clause: CUT_OR_SPLIT },
+      { wrongText: "a row's byte cap takes a reason", text: sections.shape, clause: 'The 200-byte cap on a row takes no reason.' },
+      { wrongText: 'a limit at the diff asks for the number, not for the code rules', text: diffLimit, clause: "When a size limit fires at the diff, ask whether the project's code rules were kept." },
+      { wrongText: 'code is split or compressed for the number', text: diffLimit, clause: 'Never split or compress code for the number.' },
+      { wrongText: 'a broken rule in a first-level file takes a raise with no blocking fact', text: diffLimit, clause: 'A broken rule in a first-level file is fixed along its seam; only a named fact that blocks the fix takes a recorded raise with its debt row.' },
+      { wrongText: 'a dependent file past a limit has no route', text: diffLimit, clause: 'A dependent file that its unavoidable edit pushes past a limit takes that route: its dependent status is the named fact, and its other old breaks keep their place.' },
+    ],
+  },
+  {
+    name: 'spec:story-flow/S21 the five-field ledger, the held old form, the one ledger command and the Plan step',
+    rows: [
+      { wrongText: 'a row has a sixth field or another order', text: sections.ledger, clause: `${CODE_FENCE} <check-id> | <verb> | <path> | <responsibility> | <anchor> ${CODE_FENCE}` },
+      { wrongText: 'a delete row carries its dash elsewhere', text: sections.ledger, clause: 'A `delete` row carries `—` in its anchor alone.' },
+      { wrongText: "the row's cap counts its path or its anchor", text: sections.ledger, clause: 'A row is capped at **200 UTF-8 bytes** counted over id, verb and responsibility after trimming, including their two ` | ` separators.' },
+      { wrongText: 'a held plan in the old form owes a new approval', text: sections.ledger, clause: 'Dropping the size field and the total line from a held plan in the old form that no armed flow has adopted changes no contract and takes no new approval.' },
+      { wrongText: 'a plan an armed flow adopted is moved to the new kit', text: sections.ledger, clause: 'A plan that an armed flow already adopted in the old form is carried to its Cleanup with the kit and engine pair in use at its adoption.' },
+      { wrongText: 'the ledger is checked by several commands or by another one', text: sections.verification, clause: 'The ledger is validated by ONE command: `node <kit>/tools/plan-shape-cli.mjs --verify <plan>`.' },
+      { wrongText: 'the ledger check runs after the final gates or in one session alone', text: sections.verification, clause: "Run it before the final gates of the story's last session and again first at Cleanup." },
+      { wrongText: 'Cleanup deletes before it verifies', text: sections.cleanup, clause: 'Cleanup runs `node <kit>/tools/plan-shape-cli.mjs --verify <plan>` FIRST, before anything is migrated or deleted,' },
+      { wrongText: 'the Plan step leaves out the order or the Verification commands', text: flowSteps.plan, clause: 'Result: the ledger, with files, order and the Verification commands.' },
+    ],
+  },
+  {
+    name: 'spec:story-flow/S14 the spec review reads the ledger, one commit follows the diff review, the Code step points to the proof',
+    rows: [
+      { wrongText: 'the spec review asks what is missing or leaves the ledger unread', text: sections.whatGetsCut, clause: "**The spec review, reading the plan's ledger in its rounds, asks what to cut, not what is missing.**" },
+      { wrongText: 'the story is committed before its diff review has ended', text: sections.ledger, clause: "The story's staged diff is reviewed and committed once, after its diff review has ended." },
+      { wrongText: 'Cleanup writes tracked text after the review', text: sections.cleanup, clause: "**Cleanup writes no tracked text after the review.** Where `docs/ai`, the queue or the debt queue is tracked, the plan's durable outputs (the decision record, the changelog entry, the epic row's state, the queue's update, the debt rows the story closes or its spec review opened) are written and staged before the diff review," },
+      { wrongText: 'a bridge reviews an epic, or more than two rounds do', text: sections.epic, clause: 'an epic is reviewed by the lens alone, whatever `epic.review` resolves to: one review-lens read per round, at most two rounds, of the brief the kit renders, `node <kit>/tools/epic-shape-cli.mjs --review-brief docs/ai/epics/<ID>.md`, whose guard holds the round at concept altitude, so no bridge run is spent on an epic.' },
+      { wrongText: 'a changed test runs on the moved tree or shows no proof of its kind', text: flowSteps.code, clause: "A test found wrong is changed only back to what its scenario states and, run on a scratch copy of the tree the tests session recorded, shows the proof the code rules' Tests section sets for its kind." },
+      { wrongText: 'the code session ends on a red suite, a red gate or a rule break left with no reason', text: flowSteps.code, clause: 'Check: the suites and `run-gates --pre-review` pass, and the self-review leaves no rule break in a first-level file neither fixed nor reasoned.' },
+    ],
+  },
+  {
+    name: 'spec:story-flow/S34 the diff review ends as plan-execution step 5 states, and a minor that moved nothing reaches the next plan',
+    rows: [
+      { wrongText: 'the review owes a verdict no degrade can stand for, or drops a member quietly', text: flowSteps.diffReview, clause: 'Result: the review of the staged diff ended as plan-execution step 5 states, every committable output of the story (package changelogs, version bumps, release notes, tracked records) staged before it; a member the recipe names but cannot run takes the routes step 5 states, never a quiet drop.' },
+      { wrongText: 'a minor that moved nothing is lost with the session record or written to a tracked file', text: sections.cleanup, clause: 'Before it deletes the session record, Cleanup writes each real minor that moved nothing to the debt queue where `git check-ignore` confirms git ignores that file, else to the hand-over file, the git-ignored `docs/plans/debt-handoff.md`.' },
+      { wrongText: 'nobody reads the minors a Cleanup handed on, or a row no commit holds is deleted', text: sections.cleanup, clause: "The next plan's Research reads that file, its change stages the rows, and its Cleanup deletes from it the rows that plan's commit holds, and the file once it is empty, before it writes its own minors." },
+    ],
+  },
+  {
+    name: 'spec:story-flow/S20 The task copies the git-excluded paths before a hand-out and restores them wholesale in the read',
+    rows: [
+      { wrongText: 'an excluded path a run could write has no copy', text: sections.task, clause: EXCLUDED_COPY },
+      { wrongText: 'a copied path keeps an entry the run added, or is restored after the tests', text: sections.task, clause: EXCLUDED_RESTORE },
+    ],
+  },
+  {
+    name: 'spec:session-rules/S14 The queue offers a seeded queue and keeps the names check opt-in',
+    rows: [
+      { wrongText: 'a project with no queue is offered none, or one whose gate line cannot require names', text: sections.queue, clause: "A project with no queue is offered a seeded one by the kit's full-flow offer: the seed states the row shape and holds no row, so its gate line can carry `--require-names` from the first row." },
+      { wrongText: 'one byte of the opt-in paragraph moves', text: readLastSection(planning, PLANNING_HEADING.queue), clause: QUEUE_OPT_IN },
+    ],
+  },
+  {
+    name: 'spec:stage-render/S10 the split is approved and recorded before edits, and the task prompt carries the dispatch part',
+    rows: [
+      { wrongText: 'a split is edited before its Module list is approved and recorded', text: sections.storyFlow, clause: 'A split (code and its existing cases moved into modules, no new logic, no new case) is one session in two parts: its Module list is a plan approved and recorded before the first edit,' },
+      { wrongText: 'the Module list hides the breaks of a moved file or holds code', text: sections.storyFlow, clause: 'naming per moved file its recorded violations and the rule breaks a read-only review finds, with no code and no test;' },
+      { wrongText: 'the split leaves the fixes of its moved files out', text: sections.storyFlow, clause: 'then the split, which carries the fixes of its moved files that change no contract, case or printed text' },
+      { wrongText: 'a split takes a break that changes a contract, or fixes code no test covers', text: sections.storyFlow, clause: '(any other break makes the work a story; a fix in code no test covers needs a characterizing case first, which makes the work a story)' },
+      { wrongText: 'each part of a split asks its own yes', text: sections.storyFlow, clause: 'One yes covers both parts.' },
+      { wrongText: 'a bridge prompt carries no approval block beside its contract block', text: sections.task, clause: 'A bridge prompt also carries one `aw-dispatch-contract` block holding a fresh nonce for every bridge invocation, a retry and a fold included (`codex-exec --nonce <n> <prompt file>`), beside the `aw-plan-approval` block the stage renderer prints,' },
+    ],
+  },
+  {
+    name: 'spec:story-flow/S23 the Tests step, the un-run syntax trigger and the read after a hand-out make each test in the one order, its proof named by pointer',
+    rows: [
+      { wrongText: 'a scenario has no test, a test another order, or a kind the plan does not name', text: flowSteps.tests, clause: "Result: a test per scenario the story binds (or per acceptance bullet of a plan that governs no spec), made in the order the code rules' Tests section sets, the plan naming per scenario which kind it is," },
+      { wrongText: 'a bound test shows no proof of its kind', text: flowSteps.tests, clause: 'Check: running them; each test the session makes or binds shows the proof that section sets for its kind, and the other tests pass.' },
+      { wrongText: 'a file that gains only a marker is not read whole', text: flowSteps.tests, clause: "A file that gains only a scenario's marker is first-level, read whole." },
+      { wrongText: 'un-run syntax triggers a test in another order or session', text: sections.unrunSyntax, clause: "A finding that wants one is the trigger for a test found or made in the order the code rules' Tests section sets, in the tests session instead." },
+      { wrongText: 'a returned test, a marker-only binding included, is accepted with no proof', text: handOutRead, clause: "in the tests session each new or rewritten test, a marker-only binding included, shows the proof the code rules' Tests section sets for its kind, each of the kind the plan names for its scenario; in the code session they pass." },
+    ],
+  },
 ];
 
-describe('spec:story-flow/S14 planning.md states the review loop: the spec review reads the ledger, one commit after the diff review, the Code step points to the proof', () => {
-  it('What gets cut, the Module ledger, Cleanup and The epic follow the review loop', () => {
-    const whatGetsCut = readSection(PLANNING_HEADING.whatGetsCut);
-    const ledger = readSection(PLANNING_HEADING.moduleLedger);
-    assertPatterns(REVIEW_LOOP_SCENARIO, [
-      [whatGetsCut, 'What gets cut does not address the spec review', /\bspec review\b/],
-      [whatGetsCut, 'What gets cut does not say the spec review reads the ledger', /\bledger\b/],
-      [ledger, 'the story is not committed after its diff review', /\bcommit[^.]*\bafter\b[^.]*\bdiff review\b|\bdiff review\b[^.]*\bcommit/i],
-      [readSection(PLANNING_HEADING.cleanup), 'tracked outputs are not written before the diff review', /\btracked\b[^.]*\bbefore the diff review\b|\bbefore the diff review\b[^.]*\btracked\b/i],
-      [readSection(PLANNING_HEADING.epic), 'The epic is not reviewed by the lens alone', /\b(the|a) lens alone\b|\b(one|a single) review[- ]lens\b|\bonly by the lens\b/i],
-    ]);
-    assertNoPatterns(REVIEW_LOOP_SCENARIO, [[ledger, 'each ledger row is still one commit', /each row is one logical commit/i]]);
-  });
+declareClauseGroups(clauseGroups);
 
-  for (const { wrongText, pattern } of CODE_STEP_CASES) {
-    it(`catches a Code step where ${wrongText}`, () => assert.match(codeStep, pattern));
-  }
-
-  it('catches a Code step that tells again the proof of a kind of test', () => assertNoPatterns(REVIEW_LOOP_SCENARIO, [
-    [codeStep, 'the step restates a proof the Tests section sets', NO_PROOF_RESTATEMENT],
-  ]));
-});
-
-describe('spec:story-flow/S20 The task copies the git-excluded paths before a hand-out and restores them wholesale in the read', () => {
-  it('copies the excluded paths a run could write, then restores each copied path wholesale, entries the copy lacks deleted', () => {
-    const task = readSection(PLANNING_HEADING.task);
-    const copyPattern = /\bcop(y|ies)\b[^.]*\b(git-)?excluded paths?\b|\b(git-)?excluded paths?\b[^.]*\bcop(y|ies)\b/i;
-    assertPatterns(EXCLUDED_COPY_SCENARIO, [[task, 'The task does not copy the excluded paths a run could write', /\bcop(y|ies)\b[^.]*\bexcluded paths?\b[^.]*\bcould write\b|\bexcluded paths?\b[^.]*\bcould write\b[^.]*\bcop(y|ies)\b/i],
-      [task, 'the read does not restore each copied path wholesale', /\bcopied path\b[^.]*\bwholesale\b/i], [task, 'entries the copy lacks are not deleted', /\bentries the copy lacks\b[^.]*\bdeleted\b/i]]);
-    assert.ok(task.search(copyPattern) < task.search(/\bwholesale\b/i), 'S20: the copy is not taken before the read restores from it');
-  });
-});
-
-describe('planning.md — the queue spec:session-rules/S14', () => {
-  const section = readBetween(planning, { start: queueLine, end: composeHeadingLine(PLANNING_HEADING.readCold) });
-  it('offers a project with no queue a seeded one whose gate line can carry --require-names from the first row', () => {
-    const text = normalize(section);
-    assert.match(text, /A project with no queue is offered a seeded one by the kit's full-flow offer/);
-    assert.match(text, /holds no row, so its gate line can carry `--require-names` from the first row/);
-  });
-
-  it('keeps the opt-in paragraph byte for byte', () => {
-    assert.ok(section.includes(OPT_IN), 'the opt-in paragraph is unchanged');
-  });
-});
-
-describe('spec:stage-render/S10 the split is approved and recorded before edits, and the task prompt carries the dispatch part', () => {
-  it('the story flow splits in two parts, the Module list approved and recorded before edits, with one yes covering both parts', () => {
-    const flow = readSection(PLANNING_HEADING.storyFlow);
-    const split = findText(flow, /\b(?:A|the) split\b.*$/i);
-    assert.match(split, /\btwo parts\b/i);
-    assert.match(split, /\bModule list\b/i);
-    assert.match(split, /\bplan\b/i);
-    assert.match(split, /\bapprov\w*\b/i);
-    assert.match(split, /\brecord\w*\b/i);
-    assert.match(split, /\b(?:approv\w*\b.*\brecord\w*|record\w*\b.*\bapprov\w*)\b.*\b(?:before|then)\b[^.]*\b(?:edit\w*|split)\b/i);
-    assert.match(split, /Module list[^.]*nam(?:es|ing)[^.]*per moved file[^.]*recorded violations[^.]*rule breaks[^.]*read-only review/i);
-    assert.match(split, /then the split[^.]*carries (?:the )?fixes[^.]*moved files[^.]*change no contract, case or printed text/i);
-    assert.match(split, /any other break mak(?:es|ing) the work a story/i);
-    assert.match(split, UNCOVERED_FIX_IS_A_STORY);
-    assert.match(split, /\b(?:one|single) (?:yes|approval)\b[^.]*\bboth parts\b/i);
-  });
-
-  it('The task names the approval block beside the dispatch contract in the bridge prompt', () => {
-    const task = readSection(PLANNING_HEADING.task);
-    const prompt = findText(task, /\bbridge prompt\b.*?(?=\bA hand-out\b|$)/i);
-    assert.match(prompt, /`aw-dispatch-contract`/);
-    assert.match(prompt, /`aw-plan-approval`/);
-  });
-});
-
-const testProofCases = [
-  { name: 'the Tests step names the order and the proof by pointer and tells neither again', text: readFlowStep(FLOW_STEP.tests), patterns: [
-    /per scenario.*story binds.*per acceptance bullet.*plan.*governs no spec/i, TEST_ORDER,
-    /\bplan nam(?:es|ing)\b[^.]*\bper scenario\b[^.]*\bkind\b/i, TEST_PROOF,
-    /\bfile that gains only (?:a|its) (?:scenario's )?marker (?:is|being|counts as)(?: a)? first-level\b[^.]*\bread whole\b/i,
-  ] },
-  { name: 'the un-run syntax trigger is a test found or made in the one order', text: readSection(PLANNING_HEADING.unrunSyntax), patterns: [
-    /trigger.*(?:find|found|make|made).*test|trigger.*test.*(?:found|made)/i, TEST_ORDER,
-  ] },
-  { name: 'the read after a hand-out names the proof by pointer for every test, a marker-only binding included', text: readBetween(readSection(PLANNING_HEADING.task), { start: HAND_OUT_READ, end: HAND_OUT_REFUSAL }), patterns: [
-    /\beach new or rewritten test\b[^.;]*\b(?:marker-only binding included|including a marker-only binding)\b[^.;]*\bproof\b/i, TEST_PROOF, TESTS_SECTION,
-    /\bkind the plan names for (?:its|the|each) scenario\b/i, /in the code session they pass/i,
-  ] },
+const forbiddenWords = [
+  { wrongText: 'The task calls checkpoint.mjs (S10 of checkpoint)', text: sections.task, pattern: /checkpoint\.mjs/ },
+  { wrongText: 'The task calls task-brief.mjs (S10 of checkpoint)', text: sections.task, pattern: /task-brief\.mjs/ },
+  { wrongText: 'The task holds a fence that cuts its section (S10 of checkpoint)', text: sections.task, pattern: /```/ },
+  { wrongText: "the quota retry starts from the task's checkpoint (S7)", text: sections.task, pattern: /from the task's checkpoint/ },
+  { wrongText: 'the quota retry is a recorded dispatch (S7)', text: sections.task, pattern: /as a recorded dispatch/ },
+  { wrongText: 'the deleted whole-file byte cap is back (S13)', text: flattened, pattern: /8000 bytes/ },
+  { wrongText: 'an old file that grew takes a debt row and a raise naming it (S47)', text: diffLimit, pattern: OLD_FILE_RAISE_PATTERN },
+  { wrongText: 'the Module ledger holds a budget or a total line (S21)', text: sections.ledger, pattern: LEDGER_BUDGET_OR_TOTAL_PATTERN },
+  { wrongText: 'the Module ledger commits per row beside the one commit of the story (S14)', text: sections.ledger, pattern: /each row is one logical commit/iu },
+  { wrongText: 'Verification names a budget or a total (S21)', text: sections.verification, pattern: BUDGET_OR_TOTAL_PATTERN },
+  { wrongText: 'The plan must read cold names a budget or a total (S21)', text: sections.readCold, pattern: BUDGET_OR_TOTAL_PATTERN },
+  { wrongText: 'the Plan step names a budget (S21)', text: flowSteps.plan, pattern: BUDGET_PATTERN },
+  { wrongText: 'the Diff review step limits the rounds by at most, within, no more than, ≤, two rounds, or round two, the last round or a third round (S34)', text: flowSteps.diffReview, pattern: ROUND_LIMIT },
+  { wrongText: 'every debt row of the diff review waits for folds, a minor that moved nothing included (S34)', text: sections.cleanup, pattern: /a debt row the diff review opens is staged with that round's folds;/ },
+  { wrongText: 'the Code step tells the proof of a kind again (S14)', text: flowSteps.code, pattern: NO_PROOF_RESTATEMENT },
+  { wrongText: 'the Tests step tells the order again (S23)', text: flowSteps.tests, pattern: NO_ORDER_RESTATEMENT },
+  { wrongText: 'the Tests step tells the proof of a kind again (S23)', text: flowSteps.tests, pattern: NO_PROOF_RESTATEMENT },
+  { wrongText: 'the un-run syntax trigger tells the order again (S23)', text: sections.unrunSyntax, pattern: NO_ORDER_RESTATEMENT },
+  { wrongText: 'the un-run syntax trigger tells the proof of a kind again (S23)', text: sections.unrunSyntax, pattern: NO_PROOF_RESTATEMENT },
+  { wrongText: 'the read after a hand-out tells the order again (S23)', text: handOutRead, pattern: NO_ORDER_RESTATEMENT },
+  { wrongText: 'the read after a hand-out tells the proof of a kind again (S23)', text: handOutRead, pattern: NO_PROOF_RESTATEMENT },
 ];
 
-describe('spec:story-flow/S23 the Tests step, the un-run syntax trigger and the read after a hand-out make each test in the one order, the proof of its kind named by pointer', () => {
-  for (const { name, text, patterns } of testProofCases) {
-    it(name, () => {
-      for (const pattern of patterns) assert.match(text, pattern);
-      for (const restatement of [NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT]) assert.doesNotMatch(text, restatement);
-    });
+describe('planning.md: what a scenario keeps out of a place', () => {
+  for (const { wrongText, text, pattern } of forbiddenWords) {
+    it(`catches a text where ${wrongText}`, () => assert.doesNotMatch(text, pattern));
   }
+});
+
+describe('planning.md: the check and the cost of the Diff review step (S34)', () => {
+  it('catches a check of its own beside the end step 5 states', () => {
+    assert.equal(readBetween(flowSteps.diffReview, { start: CHECK_FIELD, end: COST_FIELD }), 'the diff review has ended as plan-execution step 5 states, the review obligations for the current tree satisfied.');
+  });
+
+  it('catches a cost that has every member read the whole change each round', () => {
+    const [, cost] = flowSteps.diffReview.split(COST_FIELD);
+    assert.equal(cost, 'session 4; one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5 requires.');
+  });
+});
+
+describe('planning.md: places and order', () => {
+  it('spec:checkpoint/S10 catches The task away from its place between The epic and The queue', () => {
+    assert.deepEqual(listHeadings(planning).filter((heading) => tierHeadings.includes(heading)), tierHeadings);
+  });
+
+  it('catches a skeleton heading that is renamed, moved, added or dropped', () => {
+    assert.deepEqual(readBetween(planning, { start: CODE_FENCE, end: CODE_FENCE }).trim().split(LINE_FEED), SKELETON_LINES);
+  });
+
+  it('catches a Shape that cuts or splits before it asks (S47)', () => {
+    assert.ok(sections.shape.indexOf(COUNT_QUESTION) < sections.shape.indexOf(CUT_OR_SPLIT));
+  });
+
+  it('catches a read that restores the excluded paths before their copy is taken (S20)', () => {
+    assert.ok(sections.task.indexOf(EXCLUDED_COPY) < sections.task.indexOf(EXCLUDED_RESTORE));
+  });
+
+  it('catches a canon that states the dropped size field and total line twice (S21)', () => {
+    assert.equal([...flattened.matchAll(DROPPED_FIELDS_PATTERN)].length, SINGLE_OCCURRENCE);
+  });
 });

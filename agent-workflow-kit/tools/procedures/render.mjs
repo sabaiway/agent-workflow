@@ -5,7 +5,7 @@ import { isEpicLensReview, reviewSlot, executeSlot } from './activities.mjs';
 import { resolveEffectiveCarrier, composeSlotWarnings, composeContractLines } from './dispatch/index.mjs';
 import { composeRulesBrief, composeReviewLoop, composeFeedbackTriage, composeGroundingStep, composeReadersSweep } from './review/index.mjs';
 import { composeFindingScope, composeSpecCheck, composeRobustnessBrief, composeFoldLane } from './execution/index.mjs';
-import { composeAutonomy, costLaneLines, flowStates, composeFlowHalves, composeDeclaredPractice } from './session/index.mjs';
+import { composeAutonomy, costLaneLines, composeFlowHalves, composeDeclaredPractice } from './session/index.mjs';
 
 const SOURCE_LABELS = Object.freeze({ default: 'computed default', config: `from ${CONFIG_REL}`, override: 'from --override' });
 const LINE_END = '\n';
@@ -58,7 +58,7 @@ export const composeBlocks = (inputs) => {
   const flowHalves = composeFlowHalves(config?.flow, flowState);
   const blocks = {
     rulesBrief: composeRulesBrief(inputs),
-    reviewLoop: composeReviewLoop({ ...inputs, flowArmed: flowState?.state === flowStates.armed }),
+    reviewLoop: composeReviewLoop(inputs),
     readersSweep: composeReadersSweep(inputs),
     groundingPreStep: composeGroundingStep(inputs),
     feedbackTriage: composeFeedbackTriage(inputs),

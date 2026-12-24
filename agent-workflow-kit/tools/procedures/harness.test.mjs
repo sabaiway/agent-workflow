@@ -13,7 +13,7 @@ import { PLANS_REL } from '../plan-files.mjs';
 import { readRegistration, mergeMcpJson, mergeSettings, formatJson, MCP_JSON_REL, SETTINGS_REL, CLAUDE_DIR_REL } from '../mcp-registration.mjs';
 import { REVIEW_CMD_ALIASES } from '../carriers.mjs';
 import { loadRegistry } from '../bridge-settings-read.mjs';
-import { flowStates } from './session/index.mjs';
+import { FLOW_STATES } from './session/index.mjs';
 import { listModuleSources } from '../../../scripts/testing/module-sources.mjs';
 import { replacePathsWithTokens } from '../../../scripts/testing/path-tokens.mjs';
 
@@ -43,7 +43,7 @@ export const LINE_END = '\n';
 const ENGINE_TOKEN = '<engine>';
 const PROJECT_TOKEN = '<project>';
 const KIT_TOKEN = '<kit>';
-export const emptyFlow = Object.freeze({ state: flowStates.absent });
+export const emptyFlow = Object.freeze({ state: FLOW_STATES.absent });
 
 export const AUTHORING = 'plan-authoring';
 export const EXECUTION = 'plan-execution';

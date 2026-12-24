@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { ENGINE_ENV, PROCEDURES_FRAGMENT_REL, readEngineFragment, resolveEngineDir } from '../engine-source.mjs';
@@ -30,20 +30,27 @@ const PLAN_SLOT = 'plan';
 const SLOT_ENTRIES = { [PLAN_SLOT]: PLAN, 'queue-row': 'GUIDE', decisions: [{ path: NOTES_PATH, heading: 'Decisions' }] };
 const TESTS_STAGE = 'tests';
 const CODE = 'code';
+const EPIC = 'epic';
+const DESIGN_CONSULT = 'design-consult';
+const PLAN_AUTHORING = 'plan-authoring';
+const PLAN_EXECUTION = 'plan-execution';
+const DIFF_REVIEW = 'diff-review';
+const SPLIT_MODULES = 'split-modules';
+const SPLIT_EDITS = 'split-edits';
 const PAUSE = 'pause';
 const EMPTY_QUEUE = 'empty-queue';
 const WAITING_STAGES = [PAUSE, EMPTY_QUEUE];
-const GATED_STAGES = [TESTS_STAGE, CODE, 'diff-review', 'split-edits'];
+const GATED_STAGES = [TESTS_STAGE, CODE, DIFF_REVIEW, SPLIT_EDITS];
 const ADDRESSES = {
-  epic: [{ activity: 'epic', part: null, from: 1, to: 6 }],
-  'design-consult': [{ activity: 'epic', part: 'Design consult', from: 1, to: 4 }],
-  'spec-and-plan': [{ activity: 'plan-authoring', part: null, from: 1, to: 5 }],
-  'waiting-on-approval': [{ activity: 'plan-authoring', part: null, from: 6, to: 6 }],
-  [TESTS_STAGE]: [{ activity: 'plan-execution', part: null, from: 1, to: 4 }],
-  [CODE]: [{ activity: 'plan-execution', part: null, from: 1, to: 4 }],
-  'diff-review': [{ activity: 'plan-execution', part: null, from: 5, to: 8 }],
-  'split-modules': [{ activity: 'plan-execution', part: 'Split', from: 1, to: 2 }],
-  'split-edits': [{ activity: 'plan-execution', part: 'Split', from: 3, to: 4 }],
+  [EPIC]: [{ activity: EPIC, part: null, from: 1, to: 6 }],
+  [DESIGN_CONSULT]: [{ activity: EPIC, part: 'Design consult', from: 1, to: 4 }],
+  'spec-and-plan': [{ activity: PLAN_AUTHORING, part: null, from: 1, to: 5 }],
+  'waiting-on-approval': [{ activity: PLAN_AUTHORING, part: null, from: 6, to: 6 }],
+  [TESTS_STAGE]: [{ activity: PLAN_EXECUTION, part: null, from: 1, to: 4 }],
+  [CODE]: [{ activity: PLAN_EXECUTION, part: null, from: 1, to: 4 }],
+  [DIFF_REVIEW]: [{ activity: PLAN_EXECUTION, part: null, from: 5, to: 8 }],
+  [SPLIT_MODULES]: [{ activity: PLAN_EXECUTION, part: 'Split', from: 1, to: 2 }],
+  [SPLIT_EDITS]: [{ activity: PLAN_EXECUTION, part: 'Split', from: 3, to: 4 }],
   [PAUSE]: [],
   [EMPTY_QUEUE]: [],
 };
@@ -78,13 +85,18 @@ const FIELD_CASES = [
   { name: 'code can return to tests', stage: CODE, field: 'next', patterns: [/^tests$/m], forbidden: [] },
   { name: 'pause waits', stage: PAUSE, field: 'goal', patterns: [/wait/i], forbidden: [] },
   { name: 'empty-queue waits', stage: EMPTY_QUEUE, field: 'goal', patterns: [/wait/i], forbidden: [] },
-  { name: 'split-modules names recorded violations and read-only lens findings for each moved file', stage: 'split-modules', field: 'goal',
+  { name: 'split-modules names recorded violations and read-only lens findings for each moved file', stage: SPLIT_MODULES, field: 'goal',
     patterns: [/(?:each|per|every) moved file/i, /recorded violations/i, /rule breaks/i, /read-only lens/i], forbidden: [] },
-  { name: 'split-edits carries the moved files fixes without changing a contract, case or printed text', stage: 'split-edits', field: 'goal',
+  { name: 'split-edits carries the moved files fixes without changing a contract, case or printed text', stage: SPLIT_EDITS, field: 'goal',
     patterns: [/moved files?/i, /fixes/i, /(?:no|without).*contract.*case.*printed text/i], forbidden: [] },
-  { name: 'split-edits refuses new logic, a new case and fixes that change contracts, cases or printed text', stage: 'split-edits', field: 'doNot',
+  { name: 'split-edits refuses new logic, a new case and fixes that change contracts, cases or printed text', stage: SPLIT_EDITS, field: 'doNot',
     patterns: [/new logic/i, /new (?:test )?case/i, /fix.*chang.*contract.*case.*printed text/i], forbidden: [] },
 ];
+const stopRouteCases = [DIFF_REVIEW, SPLIT_EDITS].flatMap((stage) => [
+  { name: `${stage} puts the step 5 route of a stop before the general line on what cannot proceed`, stage, field: 'doNot',
+    patterns: [/^Take an open finding, or a verdict still missing, to the maintainer: for such a stop the route plan-execution step 5 states stands in place of the "Cannot proceed" line\.$/m], forbidden: [] },
+  { name: `${stage} can go to the design consult its stop names`, stage, field: 'next', patterns: [/^design-consult$/m], forbidden: [] },
+]);
 const PART_HEADING = /^### /m;
 const STEP_NUMBER = /^(\d+)\. /;
 const UNKNOWN_KEY = 'gated';
@@ -100,7 +112,7 @@ const refusedChanges = [
   ['schema', (table) => { delete table.schema; }],
   ['stages', (table) => { table.stages = []; }],
   ['extra', (table) => { table.extra = true; }],
-  ['epic', (table) => { delete table.stages.epic; }],
+  [EPIC, (table) => { delete table.stages.epic; }],
   ['unknown', (table) => { table.stages.unknown = table.stages.epic; }],
   [UNKNOWN_KEY, (table) => { table.stages.tests[UNKNOWN_KEY] = true; }],
   ['plan', (table) => { table.stages.tests.slots = {}; }],
@@ -123,7 +135,7 @@ const refusedChanges = [
 ];
 const repeatedKeys = [
   ['schema', '"schema":1', '"schema":1,"schema":1'],
-  ['epic', '"epic":', `"epic":${JSON.stringify(makeFixture().stages.epic)},"epic":`],
+  [EPIC, '"epic":', `"epic":${JSON.stringify(makeFixture().stages.epic)},"epic":`],
   ['goal', '"goal":', '"goal":"Repeated.","goal":'],
   ['part', '"part":null', '"part":null,"part":null'],
   ['plan', '"plan":"plan"', '"plan":"plan","plan":"plan"'],
@@ -132,12 +144,12 @@ const REFUSAL_ADVICE = /upgrade/i;
 const ROOT_PREFIX = 'stage-render-refusal';
 const ENGINE_PREFIX = 'stage-render-engine';
 const ENGINE_IDENTITY_FILES = ['capability.json', 'SKILL.md'];
-const realTable = loadStages(fs.readFileSync(stageTablePath, TEXT_ENCODING));
+const realTable = loadStages(readFileSync(stageTablePath, TEXT_ENCODING));
 const engineSource = resolveEngineDir({ env: { [ENGINE_ENV]: engineRoot } });
 const canonText = readEngineFragment(engineSource.dir, { source: engineSource.source, rel: PROCEDURES_FRAGMENT_REL });
 const makeRoot = (context, prefix) => {
   const root = makeTree(prefix);
-  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 };
 const writeSlot = (root, stage) => {
@@ -164,21 +176,21 @@ const expectCannotRender = ({ status, output }, { name, stage }) => {
 };
 const makeEngine = (context, canon) => {
   const engine = makeRoot(context, ENGINE_PREFIX);
-  for (const file of ENGINE_IDENTITY_FILES) fs.copyFileSync(join(engineRoot, file), join(engine, file));
-  if (canon === undefined) fs.mkdirSync(join(engine, PROCEDURES_FRAGMENT_REL), { recursive: true });
+  for (const file of ENGINE_IDENTITY_FILES) copyFileSync(join(engineRoot, file), join(engine, file));
+  if (canon === undefined) mkdirSync(join(engine, PROCEDURES_FRAGMENT_REL), { recursive: true });
   else write(engine, PROCEDURES_FRAGMENT_REL, canon);
   return engine;
 };
 const engineDefects = [
-  { stage: 'epic', canon: canonText.replace(/^## epic$/m, '## other'), name: 'epic' },
-  { stage: 'design-consult', canon: canonText.replace(/^### Design consult$/m, '### Other'), name: 'Design consult' },
-  { stage: 'epic', canon: canonText.replace(/^6\. \*\*Land\*\*/m, '9. **Land**'), name: '6' },
-  { stage: 'epic', canon: undefined, name: PROCEDURES_FRAGMENT_REL },
+  { stage: EPIC, canon: canonText.replace(/^## epic$/m, '## other'), name: EPIC },
+  { stage: DESIGN_CONSULT, canon: canonText.replace(/^### Design consult$/m, '### Other'), name: 'Design consult' },
+  { stage: EPIC, canon: canonText.replace(/^6\. \*\*Land\*\*/m, '9. **Land**'), name: '6' },
+  { stage: EPIC, canon: undefined, name: PROCEDURES_FRAGMENT_REL },
 ];
 
 describe('spec:stage-render/S5 strict stage table and live engine addresses', () => {
   it('loads only the eleven stage ids, exact keys and addresses and pins the four gated stages', () => {
-    assert.equal(resolve(kitRoot, STAGES_REL), fs.realpathSync(stageTablePath));
+    assert.equal(resolve(kitRoot, STAGES_REL), realpathSync(stageTablePath));
     assert.deepEqual(Object.keys(realTable).sort(), TABLE_KEYS);
     assert.equal(realTable.schema, SCHEMA);
     assert.deepEqual(Object.keys(realTable.stages).sort(), stageIds.slice().sort());
@@ -198,7 +210,7 @@ describe('spec:stage-render/S5 strict stage table and live engine addresses', ()
     assert.equal(realTable.stages.tests.done, TESTS_DONE);
   });
 
-  for (const { name, stage, field, patterns, forbidden } of FIELD_CASES) {
+  for (const { name, stage, field, patterns, forbidden } of [...FIELD_CASES, ...stopRouteCases]) {
     it(name, () => {
       const entry = realTable.stages[stage][field];
       const wording = Array.isArray(entry) ? entry.join(LINE_END) : entry;
@@ -207,7 +219,7 @@ describe('spec:stage-render/S5 strict stage table and live engine addresses', ()
     });
   }
 
-  for (const stage of stageIds.filter((id) => !WAITING_STAGES.includes(id))) {
+  for (const stage of stageIds.filter((stageName) => !WAITING_STAGES.includes(stageName))) {
     it(`resolves ${stage} against the sibling engine override`, () => {
       for (const step of realTable.stages[stage].steps) {
         const items = stepsOf(canonText, step);
