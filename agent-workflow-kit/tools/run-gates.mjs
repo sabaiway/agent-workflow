@@ -5,10 +5,12 @@
 // references/templates/gates.json — the orchestration.json pattern: bootstrap seeds it, upgrade
 // ensures-if-missing, the file stays hand-editable). This runner batches them: read the
 // declaration, run each gate as ONE bash command line from the project root, print a per-gate
-// PASS/FAIL table plus ONE machine-readable summary line, and exit 0 iff every selected gate is
+// PASS/FAIL table plus ONE machine-readable summary line, and exit 0 only if every selected gate is
 // green. A failing gate's own output is preserved verbatim (triage without re-running); a green
-// gate's output is not echoed — the table + summary line are the report. `--only <id>`
-// (repeatable) re-runs a subset; an unknown id is a loud usage error.
+// gate echoes only selected diagnostics — the table + summary line are the report. `--only <id>`
+// (repeatable) re-runs a subset; an unknown id is a loud usage error. Under `--final` a gate that
+// reads as a coverage producer, the pinned coverage checker aside, is not started once a gate before it
+// failed (spec run-gates).
 //
 // The declaration names WHAT to check — never who executes it: the schema has no lane/model/
 // routing fields and rejects unknown keys loudly. Trust posture (stated in the template _README
@@ -18,7 +20,8 @@
 // Honest outcomes — each distinct, never a silent green (the exit-code table + the summary-line
 // schema are pinned by run-gates.test.mjs):
 //   0 ok · 1 gate failure · 2 usage · 3 missing declaration · 4 empty gates list ·
-//   5 malformed/invalid declaration · 6 bash unavailable · 8 --final receipt not written.
+//   5 malformed/invalid declaration · 6 bash unavailable · 8 --final integrity failure
+//   or receipt not written.
 //   Gate `cmd` lines are BASH command lines (brace/glob expansion); a host without bash gets the
 //   loud exit-6 preflight error, never a silent reinterpretation under another shell.
 //
@@ -65,7 +68,8 @@ import {
 import {
   GATES_REL, loadDeclaration, validateDeclaration,
   FINAL_CORE_CHECKS, matchesCanonicalCheck, canonicalCheckerGates, isFinalCapableDeclaration,
-  isReviewDependentGate, unknownPregateExcludeIds, derivePregateSubsetGates,
+  isReviewDependentGate, unknownPregateExcludeIds, derivePregateSubsetGates, isCoverageProducerRow,
+  coverageCheckTool,
 } from './gates-declaration.mjs';
 
 // The coverage vocabulary lives in a LEAF below this runner AND core-evidence (which validates the
@@ -73,7 +77,7 @@ import {
 // only direction that has no cycle. Re-exported here: this module is the vocabulary's public face.
 import { COVERAGE } from './coverage-state.mjs';
 import { CHECKER_CLAIM, SOURCE_SIZE_WARNING_PREFIX, classifySourceSizeGate } from './source-size-core.mjs';
-import { checkerClaimTool, classifyCheckerClaim } from './checker-claim.mjs';
+import { classifyCheckerClaim } from './checker-claim.mjs';
 import { resolveGitLocation } from './git-env.mjs';
 import { escapeForDisplay } from './repo-lex.mjs';
 import { COVERAGE_DECLARED_REL, DECLARED_LINE_PREFIX, DECLARED_MOVED_FAILURE, resolveDeclaredListPath, readDeclaredList, declaredStartRefusal, declaredAttestValue, compareDeclaredAttest } from './coverage-declared/index.mjs';
@@ -128,16 +132,19 @@ const USAGE = [
   'declaration lacking the canonical core checks (the review-state + coverage-check gates),',
   'deletes the stale git-dir lcov first, exports AW_GIT_DIR to every gate cmd, records EVERY',
   'attempt (start + completed green/red) in the core-evidence store, and binds the receipt to',
-  '{ fingerprint before/after, the full declaration, per-gate results, the canonical red-proof +',
+  '{ fingerprint before/after, the declared ids and cmds, per-gate results, the canonical red-proof +',
   'degrade evidence hashes, the lcov sha, the run\'s own coverage token, and — when a flow store',
   'exists — evidenceHashes.flow, the owner-scoped flow projection hash (D10; projection movement',
   'under the run is a red integrityFailure) }. --final refuses --only (a subset never attests).',
+  'A gate that reads as a coverage producer, the pinned coverage checker aside, is not started once a',
+  'gate before it failed: its table row says NOT RUN, the summary counts it neither passed nor failed,',
+  'and the receipt is red.',
   `--final needs one git work tree, and binds the declared coverage list ${COVERAGE_DECLARED_REL}: an`,
   'unreadable list refuses (exit 8), a list that moves under the run is a red integrityFailure, its hash',
   'rides evidenceHashes.coverageDeclared. A green coverage-check gate echoes the list lines on every run.',
   '',
   `Runs the gates declared in <cwd>/${GATES_REL} (one bash command line each, project root as cwd).`,
-  'Prints a per-gate PASS/FAIL table + one machine-readable summary line; exit 0 iff all green.',
+  'Prints a per-gate PASS/FAIL table + one machine-readable summary line; exit 0 only if all green.',
   `The summary line carries coverage=<${COVERAGE.certified}|${COVERAGE.notRun}|${COVERAGE.none}|${COVERAGE.unknown}> — whether a coverage`,
   'VERDICT rode this run: certified (one was issued, pass OR fail), not-run (the checker issued',
   'none — no lcov, or this run does not own it), none (no canonical checker ran here), unknown (the',
@@ -155,7 +162,7 @@ const USAGE = [
   'dependent (first try the sandbox-safe shape — cache under $TMPDIR, offline/notifier off).',
   `Exit codes: 0 ok · 1 gate failure · 2 usage · 3 missing declaration · 4 empty gates list ·`,
   '5 malformed/invalid declaration · 6 bash unavailable ·',
-  '8 --final asked but its receipt could not be written (green gates never read as success without it).',
+  '8 --final integrity failure, or its receipt could not be written (green gates never read as success then).',
 ].join('\n');
 
 // ── gate selection (--only) ───────────────────────────────────────────────────────────
@@ -238,32 +245,47 @@ const trimTrailingNewline = (text) => text.replace(/\n$/, '');
 
 // A green size or coverage check marks every-run lines with its prefix; the matrix echoes only
 // those lines under a gate running the canonical checker or a regular-file copy of it elsewhere.
-const COVERAGE_CHECK_TOOL = checkerClaimTool('coverage-check.mjs', FINAL_CORE_CHECKS[1].canonical);
 const GREEN_GATE_LINE_PREFIXES = Object.freeze([
   [(cmd, cwd) => [CHECKER_CLAIM.CANONICAL, CHECKER_CLAIM.ELSEWHERE].includes(classifySourceSizeGate(cmd, cwd)), SOURCE_SIZE_WARNING_PREFIX],
-  [(cmd, cwd) => matchesCanonicalCheck(FINAL_CORE_CHECKS[1], cmd, cwd) || classifyCheckerClaim(COVERAGE_CHECK_TOOL, cmd, cwd) === CHECKER_CLAIM.ELSEWHERE, DECLARED_LINE_PREFIX],
+  [(cmd, cwd) => matchesCanonicalCheck(FINAL_CORE_CHECKS[1], cmd, cwd) || classifyCheckerClaim(coverageCheckTool, cmd, cwd) === CHECKER_CLAIM.ELSEWHERE, DECLARED_LINE_PREFIX],
 ]);
 const selectGreenGateLines = (gate, cwd, stdout) => GREEN_GATE_LINE_PREFIXES.flatMap(([matches, prefix]) => matches(gate.cmd, cwd) ? String(stdout).split(/\r?\n/).filter((line) => line.startsWith(prefix)) : []);
 
+// The exit code never tells the two apart: a gate a signal ended has a null code too, and a result
+// without the field counts as attempted.
+const GATE_OUTCOMES = Object.freeze({ attempted: 'attempted', heldBack: 'held-back' });
+const PASS_LABEL = 'PASS';
+const FAIL_LABEL = 'FAIL';
+const NOT_RUN_LABEL = 'NOT RUN';
+const isHeldBack = (gateResult) => gateResult.outcome === GATE_OUTCOMES.heldBack;
+const isFailedAttempt = (gateResult) => !gateResult.ok && !isHeldBack(gateResult);
+
 // Run the selected gates sequentially (declaration order). A green gate logs one PASS line (and a
 // source-size check its warnings); a failing gate logs FAIL + its captured stdout/stderr VERBATIM
-// (triage without re-running).
-export const runGates = (gates, { cwd, spawn = spawnGateViaBash, now = Date.now, log = console.log, echoSkipAt = NO_ECHO_SKIP_INDEX }) => {
+// (triage without re-running). A gate whose index is in `producersAt` is held back, never spawned,
+// once an attempt before it failed.
+export const runGates = (gates, { cwd, spawn = spawnGateViaBash, now = Date.now, log = console.log, echoSkipAt = NO_ECHO_SKIP_INDEX, producersAt = [] }) => {
   const results = [];
   for (const [gateIndex, gate] of gates.entries()) {
     log(`── ${gate.id} — ${gate.title}`);
+    const failedAttemptsBefore = producersAt.includes(gateIndex) ? results.filter(isFailedAttempt) : [];
+    if (failedAttemptsBefore.length > 0) {
+      log(`   ${NOT_RUN_LABEL} (red before it: ${failedAttemptsBefore.map(({ id }) => id).join(', ')})`);
+      results.push({ id: gate.id, title: gate.title, ok: false, code: null, elapsedMs: 0, stdout: '', outcome: GATE_OUTCOMES.heldBack });
+      continue;
+    }
     const startedAt = now();
     const res = spawn(gate.cmd, cwd);
     const elapsedMs = now() - startedAt;
     const spawnError = res.error ? `spawn error: ${res.error.code || res.error.message}` : null;
     const ok = spawnError === null && res.status === 0;
     const code = spawnError === null ? res.status : SPAWN_FAILED_CODE;
-    results.push({ id: gate.id, title: gate.title, ok, code, elapsedMs, stdout: res.stdout ? String(res.stdout) : '' });
+    results.push({ id: gate.id, title: gate.title, ok, code, elapsedMs, stdout: res.stdout ? String(res.stdout) : '', outcome: GATE_OUTCOMES.attempted });
     if (ok) {
-      log(`   PASS (${formatSeconds(elapsedMs)})`);
+      log(`   ${PASS_LABEL} (${formatSeconds(elapsedMs)})`);
       if (gateIndex !== echoSkipAt) for (const line of selectGreenGateLines(gate, cwd, res.stdout ?? '')) log(line);
     } else {
-      log(`   FAIL exit=${code} (${formatSeconds(elapsedMs)})`);
+      log(`   ${FAIL_LABEL} exit=${code} (${formatSeconds(elapsedMs)})`);
       if (res.stdout) log(trimTrailingNewline(res.stdout));
       if (res.stderr) log(trimTrailingNewline(res.stderr));
       if (spawnError) log(`   ${spawnError}`);
@@ -272,7 +294,12 @@ export const runGates = (gates, { cwd, spawn = spawnGateViaBash, now = Date.now,
   return results;
 };
 
-// The per-gate PASS/FAIL table (printed after every gate ran — failures never stop the matrix).
+const describeGateResult = (gateResult) => {
+  if (isHeldBack(gateResult)) return NOT_RUN_LABEL;
+  return gateResult.ok ? PASS_LABEL : `${FAIL_LABEL} (exit ${gateResult.code})`;
+};
+
+// The per-gate table (printed after the last gate — failures never stop the matrix).
 // `notes` annotates rows by gate id: the coverage signal names a WITHHELD verdict on the checker's
 // own row, so a PASS there can never read as a claim the checker did not make. A Map, not an
 // object — a gate id is any kebab word, `constructor` included, and a plain object would answer
@@ -283,7 +310,7 @@ export const formatTable = (results, notes = new Map()) => {
   const lines = ['', `${pad('gate')}  result`];
   for (const result of results) {
     const note = notes.get(result.id);
-    lines.push(`${pad(result.id)}  ${result.ok ? 'PASS' : `FAIL (exit ${result.code})`}${note ? `  ${note}` : ''}`);
+    lines.push(`${pad(result.id)}  ${describeGateResult(result)}${note ? `  ${note}` : ''}`);
   }
   return lines;
 };
@@ -307,6 +334,9 @@ const exactlyOneMachineValue = (stdout, re) => {
 // that state, which would lose the whole attempt's evidence rather than record it honestly.
 export const resolveCheckerIndex = (selected, projectDir) =>
   selected.findIndex((gate) => matchesCanonicalCheck(FINAL_CORE_CHECKS[1], gate.cmd, projectDir));
+
+const findProducerIndexes = ({ gates, checkerAt, projectDir }) =>
+  [...gates.keys()].filter((gateIndex) => isCoverageProducerRow(gates[gateIndex], projectDir) && gateIndex !== checkerAt);
 
 // coverageSignal(checkerAt, results) → { state, note, checkerRow } — what THIS run can honestly say
 // about coverage, decided by the checker's own OUTPUT rather than by its exit status (it exits 0
@@ -346,7 +376,7 @@ export const coverageSignal = (checkerAt, results) => {
 // the gates could produce a signal says exactly that, never a claim it cannot support.
 export const composeSummaryLine = ({ status, results = [], coverage = COVERAGE.unknown }) => {
   const passed = results.filter((result) => result.ok).length;
-  const failed = results.filter((result) => !result.ok);
+  const failed = results.filter(isFailedAttempt);
   const failedIds = failed.length > 0 ? failed.map((result) => result.id).join(',') : NO_FAILED_IDS;
   return `[run-gates] status=${status} gates=${results.length} passed=${passed} failed=${failed.length} failed_ids=${failedIds} coverage=${coverage}`;
 };
@@ -759,7 +789,8 @@ export const runCli = (argv, deps = {}) => {
     // The checker's position is pinned BEFORE the matrix spawns; the tree it leaves behind never
     // gets to re-decide which gate this run selected.
     const checkerAt = resolveCheckerIndex(selected, projectDir);
-    const results = runGates(selected, { cwd: projectDir, spawn: gateSpawn, log, now, echoSkipAt: opts.final ? checkerAt : NO_ECHO_SKIP_INDEX });
+    const producersAt = opts.final ? findProducerIndexes({ gates: selected, checkerAt, projectDir }) : [];
+    const results = runGates(selected, { cwd: projectDir, spawn: gateSpawn, log, now, echoSkipAt: opts.final ? checkerAt : NO_ECHO_SKIP_INDEX, producersAt });
     // Decided once, from the checker's own machine lines, and carried to BOTH surfaces of this run:
     // the checker's table row and the machine summary field (Decision 7/8).
     const coverage = coverageSignal(checkerAt, results);

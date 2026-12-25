@@ -7,6 +7,14 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-25 — AD-265: the final run does not start the tests after a red check (kit 28.11.0 MINOR; every other package unchanged)
+
+The kit's **`tools/run-gates.mjs`** holds a coverage producer back under `--final` once a gate before it was attempted and failed: `runGates`
+takes the producers' indexes as `producersAt` and tags each result with its `outcome`, and the gate's own line, the table and the
+summary read it. **`tools/gates-declaration.mjs`** exports the per-gate producer question as `isCoverageProducerRow`, which
+`coverageProducerPrecedes` now asks too. **`references/modes/gates.md`** states the exception and the offer to move the tests gate later.
+**`tools/run-gates.test.mjs`** holds the ten scenarios. Specs `kit/run-gates` 1 (new), `kit/coverage-producer` 6.
+
 ## 2026-12-25 — AD-264: a user names a model family or an exact version for every kit agent (kit 28.10.0 MINOR, engine 8.6.0 MINOR; memory and the bridges unchanged)
 
 Update the kit on every host first: an older kit cannot read a `docs/ai/vehicles.json` with the new sections, or with a `fallback` equal to

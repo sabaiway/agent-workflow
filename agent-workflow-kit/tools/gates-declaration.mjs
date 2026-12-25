@@ -154,16 +154,19 @@ export const isFinalCapableDeclaration = (gates, projectDir) => {
   return matchesCanonicalCheck(FINAL_CORE_CHECKS[1], gates[gates.length - 1].cmd, projectDir);
 };
 
+export const coverageCheckTool = checkerClaimTool('coverage-check.mjs', FINAL_CORE_CHECKS[1].canonical);
+
+// The per-gate producer question (specs coverage-producer, run-gates).
+export const isCoverageProducerRow = (gate, projectDir) =>
+  readsAsCoverageProducer(gate, classifyCheckerClaim(coverageCheckTool, gate?.cmd, projectDir));
+
 // coverageProducerPrecedes(gates, checkerIndex) → whether a producer runs BEFORE the checker at that
 // index. ORDER is the whole question: a producer declared AFTER the checker writes the lcov too late,
 // so the checker reads nothing — or, worse, stale bytes an earlier run left behind — and still
 // passes. ONE home for the rule: the written-declaration defects below and the advisor's
-// inert-declaration item both decide through it, so they cannot drift apart. Producer-ness itself is
-// the canon's one row question (readsAsCoverageProducer: the gate-level predicate, asked only of a
-// row that does not claim the coverage checker), so the slice is the only thing this function owns.
-const COVERAGE_CHECK_TOOL = checkerClaimTool('coverage-check.mjs', fileURLToPath(new URL('./coverage-check.mjs', import.meta.url)));
+// inert-declaration item both decide through it, so they cannot drift apart.
 export const coverageProducerPrecedes = (gates, checkerIndex, projectDir) =>
-  gates.slice(0, checkerIndex).some((gate) => readsAsCoverageProducer(gate, classifyCheckerClaim(COVERAGE_CHECK_TOOL, gate?.cmd, projectDir)));
+  gates.slice(0, checkerIndex).some((gate) => isCoverageProducerRow(gate, projectDir));
 
 // movableEarlierForm(gates) → whether a gate an earlier kit wrote, which the upgrade's gates-migration
 // step moves (a retired form with a path-shaped tail), stands anywhere in the declaration (spec

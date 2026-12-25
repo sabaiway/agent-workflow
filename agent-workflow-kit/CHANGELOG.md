@@ -4,6 +4,28 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.11.0 — the final run no longer starts your tests after a check has already failed (AD-265)
+
+When a check failed in `run-gates --final`, the run was already lost, but the kit still ran the whole test suite after it. On a
+project with long tests you waited for the full suite to learn about a failure found in the first minute. Now the final run
+does not start a tests gate once a gate before it has failed.
+
+- **What counts as a tests gate:** the kit's own command `node scripts/agent-workflow/run.mjs unit-tests`, bare or behind the
+  package-manager prefix the kit writes, with nothing after it but your test paths. Mark any other suite with `"lcovProducer": true` in
+  `docs/ai/gates.json`, one that adds a flag or another command included. The coverage checker and every other gate still run after
+  a failure, so one run still shows all the other checks that are red.
+- **What you see:** the tests gate prints `NOT RUN (red before it: <ids>)` and its table row says `NOT RUN`. The summary line counts it
+  neither as passed nor as failed. The run is red and exits as it did before, and its receipt does not let a commit through.
+- **How to gain more:** only the checks that stand before the tests in `docs/ai/gates.json` can save you the wait. After a final run
+  that ran the tests while a later gate other than the coverage checker failed, the agent offers once in the session to move the tests
+  gate past the last such gate, only where it is sure that no gate's answer depends on the order. It edits the file only on your yes.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade`. There is nothing to set and no
+project migration.
+
+What it does not do: the kit never repeats only the tests that were red. A tests gate that starts runs its whole command, and no result
+is carried over from an earlier run. The runner keeps the order you declared. A plain run, `--only` and `--pre-review` work as before.
+
 ## 28.10.0 — you choose the model of every kit agent, as a family or as an exact version (AD-264)
 
 **Update the kit on every host that works on the project before you use this.** An older kit refuses the new `author` and `cheap`

@@ -20,6 +20,8 @@ import {
   spawnGateViaBash,
   isFinalCapableDeclaration,
 } from './run-gates.mjs';
+import { COVERAGE_PRODUCER_BODY } from './coverage-producer.mjs';
+import { LCOV_BASENAME } from './coverage-check/index.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -276,12 +278,23 @@ describe('runCli — usage errors', () => {
 });
 
 describe('composeSummaryLine — schema', () => {
-  it('is one line, machine-splittable on spaces into key=value fields', () => {
-    const line = composeSummaryLine({ status: 'ok', results: [{ id: 'a', ok: true }] });
-    assert.ok(!line.includes('\n'));
-    const fields = line.replace('[run-gates] ', '').split(' ');
-    assert.deepEqual(fields.map((field) => field.split('=')[0]), ['status', 'gates', 'passed', 'failed', 'failed_ids', 'coverage']);
-  });
+  const summaryLines = [
+    {
+      name: 'a green run is one line of its six fields in order, where code that breaks the line or moves a field differs',
+      run: { status: 'ok', results: [{ id: 'a', ok: true }] },
+      line: '[run-gates] status=ok gates=1 passed=1 failed=0 failed_ids=- coverage=unknown',
+    },
+    {
+      name: 'a result with no outcome counts as attempted, where code that counts only a named outcome says failed=0',
+      run: { status: 'fail', results: [{ id: 'a', ok: true }, { id: 'b', ok: false }] },
+      line: '[run-gates] status=fail gates=2 passed=1 failed=1 failed_ids=b coverage=unknown',
+    },
+  ];
+  for (const { name, run, line } of summaryLines) {
+    it(name, () => {
+      assert.equal(composeSummaryLine(run), line);
+    });
+  }
 });
 
 // ── the ONE real-spawn fixture: bash brace+glob expansion (why the contract says BASH) ────
@@ -387,7 +400,46 @@ describe('the retired --record arm', () => {
   });
 });
 
-// ── --final: the D3(a) green receipt (strip-the-kit 2.4) — real fixture repos, real spawns ────────
+// The declarations and scripted outcomes of the held-back cases (spec run-gates).
+const FINAL_FLAG = '--final';
+const RED = { status: 1, stdout: '', stderr: '' };
+const SPAWN_REFUSED = { error: { code: 'ENOENT' } };
+const KILLED_BY_SIGNAL = { status: null, signal: 'SIGKILL' };
+const formatCheckerOutput = (digest, attested) => `coverage-check: lcov-sha256=${digest}\ncoverage-check: attested=${attested}\n`;
+const createCheckerOutcome = (output, status = 0) => ({ status, stdout: output, stderr: '' });
+const checkerWithoutLcov = createCheckerOutcome(formatCheckerOutput('none', 'no'));
+const RED_CHECK = { id: 'red-check', title: 'a check that fails', cmd: 'node red-check.mjs' };
+const GREEN_CHECK = { id: 'green-check', title: 'a check that passes', cmd: 'node green-check.mjs' };
+const MARKED_TESTS = { id: 'tests', title: 'the tests', cmd: `node suite.mjs > "$AW_GIT_DIR/${LCOV_BASENAME}"`, lcovProducer: true };
+const MORE_MARKED_TESTS = { id: 'more-tests', title: 'more tests', cmd: 'node more-suite.mjs', lcovProducer: true };
+const UNMARKED_KIT_TESTS = { id: 'tests', title: 'the tests', cmd: COVERAGE_PRODUCER_BODY };
+const DENIED_TESTS = { id: 'unit-tests', title: 'tests that write no lcov', cmd: 'node --test suite.test.mjs', lcovProducer: false };
+const REFUSED_CHECK = { id: 'refused-check', title: 'a check that never spawns', cmd: 'node refused-check.mjs' };
+const KILLED_CHECK = { id: 'killed-check', title: 'a check a signal ends', cmd: 'node killed-check.mjs' };
+const CHECKER_COPY_FOLDER = 'vendored';
+const CHECKER_FILE = 'coverage-check.mjs';
+const CHECKER_COPY = `${CHECKER_COPY_FOLDER}/${CHECKER_FILE}`;
+const MARKED_CHECKER_COPY = { id: 'checker-copy', title: 'the checker elsewhere', cmd: `node ${CHECKER_COPY} --check`, lcovProducer: true };
+const GATE_HEADER_PREFIX = '── ';
+const NOT_RUN_LINE_PART = 'NOT RUN (';
+const TABLE_HEADER = /^gate +result$/;
+const TABLE_COLUMN_GAP = / {2,}/;
+const composeLcov = (root, hits) => `SF:${root}/pending.mjs\nDA:1,${hits}\nend_of_record\n`;
+
+describe('runGates — a gate held back after a red one', () => {
+  it('returns every whole result, where code that drops the outcome of an attempt or gives a held-back gate an output differs', () => {
+    const results = runGates([RED_CHECK, MARKED_TESTS, GREEN_CHECK], {
+      cwd: HERE, producersAt: [1], now: () => 0, log: () => {}, spawn: scriptedSpawn({ [RED_CHECK.cmd]: { ...RED, stdout: 'why\n' }, [GREEN_CHECK.cmd]: GREEN }),
+    });
+    assert.deepEqual(results, [
+      { id: 'red-check', title: 'a check that fails', ok: false, code: 1, elapsedMs: 0, stdout: 'why\n', outcome: 'attempted' },
+      { id: 'tests', title: 'the tests', ok: false, code: null, elapsedMs: 0, stdout: '', outcome: 'held-back' },
+      { id: 'green-check', title: 'a check that passes', ok: true, code: 0, elapsedMs: 0, stdout: 'fine\n', outcome: 'attempted' },
+    ]);
+  });
+});
+
+// ── --final: the D3(a) green receipt (strip-the-kit 2.4) — real fixture repos ────────
 
 describe('run-gates --final — the ONE receipt the commit guard consumes', () => {
   const TOOLS = HERE;
@@ -677,7 +729,7 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
   });
 
   // The lcovProducer marker widens what a DECLARATION may CLAIM; it may never widen what a RUN
-  // certifies. Two characterizations hold that line: the runner does not read the key at all, and
+  // certifies. Two characterizations hold that line: with every gate green the key changes nothing, and
   // a claim the run does not honor is still caught by the checker, not by the declaration.
   it('a marker-claimed producer that writes NO lcov still ends skipped-no-lcov / attested=no', () => {
     const claimsButWritesNothing = { id: 'suite', title: 's', cmd: 'true', lcovProducer: true };
@@ -692,7 +744,7 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
     assert.equal(record.lcovSha256, null);
   });
 
-  it('--final never READS the marker — a marked and an unmarked declaration run identically', () => {
+  it('with every gate green a marked and an unmarked tests gate end --final alike, where code that lets the marker change a green run differs (spec:run-gates/S5)', () => {
     const produceCmd = 'printf "SF:%s/pending.mjs\\nDA:1,1\\nend_of_record\\n" "$PWD" > "$AW_LCOV_FILE"';
     const runOf = (producer) => {
       const root = makeRepo([CANONICAL[0], producer, CANONICAL[1]]);
@@ -960,6 +1012,192 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
     assert.equal(code, EXIT.finalFailed);
     assert.match(out, /stale lcov/i);
     assert.equal(recorded, false, 'refused before the attempt started');
+  });
+
+  // ── a tests gate after a red gate is held back (spec run-gates) ──
+  const redBeforeTests = [CANONICAL[0], RED_CHECK, MARKED_TESTS, GREEN_CHECK, CANONICAL[1]];
+  const tabbedMarkedChecker = { ...CANONICAL[1], cmd: `node\t"${join(TOOLS, CHECKER_FILE)}" --check`, lcovProducer: true };
+
+  const readCompletionRecord = (root) => finalRecords(root).findLast(({ kind }) => kind === 'final');
+
+  // One in-process run over a real repository. A gate is answered by its scripted outcome, or by what
+  // that outcome returns when it is a function of the directory and the environment the gate was handed.
+  const runScripted = ({ gates, outcomes, argv = [FINAL_FLAG] }) => {
+    const root = makeRepo(gates);
+    try {
+      if (gates.includes(MARKED_CHECKER_COPY)) {
+        mkdirSync(join(root, CHECKER_COPY_FOLDER));
+        cpSync(join(TOOLS, CHECKER_FILE), join(root, CHECKER_COPY));
+      }
+      const outcomeById = { 'coverage-check': checkerWithoutLcov, ...outcomes };
+      const calls = [];
+      const answer = scriptedSpawn(Object.fromEntries(gates.map(({ id, cmd }) => [cmd, outcomeById[id] ?? GREEN])), calls);
+      const spawnScripted = (cmd, ...context) => {
+        const outcome = answer(cmd, ...context);
+        return typeof outcome === 'function' ? outcome(...context) : outcome;
+      };
+      const printed = [];
+      const print = (text) => printed.push(...String(text).split('\n'));
+      const code = runCli([...argv, '--cwd', root], { env: fixtureEnv(), spawn: spawnScripted, now: () => 0, log: print, logError: print });
+      const record = argv.includes(FINAL_FLAG) ? readCompletionRecord(root) : undefined;
+      const tableStart = printed.findIndex((line) => TABLE_HEADER.test(line)) + 1;
+      const table = Object.fromEntries(printed.slice(tableStart, tableStart + gates.length).map((row) => row.split(TABLE_COLUMN_GAP)));
+      return { root, code, commands: calls.map(({ cmd }) => cmd), printed, lastLine: printed.at(-1), table, record };
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const selectNotRunLines = (printed) => printed.filter((line) => line.includes(NOT_RUN_LINE_PART));
+  const selectLinesUnderGate = (printed, id) => {
+    const afterHeader = printed.slice(printed.findIndex((line) => line.startsWith(`${GATE_HEADER_PREFIX}${id} `)) + 1);
+    return afterHeader.slice(0, afterHeader.findIndex((line) => line.startsWith(GATE_HEADER_PREFIX)));
+  };
+
+  it('a red check holds the tests gate back and nothing else, where code that starts it, stops at it, counts it as failed or drops it from the record differs (spec:run-gates/S1)', () => {
+    const { code, commands, printed, lastLine, table, record } = runScripted({ gates: redBeforeTests, outcomes: { 'red-check': RED } });
+    assert.deepEqual(
+      {
+        code,
+        commands,
+        underTests: selectLinesUnderGate(printed, 'tests'),
+        table,
+        lastLine,
+        record: { status: record.status, integrityFailure: record.integrityFailure, results: record.results },
+      },
+      {
+        code: 1,
+        commands: [BASH_PROBE_CMD, CANONICAL[0].cmd, RED_CHECK.cmd, GREEN_CHECK.cmd, CANONICAL[1].cmd],
+        underTests: ['   NOT RUN (red before it: red-check)'],
+        table: { 'review-state': 'PASS', 'red-check': 'FAIL (exit 1)', tests: 'NOT RUN', 'green-check': 'PASS', 'coverage-check': 'PASS' },
+        lastLine: '[run-gates] status=fail gates=5 passed=3 failed=1 failed_ids=red-check coverage=not-run',
+        record: {
+          status: 'red',
+          integrityFailure: null,
+          results: [
+            { id: 'review-state', ok: true, code: 0 },
+            { id: 'red-check', ok: false, code: 1 },
+            { id: 'tests', ok: false, code: null },
+            { id: 'green-check', ok: true, code: 0 },
+            { id: 'coverage-check', ok: true, code: 0 },
+          ],
+        },
+      },
+    );
+  });
+
+  it('a spawn error and a signal both count as red, where code that takes a null code for not run says NOT RUN at the signalled gate (spec:run-gates/S3)', () => {
+    const { printed, table, lastLine } = runScripted({
+      gates: [CANONICAL[0], REFUSED_CHECK, KILLED_CHECK, MARKED_TESTS, CANONICAL[1]],
+      outcomes: { 'refused-check': SPAWN_REFUSED, 'killed-check': KILLED_BY_SIGNAL },
+    });
+    assert.deepEqual(
+      { notRunLines: selectNotRunLines(printed), table, lastLine },
+      {
+        notRunLines: ['   NOT RUN (red before it: refused-check, killed-check)'],
+        table: { 'review-state': 'PASS', 'refused-check': 'FAIL (exit -1)', 'killed-check': 'FAIL (exit null)', tests: 'NOT RUN', 'coverage-check': 'PASS' },
+        lastLine: '[run-gates] status=fail gates=5 passed=2 failed=2 failed_ids=refused-check,killed-check coverage=not-run',
+      },
+    );
+  });
+
+  const deleteCheckerCopy = (cwd) => {
+    rmSync(join(cwd, CHECKER_COPY));
+    return RED;
+  };
+  const heldBackRows = [
+    {
+      name: 'the kit\'s own unmarked tests body is held back, where code that reads the marker alone starts it (spec:run-gates/S2)',
+      middleGates: [RED_CHECK, UNMARKED_KIT_TESTS],
+      outcomes: { 'red-check': RED },
+      attempted: ['review-state', 'red-check', 'coverage-check'],
+      notRunLines: ['   NOT RUN (red before it: red-check)'],
+    },
+    {
+      name: 'both marked checkers are attempted, where code that trusts the marker alone holds both back and code that trusts the claim alone holds the tabbed one back (spec:run-gates/S7)',
+      middleGates: [RED_CHECK, MARKED_CHECKER_COPY],
+      lastGate: tabbedMarkedChecker,
+      outcomes: { 'red-check': RED },
+      attempted: ['review-state', 'red-check', 'checker-copy', 'coverage-check'],
+      notRunLines: [],
+    },
+    {
+      name: 'a red tests gate holds the next one back and is named, where code that counts only red checks starts it (spec:run-gates/S8)',
+      middleGates: [MARKED_TESTS, MORE_MARKED_TESTS],
+      outcomes: { tests: RED },
+      attempted: ['review-state', 'tests', 'coverage-check'],
+      notRunLines: ['   NOT RUN (red before it: tests)'],
+    },
+    {
+      name: 'two tests gates after a red check both name the check alone, where code that counts a held-back gate as failed names the first one too',
+      middleGates: [RED_CHECK, MARKED_TESTS, MORE_MARKED_TESTS],
+      outcomes: { 'red-check': RED },
+      attempted: ['review-state', 'red-check', 'coverage-check'],
+      notRunLines: ['   NOT RUN (red before it: red-check)', '   NOT RUN (red before it: red-check)'],
+    },
+    {
+      name: 'a marked checker copy deleted by the red gate before it is attempted, where code that asks the producer question at the gate\'s turn holds it back (spec:run-gates/S9)',
+      middleGates: [RED_CHECK, MARKED_CHECKER_COPY],
+      outcomes: { 'red-check': deleteCheckerCopy },
+      attempted: ['review-state', 'red-check', 'checker-copy', 'coverage-check'],
+      notRunLines: [],
+    },
+    {
+      name: 'a gate named unit-tests whose marker is false is attempted, where code that guesses by the id or by the key\'s presence holds it back (spec:run-gates/S10)',
+      middleGates: [RED_CHECK, DENIED_TESTS],
+      outcomes: { 'red-check': RED },
+      attempted: ['review-state', 'red-check', 'unit-tests', 'coverage-check'],
+      notRunLines: [],
+    },
+  ];
+  for (const { name, middleGates, lastGate = CANONICAL[1], outcomes, ...expected } of heldBackRows) {
+    it(name, () => {
+      const gates = [CANONICAL[0], ...middleGates, lastGate];
+      const { commands, printed } = runScripted({ gates, outcomes });
+      assert.deepEqual(
+        {
+          attempted: commands.filter((command) => command !== BASH_PROBE_CMD).map((command) => gates.find(({ cmd }) => cmd === command).id),
+          notRunLines: selectNotRunLines(printed),
+        },
+        expected,
+      );
+    });
+  }
+
+  const attemptingModes = [
+    { argv: [], commands: [BASH_PROBE_CMD, CANONICAL[0].cmd, RED_CHECK.cmd, MARKED_TESTS.cmd, GREEN_CHECK.cmd, CANONICAL[1].cmd] },
+    { argv: ['--only', 'red-check', '--only', 'tests'], commands: [BASH_PROBE_CMD, RED_CHECK.cmd, MARKED_TESTS.cmd] },
+    { argv: ['--pre-review'], commands: [BASH_PROBE_CMD, RED_CHECK.cmd, MARKED_TESTS.cmd, GREEN_CHECK.cmd] },
+  ];
+  it('every run but the final one attempts the tests gate after a red check, where code that holds back in every mode does not (spec:run-gates/S6)', () => {
+    for (const { argv, commands } of attemptingModes) {
+      const run = runScripted({ gates: redBeforeTests, outcomes: { 'red-check': RED }, argv });
+      assert.deepEqual(run.commands, commands, `the commands of [${argv.join(' ')}]`);
+    }
+  });
+
+  it('the lcov of the tests gate that ran stays certified and bound, where code that disowns it once a later one was held back says not-run or binds no digest (spec:run-gates/S4)', () => {
+    const writeLcovWithHits = (hits) => (cwd, env) => {
+      writeFileSync(env.AW_LCOV_FILE, composeLcov(cwd, hits));
+      return GREEN;
+    };
+    const { root, code, printed, lastLine, record } = runScripted({
+      gates: [CANONICAL[0], MARKED_TESTS, RED_CHECK, MORE_MARKED_TESTS, CANONICAL[1]],
+      outcomes: {
+        tests: writeLcovWithHits(1),
+        'red-check': RED,
+        'more-tests': writeLcovWithHits(2),
+        'coverage-check': (...context) => spawnGateViaBash(CANONICAL[1].cmd, ...context),
+      },
+    });
+    assert.deepEqual(
+      { code, notRunLines: selectNotRunLines(printed), lastLine, lcovSha256: record.lcovSha256 },
+      {
+        code: 1,
+        notRunLines: ['   NOT RUN (red before it: red-check)'],
+        lastLine: '[run-gates] status=fail gates=5 passed=3 failed=1 failed_ids=red-check coverage=certified',
+        lcovSha256: createHash('sha256').update(composeLcov(root, 1)).digest('hex'),
+      },
+    );
   });
 });
 
@@ -1797,8 +2035,6 @@ describe('run-gates — --final binds the flow store (Plan 4 Decision 2 / D10)',
 describe('run-gates — the coverage= summary field (Decision 8)', () => {
   const CHECKER_CMD = `node "${CC_TOOL}" --check`;
   const SHA = 'a'.repeat(64);
-  const checkerStdout = (sha, attested) => `coverage-check: lcov-sha256=${sha}\ncoverage-check: attested=${attested}\n`;
-  const checkerRan = (stdout, status = 0) => ({ status, stdout, stderr: '' });
   const GATES = [
     { id: 'unit', title: 'U', cmd: 'node --test x' },
     { id: 'coverage-check', title: 'C', cmd: CHECKER_CMD },
@@ -1806,32 +2042,32 @@ describe('run-gates — the coverage= summary field (Decision 8)', () => {
   const lastLine = (r) => r.out[r.out.length - 1];
 
   it('a checker that ISSUED a verdict reports coverage=certified', () => {
-    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(checkerStdout(SHA, 'yes')) } });
+    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(formatCheckerOutput(SHA, 'yes')) } });
     assert.equal(r.code, EXIT.ok, r.errText);
     assert.equal(lastLine(r), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=certified');
   });
 
   it('a FAILING verdict is still a verdict — coverage=certified rides a red run', () => {
-    const failing = `${checkerStdout(SHA, 'yes')}coverage-check: FAIL — uncovered/unattributed changed Node lines:\n  lib.mjs:2\n`;
-    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(failing, 1) } });
+    const failing = `${formatCheckerOutput(SHA, 'yes')}coverage-check: FAIL — uncovered/unattributed changed Node lines:\n  lib.mjs:2\n`;
+    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(failing, 1) } });
     assert.equal(r.code, EXIT.fail);
     assert.equal(lastLine(r), '[run-gates] status=fail gates=2 passed=1 failed=1 failed_ids=coverage-check coverage=certified');
   });
 
   it('the summary line carries coverage=not-run when the checker issued no verdict', () => {
-    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(checkerStdout('none', 'no')) } });
+    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(formatCheckerOutput('none', 'no')) } });
     assert.equal(r.code, EXIT.ok, r.errText);
     assert.equal(lastLine(r), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=not-run');
   });
 
   it('the checker table row names the skipped coverage arm', () => {
-    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(checkerStdout('none', 'no')) } });
+    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(formatCheckerOutput('none', 'no')) } });
     assert.match(r.text, /^coverage-check\s+PASS\s+coverage=not-run \(no lcov bytes were read; no coverage verdict was issued\)$/m);
     assert.match(r.text, /^unit\s+PASS$/m, 'every other row is byte-unchanged');
   });
 
   it('a checker that READ an lcov and still issued no verdict names THAT reason on its row', () => {
-    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(checkerStdout(SHA, 'no')) } });
+    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(formatCheckerOutput(SHA, 'no')) } });
     assert.equal(lastLine(r), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=not-run');
     assert.match(r.text, /coverage=not-run \(an lcov was read but no verdict was issued\)/);
   });
@@ -1868,8 +2104,8 @@ describe('run-gates — the coverage= summary field (Decision 8)', () => {
   });
 
   it('no single anchored attested= line reports coverage=unknown (fail closed on the unknowable)', () => {
-    const missing = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(`coverage-check: lcov-sha256=${SHA}\n`) } });
-    const duplicated = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(`${checkerStdout(SHA, 'yes')}coverage-check: attested=yes\n`) } });
+    const missing = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(`coverage-check: lcov-sha256=${SHA}\n`) } });
+    const duplicated = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(`${formatCheckerOutput(SHA, 'yes')}coverage-check: attested=yes\n`) } });
     assert.equal(lastLine(missing), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=unknown');
     assert.equal(lastLine(duplicated), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=unknown');
   });
@@ -1878,15 +2114,15 @@ describe('run-gates — the coverage= summary field (Decision 8)', () => {
   // says whether anything was read, and a run whose pair cannot be read — or contradicts itself —
   // is unknowable, exactly as the --final receipt arm treats the same two lines.
   it('a missing or duplicated lcov-sha256 line reports coverage=unknown', () => {
-    const missing = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan('coverage-check: attested=no\n') } });
-    const duplicated = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(`${checkerStdout(SHA, 'no')}coverage-check: lcov-sha256=none\n`) } });
+    const missing = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome('coverage-check: attested=no\n') } });
+    const duplicated = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(`${formatCheckerOutput(SHA, 'no')}coverage-check: lcov-sha256=none\n`) } });
     assert.equal(lastLine(missing), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=unknown');
     assert.equal(lastLine(duplicated), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=unknown');
     assert.match(missing.text, /coverage=unknown \(the checker printed no single anchored attested= \/ lcov-sha256 pair/);
   });
 
   it('attested=yes over lcov-sha256=none is a CONTRADICTION — coverage=unknown, never certified', () => {
-    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: checkerRan(checkerStdout('none', 'yes')) } });
+    const r = runHermetic({ gates: GATES, byCmd: { 'node --test x': GREEN, [CHECKER_CMD]: createCheckerOutcome(formatCheckerOutput('none', 'yes')) } });
     assert.equal(lastLine(r), '[run-gates] status=ok gates=2 passed=2 failed=0 failed_ids=- coverage=unknown');
     assert.match(r.text, /coverage=unknown \(the checker attested over an lcov it never read/);
   });
