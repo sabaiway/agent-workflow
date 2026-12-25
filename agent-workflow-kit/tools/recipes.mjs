@@ -605,7 +605,7 @@ entries and the route per bridge.`);
     const { loadConfig } = await import('./orchestration-config.mjs');
     try {
       const snapshot = settingsSnapshot();
-      const surveyLens = deps.surveyLens ?? ((spec) => surveyVehicle(cwd, spec, deps));
+      const surveyLens = deps.surveyLens ?? ((spec) => surveyVehicle(cwd, { spec, deps }));
       console.log(composeActiveRecipeLine(
         loadConfig(cwd), readiness, await composeAutonomyFacts(cwd),
         { surveyLens, postures: posturesByBackend({ settings: snapshot }) },

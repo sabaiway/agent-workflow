@@ -98,7 +98,7 @@ customization: every kit script, the kit folder `scripts/agent-workflow/` whole,
 files and the command `scripts/agent-workflow/run.mjs` in it, the hook installer set, the kit rules
 files `docs/ai/rules/<theme>.md` and the kit agent files (the names the kit bundles for
 `.claude/agents/` — `author.md`, `changelog-skeleton.md`, `executor.md`,
-`gate-triage.md`, `mechanical-sweep.md`, `review-lens.md` — and each configured
+`gate-triage.md`, `mechanical-sweep.md`, `review-lens.md` — plus `executor-fallback.md` and each configured
 `review-lens-<model>-<effort>.md`) and, within a hook you wired, the kit hook files
 `.claude/hooks/agent-workflow-gates.mjs`, `.claude/hooks/state-block-guard.mjs` and
 `.claude/hooks/stage-write-guard.mjs` are written over by the next upgrade with no question and no copy kept.

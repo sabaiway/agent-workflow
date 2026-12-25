@@ -1207,7 +1207,7 @@ const probeCheapAgents = ({ root, deps, add, skip, shared }) => {
     const planned = result.plan.filter((item) => item.action === 'place' || item.action === 're-derive');
     if (planned.length === 0) return; // converged
     if (!result.stampOk) throw upgradeFirst(result.stamp);
-    if (agentsAccepted(root, result.plan.map((item) => item.name), deps)) {
+    if (agentsAccepted(root, { names: result.plan.map((item) => item.name), deps })) {
       // The detail names every file the apply writes, never truncated; the component is placed and the
       // known-footprint registry lists /.claude/agents/, so no hidden-mode follow-up rides it.
       shared.agentsNotCurrent = add('agents', fillTemplate(WHATS['agents.not-current'], { n: planned.length }),

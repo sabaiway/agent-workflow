@@ -272,7 +272,7 @@ export const main = (argv, ctx = {}) => {
     ]));
     const reviewerResult = applyReviewerOps(fixedAfter, reviewerOps, { defaults, seedReadme: CANON_README });
     const after = refreshReadme(reviewerResult.config ?? {}).config;
-    const surveyLens = ctx.surveyLens ?? ((spec) => surveyVehicle(cwd, spec, ctx));
+    const surveyLens = ctx.surveyLens ?? ((spec) => surveyVehicle(cwd, { spec, deps: ctx }));
     const hasRoster = reviewerOps.length > 0 || Object.values(after).some((activity) => Array.isArray(activity?.review));
     const settings = hasRoster ? settingsSnapshot({
       getenv: ctx.env, home: ctx.home, readFile: ctx.readFileSync, lstat: ctx.lstatSync,

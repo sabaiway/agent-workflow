@@ -35,8 +35,8 @@ export const ensureExecutor = ({ cwd, kitRoot, deps = {} }) => {
   const lstat = deps.lstat ?? lstatSync;
 
   try {
-    assertDirSafe(join(cwd, CLAUDE_DIR), CLAUDE_DIR, { lstat });
-    assertDirSafe(join(cwd, AGENTS_DIR), AGENTS_DIR, { lstat });
+    assertDirSafe(join(cwd, CLAUDE_DIR), { relativePath: CLAUDE_DIR, filesystem: { lstat } });
+    assertDirSafe(join(cwd, AGENTS_DIR), { relativePath: AGENTS_DIR, filesystem: { lstat } });
   } catch (err) {
     if (err?.code !== CHEAP_AGENTS_SYMLINK) throw err;
     return loud('wrong-node-kind', causeOf(err));

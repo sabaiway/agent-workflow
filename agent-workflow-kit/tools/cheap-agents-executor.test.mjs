@@ -1,528 +1,426 @@
-import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
-import {
-  AGENTS_DIR, CLAUDE_DIR, EXECUTOR_VEHICLE_REL, WORKFLOW_STAMP, EXPECTED_WORKFLOW_VERSION,
-  CHEAP_AGENTS_BUNDLE, CHEAP_AGENTS_SYMLINK, preflightCheapAgents, readBundledAgents,
-  surveyExecutorVehicle, writeCheapAgents, formatResult, main,
-} from './cheap-agents.mjs';
-
-import {
-  readExecutorPosture, executorVehicleSpec, deriveExecutorBody, executorTemplate,
-  CHEAP_AGENTS_VEHICLES, readReviewLensPosture, reviewLensTemplate,
-} from './cheap-agents-read.mjs';
-
-import { fileLine } from './distribution-files/index.mjs';
-import { escapeRegExp } from './repo-lex.mjs';
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
+import { describe, it } from 'node:test';
+import { LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from '../../scripts/testing/process-text/index.mjs';
+import { makeTemporaryDirectory } from '../../scripts/testing/repository-builders/index.mjs';
+import { snapshotTree } from '../../scripts/testing/tree-snapshot/index.mjs';
+import { ORCHESTRATION, VEHICLES } from '../references/scripts/shared/index.mjs';
+import { writeFixtureText } from '../references/scripts/test-support/index.mjs';
 import { normalizeWhitespace } from '../test/mode-doc-harness.test.mjs';
+import { BUNDLED_AGENTS_DIR, formatResult, preflightCheapAgents, surveyExecutorVehicle, writeCheapAgents } from './cheap-agents.mjs';
+import { executorTemplate, readExecutorPosture } from './cheap-agents-read.mjs';
+import {
+  AGENTS_ENTRY, AGENTS_FILE_REFUSAL, AGENTS_LINK_REFUSAL, BUNDLE_CODE, CLAUDE_ENTRY, CLAUDE_FILE_REFUSAL, CLAUDE_LINK_REFUSAL, CURRENT, CUSTOMIZED, DERIVED_DRY_TAIL, DERIVED_REVIEW, DERIVED_TAIL, EARLIER_BODY,
+  EXECUTOR_ENTRY, EXECUTOR_FILE, EXECUTOR_POSTURE_LINE, EXECUTOR_SECTION, EXECUTOR_SETTINGS, FALLBACK_FILE, HELP_FLAG, ITEM_LEAD, KIT_FILES, LINK_CODE, MISSING, PLACE,
+  PLACED, PLANNED_FILES, REDERIVE, REFUSED_EXIT, RUN_MODES, SECTION_DEFAULTS, UNPROBED_KIND, UNREADABLE_KIND, UNUSABLE, USAGE_EXIT, WORKING_DIRECTORY_FLAG,
+  composeAgentPath, composePlannedBody, fillComponent, makeProject, makeSingleFileBundle, makeStopDependencies, mapActions, readAgentBody, readBundledBody, runMain,
+  runWriter, writeAgentFile,
+} from './cheap-agents.test/harness.test.mjs';
 
-const SETTINGS_PATH = 'docs/ai/vehicles.json';
-const CONFIGURATION_PATH = 'docs/ai/orchestration.json';
-const ACCESS_DENIED = 'EACCES';
-const SYMBOLIC_LINK = 'symlink';
-const READ_FAILURE = 'read';
-const JSON_FAILURE = 'json';
-const REGULAR_FILE = 'file';
-const DIRECTORY = 'directory';
-const STATUS_FAILURE = 'lstat';
+const EXECUTOR_LEAD = `${ITEM_LEAD}${EXECUTOR_ENTRY}: `;
+const DERIVED_LINE = `${ITEM_LEAD}${EXECUTOR_ENTRY}:${DERIVED_TAIL}`;
+const DERIVED_DRY_LINE = `${ITEM_LEAD}${EXECUTOR_ENTRY}:${DERIVED_DRY_TAIL}`;
+const APPLY_LEAD = 'to apply, run exactly: node ';
+const ATTRIBUTION_PATTERN = /hand edit|\b(?:you|user) edited\b/iu;
+const DRY_RUN_HEADING = 'agent-workflow subagent vehicles — DRY RUN (no changes)';
+const SETTINGS_CODE = 'CHEAP_AGENTS_VEHICLES';
+const EXECUTOR_FLAG = '--executor';
+const { executor: configuredPosture } = EXECUTOR_SETTINGS;
 const LSTAT_EVENT = 'lstat';
 const READ_EVENT = 'read';
-const EVENT_SEPARATOR = ':';
-const RE_DERIVE = 're-derive';
-const ALREADY_CURRENT = 'already-current';
-const PLACE = 'place';
-const UNUSABLE = 'unusable';
-const NOT_A_DIRECTORY_TEXT = 'Not a directory\n';
-const EXECUTOR_NAME = 'executor.md';
-const EXECUTOR_STEM = 'executor';
-const REVIEW_LENS_NAME = 'review-lens.md';
-const DRY_RUN_MODES = [true, false];
-const APPLY_MODES = [false, true];
-const BROKEN_CONFIGURATION_MODES = [false, true];
-const UNICODE_FLAG = 'u';
-const MULTILINE_UNICODE_FLAG_TEXT = 'mu';
-const LINE_FEED = '\n';
-const EMPTY_TEXT = '';
-const PATH_SEPARATOR = '/';
-const CURRENT_FOLDER = '.';
-const TEXT_ENCODING = 'utf8';
-const DIRECTORY_LINK = 'dir';
-const CWD_ARGUMENT = '--cwd';
-const DRY_RUN_ARGUMENT = '--dry-run';
-const APPLY_ARGUMENT = '--apply';
-const EXECUTOR_ARGUMENT = '--executor';
-const HELP_ARGUMENT = '--help';
-const UNKNOWN_EXECUTOR_LINE = `unknown argument: ${EXECUTOR_ARGUMENT}`;
-const SUCCESS_EXIT = 0;
-const FAILURE_EXIT = 1;
-const USAGE_EXIT = 2;
-const SINGLE_ERROR_COUNT = 1;
-const SINGLE_PLAN_ENTRY_COUNT = 1;
-const SINGLE_POSTURE_LINE_COUNT = 1;
-const MISSING = 'missing';
-const PLACED = 'placed';
-const CUSTOMIZED = 'customized';
-const DERIVED = 'derived';
-const FULL_TOOL_ACCESS = 'full';
-const WRITTEN_VERB = 'written';
-const DRY_VERB = 'would be written';
-const EXPECTED_VEHICLES_CODE = 'CHEAP_AGENTS_VEHICLES';
-const DENIED_MESSAGE = 'denied';
-const MKDIR_CALL = 'mkdir';
-const WRITE_FILE_CALL = 'writeFile';
-const PROJECT_PREFIX = 'cheap-agents-executor-';
-const OUTER_PREFIX = 'cheap-agents-root-';
-const BUNDLE_FOLDER = 'bundle';
-const OTHER_TEMPLATE_FILE = 'other.md';
-const OTHER_TEMPLATE_TEXT = 'Other template\n';
-const LINKED_FOLDER = 'linked';
-const SHARED_FILE = 'shared.md';
-const KEPT_FILE = 'kept.md';
-const LINK_NAME = 'link';
-const PARENT_LINK = 'parent';
-const PROJECT_FOLDER = 'project';
-const ABSENT_FOLDER = 'absent';
-const MODEL_PREFIX = 'model: ';
-const EFFORT_PREFIX = 'effort: ';
-const HAIKU_MODEL = 'haiku';
-const CUSTOMIZED_PREFIX = 'Customized ';
-const SET_IN_PHRASE = 'set in';
-const UNREADABLE_PHRASE = 'unreadable';
-const ROOT_REFUSAL_PHRASE = 'root symlink refusing write through';
-const NOT_A_DIRECTORY_PHRASE = 'unreadable ENOTDIR';
-const WOULD_PLACE_PHRASE = 'would place';
-const BUNDLED_EXECUTOR_MESSAGE = 'bundled executor exists';
-const FILE_LINE_MESSAGE = 'fileLine of the index';
-const POSTURE_KEYS = ['model', 'effort', 'fallback'];
-const MODEL_LINE = /^model:.*$/mu;
-const EFFORT_LINE = /^effort:.*$/mu;
-const FALLBACK_LINE = /^fallback:/mu;
-const WORD_PATTERN = /[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*/gu;
-const POSTURE_LINE_PATTERN = /^executor posture:/u;
-const EXECUTOR_LINE_PATTERN = /^executor is\b/u;
-const APPLY_LINE_PATTERN = /^to apply, run exactly: node\b/u;
-const ATTRIBUTION_PATTERN = /hand edit|\b(?:you|user) edited\b/iu;
-const DRY_RUN_PATTERN = /DRY RUN/u;
-const settingsPathPattern = new RegExp(`\\b${escapeRegExp(SETTINGS_PATH)}\\b`, UNICODE_FLAG);
-const NAME_PREFIX = 'name: ';
-const BULLET_LEAD = '  - ';
-const executorNamePattern = new RegExp(`^${NAME_PREFIX}${EXECUTOR_STEM}$`, MULTILINE_UNICODE_FLAG_TEXT);
-const executorArgumentPattern = new RegExp(`${escapeRegExp(EXECUTOR_ARGUMENT)}\\b`, UNICODE_FLAG);
-const DEFAULT_POSTURE = { model: 'opus', effort: 'high', fallback: 'sonnet', source: 'default' };
-const FILE_POSTURE = { model: 'sonnet', effort: 'medium', fallback: 'opus', source: REGULAR_FILE };
-const settingsText = JSON.stringify({ executor: { model: FILE_POSTURE.model, effort: FILE_POSTURE.effort, fallback: FILE_POSTURE.fallback } });
-const settingsModes = [undefined, settingsText];
-const MALFORMED = '{ not json';
-const TOOLS_LINE = `tools: Read, Bash${LINE_FEED}`;
-const CUSTOM = `---${LINE_FEED}${NAME_PREFIX}${EXECUTOR_STEM}${LINE_FEED}${TOOLS_LINE}---${LINE_FEED}Hand edit${LINE_FEED}`;
-const INVALID = 'Hand edit without frontmatter\n';
-const LENS_MODEL = 'opus';
-const LENS_EFFORT = 'xhigh';
-const LENS_NAME = `review-lens-${LENS_MODEL}-${LENS_EFFORT}.md`;
-const REVIEW = { 'plan-execution': { review: [`review-lens:${LENS_MODEL}:${LENS_EFFORT}`] } };
-const lensModelPattern = new RegExp(`^${MODEL_PREFIX}${LENS_MODEL}$`, MULTILINE_UNICODE_FLAG_TEXT);
-const lensEffortPattern = new RegExp(`^${EFFORT_PREFIX}${LENS_EFFORT}$`, MULTILINE_UNICODE_FLAG_TEXT);
-const VEHICLE_LEAD = `${BULLET_LEAD}${EXECUTOR_VEHICLE_REL}:`;
-const composeDerivedLine = (verb) => `${EXECUTOR_VEHICLE_REL}: differs from the body derived from the vehicle settings — ${verb} with that body; its model and effort are set in ${SETTINGS_PATH}`;
-const derivedReports = { written: composeDerivedLine(WRITTEN_VERB), dry: composeDerivedLine(DRY_VERB) };
-const makeTemporaryRoot = (context, prefix) => {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  context.after(() => rmSync(root, { recursive: true, force: true }));
-  return root;
+const BUNDLE_EVENT = 'read the bundle';
+const CLAUDE_PROBE = `${LSTAT_EVENT} ${CLAUDE_ENTRY}`;
+const AGENTS_PROBE = `${LSTAT_EVENT} ${AGENTS_ENTRY}`;
+const SETTINGS_PROBE = `${LSTAT_EVENT} ${VEHICLES}`;
+const SETTINGS_READ = `${READ_EVENT} ${VEHICLES}`;
+const EXECUTOR_PROBE = `${LSTAT_EVENT} ${EXECUTOR_ENTRY}`;
+const EXECUTOR_READ = `${READ_EVENT} ${EXECUTOR_ENTRY}`;
+const PROBED_EVENTS = Object.freeze([CLAUDE_PROBE, AGENTS_PROBE, SETTINGS_PROBE]);
+const READ_EVENTS = Object.freeze([...PROBED_EVENTS, SETTINGS_READ]);
+const postureRows = Object.freeze([
+  Object.freeze({
+    situation: 'with no settings file', settingsReads: Object.freeze([]),
+    posture: Object.freeze({ ...SECTION_DEFAULTS[EXECUTOR_SECTION], source: 'default' }),
+    postureLine: 'executor posture: model=opus effort=high fallback=sonnet (source: default) — set in docs/ai/vehicles.json',
+  }),
+  Object.freeze({
+    situation: 'with a settings file', vehicles: EXECUTOR_SETTINGS, settingsReads: Object.freeze([SETTINGS_READ]),
+    posture: Object.freeze({ ...configuredPosture, source: 'file' }),
+    postureLine: EXECUTOR_POSTURE_LINE,
+  }),
+]);
+const OWN_EXECUTOR_BODY = '---\nname: executor\ntools: Read, Bash\n---\nHand edit\n';
+const OWN_EXECUTOR_BODY_WITHOUT_TOOLS = '---\nname: executor\n---\nHand edit\n';
+const OWN_BODY_ROWS = Object.freeze([
+  Object.freeze({ grant: 'a tools line holding Bash', body: OWN_EXECUTOR_BODY }),
+  Object.freeze({ grant: 'no tools line', body: OWN_EXECUTOR_BODY_WITHOUT_TOOLS }),
+]);
+const MALFORMED_DOCUMENT = '{ not json';
+
+const composeOwnBody = (file) => `Customized ${file}\n`;
+const captureError = (run) => {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('the call was expected to throw');
 };
-const makeProject = (context, { settings, review = {} } = {}) => {
-  const root = makeTemporaryRoot(context, PROJECT_PREFIX);
-  mkdirSync(join(root, dirname(SETTINGS_PATH)), { recursive: true });
-  writeFileSync(join(root, WORKFLOW_STAMP), `${EXPECTED_WORKFLOW_VERSION}${LINE_FEED}`);
-  writeFileSync(join(root, CONFIGURATION_PATH), JSON.stringify(review));
-  if (settings !== undefined) writeFileSync(join(root, SETTINGS_PATH), settings);
-  return root;
-};
-const makeProjectSource = (context, prepare) => {
-  const baselines = new Map();
-  return (options = {}) => {
-    const optionsKey = JSON.stringify(options);
-    if (!baselines.has(optionsKey)) {
-      const baseline = makeProject(context, options);
-      prepare?.(baseline);
-      baselines.set(optionsKey, baseline);
-    }
-    const projectCopy = makeTemporaryRoot(context, PROJECT_PREFIX);
-    cpSync(baselines.get(optionsKey), projectCopy, { recursive: true });
-    return projectCopy;
-  };
-};
-const placeExecutor = (root, content) => {
-  mkdirSync(join(root, AGENTS_DIR), { recursive: true });
-  writeFileSync(join(root, EXECUTOR_VEHICLE_REL), content);
-};
-const readExecutor = (root) => readFileSync(join(root, EXECUTOR_VEHICLE_REL), TEXT_ENCODING);
-const readBundledExecutor = () => {
-  const executor = readBundledAgents().find((item) => item.name === EXECUTOR_NAME);
-  assert.ok(executor, BUNDLED_EXECUTOR_MESSAGE);
-  return executor.content;
-};
-const findExecutor = (placement) => placement.plan.find((item) => item.name === EXECUTOR_NAME);
-const splitWords = (text) => String(text).match(WORD_PATTERN) ?? [];
-const assertWords = (actual, expectedPhrase) => {
-  const words = splitWords(actual);
-  for (const word of splitWords(expectedPhrase)) assert.ok(words.includes(word), `missing word ${word}: ${actual}`);
-};
-const assertSettingsReason = (actual, expectedPhrase) => {
-  assert.match(actual, settingsPathPattern);
-  assertWords(actual, expectedPhrase);
-};
-const composeEvent = (kind, path) => `${kind}${EVENT_SEPARATOR}${path}`;
-const traceReads = (overrides = {}) => {
+const { message: parseMessage } = captureError(() => JSON.parse(MALFORMED_DOCUMENT));
+
+const makeReadTrace = (dependencies = {}) => {
   const events = [];
-  return { events, dependencies: {
-    lstat: (path) => { events.push(composeEvent(LSTAT_EVENT, path)); return (overrides.lstat ?? lstatSync)(path); },
-    readFile: (path, encoding) => { events.push(composeEvent(READ_EVENT, path)); return (overrides.readFile ?? readFileSync)(path, encoding); },
-  } };
+  const { lstat = lstatSync, readFile = readFileSync } = dependencies;
+  return {
+    events,
+    tracedDependencies: {
+      lstat: (path) => {
+        events.push({ kind: LSTAT_EVENT, path });
+        return lstat(path);
+      },
+      readFile: (path, ...options) => {
+        events.push({ kind: READ_EVENT, path });
+        return readFile(path, ...options);
+      },
+    },
+  };
 };
-const denyPath = (target, fallback) => (path, ...argumentsList) => {
-  if (path === target) throw Object.assign(new Error(DENIED_MESSAGE), { code: ACCESS_DENIED });
-  return fallback(path, ...argumentsList);
+const nameEvents = (root, events) => events.map(({ kind, path }) => (path.startsWith(BUNDLED_AGENTS_DIR) ? BUNDLE_EVENT : `${kind} ${relative(root, path)}`));
+const nameFirstEvents = (root, events) => [...new Set(nameEvents(root, events))];
+
+const makeWriteTrace = () => {
+  const writes = [];
+  const recordWrite = (...argumentsList) => writes.push(argumentsList);
+  return { writes, writeDependencies: { mkdir: recordWrite, writeFile: recordWrite } };
 };
-const makeOuter = (context) => makeTemporaryRoot(context, OUTER_PREFIX);
-const assertTargetKept = ({ kind, target, project, kept }) => {
-  assert.equal(readFileSync(kept, TEXT_ENCODING), CUSTOM);
-  if (kind === READ_FAILURE) return assert.equal(readExecutor(project), CUSTOM);
-  assert.equal(kind === SYMBOLIC_LINK ? lstatSync(target).isSymbolicLink() : lstatSync(target).isDirectory(), true);
+const runWriterForFile = (root, { file, dryRun }) => {
+  const placement = runWriter(root, dryRun);
+  const planned = placement.plan.find(({ name }) => name === file);
+  const body = existsSync(composeAgentPath(root, file)) ? readAgentBody(root, file) : undefined;
+  return { placement, outcome: { wrote: placement.wrote, action: planned?.action, body } };
 };
-const runMain = (argumentsList, dependencies = {}) => {
-  const output = [];
-  const errors = [];
-  const exit = main(argumentsList, { ...dependencies, log: (line) => output.push(line), errlog: (line) => errors.push(line) });
-  return { exit, output, errors };
-};
-const assertPostureReport = (placement, posture) => {
-  assert.deepEqual(placement.posture, posture);
-  const lines = formatResult(placement).split(LINE_FEED);
-  const postureLines = lines.filter((line) => POSTURE_LINE_PATTERN.test(line));
-  assert.equal(postureLines.length, SINGLE_POSTURE_LINE_COUNT);
-  const executorLine = lines.findIndex((line) => EXECUTOR_LINE_PATTERN.test(line));
-  assert.ok(executorLine >= 0 && lines.indexOf(postureLines[0]) > executorLine);
-  for (const key of POSTURE_KEYS) assert.match(postureLines[0], new RegExp(`\\b${key}=${posture[key]}\\b`, UNICODE_FLAG));
-  assert.match(postureLines[0], new RegExp(`\\(source: ${posture.source}\\)`, UNICODE_FLAG));
-  assertSettingsReason(postureLines[0], SET_IN_PHRASE);
+const listReportLines = (placement) => formatResult(placement).split(LINE_FEED);
+
+const EXECUTOR_LINE_LEAD = 'executor ';
+const EXECUTOR_DESCRIPTION_LEAD = 'executor is the one FULL-TOOL vehicle';
+const assertPostureReport = (placement, postureLine) => {
+  const [descriptionLine, ...postureLines] = listReportLines(placement).filter((line) => line.startsWith(EXECUTOR_LINE_LEAD));
+  assert.ok(descriptionLine.startsWith(EXECUTOR_DESCRIPTION_LEAD), descriptionLine);
+  assert.deepEqual(postureLines, [postureLine]);
 };
 
-it('spec:executor-vehicle/S1 derives only the model and effort from the resolved posture', (context) => {
-  for (const [settings, expectedPosture] of [[undefined, DEFAULT_POSTURE], [settingsText, FILE_POSTURE]]) {
-    const root = makeProject(context, { settings });
-    const postureAnswer = readExecutorPosture(root);
-    assert.deepEqual(postureAnswer, { posture: expectedPosture, reason: null });
-    const { posture } = postureAnswer;
-    const bundled = readBundledExecutor();
-    const expectedBody = bundled.replace(MODEL_LINE, `${MODEL_PREFIX}${posture.model}`).replace(EFFORT_LINE, `${EFFORT_PREFIX}${posture.effort}`);
-    assert.deepEqual(executorVehicleSpec(posture), {
-      stem: EXECUTOR_STEM, template: EXECUTOR_STEM, model: posture.model, effort: posture.effort, tools: FULL_TOOL_ACCESS, derived: true,
+describe('the derived executor body (spec:executor-vehicle/S1)', () => {
+  for (const { situation, vehicles, posture } of postureRows) {
+    it(`${situation}: only the model and effort lines take the resolved posture, never the fallback`, (context) => {
+      const content = composePlannedBody(EXECUTOR_FILE, vehicles);
+      assert.deepEqual(readExecutorPosture(makeProject(context, { vehicles })), { posture, reason: null });
+      const { name, content: templateContent } = executorTemplate(posture);
+      assert.deepEqual([name, templateContent], [EXECUTOR_FILE, content]);
     });
-    const body = deriveExecutorBody(bundled, posture);
-    assert.equal(body, expectedBody);
-    assert.match(body, executorNamePattern);
-    assert.doesNotMatch(body, FALLBACK_LINE);
-    if (settings === undefined) assert.equal(body, bundled);
-    assert.deepEqual(executorTemplate(posture), { name: EXECUTOR_NAME, content: expectedBody, rederive: true });
-    const bundleDirectory = join(root, BUNDLE_FOLDER);
-    mkdirSync(bundleDirectory);
-    writeFileSync(join(bundleDirectory, OTHER_TEMPLATE_FILE), OTHER_TEMPLATE_TEXT);
-    assert.throws(() => executorTemplate(posture, { bundleDir: bundleDirectory }), { code: CHEAP_AGENTS_BUNDLE });
   }
-  const unreadable = readExecutorPosture(makeProject(context, { settings: MALFORMED }));
-  assert.equal(unreadable.posture, null);
-  assertSettingsReason(unreadable.reason, UNREADABLE_PHRASE);
+
+  it('a bundle with no executor template is refused, never answered with another template', (context) => {
+    assert.throws(() => executorTemplate(configuredPosture, { bundleDir: makeSingleFileBundle(context) }), { code: BUNDLE_CODE });
+  });
 });
 
-it('spec:executor-vehicle/S2 surveys directories before settings and derived bytes', (context) => {
-  const takeProject = makeProjectSource(context);
-  for (const settings of settingsModes) {
-    const root = takeProject({ settings });
-    const { posture } = readExecutorPosture(root);
-    assert.deepEqual(surveyExecutorVehicle(root), { state: MISSING, reason: null, rel: EXECUTOR_VEHICLE_REL });
-    placeExecutor(root, executorTemplate(posture).content);
-    const { events, dependencies } = traceReads();
-    assert.deepEqual(surveyExecutorVehicle(root, dependencies), { state: PLACED, reason: null, rel: EXECUTOR_VEHICLE_REL });
-    const surveyedPaths = [CLAUDE_DIR, AGENTS_DIR, SETTINGS_PATH];
-    assert.deepEqual(events.slice(0, surveyedPaths.length), surveyedPaths.map((relativePath) => composeEvent(LSTAT_EVENT, join(root, relativePath))));
-    const placedRead = events.indexOf(composeEvent(READ_EVENT, join(root, EXECUTOR_VEHICLE_REL)));
-    const settingsEvent = events.indexOf(composeEvent(settings === undefined ? LSTAT_EVENT : READ_EVENT, join(root, SETTINGS_PATH)));
-    assert.ok(settingsEvent >= 0 && placedRead > settingsEvent);
-  }
-  for (const [settings, content] of settingsModes.flatMap((settings) =>
-    [CUSTOM, CUSTOM.replace(TOOLS_LINE, EMPTY_TEXT)].map((content) => [settings, content]))) {
-    const root = takeProject({ settings });
-    placeExecutor(root, content);
-    assert.deepEqual(surveyExecutorVehicle(root), { state: CUSTOMIZED, reason: null, rel: EXECUTOR_VEHICLE_REL });
-  }
-  for (const [ancestor, kind] of [CLAUDE_DIR, AGENTS_DIR].flatMap((ancestor) => [SYMBOLIC_LINK, REGULAR_FILE].map((kind) => [ancestor, kind]))) {
-    const root = takeProject({ settings: MALFORMED });
-    const blocked = join(root, ancestor);
-    mkdirSync(dirname(blocked), { recursive: true });
-    if (kind === SYMBOLIC_LINK) {
-      const target = join(root, LINKED_FOLDER);
-      mkdirSync(target);
-      symlinkSync(target, blocked, DIRECTORY_LINK);
-    } else writeFileSync(blocked, NOT_A_DIRECTORY_TEXT);
-    const { events, dependencies } = traceReads();
-    const surveyAnswer = surveyExecutorVehicle(root, dependencies);
-    assert.equal(surveyAnswer.state, UNUSABLE);
-    assert.throws(() => preflightCheapAgents({ cwd: root }), (error) => {
-      assert.equal(error.code, CHEAP_AGENTS_SYMLINK);
-      assert.deepEqual(splitWords(surveyAnswer.reason), splitWords(error.message));
-      return true;
+const BLOCKED_ROWS = Object.freeze([
+  Object.freeze({
+    blockage: 'a symlinked .claude', ancestor: CLAUDE_ENTRY, isLink: true, expectedEvents: Object.freeze([CLAUDE_PROBE]),
+    reason: CLAUDE_LINK_REFUSAL,
+  }),
+  Object.freeze({
+    blockage: 'a regular file at .claude', ancestor: CLAUDE_ENTRY, isLink: false, expectedEvents: Object.freeze([CLAUDE_PROBE]),
+    reason: CLAUDE_FILE_REFUSAL,
+  }),
+  Object.freeze({
+    blockage: 'a symlinked .claude/agents', ancestor: AGENTS_ENTRY, isLink: true, expectedEvents: Object.freeze([CLAUDE_PROBE, AGENTS_PROBE]),
+    reason: AGENTS_LINK_REFUSAL,
+  }),
+  Object.freeze({
+    blockage: 'a regular file at .claude/agents', ancestor: AGENTS_ENTRY, isLink: false, expectedEvents: Object.freeze([CLAUDE_PROBE, AGENTS_PROBE]),
+    reason: AGENTS_FILE_REFUSAL,
+  }),
+]);
+const LINKED_DIRECTORY = 'linked';
+const NOT_A_DIRECTORY_TEXT = 'Not a directory\n';
+const blockAncestor = (root, { ancestor, isLink }) => {
+  if (!isLink) return writeFixtureText(root, { relativePath: ancestor, text: NOT_A_DIRECTORY_TEXT });
+  const linkedDirectory = join(root, LINKED_DIRECTORY);
+  mkdirSync(linkedDirectory);
+  mkdirSync(dirname(join(root, ancestor)), { recursive: true });
+  return symlinkSync(linkedDirectory, join(root, ancestor));
+};
+
+const DENIED_SETTINGS_REASON = 'docs/ai/vehicles.json: unreadable (EACCES)';
+const settingsFailureRows = Object.freeze([
+  {
+    failure: 'malformed settings', reason: `docs/ai/vehicles.json: unreadable (${parseMessage})`,
+    expectedEvents: READ_EVENTS,
+    breakSettings: (root) => {
+      writeFixtureText(root, { relativePath: VEHICLES, text: MALFORMED_DOCUMENT });
+      return {};
+    },
+  },
+  {
+    failure: 'settings whose read is denied', reason: DENIED_SETTINGS_REASON,
+    expectedEvents: READ_EVENTS,
+    breakSettings: (root) => makeStopDependencies({ target: join(root, VEHICLES), kind: UNREADABLE_KIND }),
+  },
+  {
+    failure: 'settings whose probe is denied', reason: DENIED_SETTINGS_REASON,
+    expectedEvents: PROBED_EVENTS,
+    breakSettings: (root) => makeStopDependencies({ target: join(root, VEHICLES), kind: UNPROBED_KIND }),
+  },
+].map(Object.freeze));
+
+const PLACED_FILES_ROWS = Object.freeze([
+  Object.freeze({ neighbour: 'no placed executor', placedFiles: Object.freeze([]) }),
+  Object.freeze({ neighbour: 'a placed executor', placedFiles: Object.freeze([EXECUTOR_FILE]) }),
+]);
+
+describe('the executor survey (spec:executor-vehicle/S2)', () => {
+  for (const { situation, vehicles, posture, settingsReads } of postureRows) {
+    it(`${situation}: an absent file answers missing and the derived bytes answer placed, judged after the directories, the settings and the bundle`, (context) => {
+      const root = makeProject(context, { vehicles });
+      assert.deepEqual(surveyExecutorVehicle(root), { state: MISSING, reason: null, rel: EXECUTOR_ENTRY });
+      writeAgentFile(root, { file: EXECUTOR_FILE, body: composePlannedBody(EXECUTOR_FILE, vehicles) });
+      const { events, tracedDependencies } = makeReadTrace();
+      assert.deepEqual(surveyExecutorVehicle(root, tracedDependencies), { state: PLACED, reason: null, rel: EXECUTOR_ENTRY });
+      assert.deepEqual(nameFirstEvents(root, events), [
+        ...PROBED_EVENTS, ...settingsReads, BUNDLE_EVENT,
+        EXECUTOR_PROBE, EXECUTOR_READ,
+      ]);
     });
-    const ancestors = ancestor === CLAUDE_DIR ? [CLAUDE_DIR] : [CLAUDE_DIR, AGENTS_DIR];
-    assert.deepEqual(events, ancestors.map((relativePath) => composeEvent(LSTAT_EVENT, join(root, relativePath))));
-  }
-  for (const [failure, content] of [JSON_FAILURE, READ_FAILURE].flatMap((failure) => [undefined, CUSTOM].map((content) => [failure, content]))) {
-    const root = takeProject({ settings: failure === JSON_FAILURE ? MALFORMED : settingsText });
-    if (content !== undefined) placeExecutor(root, content);
-    const overrides = failure === READ_FAILURE ? { readFile: denyPath(join(root, SETTINGS_PATH), readFileSync) } : {};
-    const expectedPostureAnswer = readExecutorPosture(root, overrides);
-    assert.equal(expectedPostureAnswer.posture, null);
-    const { events, dependencies } = traceReads(overrides);
-    const surveyAnswer = surveyExecutorVehicle(root, dependencies);
-    assert.equal(surveyAnswer.state, UNUSABLE);
-    assert.equal(surveyAnswer.rel, SETTINGS_PATH);
-    assert.match(surveyAnswer.reason, settingsPathPattern);
-    assert.deepEqual(splitWords(surveyAnswer.reason), splitWords(expectedPostureAnswer.reason));
-    assert.equal(events.some((event) => event === composeEvent(READ_EVENT, join(root, EXECUTOR_VEHICLE_REL))), false);
-  }
-});
 
-describe('spec:executor-vehicle/S3 places and re-derives the executor beside every other differing kit file, and --executor retires', () => {
-  it('places, reports and recognizes an already-current executor', (context) => {
-    for (const settings of settingsModes) {
-      const root = makeProject(context, { settings });
-      const { posture } = readExecutorPosture(root);
-      const template = executorTemplate(posture);
-      const preview = writeCheapAgents({ cwd: root, dryRun: true });
-      assert.equal(findExecutor(preview).action, PLACE);
-      assert.equal(preview.wrote, false);
-      assert.equal(existsSync(join(root, AGENTS_DIR)), false);
-      assertPostureReport(preview, posture);
-      const applied = writeCheapAgents({ cwd: root, dryRun: false });
-      assert.equal(findExecutor(applied).action, PLACE);
-      assert.equal(applied.wrote, true);
-      assert.equal(readExecutor(root), template.content);
-      assertPostureReport(applied, posture);
-      const unchanged = writeCheapAgents({ cwd: root, dryRun: false });
-      assert.equal(findExecutor(unchanged).action, ALREADY_CURRENT);
-      assert.equal(unchanged.wrote, false);
-    }
-  });
-
-  it('re-derives hand edits and invalid bodies, reports both modes without attribution', (context) => {
-    const takeProject = makeProjectSource(context, (baseline) => writeCheapAgents({ cwd: baseline, dryRun: false }));
-    for (const [settings, content] of settingsModes.flatMap((settings) => [CUSTOM, INVALID].map((content) => [settings, content]))) {
-      const root = takeProject({ settings });
-      const { posture } = readExecutorPosture(root);
-      const template = executorTemplate(posture);
-      placeExecutor(root, content);
-      const planned = findExecutor(preflightCheapAgents({ cwd: root, derived: [template] }));
-      assert.equal(planned.action, RE_DERIVE);
-      assert.equal(planned.existing, content);
-      const dryRunPlacement = writeCheapAgents({ cwd: root, dryRun: true });
-      assert.equal(findExecutor(dryRunPlacement).action, RE_DERIVE);
-      assert.equal(findExecutor(dryRunPlacement).existing, content);
-      assert.equal(dryRunPlacement.wrote, false);
-      assert.equal(readExecutor(root), content);
-      const previewLines = formatResult(dryRunPlacement).split(LINE_FEED);
-      assert.equal(previewLines.find((line) => line.startsWith(VEHICLE_LEAD)), `${BULLET_LEAD}${derivedReports.dry}`);
-      assert.ok(previewLines.some((line) => APPLY_LINE_PATTERN.test(line)));
-      assert.ok(dryRunPlacement.plan.filter((item) => item.name !== EXECUTOR_NAME).every((item) => item.action === ALREADY_CURRENT));
-      const rewritten = writeCheapAgents({ cwd: root, dryRun: false });
-      assert.equal(findExecutor(rewritten).action, RE_DERIVE);
-      assert.equal(rewritten.wrote, true);
-      assert.equal(readExecutor(root), template.content);
-      const report = formatResult(rewritten);
-      assert.equal(report.split(LINE_FEED).find((line) => line.startsWith(VEHICLE_LEAD)), `${BULLET_LEAD}${derivedReports.written}`);
-      assert.doesNotMatch([report, ...previewLines].join(LINE_FEED), ATTRIBUTION_PATTERN);
-    }
-    const derivedFile = { rel: EXECUTOR_VEHICLE_REL, name: EXECUTOR_NAME, state: DERIVED };
-    assert.deepEqual([fileLine(derivedFile, WRITTEN_VERB, false), fileLine(derivedFile, undefined, true)], [derivedReports.written, derivedReports.dry], FILE_LINE_MESSAGE);
-  });
-
-  it('re-derives all differing fleet members in their original order', (context) => {
-    const root = makeProject(context, { settings: settingsText, review: REVIEW });
-    const { posture } = readExecutorPosture(root);
-    const seeded = writeCheapAgents({ cwd: root, dryRun: false });
-    const otherPlacements = seeded.plan.filter((item) => item.name !== EXECUTOR_NAME);
-    const bundledAgents = readBundledAgents();
-    const bundledNames = bundledAgents.filter((item) => item.name !== EXECUTOR_NAME).map((item) => item.name);
-    assert.deepEqual(otherPlacements.map((item) => item.name).sort(), [...bundledNames, LENS_NAME].sort());
-    const lens = otherPlacements.find((item) => item.name === LENS_NAME);
-    assert.match(lens.content, lensModelPattern);
-    assert.match(lens.content, lensEffortPattern);
-    const customize = (item) => `${CUSTOMIZED_PREFIX}${item.name}${LINE_FEED}`;
-    for (const item of otherPlacements) writeFileSync(item.abs, customize(item));
-    placeExecutor(root, CUSTOM);
-    const modeRows = DRY_RUN_MODES.map((dryRun) => {
-      const placement = writeCheapAgents({ cwd: root, dryRun });
-      const otherAnswers = otherPlacements.map((item) => ({
-        action: placement.plan.find((row) => row.name === item.name)?.action,
-        content: readFileSync(item.abs, TEXT_ENCODING),
-      }));
-      return { dryRun, placement, otherAnswers, executorContent: readExecutor(root) };
-    });
-    for (const { dryRun, placement, executorContent } of modeRows) {
-      assert.equal(findExecutor(placement).action, RE_DERIVE);
-      assert.equal(placement.plan.filter((item) => item.name === EXECUTOR_NAME).length, SINGLE_PLAN_ENTRY_COUNT);
-      assert.equal(placement.plan.findIndex((item) => item.name === EXECUTOR_NAME), bundledAgents.findIndex((item) => item.name === EXECUTOR_NAME));
-      assert.equal(executorContent, dryRun ? CUSTOM : executorTemplate(posture).content);
-    }
-    assert.deepEqual(modeRows.flatMap(({ otherAnswers }) => otherAnswers), DRY_RUN_MODES.flatMap((dryRun) =>
-      otherPlacements.map((item) => ({ action: RE_DERIVE, content: dryRun ? customize(item) : item.content }))));
-    assert.equal(otherPlacements.find((item) => item.name === REVIEW_LENS_NAME).content, reviewLensTemplate(readReviewLensPosture(root).posture).content);
-  });
-
-  it('replaces a hard-linked executor without changing the shared file', (context) => {
-    const project = makeProject(context, { settings: settingsText });
-    const shared = join(project, SHARED_FILE);
-    const { posture } = readExecutorPosture(project);
-    mkdirSync(join(project, AGENTS_DIR), { recursive: true });
-    writeFileSync(shared, CUSTOM);
-    linkSync(shared, join(project, EXECUTOR_VEHICLE_REL));
-    assert.equal(findExecutor(writeCheapAgents({ cwd: project, dryRun: false })).action, RE_DERIVE);
-    assert.equal(readExecutor(project), executorTemplate(posture).content);
-    assert.equal(readFileSync(shared, TEXT_ENCODING), CUSTOM);
-  });
-
-  it('refuses linked, directory and inaccessible executor targets in either mode', (context) => {
-    const takeProject = makeProjectSource(context);
-    for (const [kind, dryRun] of [SYMBOLIC_LINK, DIRECTORY, READ_FAILURE].flatMap((kind) => DRY_RUN_MODES.map((dryRun) => [kind, dryRun]))) {
-      const project = takeProject({ settings: settingsText });
-      placeExecutor(project, CUSTOM);
-      const target = join(project, EXECUTOR_VEHICLE_REL);
-      const kept = join(project, KEPT_FILE);
-      writeFileSync(kept, CUSTOM);
-      if (kind !== READ_FAILURE) rmSync(target);
-      if (kind === SYMBOLIC_LINK) symlinkSync(kept, target);
-      if (kind === DIRECTORY) mkdirSync(target);
-      const writes = [];
-      const dependencies = {
-        mkdir: (...argumentsList) => writes.push(argumentsList), writeFile: (...argumentsList) => writes.push(argumentsList),
-        ...(kind === READ_FAILURE ? { readFile: denyPath(target, readFileSync) } : {}),
-      };
-      assert.throws(() => writeCheapAgents({ cwd: project, dryRun }, dependencies), {
-        code: kind === READ_FAILURE ? ACCESS_DENIED : CHEAP_AGENTS_SYMLINK,
+    for (const { grant, body } of OWN_BODY_ROWS) {
+      it(`${situation}: differing bytes that name executor with ${grant} are customized, never missing or unusable`, (context) => {
+        const root = makeProject(context, { vehicles });
+        writeAgentFile(root, { file: EXECUTOR_FILE, body });
+        assert.deepEqual(surveyExecutorVehicle(root), { state: CUSTOMIZED, reason: null, rel: EXECUTOR_ENTRY });
       });
-      assert.deepEqual(writes, []);
-      assertTargetKept({ kind, target, project, kept });
     }
+  }
+
+  for (const { blockage, ancestor, isLink, expectedEvents, reason } of BLOCKED_ROWS) {
+    it(`${blockage} is unusable by the writer's own refusal before the broken settings are read`, (context) => {
+      const root = makeProject(context);
+      writeFixtureText(root, { relativePath: VEHICLES, text: MALFORMED_DOCUMENT });
+      blockAncestor(root, { ancestor, isLink });
+      const { events, tracedDependencies } = makeReadTrace();
+      assert.deepEqual(surveyExecutorVehicle(root, tracedDependencies), { state: UNUSABLE, reason, rel: EXECUTOR_ENTRY });
+      assert.deepEqual(nameEvents(root, events), expectedEvents);
+      assert.throws(() => preflightCheapAgents({ cwd: root }), { code: LINK_CODE, message: reason });
+    });
+  }
+
+  for (const { failure, reason, expectedEvents, breakSettings } of settingsFailureRows) {
+    for (const { neighbour, placedFiles } of PLACED_FILES_ROWS) {
+      it(`${failure} beside ${neighbour} are unusable by the reader's own reason, never missing, customized or a default`, (context) => {
+        const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+        for (const file of placedFiles) writeAgentFile(root, { file, body: OWN_EXECUTOR_BODY });
+        const { events, tracedDependencies } = makeReadTrace(breakSettings(root));
+        assert.deepEqual(surveyExecutorVehicle(root, tracedDependencies), { state: UNUSABLE, reason, rel: VEHICLES });
+        assert.deepEqual(nameEvents(root, events), expectedEvents);
+      });
+    }
+  }
+});
+
+const SHARED_FILE = 'shared.md';
+const neighbourFiles = Object.freeze(KIT_FILES.filter((file) => file !== EXECUTOR_FILE));
+const REPLACED_ROWS = Object.freeze([
+  Object.freeze({ edit: 'a hand edit that still names executor', replacedBody: OWN_EXECUTOR_BODY }),
+  Object.freeze({ edit: 'a hand edit with no frontmatter', replacedBody: 'Hand edit without frontmatter\n' }),
+]);
+
+describe('the executor beside every other kit agent file (spec:executor-vehicle/S3)', () => {
+  for (const { situation, vehicles, postureLine } of postureRows) {
+    it(`${situation}: an absent executor is planned, placed with the derived body and then left, its posture and source reported`, (context) => {
+      const root = makeProject(context, { vehicles });
+      const body = composePlannedBody(EXECUTOR_FILE, vehicles);
+      const tree = snapshotTree(root);
+      const preview = runWriterForFile(root, { file: EXECUTOR_FILE, dryRun: true });
+      assert.deepEqual(preview.outcome, { wrote: false, action: PLACE, body: undefined });
+      assert.deepEqual(snapshotTree(root), tree);
+      assertPostureReport(preview.placement, postureLine);
+      const applied = runWriterForFile(root, { file: EXECUTOR_FILE, dryRun: false });
+      assert.deepEqual(applied.outcome, { wrote: true, action: PLACE, body });
+      assertPostureReport(applied.placement, postureLine);
+      assert.deepEqual(runWriterForFile(root, { file: EXECUTOR_FILE, dryRun: false }).outcome, { wrote: false, action: CURRENT, body });
+    });
+
+    for (const { edit, replacedBody } of REPLACED_ROWS) {
+      it(`${situation}: ${edit} is kept by a dry run alone and re-derived by an apply, no line laying it on the user`, (context) => {
+        const root = makeProject(context, { vehicles });
+        const body = composePlannedBody(EXECUTOR_FILE, vehicles);
+        fillComponent(root, { vehicles, currentFiles: neighbourFiles });
+        writeAgentFile(root, { file: EXECUTOR_FILE, body: replacedBody });
+        const planned = preflightCheapAgents({ cwd: root, derived: [{ name: EXECUTOR_FILE, content: body }] }).plan.find(({ name }) => name === EXECUTOR_FILE);
+        assert.deepEqual([planned.action, planned.existing, planned.content], [REDERIVE, replacedBody, body]);
+        const preview = runWriterForFile(root, { file: EXECUTOR_FILE, dryRun: true });
+        assert.deepEqual(preview.outcome, { wrote: false, action: REDERIVE, body: replacedBody });
+        const neighbours = preview.placement.plan.filter(({ name }) => name !== EXECUTOR_FILE);
+        assert.deepEqual(new Set(neighbours.map(({ action }) => action)), new Set([CURRENT]));
+        const previewLines = listReportLines(preview.placement);
+        assert.deepEqual(previewLines.filter((line) => line.startsWith(EXECUTOR_LEAD)), [DERIVED_DRY_LINE]);
+        assert.equal(previewLines.some((line) => line.startsWith(APPLY_LEAD)), true);
+        const applied = runWriterForFile(root, { file: EXECUTOR_FILE, dryRun: false });
+        assert.deepEqual(applied.outcome, { wrote: true, action: REDERIVE, body });
+        const appliedLines = listReportLines(applied.placement);
+        assert.deepEqual(appliedLines.filter((line) => line.startsWith(EXECUTOR_LEAD)), [DERIVED_LINE]);
+        assert.deepEqual([...previewLines, ...appliedLines].filter((line) => ATTRIBUTION_PATTERN.test(line)), []);
+      });
+    }
+  }
+
+  it('every differing kit file is kept by a dry run and re-derived by an apply, once each and in the plan\'s order', (context) => {
+    const root = makeProject(context, { review: DERIVED_REVIEW, vehicles: EXECUTOR_SETTINGS });
+    for (const file of PLANNED_FILES) writeAgentFile(root, { file, body: composeOwnBody(file) });
+    const plannedActions = PLANNED_FILES.map((file) => [file, REDERIVE]);
+    const readBodies = () => PLANNED_FILES.map((file) => readAgentBody(root, file));
+    assert.deepEqual(mapActions(runWriter(root, true).plan), plannedActions);
+    assert.deepEqual(readBodies(), PLANNED_FILES.map(composeOwnBody));
+    assert.deepEqual(mapActions(runWriter(root, false).plan), plannedActions);
+    assert.deepEqual(readBodies(), PLANNED_FILES.map((file) => composePlannedBody(file, EXECUTOR_SETTINGS)));
   });
 
-  it('retires --executor without reads and refuses a linked configured derived lens', (context) => {
-    const solo = makeProject(context, { settings: settingsText, review: REVIEW });
-    placeExecutor(solo, CUSTOM);
-    const { events, dependencies } = traceReads();
-    const retired = runMain([EXECUTOR_ARGUMENT, CWD_ARGUMENT, solo], dependencies);
-    assert.deepEqual([retired.exit, retired.output, retired.errors[0], events], [USAGE_EXIT, [], UNKNOWN_EXECUTOR_LINE, []]);
-    assert.doesNotMatch(runMain([HELP_ARGUMENT]).output.join(LINE_FEED), executorArgumentPattern);
-    symlinkSync(join(solo, CONFIGURATION_PATH), join(solo, AGENTS_DIR, LENS_NAME));
-    for (const apply of APPLY_MODES) {
-      const mainOutcome = runMain([...(apply ? [APPLY_ARGUMENT] : []), CWD_ARGUMENT, solo]);
-      assert.deepEqual([mainOutcome.exit, mainOutcome.output, mainOutcome.errors.some((line) => line.includes(join(AGENTS_DIR, LENS_NAME)))], [FAILURE_EXIT, [], true]);
-      assert.deepEqual([readExecutor(solo), readdirSync(join(solo, AGENTS_DIR)).sort()], [CUSTOM, [EXECUTOR_NAME, LENS_NAME]]);
-    }
+  it('a hard-linked executor is replaced, never written through to the shared file', (context) => {
+    const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+    const target = composeAgentPath(root, EXECUTOR_FILE);
+    writeFixtureText(root, { relativePath: SHARED_FILE, text: OWN_EXECUTOR_BODY });
+    mkdirSync(dirname(target), { recursive: true });
+    linkSync(join(root, SHARED_FILE), target);
+    assert.deepEqual(runWriterForFile(root, { file: EXECUTOR_FILE, dryRun: false }).outcome, {
+      wrote: true, action: REDERIVE, body: composePlannedBody(EXECUTOR_FILE, EXECUTOR_SETTINGS),
+    });
+    assert.equal(readFileSync(join(root, SHARED_FILE), TEXT_ENCODING), OWN_EXECUTOR_BODY);
+  });
+
+  it('--executor is an unknown argument with nothing read, and the help never offers it', (context) => {
+    const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+    const { events, tracedDependencies } = makeReadTrace();
+    const { exit, output, errors: [firstError] } = runMain([EXECUTOR_FLAG, WORKING_DIRECTORY_FLAG, root], tracedDependencies);
+    assert.deepEqual([exit, output, firstError, events], [USAGE_EXIT, [], 'unknown argument: --executor', []]);
+    assert.equal(runMain([HELP_FLAG]).output.join(LINE_FEED).includes(EXECUTOR_FLAG), false);
   });
 });
 
-const assertVehicleRefusal = (reason) => (error) => {
-  assert.equal(error.code, EXPECTED_VEHICLES_CODE);
-  assert.equal(CHEAP_AGENTS_VEHICLES, error.code);
-  assert.equal(error.exitCode, FAILURE_EXIT);
-  assertSettingsReason(error.message, reason);
-  return true;
+const fallbackRows = Object.freeze([
+  Object.freeze({ token: 'a family', vehicles: Object.freeze({ executor: Object.freeze({ ...configuredPosture, fallback: 'fable' }) }) }),
+  Object.freeze({ token: 'an exact id', vehicles: Object.freeze({ executor: Object.freeze({ ...configuredPosture, fallback: 'claude-opus-5-6' }) }) }),
+  Object.freeze({ token: 'the model itself', vehicles: Object.freeze({ executor: Object.freeze({ ...configuredPosture, fallback: 'sonnet' }) }) }),
+]);
+const earlierSettings = Object.freeze({ executor: Object.freeze({ ...configuredPosture, fallback: 'haiku' }) });
+
+describe('the executor on its fallback model (spec:executor-vehicle/S11)', () => {
+  for (const { token, vehicles } of fallbackRows) {
+    it(`${token} as the fallback: placed under its own name, description and model with the executor's effort, left when current, re-derived from an earlier fallback`, (context) => {
+      const root = makeProject(context, { vehicles });
+      const body = composePlannedBody(FALLBACK_FILE, vehicles);
+      const applyFallback = () => runWriterForFile(root, { file: FALLBACK_FILE, dryRun: false }).outcome;
+      assert.deepEqual(applyFallback(), { wrote: true, action: PLACE, body });
+      assert.deepEqual(applyFallback(), { wrote: false, action: CURRENT, body });
+      writeAgentFile(root, { file: FALLBACK_FILE, body: composePlannedBody(FALLBACK_FILE, earlierSettings) });
+      assert.deepEqual(applyFallback(), { wrote: true, action: REDERIVE, body });
+    });
+  }
+});
+
+describe('unreadable settings stop the agents writer (spec:executor-vehicle/S4)', () => {
+  for (const { mode, dryRun, flag } of RUN_MODES) {
+    for (const { failure, reason, breakSettings } of settingsFailureRows) {
+      it(`${mode}: ${failure} beside a malformed orchestration config, never named first, quoted with nothing placed`, (context) => {
+        const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+        writeFixtureText(root, { relativePath: ORCHESTRATION, text: MALFORMED_DOCUMENT });
+        const { writes, writeDependencies } = makeWriteTrace();
+        const dependencies = { ...writeDependencies, ...breakSettings(root) };
+        const tree = snapshotTree(root);
+        const message = `[agent-workflow-kit] ${reason} — the agents writer cannot derive the kit agent files — nothing is placed`;
+        assert.throws(() => writeCheapAgents({ cwd: root, dryRun }, dependencies), { code: SETTINGS_CODE, exitCode: REFUSED_EXIT, message });
+        assert.deepEqual(runMain([flag, WORKING_DIRECTORY_FLAG, root], dependencies), { exit: REFUSED_EXIT, output: [], errors: [message] });
+        assert.deepEqual([writes, snapshotTree(root)], [[], tree]);
+      });
+    }
+  }
+});
+
+const ROOT_LINK = 'link';
+const LINK_ENDINGS = Object.freeze(['', '/', '/.']);
+const MASKING_FILES = Object.freeze([ORCHESTRATION, VEHICLES]);
+const linkProject = (context, root) => {
+  const link = join(makeTemporaryDirectory(context), ROOT_LINK);
+  symlinkSync(root, link);
+  return link;
 };
+const composeRootRefusal = (link) => `[agent-workflow-kit] the project root ${link} is a symlink — refusing to write through it`;
 
-it('spec:executor-vehicle/S4 refuses unreadable settings before any placement', (context) => {
-  const takeProject = makeProjectSource(context);
-  for (const [failure, brokenConfig, dryRun] of [JSON_FAILURE, READ_FAILURE, STATUS_FAILURE].flatMap((failure) => BROKEN_CONFIGURATION_MODES.flatMap((brokenConfig) => DRY_RUN_MODES.map((dryRun) => [failure, brokenConfig, dryRun])))) {
-    const root = takeProject({ settings: failure === JSON_FAILURE ? MALFORMED : settingsText });
-    const writes = [];
-    const dependencies = {
-      mkdir: (...argumentsList) => writes.push([MKDIR_CALL, ...argumentsList]),
-      writeFile: (...argumentsList) => writes.push([WRITE_FILE_CALL, ...argumentsList]),
-      ...(failure === READ_FAILURE ? { readFile: denyPath(join(root, SETTINGS_PATH), readFileSync) } : {}),
-      ...(failure === STATUS_FAILURE ? { lstat: denyPath(join(root, SETTINGS_PATH), lstatSync) } : {}),
-    };
-    const expectedPostureAnswer = readExecutorPosture(root, dependencies);
-    assert.equal(expectedPostureAnswer.posture, null);
-    if (brokenConfig) writeFileSync(join(root, CONFIGURATION_PATH), MALFORMED);
-    assert.throws(() => writeCheapAgents({ cwd: root, dryRun }, dependencies), assertVehicleRefusal(expectedPostureAnswer.reason));
-    const { exit, output, errors } = runMain([dryRun ? DRY_RUN_ARGUMENT : APPLY_ARGUMENT, CWD_ARGUMENT, root], dependencies);
-    assert.equal(exit, FAILURE_EXIT);
-    assert.deepEqual(output, []);
-    assert.equal(errors.length, SINGLE_ERROR_COUNT);
-    assertSettingsReason(errors[0], expectedPostureAnswer.reason);
-    assert.deepEqual(writes, []);
-    assert.equal(existsSync(join(root, AGENTS_DIR)), false);
+describe('a symlinked project root (spec:executor-vehicle/S8)', () => {
+  for (const { mode, dryRun, flag } of RUN_MODES) {
+    for (const ending of LINK_ENDINGS) {
+      it(`${mode} of <link>${ending} is refused by the root's own status alone, nothing behind it read or written`, (context) => {
+        const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+        writeAgentFile(root, { file: EXECUTOR_FILE, body: EARLIER_BODY });
+        const link = linkProject(context, root);
+        const workingDirectory = `${link}${ending}`;
+        const tree = snapshotTree(root);
+        const message = composeRootRefusal(link);
+        const refusal = { code: LINK_CODE, exitCode: REFUSED_EXIT, message };
+        const { events, tracedDependencies } = makeReadTrace();
+        assert.throws(() => writeCheapAgents({ cwd: workingDirectory, dryRun }, tracedDependencies), refusal);
+        assert.throws(() => preflightCheapAgents({ cwd: workingDirectory }, tracedDependencies), refusal);
+        assert.deepEqual(runMain([flag, WORKING_DIRECTORY_FLAG, workingDirectory], tracedDependencies), { exit: REFUSED_EXIT, output: [], errors: [message] });
+        assert.deepEqual(nameFirstEvents(dirname(link), events), [`${LSTAT_EVENT} ${ROOT_LINK}`]);
+        assert.deepEqual(snapshotTree(root), tree);
+      });
+    }
+
+    for (const relativePath of MASKING_FILES) {
+      it(`${mode}: a malformed ${relativePath} behind the link never masks the refusal of the root`, (context) => {
+        const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+        writeFixtureText(root, { relativePath, text: MALFORMED_DOCUMENT });
+        const link = linkProject(context, root);
+        assert.throws(() => runWriter(link, dryRun), { code: LINK_CODE, exitCode: REFUSED_EXIT, message: composeRootRefusal(link) });
+      });
+    }
   }
 });
 
-it('spec:executor-vehicle/S8 refuses a symlinked project root before any read or write', (context) => {
-  const project = makeProject(context, { settings: settingsText });
-  const handEdited = executorTemplate(readExecutorPosture(project).posture).content.replace(MODEL_LINE, `${MODEL_PREFIX}${HAIKU_MODEL}`);
-  placeExecutor(project, handEdited);
-  const link = join(makeOuter(context), LINK_NAME);
-  symlinkSync(project, link, DIRECTORY_LINK);
-  const assertRefusal = (message) => {
-    assert.ok(message.includes(link), message);
-    assertWords(message, ROOT_REFUSAL_PHRASE);
-  };
-  const assertRefused = (error) => {
-    assert.equal(error.code, CHEAP_AGENTS_SYMLINK);
-    assert.equal(error.exitCode, FAILURE_EXIT);
-    assertRefusal(error.message);
-    return true;
-  };
-  const isUnderRoot = (event) => {
-    const path = event.slice(event.indexOf(EVENT_SEPARATOR) + EVENT_SEPARATOR.length);
-    return path === project || [link, project].some((top) => path.startsWith(`${top}${PATH_SEPARATOR}`));
-  };
-  for (const [workingDirectory, dryRun] of [link, `${link}${PATH_SEPARATOR}`, `${link}${PATH_SEPARATOR}${CURRENT_FOLDER}`].flatMap((linkedDirectory) => DRY_RUN_MODES.map((dryRun) => [linkedDirectory, dryRun]))) {
-    const { events, dependencies } = traceReads();
-    assert.throws(() => writeCheapAgents({ cwd: workingDirectory, dryRun }, dependencies), assertRefused);
-    assert.throws(() => preflightCheapAgents({ cwd: workingDirectory }, dependencies), assertRefused);
-    const { exit, output, errors } = runMain([dryRun ? DRY_RUN_ARGUMENT : APPLY_ARGUMENT, CWD_ARGUMENT, workingDirectory], dependencies);
-    assert.equal(exit, FAILURE_EXIT);
-    assert.deepEqual(output, []);
-    assert.equal(errors.length, SINGLE_ERROR_COUNT);
-    assertRefusal(errors[0]);
-    assert.deepEqual(events.filter(isUnderRoot), []);
-    assert.deepEqual(readdirSync(join(project, AGENTS_DIR)), [EXECUTOR_NAME]);
-    assert.equal(readExecutor(project), handEdited);
-  }
-  for (const [relativePath, dryRun] of [CONFIGURATION_PATH, SETTINGS_PATH].flatMap((relativePath) => DRY_RUN_MODES.map((dryRun) => [relativePath, dryRun]))) {
-    writeFileSync(join(project, relativePath), MALFORMED);
-    assert.throws(() => writeCheapAgents({ cwd: link, dryRun }), assertRefused);
-  }
-});
+const FILE_ROOT = 'file';
+const FILE_ROOT_ROWS = Object.freeze([
+  Object.freeze({ place: 'a regular file as the project root', relativePath: FILE_ROOT }),
+  Object.freeze({ place: 'a project root under a regular file', relativePath: 'file/project' }),
+]);
+const UNREACHABLE_SETTINGS_REASON = 'docs/ai/vehicles.json: unreadable (ENOTDIR)';
+const previewRows = Object.freeze([
+  { place: 'an absent project root', composeRoot: (context) => join(makeTemporaryDirectory(context), 'absent') },
+  {
+    place: 'a project root under a symlinked parent',
+    composeRoot: (context) => {
+      const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+      return join(linkProject(context, dirname(root)), basename(root));
+    },
+  },
+].map(Object.freeze));
 
-it('keeps today\'s answers for a regular-file, an unreadable, an absent and a linked-parent project root', (context) => {
-  const project = makeProject(context, { settings: settingsText });
-  const outer = makeOuter(context);
-  const file = join(outer, REGULAR_FILE);
-  writeFileSync(file, NOT_A_DIRECTORY_TEXT);
-  symlinkSync(dirname(project), join(outer, PARENT_LINK), DIRECTORY_LINK);
-  for (const workingDirectory of [file, join(file, PROJECT_FOLDER)]) {
-    const { exit, output, errors } = runMain([CWD_ARGUMENT, workingDirectory]);
-    assert.equal(exit, FAILURE_EXIT);
-    assert.deepEqual(output, []);
-    assert.equal(errors.length, SINGLE_ERROR_COUNT);
-    assertSettingsReason(errors[0], NOT_A_DIRECTORY_PHRASE);
+describe('a project root that is no symlink', () => {
+  for (const { place, relativePath } of FILE_ROOT_ROWS) {
+    it(`${place} is stopped by the settings read naming its file, never taken for an absent project`, (context) => {
+      const directory = makeTemporaryDirectory(context);
+      writeFixtureText(directory, { relativePath: FILE_ROOT, text: NOT_A_DIRECTORY_TEXT });
+      const { exit, output, errors } = runMain([WORKING_DIRECTORY_FLAG, join(directory, relativePath)]);
+      assert.deepEqual([exit, output, errors.map((line) => line.includes(UNREACHABLE_SETTINGS_REASON))], [REFUSED_EXIT, [], [true]], errors.join(LINE_FEED));
+    });
   }
-  for (const workingDirectory of [join(outer, ABSENT_FOLDER), join(outer, PARENT_LINK, basename(project))]) {
-    const { exit, output, errors } = runMain([CWD_ARGUMENT, workingDirectory]);
-    assert.equal(exit, SUCCESS_EXIT);
-    assert.deepEqual(errors, []);
-    assert.match(output.join(LINE_FEED), DRY_RUN_PATTERN);
-    assertWords(output.join(LINE_FEED), WOULD_PLACE_PHRASE);
+
+  for (const { place, composeRoot } of previewRows) {
+    it(`${place} is previewed, never refused`, (context) => {
+      const { exit, output, errors } = runMain([WORKING_DIRECTORY_FLAG, composeRoot(context)]);
+      const [heading, ...lines] = output.join(LINE_FEED).split(LINE_FEED);
+      assert.deepEqual([exit, errors, heading], [SUCCESS_EXIT, [], DRY_RUN_HEADING]);
+      assert.deepEqual(lines.filter((line) => line.startsWith(EXECUTOR_LEAD)), [`${EXECUTOR_LEAD}would place`]);
+    });
   }
 });
 
@@ -533,15 +431,15 @@ const RUN_RULE_PATTERN = /\b(?:re-run|rerun|run again|final run|no known red)\b/
 const GATES_STEP_POINTER_PATTERN = /failing (?:suite or gate|gate or suite).*plan-execution.*(?:step 6|gates step)|plan-execution.*(?:step 6|gates step).*failing (?:suite or gate|gate or suite)/i;
 const SENTENCE_BREAK = /(?<=\.) /u;
 const PROJECT_RULES_PATTERN = /\bproject's rules\b(?! (?:that )?the brief names)/i;
-const RULES_DUTY_SENTENCES = [
-  ['everything the slice writes keeps the project\'s rules', [/\b(?:everything|all)\b.*\bwrites?\b.*\b(?:keeps?|follows?|obeys?)\b/i, PROJECT_RULES_PATTERN]],
-  ['the rules are read before the first edit', [PROJECT_RULES_PATTERN, /\breads?\b/i, /\bbefore\b.*\bfirst edit\b/i]],
-];
-const SUITES_DUTY_SENTENCES = [
-  ['only the suites and gate commands the brief names run', [/\bonly the suites and (?:the )?gate commands (?:that )?(?:the|your|its) brief names\b/i]],
-  ['a touched code file with no mapped suite is reported unchecked', [/\breport/i, /\b(?:each|every|any)\b.*\bcode file\b/i, /\btouch/i, /\bno (?:mapped )?suite\b|\bwithout an? (?:mapped )?suite\b/i, /\bbrief\b/i, /\bunchecked\b/i]],
-  ['an implementation file is never handed to node --test', [/\bnever\b.*\bimplementation file\b.*`node --test`/i]],
-];
+const RULES_DUTY_SENTENCES = Object.freeze([
+  Object.freeze(['everything the slice writes keeps the project\'s rules', Object.freeze([/\b(?:everything|all)\b.*\bwrites?\b.*\b(?:keeps?|follows?|obeys?)\b/i, PROJECT_RULES_PATTERN])]),
+  Object.freeze(['the rules are read before the first edit', Object.freeze([PROJECT_RULES_PATTERN, /\breads?\b/i, /\bbefore\b.*\bfirst edit\b/i])]),
+]);
+const SUITES_DUTY_SENTENCES = Object.freeze([
+  Object.freeze(['only the suites and gate commands the brief names run', Object.freeze([/\bonly the suites and (?:the )?gate commands (?:that )?(?:the|your|its) brief names\b/i])]),
+  Object.freeze(['a touched code file with no mapped suite is reported unchecked', Object.freeze([/\breport/i, /\b(?:each|every|any)\b.*\bcode file\b/i, /\btouch/i, /\bno (?:mapped )?suite\b|\bwithout an? (?:mapped )?suite\b/i, /\bbrief\b/i, /\bunchecked\b/i])]),
+  Object.freeze(['an implementation file is never handed to node --test', Object.freeze([/\bnever\b.*\bimplementation file\b.*`node --test`/i])]),
+]);
 const PAIRED_SUITE_CHOICE_PATTERN = /(?<!\bnever )\b(?:run|pick|choose|take) (?:the|its|a) paired\b/i;
 const readFlattenedBullet = (body, pattern) => {
   const match = body.match(pattern);
@@ -556,7 +454,7 @@ const assertSentences = (text, duties) => {
 };
 
 it('spec:executor-vehicle/S9 the suites bullet points a failed run to the gates step and return keeps verification', () => {
-  const body = readBundledExecutor();
+  const body = readBundledBody(EXECUTOR_FILE);
   const suitesBullet = readFlattenedBullet(body, SUITES_BULLET);
   const returnBullet = readFlattenedBullet(body, RETURN_BULLET);
   assert.match(returnBullet, VERIFY_PATTERN);
@@ -565,7 +463,7 @@ it('spec:executor-vehicle/S9 the suites bullet points a failed run to the gates 
 });
 
 it('spec:executor-vehicle/S10 the slice keeps the project rules, not only the ones its brief names, and runs no suite of its own choosing', () => {
-  const body = readBundledExecutor();
+  const body = readBundledBody(EXECUTOR_FILE);
   const suitesBullet = readFlattenedBullet(body, SUITES_BULLET);
   assert.doesNotMatch(suitesBullet, PAIRED_SUITE_CHOICE_PATTERN);
   assertSentences(suitesBullet, SUITES_DUTY_SENTENCES);

@@ -489,7 +489,9 @@ lives in the memory substrate and is committed, where that substrate is tracked,
 1. **Brief** — the question, the facts by file and line, the options; no code, no test, no copy of
    the tree and no trial suite.
 2. **Consult** — the council and Fable answer the brief; save each answer under the plans directory
-   on arrival.
+   on arrival. Fable's seat is the `review-lens` vehicle with the per-call model `fable`; it is a stated
+   skip where this session's agent list shows no `review-lens` with read-only tools alone, or the Agent
+   call offers no `fable`.
 3. **Fold** — one fold ask per member per round, at most two rounds; a fold of the last round is
    re-read by its raiser.
 4. **Record** — the design record the waiting work reads; a fork left open goes to the maintainer.
@@ -513,8 +515,8 @@ review of its own — the row's tests are its one check, and the story commits a
    rows' Files is restored from the index and each copied path from its copy, and only then does the
    orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run
    by plan-execution step 2; a run not accepted is restored the same way and retried in the next
-   hand-out, and a run of the executor vehicle refused for its model's quota is retried once on the
-   fallback model, as *The task* states.
+   hand-out, and a run of the executor vehicle refused for its model's quota is handled as *The task*
+   states.
 4. **Return** — an accepted run's Files are staged and are the story's row from plan-execution step 3
    onward; a fold of code a bridge wrote resumes that run's session with `--resume`, its session id read
    from the run's exec receipt.

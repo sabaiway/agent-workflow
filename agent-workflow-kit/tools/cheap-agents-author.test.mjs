@@ -1,133 +1,155 @@
-import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { describe, it } from 'node:test';
+import { writeFixtureText } from '../references/scripts/test-support/index.mjs';
+import { AUTHOR_VEHICLE_REL, surveyAuthorVehicle } from './cheap-agents-read.mjs';
 import {
-  AGENTS_DIR, CLAUDE_DIR, BUNDLED_AGENTS_DIR, CHEAP_AGENTS_BUNDLE, EXPECTED_WORKFLOW_VERSION,
-  WORKFLOW_STAMP, preflightCheapAgents, readBundledAgents, writeCheapAgents,
-} from './cheap-agents.mjs';
+  AGENTS_ENTRY, AGENTS_FILE_REFUSAL, AGENTS_LINK_REFUSAL, AUTHOR_FILE, AUTHOR_SECTION, CLAUDE_ENTRY, CLAUDE_FILE_REFUSAL, CLAUDE_LINK_REFUSAL, MISSING, OTHER_FILE,
+  PLACED, SECTION_DEFAULTS, UNREADABLE_KIND, UNUSABLE,
+  makeProject, makeSingleFileBundle, makeStopDependencies,
+} from './cheap-agents.test/harness.test.mjs';
 
-const read = await import('./cheap-agents-read.mjs').catch(() => ({}));
-const absent = () => { throw new Error('absent: surveyAuthorVehicle'); };
-const surveyAuthorVehicle = read.surveyAuthorVehicle ?? absent;
-const AUTHOR_VEHICLE_REL = read.AUTHOR_VEHICLE_REL;
-const AUTHOR = 'author.md';
-const REL = `${AGENTS_DIR}/${AUTHOR}`;
-const TEMPLATE = '---\nname: author\nmodel: opus\neffort: high\ntools: Read, Grep, Glob, Write, Edit\n---\nBundled body\n';
-const roots = [];
-const makeRoot = () => {
-  const root = mkdtempSync(join(tmpdir(), 'cheap-agents-author-'));
-  roots.push(root);
-  return root;
-};
-const makeProject = () => {
-  const root = makeRoot();
-  mkdirSync(join(root, 'docs', 'ai'), { recursive: true });
-  writeFileSync(join(root, WORKFLOW_STAMP), `${EXPECTED_WORKFLOW_VERSION}\n`);
-  return root;
-};
-afterEach(() => { while (roots.length) rmSync(roots.pop(), { recursive: true, force: true }); });
-const makeBundle = () => {
-  const bundleDir = makeRoot();
-  writeFileSync(join(bundleDir, AUTHOR), TEMPLATE);
-  return bundleDir;
-};
-const place = (root, content) => {
-  mkdirSync(join(root, AGENTS_DIR), { recursive: true });
-  writeFileSync(join(root, REL), content);
-};
-const assertSurvey = (root, deps, state, reason) => {
-  const answer = surveyAuthorVehicle(root, deps);
-  assert.equal(AUTHOR_VEHICLE_REL, '.claude/agents/author.md');
-  assert.equal(answer.rel, AUTHOR_VEHICLE_REL);
-  assert.notEqual(answer.state, 'customized');
-  assert.equal(answer.state, state);
-  assert.doesNotMatch(answer.reason ?? '', /\/agent-workflow-kit|--apply/u);
-  if (reason instanceof RegExp) assert.match(answer.reason, reason);
-  else assert.equal(answer.reason, reason);
-};
+const AUTHOR_ENTRY = '.claude/agents/author.md';
+const SETTINGS_ENTRY = 'docs/ai/vehicles.json';
+const STALE = 'stale';
+const WIDENED = 'widened';
+const EMPTY_FILE = '';
+const ELSEWHERE_DIRECTORY = 'elsewhere';
+const ELSEWHERE_AGENTS = 'elsewhere/agents';
+const ELSEWHERE_AUTHOR = 'elsewhere/agents/author.md';
+const FILE_TEXT = 'not a directory\n';
 
-describe('the author survey and placement (spec:carriers/S29)', () => {
-  it('judges missing, placed, stale and widened regular bytes by the bundled body and the five tools', () => {
-    const root = makeProject();
-    const deps = { bundleDir: makeBundle() };
-    assertSurvey(root, deps, 'missing', null);
-    const cases = [
-      [TEMPLATE, 'placed', null],
-      [TEMPLATE.replace('Bundled body', 'Other body'), 'stale', /differs from the body the kit writes/u],
-      [TEMPLATE.replace('Read, Grep, Glob, Write, Edit', 'Read, Grep'), 'stale', /differs from the body the kit writes/u],
-      ['---\ntools: Write, Edit\n---\nOther body\n', 'stale', /differs from the body the kit writes/u],
-      [TEMPLATE.replace('Write, Edit', 'Write, Bash'), 'widened', /Bash/u],
-      [TEMPLATE.replace('Write, Edit', 'Write, WebFetch'), 'widened', /WebFetch/u],
-      [TEMPLATE.replace(/^tools:.*\n/mu, ''), 'widened', /tools/u],
-      [TEMPLATE.replace(/^tools:.*$/mu, 'tools:'), 'widened', /tools/u],
-      [TEMPLATE.replace(/^tools:.*$/mu, 'tools: Read\ntools: Grep'), 'widened', /tools/u],
-      ['---\nname: author\n---\ntools: Read\n', 'widened', /tools/u],
-      ['', 'widened', /tools/u],
-    ];
-    for (const [content, state, reason] of cases) {
-      place(root, content);
-      assertSurvey(root, deps, state, reason);
-    }
+const { [AUTHOR_SECTION]: authorDefaults } = SECTION_DEFAULTS;
+const AUTHOR_POSTURE = Object.freeze({ model: 'claude-opus-5-6', effort: 'max' });
+const EXECUTOR_SECTION = Object.freeze({ model: 'haiku', effort: 'low', fallback: 'sonnet' });
+const EXECUTOR_SETTINGS = Object.freeze({ executor: EXECUTOR_SECTION });
+const defaultSettings = Object.freeze({ executor: EXECUTOR_SECTION, author: authorDefaults });
+const POSTURE_SETTINGS = Object.freeze({ executor: EXECUTOR_SECTION, author: AUTHOR_POSTURE });
+const BROKEN_SETTINGS = Object.freeze({ executor: Object.freeze([]) });
+const BROKEN_SETTINGS_REASON = 'docs/ai/vehicles.json: executor must be a plain object';
+
+const FIVE_TOOLS_LINE = 'tools: Read, Grep, Glob, Write, Edit\n';
+const BUNDLED_TEXT = 'Bundled body\n';
+const DIFFERING_BODY_REASON = /differs from the body the kit writes/u;
+const COMMAND_PATTERN = /\/agent-workflow-kit|--apply/u;
+
+const composeAuthorBody = ({ model, effort, toolsText = FIVE_TOOLS_LINE, text = BUNDLED_TEXT }) =>
+  `---\nname: author\nmodel: ${model}\neffort: ${effort}\n${toolsText}---\n${text}`;
+const composeChangedBody = (change) => composeAuthorBody({ ...authorDefaults, ...change });
+const bundledBody = composeAuthorBody(authorDefaults);
+
+const makeBundle = (context, file = AUTHOR_FILE) => makeSingleFileBundle(context, { file, text: bundledBody });
+const placeAuthor = (root, text) => writeFixtureText(root, { relativePath: AUTHOR_ENTRY, text });
+const placeBundledAuthor = (root) => placeAuthor(root, bundledBody);
+const placeLink = (root, { entry, target }) => {
+  writeFixtureText(root, { relativePath: ELSEWHERE_AUTHOR, text: bundledBody });
+  mkdirSync(dirname(join(root, entry)), { recursive: true });
+  symlinkSync(join(root, target), join(root, entry));
+};
+const linkClaude = (root) => placeLink(root, { entry: CLAUDE_ENTRY, target: ELSEWHERE_DIRECTORY });
+const linkAgents = (root) => placeLink(root, { entry: AGENTS_ENTRY, target: ELSEWHERE_AGENTS });
+const linkAuthor = (root) => placeLink(root, { entry: AUTHOR_ENTRY, target: ELSEWHERE_AUTHOR });
+const leaveAbsent = () => undefined;
+
+const exactRows = Object.freeze([
+  { state: MISSING, wrongCode: 'an absent file read as unusable', prepare: leaveAbsent },
+  { state: PLACED, wrongCode: 'the bundled bytes called stale with no settings file', prepare: placeBundledAuthor },
+  { state: PLACED, wrongCode: 'the executor section taken where the author has none', settings: EXECUTOR_SETTINGS, prepare: placeBundledAuthor },
+  { state: PLACED, wrongCode: 'a section equal to the defaults called stale', settings: defaultSettings, prepare: placeBundledAuthor },
+  {
+    state: PLACED, wrongCode: 'the body of the author section compared with the bundled bytes', settings: POSTURE_SETTINGS,
+    prepare: (root) => placeAuthor(root, composeAuthorBody(AUTHOR_POSTURE)),
+  },
+  {
+    state: UNUSABLE, wrongCode: 'broken settings read before a symlinked .claude', settings: BROKEN_SETTINGS, prepare: linkClaude,
+    reason: CLAUDE_LINK_REFUSAL,
+  },
+  {
+    state: UNUSABLE, wrongCode: 'broken settings read before a .claude that is a file', settings: BROKEN_SETTINGS,
+    prepare: (root) => writeFixtureText(root, { relativePath: CLAUDE_ENTRY, text: FILE_TEXT }),
+    reason: CLAUDE_FILE_REFUSAL,
+  },
+  {
+    state: UNUSABLE, wrongCode: 'broken settings read before a symlinked .claude/agents', settings: BROKEN_SETTINGS, prepare: linkAgents,
+    reason: AGENTS_LINK_REFUSAL,
+  },
+  {
+    state: UNUSABLE, wrongCode: 'broken settings read before a .claude/agents that is a file', settings: BROKEN_SETTINGS,
+    prepare: (root) => writeFixtureText(root, { relativePath: AGENTS_ENTRY, text: FILE_TEXT }),
+    reason: AGENTS_FILE_REFUSAL,
+  },
+  {
+    state: UNUSABLE, wrongCode: 'broken settings taken for the defaults, or judged after a bundle without author', settings: BROKEN_SETTINGS, bundledFile: OTHER_FILE,
+    prepare: placeBundledAuthor, reason: BROKEN_SETTINGS_REASON, entry: SETTINGS_ENTRY,
+  },
+  {
+    state: UNUSABLE, wrongCode: 'a symlinked target judged before the broken settings', settings: BROKEN_SETTINGS,
+    prepare: linkAuthor, reason: BROKEN_SETTINGS_REASON, entry: SETTINGS_ENTRY,
+  },
+  {
+    state: UNUSABLE, wrongCode: 'an absent file under broken settings called missing', settings: BROKEN_SETTINGS,
+    prepare: leaveAbsent, reason: BROKEN_SETTINGS_REASON, entry: SETTINGS_ENTRY,
+  },
+  {
+    state: UNUSABLE, wrongCode: 'a symlinked target judged before a bundle without author', bundledFile: OTHER_FILE,
+    prepare: linkAuthor, reason: '[agent-workflow-kit] author.md is missing from the bundle',
+  },
+  {
+    state: UNUSABLE, wrongCode: 'a symlinked target followed to its current bytes', prepare: linkAuthor,
+    reason: '[agent-workflow-kit] .claude/agents/author.md exists but is not a regular file — refusing to touch it',
+  },
+  {
+    state: UNUSABLE, wrongCode: 'a directory at the target read as a file',
+    prepare: (root) => mkdirSync(join(root, AUTHOR_ENTRY), { recursive: true }),
+    reason: '[agent-workflow-kit] .claude/agents/author.md exists but is not a regular file — refusing to touch it',
+  },
+].map(Object.freeze));
+
+const differingRows = Object.freeze([
+  { state: STALE, wrongCode: 'the bundled bytes called placed under a section of other values', settings: POSTURE_SETTINGS, body: bundledBody, reasonPattern: DIFFERING_BODY_REASON },
+  { state: STALE, wrongCode: 'another text called placed', body: composeChangedBody({ text: 'Other body\n' }), reasonPattern: DIFFERING_BODY_REASON },
+  { state: STALE, wrongCode: 'fewer tools of the five called widened', body: composeChangedBody({ toolsText: 'tools: Read, Grep\n' }), reasonPattern: DIFFERING_BODY_REASON },
+  { state: STALE, wrongCode: 'a frontmatter without a name called widened', body: '---\ntools: Write, Edit\n---\nOther body\n', reasonPattern: DIFFERING_BODY_REASON },
+  { state: WIDENED, wrongCode: 'a shell let into the five', body: composeChangedBody({ toolsText: 'tools: Read, Grep, Glob, Write, Bash\n' }), reasonPattern: /Bash/u },
+  { state: WIDENED, wrongCode: 'a tool outside the five that is no shell let in', body: composeChangedBody({ toolsText: 'tools: Read, Grep, Glob, Write, WebFetch\n' }), reasonPattern: /WebFetch/u },
+  { state: WIDENED, wrongCode: 'an absent tools line taken for no tools', body: composeChangedBody({ toolsText: '' }), reasonPattern: /\bno `tools:`/u },
+  { state: WIDENED, wrongCode: 'an empty tools line taken for no tools', body: composeChangedBody({ toolsText: 'tools:\n' }), reasonPattern: /tools: is empty/u },
+  { state: WIDENED, wrongCode: 'the first of two tools lines taken alone', body: composeChangedBody({ toolsText: 'tools: Read\ntools: Grep\n' }), reasonPattern: /duplicate `tools:`/u },
+  { state: WIDENED, wrongCode: 'a tools line of the text taken for one of the frontmatter', body: '---\nname: author\n---\ntools: Read\n', reasonPattern: /\bno `tools:`/u },
+  { state: WIDENED, wrongCode: 'a zero-byte file called stale', body: EMPTY_FILE, reasonPattern: /\bno `tools:`/u },
+].map(Object.freeze));
+
+describe('the author survey (spec:carriers/S29)', () => {
+  for (const { state, wrongCode, settings, bundledFile, prepare, reason = null, entry = AUTHOR_ENTRY } of exactRows) {
+    it(`${state}, never ${wrongCode}`, (context) => {
+      const root = makeProject(context, { vehicles: settings });
+      prepare(root);
+      const dependencies = { bundleDir: makeBundle(context, bundledFile) };
+      assert.deepEqual(surveyAuthorVehicle(root, dependencies), { state, reason, rel: entry });
+    });
+  }
+
+  for (const { state, wrongCode, settings, body, reasonPattern } of differingRows) {
+    it(`${state}, never ${wrongCode}`, (context) => {
+      const root = makeProject(context, { vehicles: settings });
+      placeAuthor(root, body);
+      const { reason, ...judgment } = surveyAuthorVehicle(root, { bundleDir: makeBundle(context) });
+      assert.deepEqual(judgment, { state, rel: AUTHOR_ENTRY });
+      assert.match(reason, reasonPattern);
+      assert.doesNotMatch(reason, COMMAND_PATTERN);
+    });
+  }
+
+  it('an unreadable placed file is unusable with the read error, never a throw', (context) => {
+    const root = makeProject(context);
+    placeBundledAuthor(root);
+    const target = join(root, AUTHOR_ENTRY);
+    const dependencies = { bundleDir: makeBundle(context), ...makeStopDependencies({ target, kind: UNREADABLE_KIND }) };
+    assert.deepEqual(surveyAuthorVehicle(root, dependencies), {
+      state: UNUSABLE, reason: `EACCES: permission denied, open '${target}'`, rel: AUTHOR_ENTRY,
+    });
   });
 
-  it('unusable targets and ancestors carry the read core refusal or the read error, never throw', () => {
-    const bundleDir = makeBundle();
-    for (const rel of [REL, CLAUDE_DIR, AGENTS_DIR]) {
-      for (const kind of ['symlink', 'non-regular']) {
-        const root = makeProject();
-        const target = join(root, rel);
-        mkdirSync(dirname(target), { recursive: true });
-        if (kind === 'symlink') symlinkSync(makeRoot(), target);
-        else if (rel === REL) mkdirSync(target);
-        else writeFileSync(target, 'not a directory\n');
-        const deps = { bundleDir };
-        const { reason } = read.surveyVehicle(root, { stem: 'author', template: 'author' }, deps);
-        assert.match(reason, /refusing to (?:touch it|write through it)/u);
-        assert.ok(reason.includes(rel), reason);
-        assertSurvey(root, deps, 'unusable', reason);
-      }
-    }
-    const root = makeProject();
-    place(root, TEMPLATE);
-    const reason = 'EACCES: permission denied';
-    const deps = { bundleDir, readFile: (path, ...rest) => {
-      if (path === join(root, REL)) throw Object.assign(new Error(reason), { code: 'EACCES' });
-      return readFileSync(path, ...rest);
-    } };
-    assertSurvey(root, deps, 'unusable', reason);
-  });
-
-  it('a bundle without author returns unusable with the core refusal and preflight and apply refuse without writing', () => {
-    const root = makeProject();
-    const bundleDir = makeRoot();
-    for (const { name, content } of readBundledAgents()) {
-      if (name !== AUTHOR) writeFileSync(join(bundleDir, name), content);
-    }
-    const deps = { bundleDir };
-    const { reason } = read.surveyVehicle(root, { stem: 'author', template: 'author' }, deps);
-    assert.match(reason, /author\.md.*missing from the bundle/u);
-    assertSurvey(root, deps, 'unusable', reason);
-    const before = readdirSync(root, { recursive: true }).sort();
-    const refusal = { code: CHEAP_AGENTS_BUNDLE, message: /author\.md/u };
-    assert.throws(() => preflightCheapAgents({ cwd: root }, deps), refusal);
-    assert.throws(() => writeCheapAgents({ cwd: root, dryRun: false }, deps), refusal);
-    assert.deepEqual(readdirSync(root, { recursive: true }).sort(), before);
-    assert.equal(readFileSync(join(root, WORKFLOW_STAMP), 'utf8'), `${EXPECTED_WORKFLOW_VERSION}\n`);
-  });
-
-  it('plain apply places author in an accepted component with bundled bytes and a second run writes nothing', () => {
-    const root = makeProject();
-    const cheap = readBundledAgents().find(({ name }) => name === 'gate-triage.md');
-    mkdirSync(join(root, AGENTS_DIR), { recursive: true });
-    writeFileSync(join(root, AGENTS_DIR, cheap.name), cheap.content);
-    const result = writeCheapAgents({ cwd: root, dryRun: false });
-    assert.equal(result.accepted, true);
-    assert.equal(result.plan.find(({ name }) => name === AUTHOR)?.action, 'place');
-    assert.equal(readFileSync(join(root, REL), 'utf8'), readFileSync(join(BUNDLED_AGENTS_DIR, AUTHOR), 'utf8'));
-    const writes = [];
-    const again = writeCheapAgents({ cwd: root, dryRun: false }, { writeFile: (...args) => writes.push(args) });
-    assert.deepEqual([again.wrote, again.plan.find(({ name }) => name === AUTHOR)?.action, writes], [false, 'already-current', []]);
-  });
+  it('the exported entry is the path the survey judges, never another', () => assert.equal(AUTHOR_VEHICLE_REL, AUTHOR_ENTRY));
 });

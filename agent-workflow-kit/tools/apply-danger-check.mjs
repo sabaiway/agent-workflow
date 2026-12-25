@@ -276,7 +276,7 @@ export const scopeOf = (variant, facts, deps = {}) => {
   if (hookFile !== null) directories.push(join(facts.root, HOOKS_DIR));
   if (AGENT_VARIANTS.includes(variant)) directories.push(join(facts.root, AGENTS_DIR));
   const kitNames = variant === AGENTS_KIT ? kitAgentNames(facts.root) : [];
-  if (kitNames.length && agentsAccepted(facts.root, kitNames)) filePaths.push(...kitNames.map((name) => join(facts.root, AGENTS_DIR, name)));
+  if (kitNames.length && agentsAccepted(facts.root, { names: kitNames })) filePaths.push(...kitNames.map((name) => join(facts.root, AGENTS_DIR, name)));
   else if (kitNames.length) directories.splice(0);
   const existingAncestor = grantDir === null ? null : nearestExistingDir(grantDir, facts);
   for (let at = grantDir; at !== existingAncestor; at = dirname(at)) directories.push(at);

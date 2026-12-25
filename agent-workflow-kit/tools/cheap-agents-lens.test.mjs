@@ -16,7 +16,7 @@ const stat = (kind = 'file') => ({
   isFile: () => kind === 'file',
   isDirectory: () => kind === 'dir',
 });
-const survey = (member, existing, kind = 'file') => agents.surveyVehicle(PROJECT, lensVehicleSpec(member), {
+const survey = (member, existing, kind = 'file') => agents.surveyVehicle(PROJECT, { spec: lensVehicleSpec(member), deps: {
   lstat: (path) => {
     if (String(path).endsWith('.claude') || String(path).endsWith('.claude/agents')) throw missing();
     if (existing === null) throw missing();
@@ -27,7 +27,7 @@ const survey = (member, existing, kind = 'file') => agents.surveyVehicle(PROJECT
     return existing;
   },
   readdir: () => readdirSync(agents.BUNDLED_AGENTS_DIR),
-});
+} });
 
 describe('parameterized lens vehicle survey (spec:review-roster/S4)', () => {
   it('recognizes placed, customized and missing lens vehicles', () => {

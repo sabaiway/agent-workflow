@@ -34,9 +34,10 @@ Both are **subscription** backends with a **finite quota** — spend deliberatel
 The third carrier rides neither bridge: the **no-shell author vehicle** for the `author` role
 (`plan-authoring.author`, `plan-authoring.fold` and `epic.author`), dispatched from the placed
 `.claude/agents/author.md`, and the **full-tool executor vehicle** for the `carry` role (every other
-subagent slot), dispatched from the placed `.claude/agents/executor.md`. Neither declares a
-`capability.json`; each spends no bridge quota (it runs on the host's own model and consumes that
-model's quota and cost); neither carries `review` or `probe`, and readiness is the vehicle FILE,
+subagent slot), dispatched from the placed `.claude/agents/executor.md`; the one retry after its
+model's quota limit goes to the `executor-fallback` vehicle, as *The task* of `planning.md` states.
+Neither declares a `capability.json`; each spends no bridge quota (its quota and cost are those of the
+model that runs it); neither carries `review` or `probe`, and readiness is the vehicle FILE,
 not a detector (§4, §5).
 
 ## 2. The five recipes
@@ -76,8 +77,8 @@ role is not ready, never to the other role's vehicle.
   orchestrator writes, one prompt the orchestrator wrote from one ledger row run inside its Files, or
   routine chores (gate triage, sweeps, doc regeneration, fixture builds). An author slot rides the
   no-shell author vehicle, and every other subagent slot rides the full-tool executor (routine work
-  is classified as in §2). Neither spends bridge quota; each runs on the host's own model and
-  consumes that model's quota and cost. The orchestrator reviews every returned author draft as its
+  is classified as in §2). Neither spends bridge quota; the quota and cost of each are those
+  of the model that runs it. The orchestrator reviews every returned author draft as its
   own, verifies every returned carry slice by running its suites itself, and owns the commit —
   a subagent never stands in for the bridge a `review` recipe names.
 
@@ -103,6 +104,11 @@ never a claim about the host that would run the vehicle (§5).
 The author vehicle is a Claude Code lane loaded at session start — dispatch only when this session's
 agent list shows author with exactly Read, Grep, Glob, Write and Edit; otherwise, a file placed or
 written during this session included, carry the slice solo and say so; never another subagent.
+
+Any dispatch of a vehicle may give a per-call model, and an effort where the call takes one, on the
+user's word or for a reason the orchestrator names. It beats the vehicle's file for that run alone, and
+the session record names it. It takes a family name; an exact id is set in `docs/ai/vehicles.json` or in
+a review roster member.
 
 When a recipe's roles can't be satisfied, it **degrades to a weaker recipe with a stated reason** —
 always reported, never silently dropped:
@@ -158,7 +164,7 @@ Model quota is one axis of a wider guard: work has **lanes**, and every step rou
   `docs/ai/gates.json`), the docs cap/index checks, the rotation `--check` scripts
   (changelog / issues / decisions). If a step CAN be a script, it IS a script — a model
   re-reading what an exit code already proves is the canonical waste.
-- **L1 — cheap subagent** (a small model at low effort, bounded read-only tools): mechanical
+- **L1 — cheap subagent** (by default a small model at low effort, bounded read-only tools): mechanical
   extraction at scale — inventories, fact sweeps, changelog fact-skeletons, digesting long
   failing output. Extraction and drafting ONLY; the orchestrator verifies the output against
   sources and owns every conclusion.

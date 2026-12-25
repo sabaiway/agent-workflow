@@ -635,10 +635,10 @@ export const surveyCheapAgents = (dir, deps = {}) => {
     const author = { author: authorVehicle.state, ...(authorVehicle.reason ? { authorReason: safeLine(authorVehicle.reason) } : {}) };
     try {
       const fs = readFsDeps(deps);
-      assertDirSafe(join(projectDir, CLAUDE_DIR), CLAUDE_DIR, fs);
-      assertDirSafe(join(projectDir, AGENTS_DIR), AGENTS_DIR, fs);
+      assertDirSafe(join(projectDir, CLAUDE_DIR), { relativePath: CLAUDE_DIR, filesystem: fs });
+      assertDirSafe(join(projectDir, AGENTS_DIR), { relativePath: AGENTS_DIR, filesystem: fs });
       const readOnly = templates.filter((t) => t.name !== EXECUTOR_VEHICLE && t.name !== AUTHOR_VEHICLE);
-      const plan = planPlacement(readOnly, projectDir, deps);
+      const plan = planPlacement(readOnly, { projectDir, deps });
       return {
         bundled: templates.length,
         readOnly: readOnly.length,

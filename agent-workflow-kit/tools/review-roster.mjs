@@ -1,128 +1,146 @@
-import { REVIEW_CMD_ALIASES, receiptIdOfCmd, LENS_VERDICTS } from './carriers.mjs';
+import { REVIEW_CMD_ALIASES, receiptIdOfCmd } from './carriers.mjs';
 import { KNOWN_BACKENDS } from './detect-backends.mjs';
 import { refuseDirectRun } from './direct-run.mjs';
 
-export { LENS_VERDICTS };
+export { LENS_VERDICTS } from './carriers.mjs';
 
 export const BUNDLED_LENS_TEMPLATES = Object.freeze(['review-lens']);
 const MEMBER_TOKEN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const SUFFIX_TOKEN = /^[a-z0-9]+$/u;
+const STRING_TYPE = 'string';
+const PART_SEPARATOR = ':';
+const STEM_SEPARATOR = '-';
+const BARE_PART_COUNT = 1;
+const DERIVED_PART_COUNT = 3;
 
-const reviewCommands = () => KNOWN_BACKENDS
+const BRIDGE = 'bridge';
+const LENS = 'lens';
+const SOLO = 'solo';
+const REVIEWED = 'reviewed';
+const COUNCIL = 'council';
+const LAST_MEMBER = 'last-member';
+
+const listReviewCommands = () => KNOWN_BACKENDS
   .map((backend) => backend.roleCmds?.review)
   .filter(Boolean);
 
-const failRoster = (message, code = null) => Object.assign(new Error(`review roster: ${message}`), { code });
+const createRosterError = (message, code) => Object.assign(new Error(`review roster: ${message}`), { code });
 
-export const parseSlotToken = (member) => {
-  if (typeof member !== 'string' || member.length === 0) {
-    throw failRoster('every member must be a non-empty string');
-  }
-  const bridgeCommands = reviewCommands();
-  if (bridgeCommands.includes(member)) {
-    const alias = REVIEW_CMD_ALIASES[member];
-    if (!alias) throw failRoster(`bridge member "${member}" has no receipt alias`);
-    return {
-      member,
-      instrument: member,
-      kind: 'bridge',
-      stem: alias.receiptId,
-      model: null,
-      effort: null,
-      template: null,
-      derived: false,
-    };
-  }
-  const parts = member.split(':');
-  if (parts.length !== 1 && parts.length !== 3) {
-    if (bridgeCommands.includes(parts[0])) throw failRoster(`bridge member "${parts[0]}" takes no suffix`);
-    throw failRoster(`member "${member}" must be a bare stem or carry both model and effort`);
-  }
-  const [instrument, model = null, effort = null] = parts;
-  if (bridgeCommands.includes(instrument)) throw failRoster(`bridge member "${instrument}" takes no suffix`);
-  if (!MEMBER_TOKEN.test(instrument)) throw failRoster(`member instrument "${instrument}" is not a slug`);
-  if (model !== null && (!SUFFIX_TOKEN.test(model) || !SUFFIX_TOKEN.test(effort))) {
-    throw failRoster(`member "${member}" has an invalid model or effort token`);
-  }
-  if (model !== null && !BUNDLED_LENS_TEMPLATES.includes(instrument)) {
-    throw failRoster(`derived member "${member}" has no bundled lens template`);
-  }
+const parseBridgeMember = (member) => {
+  const alias = REVIEW_CMD_ALIASES[member];
+  if (!alias) throw createRosterError(`bridge member "${member}" has no receipt alias`);
   return {
     member,
-    instrument,
-    kind: 'lens',
-    stem: model === null ? instrument : `${instrument}-${model}-${effort}`,
-    model,
-    effort,
-    template: BUNDLED_LENS_TEMPLATES.includes(instrument) ? instrument : null,
-    derived: model !== null,
+    instrument: member,
+    kind: BRIDGE,
+    stem: alias.receiptId,
+    model: null,
+    effort: null,
+    template: null,
+    derived: false,
   };
 };
 
-export const validateRoster = (value) => {
-  if (!Array.isArray(value)) throw failRoster('value must be an array');
-  if (value.length === 0) throw failRoster('array must not be empty');
-  const parsed = value.map(parseSlotToken);
-  const seen = new Set();
-  for (const member of parsed) {
-    if (seen.has(member.stem)) throw failRoster(`duplicate resolved stem "${member.stem}"`);
-    seen.add(member.stem);
+const assertLensParts = (member, parts) => {
+  const [instrument, model, effort] = parts;
+  if (listReviewCommands().includes(instrument)) throw createRosterError(`bridge member "${instrument}" takes no suffix`);
+  if (parts.length !== BARE_PART_COUNT && parts.length !== DERIVED_PART_COUNT) {
+    throw createRosterError(`member "${member}" must be a bare stem or carry both model and effort`);
   }
-  return value;
+  if (!MEMBER_TOKEN.test(instrument)) throw createRosterError(`member instrument "${instrument}" is not a slug`);
+  if (parts.length === BARE_PART_COUNT) return;
+  if (!MEMBER_TOKEN.test(model) || !SUFFIX_TOKEN.test(effort)) {
+    throw createRosterError(`member "${member}" has an invalid model or effort token: the token becomes a file name, so a model is lower-case letters, digits and single hyphens, and an effort is lower-case letters and digits`);
+  }
+  if (!BUNDLED_LENS_TEMPLATES.includes(instrument)) {
+    throw createRosterError(`derived member "${member}" has no bundled lens template`);
+  }
 };
 
-export const expandShorthand = (value) => {
-  if (value === 'solo') return { lossless: true, members: [] };
-  if (value === 'council') return { lossless: true, members: reviewCommands() };
+const parseLensMember = (member) => {
+  const parts = member.split(PART_SEPARATOR);
+  assertLensParts(member, parts);
+  const [instrument, model = null, effort = null] = parts;
+  return {
+    member,
+    instrument,
+    kind: LENS,
+    stem: parts.join(STEM_SEPARATOR),
+    model,
+    effort,
+    template: BUNDLED_LENS_TEMPLATES.includes(instrument) ? instrument : null,
+    derived: parts.length === DERIVED_PART_COUNT,
+  };
+};
+
+export const parseSlotToken = (member) => {
+  if (typeof member !== STRING_TYPE || member.length === 0) {
+    throw createRosterError('every member must be a non-empty string');
+  }
+  return listReviewCommands().includes(member) ? parseBridgeMember(member) : parseLensMember(member);
+};
+
+const resolveStem = (member) => parseSlotToken(member).stem;
+
+export const validateRoster = (roster) => {
+  if (!Array.isArray(roster)) throw createRosterError('value must be an array');
+  if (roster.length === 0) throw createRosterError('array must not be empty');
+  const stems = Array.from({ length: roster.length }, (hole, position) => resolveStem(Object.getOwnPropertyDescriptor(roster, position)?.value));
+  const repeatedStem = stems.find((stem, position) => stems.indexOf(stem) !== position);
+  if (repeatedStem !== undefined) throw createRosterError(`duplicate resolved stem "${repeatedStem}"`);
+  return roster;
+};
+
+export const expandShorthand = (shorthand) => {
+  if (shorthand === SOLO) return { lossless: true, members: [] };
+  if (shorthand === COUNCIL) return { lossless: true, members: listReviewCommands() };
   return { lossless: false, members: null };
 };
 
-export const bridgeMembersOf = (value) => validateRoster(value)
-  .filter((member) => parseSlotToken(member).kind === 'bridge');
+const selectMembers = (members, kind) => members.filter((member) => parseSlotToken(member).kind === kind);
 
-export const lensMembersOf = (value) => {
-  const values = Array.isArray(value)
-    ? [value]
-    : Object.values(value ?? {}).flatMap((activity) => (
-      Array.isArray(activity?.review) ? [activity.review] : []
-    ));
-  return values.flat().filter((member) => parseSlotToken(member).kind === 'lens');
-};
+export const bridgeMembersOf = (roster) => selectMembers(validateRoster(roster), BRIDGE);
 
-export const obligationsOf = (value) => {
-  const backends = bridgeMembersOf(value).map(receiptIdOfCmd);
-  if (backends.length === 0) return { recipe: 'solo', backends, minShip: 0, perBackend: false };
+const collectReviewMembers = (config) => Object.values(config ?? {})
+  .flatMap((activity) => (Array.isArray(activity?.review) ? activity.review : []));
+
+export const lensMembersOf = (rosterOrConfig) => selectMembers(
+  Array.isArray(rosterOrConfig) ? rosterOrConfig : collectReviewMembers(rosterOrConfig),
+  LENS,
+);
+
+export const obligationsOf = (roster) => {
+  const backends = bridgeMembersOf(roster).map(receiptIdOfCmd);
+  if (backends.length === 0) return { recipe: SOLO, backends, minShip: 0, perBackend: false };
   return {
-    recipe: backends.length === 1 ? 'reviewed' : 'council',
+    recipe: backends.length === 1 ? REVIEWED : COUNCIL,
     backends,
     minShip: 1,
     perBackend: true,
   };
 };
 
-const explicitMembers = (value) => {
-  if (Array.isArray(value)) return [...value];
-  const expanded = expandShorthand(value);
-  if (!expanded.lossless) throw failRoster('reviewed has no lossless roster expansion');
-  return [...expanded.members];
+const listExplicitMembers = (slotValue) => {
+  if (Array.isArray(slotValue)) return [...slotValue];
+  const { lossless, members } = expandShorthand(slotValue);
+  if (!lossless) throw createRosterError('reviewed has no lossless roster expansion');
+  return members;
 };
 
-export const addReviewer = (value, member) => {
-  const next = explicitMembers(value);
-  const parsed = parseSlotToken(member);
-  if (next.some((entry) => parseSlotToken(entry).stem === parsed.stem)) return next;
-  next.push(member);
-  validateRoster(next);
-  return next;
+export const addReviewer = (slotValue, member) => {
+  const members = listExplicitMembers(slotValue);
+  const addedStem = resolveStem(member);
+  if (members.some((existing) => resolveStem(existing) === addedStem)) return members;
+  return validateRoster([...members, member]);
 };
 
-export const removeReviewer = (value, member) => {
-  const next = explicitMembers(value);
-  const stem = parseSlotToken(member).stem;
-  const filtered = next.filter((entry) => parseSlotToken(entry).stem !== stem);
-  if (next.length > 0 && filtered.length === 0) throw failRoster('removing the last member requires the solo shorthand', 'last-member');
-  if (filtered.length > 0) validateRoster(filtered);
-  return filtered;
+export const removeReviewer = (slotValue, member) => {
+  const members = listExplicitMembers(slotValue);
+  const removedStem = resolveStem(member);
+  const remaining = members.filter((existing) => resolveStem(existing) !== removedStem);
+  if (members.length === 0) return remaining;
+  if (remaining.length === 0) throw createRosterError('removing the last member requires the solo shorthand', LAST_MEMBER);
+  return validateRoster(remaining);
 };
 
 refuseDirectRun(import.meta.url);

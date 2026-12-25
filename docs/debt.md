@@ -518,7 +518,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   before the write only narrows the window. Residual not live: it takes another program's edit inside one run's few
   milliseconds. Raised by codex in the diff review of S1 of PROMPTING-COMMAND-REACHES-THE-USER, 2026-12-03.
 - **WRITERS-READ-AN-EMPTY-CWD-AS-THE-CURRENT-PROJECT** — invariant: a command given an empty `--cwd` value is a usage error, never
-  a run over the current folder. Origin: `agent-workflow-kit/tools/gate-hook.mjs:610`, `cheap-agents.mjs:278`, `ack-write.mjs:182`,
+  a run over the current folder. Origin: `agent-workflow-kit/tools/gate-hook.mjs:610`, `cheap-agents.mjs:228`, `ack-write.mjs:182`,
   `state-block-hook.mjs:132`, `gates-init.mjs:784`, `commit-guard.mjs:377`, `coverage-check.mjs:327` and
   `run-gates.mjs:364` refuse an absent value only (`ensure-configs.mjs:58` refuses an empty one). Narrow fix: `core-seeds` refuses
   it (S13). Direction: one directory argument reader. Residual not live: the kit's own lines always name the folder; an empty value
@@ -1577,11 +1577,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `references/models-and-flags.md` promise that an oversized code review is delivered and name no feed limit; the warning of
   `agent-workflow-kit/tools/bridge-settings.mjs` promises a check at run time that an unreadable catalog skips. Narrow fix:
   name the limits and the condition, as `SKILL.md` does. Residual exposure, not live: no run and no receipt depends on them.
-- **EXECUTOR-CONTRACT-SAYS-THE-BODY-MAPS-THE-SUITES** — invariant: two bullets of one contract agree. Origin: the self-review
-  of 2026-12-23: `docs/ai/specs/kit/executor-vehicle.md:33` (revision 11) says the bundled body's suites bullet "maps every
-  touched file to its tests and gate commands", while revision 12 has the brief map them and the executor run what is named.
-  Narrow fix: "runs the suites and gate commands the brief names", with the next revision of that contract. Residual exposure,
-  not live: S10 pins the shipped body to the new meaning. Proof: read from both texts, not run.
 - **TASK-TEMPLATE-AND-GUIDE-LEAVE-OUT-WHAT-EVERY-WRITER-HAS** — invariant: every form of a task prompt the kit ships leads to what
   the canon's *The task* says every writer has before the first edit. Origin: the lens, round 1 of the diff review of 2026-12-23:
   `agent-workflow-kit/tools/tier-guide-facts.mjs:200` tells the user only to fill the template's closed list, and the Reads of
@@ -1824,7 +1819,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Narrow fix: the three join exit 2 and S23. Raised by the S1 spec review (lens 14; agy round 2, minor 2).
 - **DANGER-CHECK-DIGEST-BINDS-WRITTEN-BYTES-UNPINNED** — invariant: the bytes an apply writes are the bytes whose sha256
   the user saw. Origin: S22's real-apply cell compares settings diffs and changed paths, not the printed `writes: …
-  sha256:` values with the written bytes (`agent-workflow-kit/tools/gate-hook.mjs:343`, `cheap-agents.mjs:203`), and no
+  sha256:` values with the written bytes (`agent-workflow-kit/tools/gate-hook.mjs:343`, `cheap-agents.mjs:168`), and no
   cell changes a planned file's content between check and apply. Narrow fix: compare the hashes, and one cell changing
   the content after the check expects exit 5 with nothing spawned. Raised by the S1 spec review (codex round 2, minor 2).
 - **DANGER-CHECK-EXIT-3-SPAWNS-NOTHING-UNPINNED** — invariant: no exit of the danger check other than an equal digest
@@ -1842,7 +1837,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **DANGER-CHECK-CREATED-DIR-TWO-PRINT-FORMS** — invariant: each path the check prints has exactly one line form. Origin:
   the part apply-danger-check prints a created directory as `writes: <dir>/ created` (scope bullet) while the result
   bullet prints "every other file or directory it would create or replace" as `writes: <path> sha256:<hex>`, so
-  cheap-agents creating `.claude/agents` (`agent-workflow-kit/tools/cheap-agents.mjs:197`) matches both. Narrow fix: the
+  cheap-agents creating `.claude/agents` (`agent-workflow-kit/tools/cheap-agents.mjs:166`) matches both. Narrow fix: the
   result bullet reads "every other file, and each directory it fills whole". Raised by the S1 re-read (lens).
 - **DANGER-CHECK-IN-INIT-READS-PROCESS-ENV** — invariant: `init`'s in-process check judges the environment its spawned
   writers get. Origin: `findOnPath` reads `process.env` (`agent-workflow-kit/tools/velocity-profile.mjs:241`) while
@@ -2154,7 +2149,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   component places that lens through `agents.not-current`. Raised by the S15 spec session.
 - **AGENTS-DIR-MASK-READ-TWO-WAYS** — invariant: the advisor and the danger check read `.claude/agents` itself alike.
   Origin: the advisor reads a device-node mask at an absent `.claude/agents` as absent and renders the `agents` offer,
-  while the check's `assertDirSafe` (`agent-workflow-kit/tools/cheap-agents-read.mjs:95`) exits 3 "exists but is not a
+  while the check's `assertDirSafe` (`agent-workflow-kit/tools/cheap-agents-read.mjs:170`) exits 3 "exists but is not a
   directory"; S15 exempts only paths under the folder. Narrow fix: the check prints `masked: .claude/agents` for the
   agent variants and exits 3 as for a masked settings file. Proof: a check cell over that mask. Residual, not live:
   predates S15 and sits inside the unmeasured single-file binds of init-project's stated limits. Raised by the S15 spec
@@ -2782,11 +2777,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   plan-execution step 5 also has a settled or withdrawn finding asked again on the same tree. Narrow fix: "settle it as
   plan-execution step 5 states, then a fresh grounded run", with the pinned words of `review-state.test.mjs`. Proof:
   that suite. Residual exposure, NOT live: the gate takes a fresh ship on the same tree either way.
-- **REVIEW-LENS-PAGES-PUT-ITS-READ-AFTER-THE-BRIDGES** — invariant: a page describes the review as step 5 runs it.
-  Origin: `agent-workflow-kit/README.md:268` and `agent-workflow-kit/references/modes/agents.md:11` call the lens an
-  opinion on code the configured backends "have already seen", while its read stands beside theirs on one tree. Narrow
-  fix: "beside your configured backends" in both. Proof: a read of both lines. Residual exposure, NOT live: step 5 as
-  printed sets the order of the reads.
 - **LENS-THEME-SUBTRACTION-TRIGGER-KEEPS-ITS-OLD-NAME** — invariant: one trigger has one wording. Origin:
   `agent-workflow-engine/references/rules/lens.md:21` says the subtraction rule "fires on a repeat finding", while the
   Finding scope bullet above it now says a second finding on one fix. Narrow fix: the bullet's words, with spec
@@ -2834,9 +2824,73 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   with one per raising member per proposed set of folds after the last round of the spec review"; (3) "one same-round
   bridge retry for each scheduled spec bridge read left incomplete", in all three places. Proof: a read of the five lines.
   Residual exposure, NOT live: `procedures.md` states each of the three as meant.
+- **AGENT-MODULES-HOLD-SEVERAL-CONCERNS-AND-REFUSED-NAMES** — invariant: a file holds one concern inside a module folder, and a name is
+  made of full words and says its act (code rules, Names and Modules; project-layout). Origin: the plan of kit 28.10.0 left undone, on the maintainer's yes of
+  2026-12-25: `agent-workflow-kit/tools/cheap-agents-read.mjs`, `cheap-agents.mjs`, `review-roster.mjs` and `vehicle-settings.mjs` stay flat in
+  `tools/`; the read core and the suites `cheap-agents.test.mjs`, `cheap-agents-review-lens.test.mjs` and `review-roster.test.mjs` hold several
+  concerns; exported names such as `executorTemplate`, `lensMembersOf`, `readFsDeps`, `CHEAP_AGENTS_CONFIG`, `CHEAP_AGENTS_VEHICLES`, `rel` and `deps` stay.
+  Narrow fix: none. Direction: one split session that makes the module folders and rewrites every importer. Residual exposure, not live: names and
+  places alone, no behaviour. Proof: read.
+- **UNREADABLE-STAMP-READS-AS-NO-STAMP** — invariant: an error names what failed and on which input. Origin: `readStamp` of
+  `agent-workflow-kit/tools/cheap-agents-read.mjs:160` answers no stamp for a stamp file it cannot read; left undone by the same plan, on the same yes, since
+  naming it changes what the advisor prints. Narrow fix: the preview and the stop name the read error, with the contract sentence that states it. Residual exposure, not
+  live: the preview says no stamp was found and the apply writes nothing. Proof: read, not run.
+- **CHEAP-WORDS-STAY-WHERE-THE-MODEL-IS-A-SETTING** — invariant: a printed text is true for every value of the setting it describes. Origin: the same plan, on the same
+  yes: the `agents` offer (`agent-workflow-kit/tools/recommendations.mjs:398`), both help entries of `agent-workflow-kit/tools/commands.mjs:148,379` and
+  `agent-workflow-kit/tools/procedures/session/cost-lanes.mjs:4` call the three agents of mechanical work cheap or small. Narrow fix: "by default" in each of the four.
+  Residual exposure: live only for a user who sets a costly model or a higher effort; the agents report prints the real values. Proof: read.
+- **AUTHOR-DISPATCH-LINE-SAYS-LOADED-AT-SESSION-START** — invariant: a text states the host's behaviour as it is. Origin: the same plan, on the same yes:
+  `agent-workflow-kit/tools/carriers.mjs:156`, `agent-workflow-kit/references/modes/procedures.md:51` and
+  `agent-workflow-engine/references/orchestration.md:104` say agent files load at session start, while Claude Code picks a written file up within seconds. Narrow fix:
+  the words of `references/modes/agents.md` on when a file acts, in all three. Residual exposure, not live: the line errs to the safe side, the
+  slice is carried solo. Proof: read.
+- **BARE-LENS-SENTENCE-NAMES-NO-MOMENT** — invariant: a contract sentence on a setting says or points to when it acts. Origin: codex, the tenth
+  re-read: the Vocabulary bullet of `docs/ai/specs/kit/review-roster/index.md` says the bare `review-lens` "runs the vehicle settings' lens posture"
+  with no word on when a change acts. Narrow fix: a pointer to the bullet of `docs/ai/specs/kit/vehicle-settings.md` that says when a change takes
+  effect. Residual exposure, not live: the same sentence names the writer as the way the setting reaches the file. Proof: read, not run.
+- **AGENT-WRITERS-HOLD-THE-STAMP-AND-FOLDER-CHECKS-FOUR-TIMES** — invariant: one helper or constant has one definition. Origin: the self-review lens:
+  `EXPECTED_WORKFLOW_VERSION`, `readStamp` and `assertDirSafe` of `agent-workflow-kit/tools/cheap-agents-read.mjs` stand again in
+  `velocity-profile.mjs`, `gate-hook.mjs` and `family-registry.mjs`, and `describeFailure` in `procedures/failures.mjs`. Reason it stays: those files
+  are in no row of the plan, and the read core may import no module that writes. Narrow fix: a leaf module every one of them imports. Residual
+  exposure, not live: `transition/lineage-move.test.mjs:44-45` pins both version copies. Proof: read, not run.
+- **VEHICLE-SECTION-NAMES-STAND-IN-TWO-MODULES** — invariant: one constant has one definition. Origin: the code session and the diff review: the four section
+  names and `TEXT_ENCODING` are constants of `vehicle-settings.mjs` and of `cheap-agents-read.mjs`; `review-roster.mjs` names the three review recipes that
+  `SLOT_RECIPES.review` of `carriers.mjs` holds as array values. Reason they stay: the approved plan fixes the export list of the first module and its suite
+  pins it; `carriers.mjs` has no name to import and is outside the plan. Narrow fix: export the names and widen the pinned list; name the recipes in
+  `carriers.mjs`. Residual exposure, not live: carriers S31 goes red when a section name
+  drifts; `carriers.test.mjs` pins the recipe values and `review-roster.test.mjs` what each expands to, so a drift of the recipes is red too; `TEXT_ENCODING` has no such case. Proof: read, not run.
+- **LENS-TEMPLATE-EXPORTS-SERVE-TESTS-ALONE** — invariant: a module exports only what is used outside it. Origin: the self-review lens:
+  `reviewLensTemplate` and `readReviewLensPosture` have one importer, `cheap-agents-review-lens.test.mjs`; `AUTHOR_VEHICLE_REL` and `REVIEW_LENS_VEHICLE_REL`
+  have test importers alone. Reason they stay: a code session changes no test, and `procedures/harness.test.mjs` is outside the plan. Narrow fix: the suites
+  read the lens through the writer and write the two paths out, then the four go. Proof: search.
+- **AGENT-BODY-READ-FAILS-WITHOUT-NAMING-ITS-FILE** — invariant: an error names what failed and on which input. Origin: the diff review:
+  `readTemplates` and `planTemplate` of `agent-workflow-kit/tools/cheap-agents-read.mjs` hand on the raw read error, and `EISDIR` or `EIO` carries no path; older than
+  kit 28.10.0. Input: a kit install where `references/agents/author.md` is a directory. Narrow fix: both reads name their file, as `listBundleEntries` does.
+  Residual exposure, not live: the run stops before any write. Proof: read, not run.
+- **A-FOLDER-SWAPPED-DURING-A-RUN-IS-CAUGHT-LATE** — invariant: a kit writer makes no folder through a link. Origin: the diff review:
+  `writePlan` of `agent-workflow-kit/tools/cheap-agents.mjs` makes `.claude/agents` with a recursive `mkdir`; a root or a `.claude` swapped for a link after the second root check
+  leaves an empty folder behind the link before the file write refuses; a swap during the stamp read gives a preview of the tree behind it, and an error of
+  `orchestration.json` behind the link is named before the link. Older than kit 28.10.0. Narrow fix: one contained folder-making helper beside `writeContainedFileAtomic` for
+  every kit writer. Residual exposure, not live: it needs a swap within one run. The file write itself refuses a link at the root, except where the root was spelled with a
+  trailing `/` or `/.`, since the write takes the spelling as given: the same fix hands it the resolved root. The preview and
+  the order of the config read need a root check of their own on those paths. Proof: read, not run.
+- **A-YAML-WORD-AS-A-MODEL-LOSES-ITS-STRING** — invariant: a value the settings file accepts reaches the agent file as the same string. Origin: the diff review:
+  `deriveLensTemplate` of `agent-workflow-kit/tools/review-roster-resolve.mjs` writes `model: null` for the accepted token `null`, which YAML reads as no value; older than
+  kit 28.10.0. Narrow fix: quote a model or effort YAML would read as another type, the default bodies' bytes kept. Residual exposure, not live: no model
+  and no effort of the host is such a word. Proof: read, not run.
+- **TWO-VEHICLE-PROMPTS-CHECKED-FOR-NEVER-COMMIT** — invariant: each clause of a scenario has a case that goes red without it. Origin:
+  `docs/ai/specs/kit/carriers/index.md:91` (S8) says each prompt carries never-commit, and `agent-workflow-kit/tools/cheap-agents.test.mjs` checks the author's and the
+  executor's alone; older than kit 28.10.0. Narrow fix: S8 names the two vehicles that can write, since the others hold no shell and no write tool. Residual exposure, not
+  live: a read-only vehicle cannot commit. Proof: read, not run.
 
 ## Closed
 
+- **EXECUTOR-CONTRACT-SAYS-THE-BODY-MAPS-THE-SUITES** — invariant: two bullets of one contract agree. Origin:
+  `docs/ai/specs/kit/executor-vehicle.md`, revision 11's bullet had the executor map the suites, revision 12's had the brief name them. Closed with kit
+  28.10.0: revision 13 says the body runs the suites and gate commands the brief names. Proof: read of both bullets.
+- **REVIEW-LENS-PAGES-PUT-ITS-READ-AFTER-THE-BRIDGES** — invariant: a page describes the review as step 5 runs it. Origin: the agents row of
+  `agent-workflow-kit/README.md` and `agent-workflow-kit/references/modes/agents.md` had the lens read code the backends "have already seen". Closed with kit 28.10.0:
+  both say it reads beside the configured backends. Proof: read of both lines.
 - **SPEC-STAGE-NAMES-NO-CONSULT-OR-EPIC-AS-ITS-NEXT** — invariant: a stage's next stages hold every stage its own rules
   lead to. Origin: `agent-workflow-kit/tools/stage-render/stages.json`, `spec-and-plan.next` offered neither a design
   consult nor an epic session, to which a spec session's stop leads. Closed with kit 28.9.0: the list holds
@@ -3323,7 +3377,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   diff review.
 - **UNCATALOGED-FAMILY-NAMES-AN-OLD-BODY-WITH-A-ROUTE** — invariant: a kit file on an unchanged older kit body is never
   named as a customization. Origin: the agent files writer and the gate hook writer keep no catalog of earlier bodies
-  (`agent-workflow-kit/tools/cheap-agents.mjs:221`, `agent-workflow-kit/tools/gate-hook.mjs:112`), so under the
+  (`agent-workflow-kit/tools/cheap-agents.mjs:199`, `agent-workflow-kit/tools/gate-hook.mjs:112`), so under the
   no-question rule an older body and a differing one read alike and both get the route line. Narrow fix: for a family
   with no catalog, the line stays neutral ("differs from the bundled body — written; a customization belongs in …").
   Carried by stories S6 and S7 when they write those families; story S16 carries it for the two hook writers, whose line

@@ -61,6 +61,7 @@ const need = (mod, name) => {
 };
 import { ROOT_DOC, specDoc } from './spec-check-harness.test.mjs';
 import { makeProject as makeProfileProject } from './tier-preview.test/harness.test.mjs';
+import { FALLBACK_FILE, composePlannedBody } from './cheap-agents.test/harness.test.mjs';
 import { CENSUS_VERDICT } from './tracked-tree-census.mjs';
 import { KIT_COMMANDS } from '../references/scripts/run.mjs';
 import * as shared from '../references/scripts/shared/index.mjs';
@@ -3802,6 +3803,7 @@ describe('recommendations — the cheap-agents offer (OPT-IN-SHIPS-INVISIBLE)', 
     for (const name of readdirSync(join(HERE, '..', 'references', 'agents')).filter((f) => f.endsWith('.md'))) {
       writeFileSync(join(root, '.claude', 'agents', name), readFileSync(join(HERE, '..', 'references', 'agents', name), 'utf8'));
     }
+    writeFileSync(join(root, '.claude', 'agents', FALLBACK_FILE), composePlannedBody(FALLBACK_FILE));
     const { items } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
     assert.ok(!items.some((i) => i.key === 'agents'), 'already placed — do not nag');
@@ -3929,7 +3931,7 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
     ['unusable, configured slot: the base arm yields', 'unusable', true, ['kit']], ['placed, configured slot, the component current', 'placed', true, []],
     ['missing, no slot', 'missing', false, ['offer']], ['missing, configured slot', 'missing', true, ['offer', 'base']],
     ['missing beside a placed vehicle, configured slot', 'missing-beside', true, ['kit']],
-    ['missing beside a regular author.md alone, configured slot', 'missing-beside-author', true, ['offer', 'base']],
+    ['missing beside a regular author.md and executor-fallback.md alone, configured slot', 'missing-beside-author', true, ['offer', 'base']],
     ['symlinked agents, no slot', 'symlink', false, [/\.claude\/agents is a symlink/u]],
     ['symlinked executor, configured slot', 'executor-symlink', true, [/executor\.md exists but is not a regular file/u, 'base']],
     ['configured derived lens whose target is a symlink', 'lens-symlink', false, [LINKED_LENS]],
@@ -3956,7 +3958,7 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
       if (['customized', 'unusable', 'symlink', 'lens-symlink', 'stale-differing'].includes(state)) writeFileSync(join(dir, 'executor.md'), body);
       if (state === 'executor-symlink') symlinkSync(join(root, 'nowhere'), join(dir, 'executor.md'));
       if (state === 'missing-beside') writeFileSync(join(dir, 'gate-triage.md'), readFileSync(join(HERE, '..', 'references', 'agents', 'gate-triage.md')));
-      if (state === 'missing-beside-author') writeFileSync(join(dir, 'author.md'), 'a vehicle of my own\n');
+      if (state === 'missing-beside-author') ['author.md', 'executor-fallback.md'].forEach((name) => writeFileSync(join(dir, name), 'a vehicle of my own\n'));
       if (state.startsWith('lens-symlink')) symlinkSync(join(root, 'docs', 'ai', 'orchestration.json'), join(dir, 'review-lens-opus-high.md'));
       const built = buildRecommendations({ cwd: root, deps: hermeticDeps(root, { planGlobalRemoval: () => null }) });
       const [items, skips] = [built.items.filter((i) => ['agents', 'executor-vehicle'].includes(i.key)), built.skips.filter((s) => ['agents', 'executor-vehicle'].includes(s.key))];

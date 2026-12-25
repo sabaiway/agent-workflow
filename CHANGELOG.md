@@ -7,6 +7,21 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-25 — AD-264: a user names a model family or an exact version for every kit agent (kit 28.10.0 MINOR, engine 8.6.0 MINOR; memory and the bridges unchanged)
+
+Update the kit on every host first: an older kit cannot read a `docs/ai/vehicles.json` with the new sections, or with a `fallback` equal to
+`model`, and refuses an `orchestration.json` whose lens member names a model with a hyphen.
+
+The kit's **`tools/vehicle-settings.mjs`** takes the optional sections `author` and `cheap` and any `fallback`;
+**`tools/cheap-agents-read.mjs`** holds the one table from bundled agent file to section, derives every body from it and composes
+**`.claude/agents/executor-fallback.md`**, and the author's survey compares with the derived body; **`tools/cheap-agents.mjs`** plans and
+writes them, checks the bundle against that table and prints four posture lines; **`tools/review-roster.mjs`** takes a hyphenated model.
+**`references/templates/vehicles.json`** and `references/modes/agents.md` say what a value may be and when a change acts. The engine's
+**`references/planning.md`** sends the one quota retry to the new vehicle, **`references/orchestration.md`** lets any dispatch take a per-call
+model, and **`references/procedures.md`** gives Fable's seat its form. The suites of the changed modules are rewritten to the code rules. Specs
+`kit/vehicle-settings` 8, `kit/executor-vehicle` 13, `kit/review-roster` 20, `kit/carriers` 22, `kit/tier/story-flow` 18,
+`kit/stage-render` 10, `kit/install/distribution-files` 37, `kit/install/init-project` 45.
+
 ## 2026-12-24 — AD-263: the spec review and the epic review settle their own findings (kit 28.9.0 MINOR, engine 8.5.0 MINOR; memory and the bridges unchanged)
 
 The engine's **`references/procedures.md`** plan-authoring step 5 holds the one next step of every blocker and major open after the last

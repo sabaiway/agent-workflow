@@ -4,70 +4,114 @@ import { describe, it } from 'node:test';
 import { LINE_FEED } from '../../../scripts/testing/process-text/index.mjs';
 import { formatResult, writeCheapAgents } from '../cheap-agents.mjs';
 import {
-  AUTHOR_FILE, BUNDLED_FILES, CHANGELOG_FILE, CURRENT, DERIVED_FILE, DERIVED_REVIEW, EXECUTOR_FILE, LENS_FILE, OWN_BODY, OWN_FILE,
-  PLACE, PLANNED_FILES, REDERIVE, SWEEP_FILE, TRIAGE_FILE,
-  ageComponent, composeAgentPath, composeDerivedBody, composeDerivedLensBody, makeProject, mapActions, readAgentBody, readAgentFiles, readBundledBody,
-  runWriter, writeAgentFile,
+  AUTHOR_FILE, AUTHOR_SECTION, BUNDLED_FILES, BUNDLED_SECTIONS, CHANGELOG_FILE, CHEAP_SECTION, CURRENT, DERIVED_FILE, DERIVED_REVIEW,
+  EXECUTOR_AND_LENS_SETTINGS, EXECUTOR_FILE, EXECUTOR_SECTION, FALLBACK_FILE, KIT_FILES, LENS_FILE, LENS_SECTION, OWN_BODY, OWN_FILE, PLACE, PLANNED_FILES, REDERIVE, SECTION_DEFAULTS,
+  SWEEP_FILE, TRIAGE_FILE, VEHICLE_SETTINGS,
+  composeAgentPath, composePlannedBody, fillComponent, makeProject, mapActions, readAgentBody, readAgentFiles, readBundledBody, runWriter, writeAgentFile,
 } from './harness.test.mjs';
 
-const EXECUTOR_POSTURE = Object.freeze({ model: 'sonnet', effort: 'medium', fallback: 'opus' });
-const LENS_POSTURE = Object.freeze({ model: 'haiku', effort: 'max' });
-const POSTURED_PROJECT = Object.freeze({
-  review: DERIVED_REVIEW,
-  vehicles: Object.freeze({ executor: EXECUTOR_POSTURE, 'review-lens': LENS_POSTURE }),
-});
-const cellRows = Object.freeze([
-  { cell: 'an absent cheap vehicle is placed with the bundled bytes', file: TRIAGE_FILE, action: PLACE, composeBody: () => readBundledBody(TRIAGE_FILE) },
-  { cell: 'a differing cheap vehicle is written with the bundled bytes, not kept', file: SWEEP_FILE, action: REDERIVE, composeBody: () => readBundledBody(SWEEP_FILE) },
-  { cell: 'a differing executor is written with its posture, not the bundled one', file: EXECUTOR_FILE, action: REDERIVE, composeBody: () => composeDerivedBody(EXECUTOR_FILE, EXECUTOR_POSTURE) },
-  { cell: 'a differing review lens is written with its own posture, not the executor\'s', file: LENS_FILE, action: REDERIVE, composeBody: () => composeDerivedBody(LENS_FILE, LENS_POSTURE) },
-  { cell: 'a differing roster-derived lens is written from its member, not from the lens posture', file: DERIVED_FILE, action: REDERIVE, composeBody: composeDerivedLensBody },
-  { cell: 'a current cheap vehicle is left', file: CHANGELOG_FILE, action: CURRENT, composeBody: () => readBundledBody(CHANGELOG_FILE) },
-  { cell: 'a current author is left', file: AUTHOR_FILE, action: CURRENT, composeBody: () => readBundledBody(AUTHOR_FILE) },
-].map(Object.freeze));
+const COMPONENT_ROWS = Object.freeze([
+  Object.freeze({
+    component: 'four sections, the author and the executors differing', vehicles: VEHICLE_SETTINGS,
+    differingFiles: Object.freeze([AUTHOR_FILE, EXECUTOR_FILE, SWEEP_FILE, FALLBACK_FILE, DERIVED_FILE]), currentFiles: Object.freeze([LENS_FILE]),
+  }),
+  Object.freeze({
+    component: 'four sections, the author and the executors absent', vehicles: VEHICLE_SETTINGS,
+    differingFiles: Object.freeze([CHANGELOG_FILE, TRIAGE_FILE, LENS_FILE]), currentFiles: Object.freeze([DERIVED_FILE]),
+  }),
+  Object.freeze({
+    component: 'no author and no cheap section, their files on the bundled bytes', vehicles: EXECUTOR_AND_LENS_SETTINGS,
+    differingFiles: Object.freeze([TRIAGE_FILE]), currentFiles: Object.freeze([AUTHOR_FILE, CHANGELOG_FILE, EXECUTOR_FILE, LENS_FILE, FALLBACK_FILE, DERIVED_FILE]),
+  }),
+]);
+const findAction = ({ differingFiles, currentFiles }, file) => {
+  if (differingFiles.includes(file)) return REDERIVE;
+  return currentFiles.includes(file) ? CURRENT : PLACE;
+};
+const findPlannedItem = (plan, file) => plan.filter(({ name }) => name === file).map(({ action, content }) => ({ action, content }));
 
 const HIDDEN_NOTE_LEAD = 'hidden-mode note:';
 const HIDDEN_NOTE_ROWS = Object.freeze([
   Object.freeze({ state: 'a dry run over a component not accepted prints none', placedFiles: Object.freeze([]), dryRun: true, noteCount: 0 }),
   Object.freeze({ state: 'an apply over a component not accepted prints one, though it is accepted after the write', placedFiles: Object.freeze([]), dryRun: false, noteCount: 1 }),
   Object.freeze({ state: 'an apply that places a missing file of an accepted component prints none', placedFiles: Object.freeze([CHANGELOG_FILE]), dryRun: false, noteCount: 0 }),
-  Object.freeze({ state: 'an apply that writes nothing prints none', placedFiles: BUNDLED_FILES, dryRun: false, noteCount: 0 }),
+  Object.freeze({ state: 'an apply that writes nothing prints none', placedFiles: KIT_FILES, dryRun: false, noteCount: 0 }),
 ]);
 
 describe('the writer by cells over every kit template kind (spec:carriers/S23)', () => {
-  it('each kit file is placed, written or left with the body the kit writes for it', async (context) => {
-    const root = makeProject(context, POSTURED_PROJECT);
-    ageComponent(root);
-    await context.test('a dry run plans the action of every file, the current ones included', () =>
-      assert.deepEqual(new Map(mapActions(runWriter(root, true).plan)), new Map(cellRows.map(({ file, action }) => [file, action]))));
-    const publishedPaths = [];
-    const rename = (temporaryPath, target) => {
-      publishedPaths.push(target);
-      return renameSync(temporaryPath, target);
-    };
-    const { wrote, plan } = writeCheapAgents({ cwd: root, dryRun: false }, { rename });
-    const actions = new Map(mapActions(plan));
-    for (const { cell, file, action, composeBody } of cellRows) {
-      await context.test(cell, () => assert.deepEqual([actions.get(file), readAgentBody(root, file)], [action, composeBody()]));
-    }
-    await context.test('only the placed and the differing files are written, a current one never with its own bytes', () =>
-      assert.deepEqual(publishedPaths.toSorted(), cellRows.filter(({ action }) => action !== CURRENT).map(({ file }) => composeAgentPath(root, file)).toSorted()));
-    await context.test('no file beside the kit\'s is left, a copy of an earlier body included', () =>
-      assert.deepEqual([wrote, readAgentFiles(root)], [true, [...PLANNED_FILES].sort()]));
-    await context.test('a second run finds every derived body current and writes nothing', () => {
-      const writes = [];
-      const repeated = writeCheapAgents({ cwd: root, dryRun: false }, { writeFile: (...argumentsList) => writes.push(argumentsList) });
-      assert.deepEqual([repeated.wrote, mapActions(repeated.plan), writes], [false, PLANNED_FILES.map((file) => [file, CURRENT]), []]);
+  for (const row of COMPONENT_ROWS) {
+    const { component, vehicles, differingFiles, currentFiles } = row;
+    it(component, async (context) => {
+      const root = makeProject(context, { review: DERIVED_REVIEW, vehicles });
+      fillComponent(root, { vehicles, differingFiles, currentFiles });
+      const preview = runWriter(root, true);
+      const publishedPaths = [];
+      const rename = (temporaryPath, target) => {
+        publishedPaths.push(target);
+        return renameSync(temporaryPath, target);
+      };
+      const applied = writeCheapAgents({ cwd: root, dryRun: false }, { rename });
+      for (const file of PLANNED_FILES) {
+        const action = findAction(row, file);
+        const content = composePlannedBody(file, vehicles);
+        await context.test(`${file}: ${action}, with the whole body of its own section or its default, never another section's`, () => {
+          assert.deepEqual([findPlannedItem(preview.plan, file), findPlannedItem(applied.plan, file)], [[{ action, content }], [{ action, content }]]);
+          assert.equal(readAgentBody(root, file), content);
+        });
+      }
+      await context.test('only the placed and the differing files are written, a current one never with its own bytes', () =>
+        assert.deepEqual(publishedPaths.toSorted(), PLANNED_FILES.filter((file) => !currentFiles.includes(file)).map((file) => composeAgentPath(root, file)).toSorted()));
+      await context.test('no file beside the kit\'s is left, a copy of an earlier body included', () =>
+        assert.deepEqual([applied.wrote, readAgentFiles(root)], [true, PLANNED_FILES.toSorted()]));
+      await context.test('a second run finds every derived body current and writes nothing', () => {
+        const writes = [];
+        const repeated = writeCheapAgents({ cwd: root, dryRun: false }, { writeFile: (...argumentsList) => writes.push(argumentsList) });
+        assert.deepEqual([repeated.wrote, mapActions(repeated.plan), writes], [false, PLANNED_FILES.map((file) => [file, CURRENT]), []]);
+      });
     });
-  });
+  }
 
   for (const { state, placedFiles, dryRun, noteCount } of HIDDEN_NOTE_ROWS) {
     it(`the hidden-mode note: ${state}`, (context) => {
       const root = makeProject(context);
       writeAgentFile(root, { file: OWN_FILE, body: OWN_BODY });
-      for (const file of placedFiles) writeAgentFile(root, { file, body: readBundledBody(file) });
+      fillComponent(root, { currentFiles: placedFiles });
       const lines = formatResult(runWriter(root, dryRun)).split(LINE_FEED);
       assert.equal(lines.filter((line) => line.startsWith(HIDDEN_NOTE_LEAD)).length, noteCount);
+    });
+  }
+});
+
+const SECTION_ROWS = Object.freeze([
+  Object.freeze({ duty: 'the executor section moves executor.md alone of the bundled files, the author and the cheap agents on the bundled bytes', section: EXECUTOR_SECTION }),
+  Object.freeze({ duty: 'the review-lens section moves review-lens.md alone, the author and the cheap agents on the bundled bytes', section: LENS_SECTION }),
+  Object.freeze({ duty: 'the author section moves author.md alone', section: AUTHOR_SECTION }),
+  Object.freeze({ duty: 'the cheap section moves the three cheap agents alone', section: CHEAP_SECTION }),
+]);
+const findChangedLines = (bundledBody, plannedBody) => {
+  const bundledLines = bundledBody.split(LINE_FEED);
+  const plannedLines = plannedBody.split(LINE_FEED);
+  const longerLines = bundledLines.length > plannedLines.length ? bundledLines : plannedLines;
+  return longerLines.map((line, index) => [bundledLines[index], plannedLines[index]]).filter(([bundledLine, plannedLine]) => bundledLine !== plannedLine);
+};
+const composeSectionChanges = (section) => {
+  const bundled = SECTION_DEFAULTS[section];
+  const configured = VEHICLE_SETTINGS[section];
+  return [
+    [`model: ${bundled.model}`, `model: ${configured.model}`],
+    [`effort: ${bundled.effort}`, `effort: ${configured.effort}`],
+  ];
+};
+
+describe('each file of the real bundle and its one settings section (spec:carriers/S31)', () => {
+  for (const { duty, section } of SECTION_ROWS) {
+    it(`${duty}, by its model line and its effort line and no third one`, (context) => {
+      const vehicles = { [EXECUTOR_SECTION]: SECTION_DEFAULTS[EXECUTOR_SECTION], [section]: VEHICLE_SETTINGS[section] };
+      const { plan } = runWriter(makeProject(context, { vehicles }), true);
+      assert.deepEqual(
+        plan.filter(({ name }) => name !== FALLBACK_FILE).map(({ name, content }) => [name, findChangedLines(readBundledBody(name), content)]),
+        BUNDLED_FILES.map((file) => [file, BUNDLED_SECTIONS[file] === section ? composeSectionChanges(section) : []]),
+      );
     });
   }
 });

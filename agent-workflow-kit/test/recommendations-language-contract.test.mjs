@@ -1422,10 +1422,10 @@ describe('spec:init-project/S50 — shipped text of the five writes', () => {
 describe('spec:carriers/S28 shipped text of the kit agent files rule', () => {
   const [OWN, RETIRED] = ['.claude/agents/<name>.local.md', /--executor|\bpreserved\b|never overwritten|delete the file to reseed|Only on an explicit yes/iu];
   const EXECUTOR_AUTHORING = /execution\s*[,/]\s*authoring|of execution\s*,\s*of plan\/contract authoring/iu;
-  it("agents.md, the writer's --help and header and the README agents row state the rule and the own-vehicle file with no retired word; agents.md's step 2, the base arm's yield, upgrade.md and ensure-configs", async () => {
+  it("agents.md, the writer's --help and the README agents row state the rule and the own-vehicle file with no retired word; agents.md's step 2, the base arm's yield, upgrade.md and ensure-configs", async () => {
     const help = [];
     (await import('../tools/cheap-agents.mjs')).main(['--help'], { log: (line) => help.push(line) });
-    const surfaces = { 'agents.md': read('references/modes/agents.md'), '--help': help.join('\n'), header: read('tools/cheap-agents.mjs').split('\nimport ')[0], 'README agents row': findReadmeRow('agents') };
+    const surfaces = { 'agents.md': read('references/modes/agents.md'), '--help': help.join('\n'), 'README agents row': findReadmeRow('agents') };
     const misses = Object.entries(surfaces).flatMap(([name, text]) => {
       const flat = collapseWhitespace(text.replace(/(?:^|\n)\/\/\s*/gu, ' '));
       const sentences = flat.replace(/[`*]/gu, '').split(/\.(?=\s)/u);

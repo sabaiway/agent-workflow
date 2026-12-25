@@ -4,6 +4,23 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.6.0 — the quota retry has its own vehicle, and any dispatch may take a per-call model (AD-264)
+
+The canon follows kit 28.10.0, where every kit agent takes a model family or an exact id from the project's settings. MINOR: no
+activity, step or slot is added or removed. Update the kit with it: run `npx @sabaiway/agent-workflow-kit@latest init`, then
+`/agent-workflow-kit upgrade`, which places the file the retry needs where the kit's agents are already in use.
+
+- `references/planning.md`, The task: a run of the executor refused for its model's quota is retried once, by the
+  `executor-fallback` vehicle, and the session record names the model asked for and the outcome. Where that vehicle's file is not
+  current, or the session does not list the vehicle, there is no such retry and the record says why. A second refusal still
+  stops the story.
+- `references/orchestration.md`, section 4: any dispatch of a vehicle may give a model for that run alone, on the user's word or for a
+  reason the orchestrator names; the session record names it. It takes a family name; an exact id is set in the settings file or in a
+  review roster member. Sections 1 and 3 say that a vehicle's quota and cost are those of the model that runs it, and section 5
+  that the cheap lane's small model and low effort are defaults.
+- `references/procedures.md`: the Consult step of a design consult says how Fable's seat is filled, the `review-lens` vehicle with the
+  per-call model `fable`, and when it is a stated skip. The Verify step of a task points to The task for the retry.
+
 ## 8.5.0 — the spec review and the epic review settle their own findings (AD-263)
 
 No blocker or major left open after the last round of a spec or an epic review goes to the maintainer; the orchestrator settles each

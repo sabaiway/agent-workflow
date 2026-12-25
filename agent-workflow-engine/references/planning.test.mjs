@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   EMPTY, LINE_FEED, MAINTAINER_OR_USER_PATTERN, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING,
-  ROUND_LIMIT_PATTERN, SECTION_MARKER, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readBetween, readLastSection, readNamedBullet, readNormalizedSection, referencesRoot, splitBullets,
+  ROUND_LIMIT_PATTERN, SECTION_MARKER, SENTENCE_BOUNDARY, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readBetween, readLastSection, readNamedBullet, readNormalizedSection, referencesRoot, splitBullets,
 } from './canon-text.test.mjs';
 
 const CODE_FENCE = '```';
@@ -130,12 +130,6 @@ const clauseGroups = [
     ],
   },
   {
-    name: 'spec:executor-vehicle/S7 The task retries a run refused for its quota once',
-    rows: [
-      { wrongText: 'the retry has another model or another file, names no model, or comes twice', text: sections.task, clause: "A run of the executor vehicle refused for its model's quota is retried once on the fallback model of the resolved vehicle posture — the `fallback` of `docs/ai/vehicles.json`, the bundled default only when that file is absent — and the session record names the model that ran it; a second refusal stops the story." },
-    ],
-  },
-  {
     name: 'spec:plan-review-loop/S13 Shape caps the plan, names the authoring checker and budgets three sections',
     rows: [
       { wrongText: 'the cap counts the whole file or other numbers', text: sections.shape, clause: "A plan's approved part is capped at **100 lines and at most 45 ledger rows**." },
@@ -255,6 +249,18 @@ const forbiddenWords = [
   { wrongText: 'the read after a hand-out tells the order again (S23)', text: handOutRead, pattern: NO_ORDER_RESTATEMENT },
   { wrongText: 'the read after a hand-out tells the proof of a kind again (S23)', text: handOutRead, pattern: NO_PROOF_RESTATEMENT },
 ];
+
+const QUOTA_RETRY_PATTERN = /\bquota\b|`executor-fallback`|`executor` itself/u;
+const QUOTA_RETRY_SENTENCES = [
+  "A run of the executor vehicle refused for its model's quota is retried once, in the next hand-out, by a new prompt to the `executor-fallback` vehicle, on that file's model unless the user names another, and the session record names the model asked for and the outcome; a second refusal stops the story.",
+  "Where the agents writer's preview does not show `.claude/agents/executor-fallback.md` already current, or this session's agent list shows no `executor-fallback`, there is no such retry: the run is handled as any run not accepted, and the session record names the reason.",
+];
+
+describe('planning.md: the quota retry of The task', () => {
+  it('spec:executor-vehicle/S7 catches a retry on `executor` itself, on a model neither the file nor the user names, in the same hand-out, a second time, with no fallback file or agent list to ride, or unrecorded, and any other word on it beside the rule', () => {
+    assert.deepEqual(sections.task.split(SENTENCE_BOUNDARY).filter((sentence) => QUOTA_RETRY_PATTERN.test(sentence)), QUOTA_RETRY_SENTENCES);
+  });
+});
 
 describe('planning.md: what a scenario keeps out of a place', () => {
   for (const { wrongText, text, pattern } of forbiddenWords) {

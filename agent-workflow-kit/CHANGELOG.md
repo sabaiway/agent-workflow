@@ -4,6 +4,41 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.10.0 — you choose the model of every kit agent, as a family or as an exact version (AD-264)
+
+**Update the kit on every host that works on the project before you use this.** An older kit refuses the new `author` and `cheap`
+sections, and a `fallback` equal to `model`, so it cannot read `docs/ai/vehicles.json` at all. It also refuses the whole
+`docs/ai/orchestration.json` when a review lens in it names a model with a hyphen.
+
+Until now only the executor and the bundled review lens took their model from `docs/ai/vehicles.json`; the author and the
+three agents for mechanical work had theirs fixed. Now that one file sets the model and effort of all six bundled agents.
+If you change nothing, every one of them keeps the model it has today.
+
+- **Two new optional sections:** `author`, and `cheap`, one setting shared by `mechanical-sweep`, `changelog-skeleton` and
+  `gate-triage`. Each takes `model` and `effort`. Without them the author stays on opus at high effort and the other three on
+  haiku at low effort.
+- **A model is a family name or an exact id.** A family, such as `opus`, is the version Claude Code gives, which is the session's
+  own version when the session runs that family, and it moves with Claude Code. An exact id, such as `claude-opus-5-6`, stays
+  until it retires, and you then name another.
+- **A review lens you add to a review slot takes an exact id too:** `review-lens:claude-opus-5-6:high`. A model with a dot or a
+  capital letter is still refused, and the refusal now says why: the name becomes a file name.
+- **`fallback` is any model now,** an exact id or the same one as `model` included. The kit writes it into a new agent file,
+  `.claude/agents/executor-fallback.md`: the same executor, for the one retry after its model's quota limit.
+- **`executor-fallback.md` is now a kit file name.** The upgrade writes over a file of your own with that name; the preview names it
+  first. Keep an agent of your own in `.claude/agents/<name>.local.md`, with a `name:` of its own.
+- **The `agents` report** prints the model, the effort and their source for the executor, the review lens, the author and the
+  cheap agents. The writer now stops, naming the cause and writing nothing, when it cannot read the project folder or when the
+  kit's own set of agent files is not whole.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade`, which places
+`executor-fallback.md` where the kit's agents are already in use. To set a model, edit `docs/ai/vehicles.json` by hand and run
+`/agent-workflow-kit upgrade`. Claude Code picks a written agent file up within seconds; a session that does not watch the
+folder picks it up at its next start. No project migration. Works together with engine 8.6.0.
+
+What it does not do: the kit does not check that an id exists or that the model takes the effort, and it does not yet tell you which
+model a run used. An existing `docs/ai/vehicles.json` is not rewritten, so its note keeps the old words; `/agent-workflow-kit agents`
+describes the new sections.
+
 ## 28.9.0 — the review of a plan no longer hands its open findings to you (AD-263)
 
 When the review of a spec and its plan, or of an epic, ended with a finding still open, the agent brought that finding to you,

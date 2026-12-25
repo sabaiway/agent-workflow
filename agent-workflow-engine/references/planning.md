@@ -363,10 +363,12 @@ such rollback every required check of the remaining runs, their tests included, 
 tree and its outcome recorded. The Files of the remaining runs are staged only once every one of those runs
 meets what the stage requires on that tree. A run not accepted is retried by a new prompt with a fresh nonce, a resume of its session, or the
 orchestrator's own edit, in the next hand-out. A run of the executor vehicle refused for its model's quota
-is retried once on the fallback model of the resolved vehicle posture — the `fallback` of
-`docs/ai/vehicles.json`, the bundled default only when that file is absent — and the session record names
-the model that ran it; a second refusal stops the story. A fold of code a bridge wrote is a hand-out of one
-row resumed on that run's session (`codex-exec --resume <session id> --nonce <n> <prompt file>`), the
+is retried once, in the next hand-out, by a new prompt to the `executor-fallback` vehicle, on that file's
+model unless the user names another, and the session record names the model asked for and the outcome; a
+second refusal stops the story. Where the agents writer's preview does not show
+`.claude/agents/executor-fallback.md` already current, or this session's agent list shows no
+`executor-fallback`, there is no such retry: the run is handled as any run not accepted, and the session
+record names the reason. A fold of code a bridge wrote is a hand-out of one row resumed on that run's session (`codex-exec --resume <session id> --nonce <n> <prompt file>`), the
 session id read from the `sessionId` of the run's exec receipt.
 
 ## The queue

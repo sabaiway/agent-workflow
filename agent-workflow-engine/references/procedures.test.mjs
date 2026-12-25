@@ -13,7 +13,7 @@ const AUTHORING_STEP = Object.freeze({ research: 1, draft: 2, selfReview: 3, rev
 const EXECUTION_STEP = Object.freeze({ dispatch: 2, implement: 3, selfReview: 4, review: 5, gates: 6, commit: 7, closing: 8 });
 const EPIC_STEP = Object.freeze({ draft: 2, check: 3, review: 4, fold: 5, land: 6 });
 const SPLIT_STEP = Object.freeze({ moduleList: 1, split: 3 });
-const DESIGN_CONSULT_STEP = Object.freeze({ record: 4 });
+const DESIGN_CONSULT_STEP = Object.freeze({ consult: 2, record: 4 });
 const TRIAGE_STEP = Object.freeze({ check: 3, review: 4, rows: 5, fold: 6 });
 const TASK_STEP = Object.freeze({ prompt: 1, verify: 3, return: 4 });
 const ROUTINE_STEP = Object.freeze({ name: 1, resolve: 2, carry: 3, verify: 4, commit: 5 });
@@ -122,6 +122,7 @@ const declareSentenceCases = (place, rows) => {
     it(`${place.name} rules out ${catches}`, () => assert.deepEqual(place.sentences.filter((placeSentence) => placeSentence === sentence), [sentence]));
   }
 };
+const declareWholeTextCase = (place, { catches, text }) => it(`${place.name} rules out ${catches}`, () => assert.equal(place.text, text));
 const listMatchedPatterns = ({ text }, patterns) => patterns.filter((pattern) => pattern.test(text));
 const listMatchingSentences = ({ sentences }, pattern) => sentences.filter((sentence) => pattern.test(sentence));
 
@@ -520,6 +521,13 @@ describe('spec:story-flow/S15 the epic is checked, read once by the lens and fol
   ]);
 });
 
+describe('spec:stage-render/S19 the Consult step gives Fable a seat with one form and one stated skip', () => {
+  declareWholeTextCase(readStepPlace({ activity: ACTIVITY.epic, part: PART.designConsult, number: DESIGN_CONSULT_STEP.consult }), {
+    catches: 'a seat with no form, on another vehicle or with no model named, a skip left unsaid or taken on another condition, a member dropped or an answer nobody saves',
+    text: "**Consult** — the council and Fable answer the brief; save each answer under the plans directory on arrival. Fable's seat is the `review-lens` vehicle with the per-call model `fable`; it is a stated skip where this session's agent list shows no `review-lens` with read-only tools alone, or the Agent call offers no `fable`.",
+  });
+});
+
 describe('spec:story-flow/S22 Draft decides layout before implementation code and judges size at the diff', () => {
   declareSentenceCases(authoringDraft, [
     { catches: 'a layout decided after the code, or a ledger that names no exports and no tests', sentence: "**Draft** — [`planning.md`](planning.md)'s *Module ledger* decides layout before any implementation code is written by naming the module, its exports and the tests beside it." },
@@ -546,9 +554,10 @@ describe('spec:story-flow/S24 plan-execution step 6 holds the runs and every oth
     { catches: "a chore's slice taken on its word", sentence: '**Verify** — every returned slice, by running its suites yourself.' },
     { catches: 'a chore with a run rule or an acceptance rule of its own', sentence: 'For the runs, see plan-execution step 6; accept the slice by plan-execution step 2.' },
   ]);
-  declareSentenceCases(taskVerify, [
-    { catches: 'a task with a run rule or an acceptance rule of its own, or tests run before the read restores the tree', sentence: "**Verify** — the read after the hand-out, once every run has stopped: a path written outside the out rows' Files is restored from the index and each copied path from its copy, and only then does the orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run by plan-execution step 2; a run not accepted is restored the same way and retried in the next hand-out, and a run of the executor vehicle refused for its model's quota is retried once on the fallback model, as *The task* states." },
-  ]);
+  declareWholeTextCase(taskVerify, {
+    catches: 'a run rule, an acceptance rule or a quota retry of its own, in place of its pointer or beside it, or tests run before the read restores the tree',
+    text: "**Verify** — the read after the hand-out, once every run has stopped: a path written outside the out rows' Files is restored from the index and each copied path from its copy, and only then does the orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run by plan-execution step 2; a run not accepted is restored the same way and retried in the next hand-out, and a run of the executor vehicle refused for its model's quota is handled as *The task* states.",
+  });
 });
 
 const RESTATED_BRIEF_LINES = [
@@ -651,10 +660,10 @@ const forbiddenParts = [
   { place: executionReview, wrongText: "the spec review's ending left beside the new one (S30)", patterns: RETIRED_ENDING_WORDS },
   { place: authoringActivity, wrongText: 'the finding scope, which judges shipped behaviour alone', patterns: EXECUTION_ONLY_WORDS },
   { place: wholeCanon, wrongText: 'a commit per ledger row (S13)', patterns: RETIRED_ROW_COMMIT_WORDS },
-  ...composeRows([executionDispatch, executionSelfReview, routineVerify, taskVerify], { wrongText: 'a run rule told again (S24)', patterns: [RESTATED_RUN_RULE_PATTERN] }),
+  ...composeRows([executionDispatch, executionSelfReview, routineVerify], { wrongText: 'a run rule told again (S24)', patterns: [RESTATED_RUN_RULE_PATTERN] }),
   ...composeRows([authoringReview, executionSelfReview, reviewBeforeReCheck, executionReCheck], { wrongText: 'a line of the rules brief told again (S25)', patterns: RESTATED_BRIEF_LINES }),
   ...composeRows([executionDispatch, executionImplement, executionReview, taskPrompt], { wrongText: 'the list of a writer told again (S27)', patterns: [WRITER_LIST_PATTERN] }),
-  ...composeRows([routineVerify, taskVerify], { wrongText: 'the acceptance of a slice told again (S27)', patterns: [SLICE_ACCEPTANCE_PATTERN] }),
+  { place: routineVerify, wrongText: 'the acceptance of a slice told again (S27)', patterns: [SLICE_ACCEPTANCE_PATTERN] },
   { place: authoringFold, wrongText: 'the route of a state found late, which plan-execution alone has (S28)', patterns: [LATE_STATE_ROUTE_PATTERN] },
   { place: executionReview, wrongText: 'the rule of the route of a state found late told again (S28)', patterns: [LATE_STATE_RULE_PATTERN] },
 ];

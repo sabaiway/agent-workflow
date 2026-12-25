@@ -1909,7 +1909,7 @@ describe('spec:init-project/S47 the danger check over in-session writers by proo
     });
   }
   const AGENTS_KIT = 'agents.not-current';
-  const kitNames = ['author.md', 'changelog-skeleton.md', 'executor.md', 'gate-triage.md', 'mechanical-sweep.md', 'review-lens-opus-xhigh.md', 'review-lens.md'];
+  const kitNames = ['author.md', 'changelog-skeleton.md', 'executor-fallback.md', 'executor.md', 'gate-triage.md', 'mechanical-sweep.md', 'review-lens-opus-xhigh.md', 'review-lens.md'];
   const kitRels = kitNames.map((name) => `.claude/agents/${name}`);
   const kitTree = (t, f = fixture(t)) => {
     for (const [rel, body] of [['.claude/agents/executor.md', 'differing body\n'], ['.claude/agents/review-lens.md', 'edited lens\n'], ['.claude/agents/doc-research.md', 'own vehicle\n'],
@@ -1933,9 +1933,10 @@ describe('spec:init-project/S47 the danger check over in-session writers by proo
   const removePlacedKitFiles = (f) => ['executor.md', 'review-lens.md'].forEach((name) => fs.rmSync(join(f.root, '.claude/agents', name)));
   for (const [title, prepare, code, named] of [
     ['a tree holding no regular kit agent file: each planned write refused naming it, exit 1', removePlacedKitFiles, 1, kitRels.map((rel) => `refused: ${rel} ${rel} — `)],
-    ['a tree holding a regular author.md alone: each planned write refused naming it, exit 1', (f) => {
+    ['a tree holding a regular author.md and executor-fallback.md alone: each planned write refused naming it, exit 1', (f) => {
       removePlacedKitFiles(f);
       put(join(f.root, '.claude/agents/author.md'), 'own author vehicle\n');
+      put(join(f.root, '.claude/agents/executor-fallback.md'), 'own fallback vehicle\n');
     }, 1, kitRels.map((rel) => `refused: ${rel} ${rel} — `)],
     ["a linked configured derived lens: the writer's refusal naming it, exit 3", (f) => fs.symlinkSync(join(f.root, 'docs/ai/autonomy.json'), join(f.root, derivedLens)), 3, [derivedLens]],
     ["an orchestration config the reader rejects: the writer's refusal, exit 3", (f) => put(join(f.root, 'docs/ai/orchestration.json'), '{ not json'), 3, ['docs/ai/orchestration.json']],

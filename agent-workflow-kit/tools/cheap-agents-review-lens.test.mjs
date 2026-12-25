@@ -1,234 +1,208 @@
-import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { cpSync, lstatSync, rmSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { hermeticAdvisorDeps } from '../../scripts/testing/foreign-fixture.mjs';
+import { makeTemporaryDirectory } from '../../scripts/testing/repository-builders/index.mjs';
+import { snapshotTree } from '../../scripts/testing/tree-snapshot/index.mjs';
+import { ORCHESTRATION } from '../references/scripts/shared/index.mjs';
+import { writeFixtureText } from '../references/scripts/test-support/index.mjs';
+import { CHEAP_AGENTS_BUNDLE, CHEAP_AGENTS_VEHICLES, WORKFLOW_STAMP, writeCheapAgents } from './cheap-agents.mjs';
+import { readReviewLensPosture, reviewLensTemplate } from './cheap-agents-read.mjs';
 import {
-  AGENTS_DIR, WORKFLOW_STAMP, EXPECTED_WORKFLOW_VERSION, CHEAP_AGENTS_BUNDLE, CHEAP_AGENTS_VEHICLES,
-  readBundledAgents, writeCheapAgents, formatResult, main,
-} from './cheap-agents.mjs';
-import { buildRecommendations, WHATS, ITEM_LINE_CAP } from './recommendations.mjs';
+  AUTHOR_FILE, BUNDLED_OFFER, EARLIER_BODY, EXECUTOR_FILE, LENS_FILE, LENS_SECTION as LENS_VEHICLE_SECTION, OWN_BODY, OWN_FILE, REFUSED_EXIT, RUN_MODES,
+  SECTION_DEFAULTS, SWEEP_FILE, TRIAGE_FILE, WORKING_DIRECTORY_FLAG,
+  composeAgentPath, composePlannedBody, makeProject, makeSingleFileBundle, readBundledBody, runMain, writeAgentFile,
+} from './cheap-agents.test/harness.test.mjs';
+import { ITEM_LINE_CAP, WHATS, buildRecommendations } from './recommendations.mjs';
 import { applySlot } from './write-lanes.mjs';
 
-const read = await import('./cheap-agents-read.mjs').catch(() => ({}));
-const vehicleSettings = await import('./vehicle-settings.mjs').catch(() => ({}));
-const need = (value, name) => {
-  if (value === undefined) throw new Error(`absent: ${name}`);
-  return value;
-};
-const reviewLensTemplate = (...args) => need(read.reviewLensTemplate, 'reviewLensTemplate')(...args);
-const readReviewLensPosture = (...args) => need(read.readReviewLensPosture, 'readReviewLensPosture')(...args);
-const lensVehicle = () => need(read.REVIEW_LENS_VEHICLE, 'REVIEW_LENS_VEHICLE');
-const lensDefaults = () => need(vehicleSettings.REVIEW_LENS_DEFAULTS, 'REVIEW_LENS_DEFAULTS');
+const DERIVED_FILE = 'review-lens-opus-xhigh.md';
 
-const TOOLS = dirname(fileURLToPath(import.meta.url));
-const LENS = 'review-lens.md';
-const LENS_REL = `${AGENTS_DIR}/${LENS}`;
-const EXECUTOR = 'executor.md';
-const SWEEP = 'mechanical-sweep.md';
-const DERIVED_LENS = 'review-lens-opus-xhigh.md';
-const SETTINGS_REL = 'docs/ai/vehicles.json';
-const CONFIG_REL = 'docs/ai/orchestration.json';
-const REVIEW = { 'plan-execution': { review: ['review-lens:opus:xhigh'] } };
-const CUSTOM_EXECUTOR = '---\nname: executor\ntools: Read, Bash\n---\nHand edit\n';
-const derivedLine = (verb) => `differs from the body derived from the vehicle settings — ${verb} with that body; its model and effort are set in docs/ai/vehicles.json`;
-const KIT_WHAT = '{n} kit agent file(s) in .claude/agents/ not current — each is written with the body the kit writes for it, with no question';
-const settingsWith = (lens) => JSON.stringify({
-  executor: { model: 'sonnet', effort: 'medium', fallback: 'opus' }, ...(lens ? { 'review-lens': lens } : {}),
+const FILE_SOURCE = 'file';
+const DEFAULT_SOURCE = 'default';
+const EXACT_MODEL = 'claude-opus-5-6';
+const EXACT_EFFORT = 'max';
+const EXECUTOR_SECTION = Object.freeze({ model: 'sonnet', effort: 'medium', fallback: 'opus' });
+const { [LENS_VEHICLE_SECTION]: lensDefaults } = SECTION_DEFAULTS;
+const LENS_SECTION = Object.freeze({ model: EXACT_MODEL, effort: EXACT_EFFORT });
+const LENS_SETTINGS = Object.freeze({ executor: EXECUTOR_SECTION, 'review-lens': LENS_SECTION });
+const MALFORMED_SETTINGS = Object.freeze({
+  executor: EXECUTOR_SECTION, 'review-lens': Object.freeze({ model: 'opus\ntools: Bash', effort: 'high' }),
 });
-const BUNDLED = readBundledAgents().find((item) => item.name === LENS).content;
-const withPosture = (body, model, effort) =>
-  body.replace(/^model:.*$/mu, `model: ${model}`).replace(/^effort:.*$/mu, `effort: ${effort}`);
-const STALE = withPosture(BUNDLED, 'sonnet', 'low');
-const lineOf = (body, key) => body.match(new RegExp(`^${key}: (.*)$`, 'mu'))?.[1];
-const fill = (template, values) => template.replace(/\{([A-Za-z]+)\}/gu, (_, key) => String(values[key]));
+const DERIVED_REVIEW = Object.freeze({ 'plan-execution': Object.freeze({ review: Object.freeze(['review-lens:opus:xhigh']) }) });
 
-const roots = [];
-const makeProject = (settings, review = {}) => {
-  const root = mkdtempSync(join(tmpdir(), 'cheap-agents-review-lens-'));
-  roots.push(root);
-  mkdirSync(join(root, 'docs', 'ai'), { recursive: true });
-  writeFileSync(join(root, WORKFLOW_STAMP), `${EXPECTED_WORKFLOW_VERSION}\n`);
-  writeFileSync(join(root, CONFIG_REL), JSON.stringify(review));
-  if (settings !== undefined) writeFileSync(join(root, SETTINGS_REL), settings);
-  return root;
-};
-afterEach(() => { while (roots.length) rmSync(roots.pop(), { recursive: true, force: true }); });
-const agentPath = (root, name) => join(root, AGENTS_DIR, name);
-const runMain = (argv) => {
-  const output = [];
-  const errors = [];
-  const exit = main(argv, { log: (line) => output.push(line), errlog: (line) => errors.push(line) });
-  return { exit, output, errors };
-};
-const rowLine = (result, name) => formatResult(result).split('\n').find((line) => line.startsWith(`  - ${AGENTS_DIR}/${name}:`));
-const assertPostureLine = (result, { model, effort, source }) => {
-  const lines = formatResult(result).split('\n');
-  const at = lines.findIndex((line) => line.startsWith('executor posture:'));
-  assert.ok(at >= 0);
-  assert.equal(lines[at + 1], `review-lens posture: model=${model} effort=${effort} (source: ${source}) — set in docs/ai/vehicles.json`);
-  assert.equal(lines.filter((line) => line.startsWith('review-lens posture:')).length, 1);
-};
-const advisorDeps = (root) => ({
-  findWrapper: () => false,
-  env: { PATH: '/nonexistent-path-for-tests' },
-  getenv: { PATH: '/nonexistent-path-for-tests' },
-  home: root,
-  takeCensus: () => ({
-    counts: { assessable: 3, unsupported: 0, 'out-of-domain': 1, 'excluded-test': 0 },
-    unsupportedExtensions: [], verdict: 'within-domain', total: 4,
-  }),
-});
-// The agents key of one advisor run: its items and its stated skips.
-const agentsKey = (root, extra = {}) => {
-  const built = buildRecommendations({ cwd: root, deps: { ...advisorDeps(root), ...extra } });
-  return [built.items.filter((item) => item.key === 'agents'), built.skips.filter((skip) => skip.key === 'agents')];
-};
-const slotOf = (variant, root) => applySlot(variant, { toolsDir: TOOLS, root, env: {}, home: root, platform: 'linux' });
-const plannedRels = (root) => writeCheapAgents({ cwd: root, dryRun: true }).plan.filter((item) => ['place', 're-derive'].includes(item.action)).map((item) => item.rel);
+const derivationRows = Object.freeze([
+  Object.freeze({ wrongCode: 'an exact id cut or put on another line', posture: Object.freeze({ ...LENS_SECTION, source: FILE_SOURCE }) }),
+  Object.freeze({ wrongCode: 'a byte of the bundled body moved by the defaults', posture: Object.freeze({ ...lensDefaults, source: DEFAULT_SOURCE }) }),
+]);
+const postureRows = Object.freeze([
+  Object.freeze({ wrongCode: 'no settings file read as a refusal', posture: Object.freeze({ ...lensDefaults, source: DEFAULT_SOURCE }) }),
+  Object.freeze({ wrongCode: 'the executor section or the defaults taken for the lens section', settings: LENS_SETTINGS, posture: Object.freeze({ ...LENS_SECTION, source: FILE_SOURCE }) }),
+]);
 
-it('spec:review-roster/S17 the bundled review lens frontmatter carries REVIEW_LENS_DEFAULTS', () => {
-  assert.deepEqual({ ...lensDefaults() }, { model: 'opus', effort: 'high' });
-  assert.ok(Object.isFrozen(lensDefaults()));
-  assert.equal(lineOf(BUNDLED, 'model'), lensDefaults().model);
-  assert.equal(lineOf(BUNDLED, 'effort'), lensDefaults().effort);
-});
-
-it('derives the lens body from the bundled bytes with exactly the model and effort lines replaced', () => {
-  assert.equal(lensVehicle(), LENS);
-  const custom = reviewLensTemplate({ model: 'sonnet', effort: 'medium', source: 'file' });
-  assert.deepEqual(custom, { name: LENS, content: withPosture(BUNDLED, 'sonnet', 'medium'), rederive: true });
-  const before = BUNDLED.split('\n');
-  const after = custom.content.split('\n');
-  assert.equal(after.length, before.length);
-  assert.deepEqual(before.flatMap((line, index) => (line === after[index] ? [] : [after[index]])), ['model: sonnet', 'effort: medium']);
-  assert.match(custom.content, /^name: review-lens$/mu);
-  assert.deepEqual(reviewLensTemplate({ ...lensDefaults(), source: 'default' }), { name: LENS, content: BUNDLED, rederive: true });
-  const bundleDir = join(makeProject(), 'bundle');
-  mkdirSync(bundleDir);
-  writeFileSync(join(bundleDir, 'other.md'), 'Other template\n');
-  assert.throws(() => reviewLensTemplate(lensDefaults(), { bundleDir }), { code: CHEAP_AGENTS_BUNDLE });
-});
-
-it('writes a differing placed lens with the derived line, every differing cheap vehicle and derived lens too, and prints the lens posture', () => {
-  for (const [settings, posture] of [
-    [undefined, { model: 'opus', effort: 'high', source: 'default' }],
-    [settingsWith({ model: 'sonnet', effort: 'high' }), { model: 'sonnet', effort: 'high', source: 'file' }],
-  ]) {
-    const root = makeProject(settings, REVIEW);
-    assert.deepEqual(readReviewLensPosture(root), { posture, reason: null });
-    writeCheapAgents({ cwd: root, dryRun: false });
-    const bodies = Object.fromEntries(writeCheapAgents({ cwd: root, dryRun: true }).plan.map((item) => [item.name, item.content]));
-    const older = { [SWEEP]: 'Customized sweep\n', [DERIVED_LENS]: 'Customized derived lens\n', [EXECUTOR]: CUSTOM_EXECUTOR, [LENS]: STALE };
-    for (const [name, body] of Object.entries(older)) writeFileSync(agentPath(root, name), body);
-    for (const dryRun of [true, false]) {
-      const result = writeCheapAgents({ cwd: root, dryRun });
-      assert.deepEqual(Object.keys(older).map((name) => result.plan.find((item) => item.name === name).action), Object.keys(older).map(() => 're-derive'));
-      assert.deepEqual(result.lensPosture, posture);
-      assertPostureLine(result, posture);
-      for (const name of [LENS, EXECUTOR]) assert.equal(rowLine(result, name), `  - ${AGENTS_DIR}/${name}: ${derivedLine(dryRun ? 'would be written' : 'written')}`);
-      for (const name of Object.keys(older)) assert.equal(readFileSync(agentPath(root, name), 'utf8'), dryRun ? older[name] : bodies[name], name);
-    }
-    assert.equal(bodies[LENS], withPosture(BUNDLED, posture.model, posture.effort));
-  }
-});
-
-it('stops the writer on a malformed review-lens section with nothing placed', () => {
-  const root = makeProject(settingsWith({ model: 'opus\ntools: Bash', effort: 'high' }));
-  mkdirSync(join(root, AGENTS_DIR), { recursive: true });
-  writeFileSync(agentPath(root, LENS), STALE);
-  const reason = 'docs/ai/vehicles.json: review-lens.model must be a bare token — the agents writer cannot derive the executor and review-lens vehicles — nothing is placed';
-  for (const dryRun of [true, false]) {
-    assert.throws(() => writeCheapAgents({ cwd: root, dryRun }), (error) => {
-      assert.equal(error.code, CHEAP_AGENTS_VEHICLES);
-      assert.ok(error.message.endsWith(reason), error.message);
-      return true;
+const STOP_MESSAGE = '[agent-workflow-kit] docs/ai/vehicles.json: review-lens.model must be a bare token — the agents writer cannot derive the kit agent files — nothing is placed';
+describe('the bundled review lens follows its posture (spec:review-roster/S17)', () => {
+  for (const { wrongCode, posture } of derivationRows) {
+    it(`the derived body is the bundled one with the two lines of the posture, never ${wrongCode}`, () => {
+      const { name, content } = reviewLensTemplate(posture);
+      assert.deepEqual([name, content], [LENS_FILE, composePlannedBody(LENS_FILE, { [LENS_VEHICLE_SECTION]: posture })]);
     });
-    const { exit, output, errors } = runMain([dryRun ? '--dry-run' : '--apply', '--cwd', root]);
-    assert.equal(exit, 1);
-    assert.deepEqual(output, []);
-    assert.equal(errors.length, 1);
-    assert.ok(errors[0].endsWith(reason), errors[0]);
-    assert.deepEqual(readdirSync(join(root, AGENTS_DIR)), [LENS]);
-    assert.equal(readFileSync(agentPath(root, LENS), 'utf8'), STALE);
+  }
+
+  it('a bundle without the lens is refused, never derived from another template', (context) => {
+    assert.throws(() => reviewLensTemplate(lensDefaults, { bundleDir: makeSingleFileBundle(context) }), { code: CHEAP_AGENTS_BUNDLE });
+  });
+
+  for (const { wrongCode, settings, posture } of postureRows) {
+    it(`the posture of the project carries its source, never ${wrongCode}`, (context) =>
+      assert.deepEqual(readReviewLensPosture(makeProject(context, { vehicles: settings })), { posture, reason: null }));
+  }
+
+  for (const { mode, dryRun, flag } of RUN_MODES) {
+    it(`${mode} over a malformed lens section stops naming the kit agent files, never two of them, with nothing placed`, (context) => {
+      const root = makeProject(context, { vehicles: MALFORMED_SETTINGS });
+      writeAgentFile(root, { file: LENS_FILE, body: EARLIER_BODY });
+      const tree = snapshotTree(root);
+      assert.throws(() => writeCheapAgents({ cwd: root, dryRun }), { code: CHEAP_AGENTS_VEHICLES, message: STOP_MESSAGE });
+      assert.deepEqual(runMain([flag, WORKING_DIRECTORY_FLAG, root]), { exit: REFUSED_EXIT, output: [], errors: [STOP_MESSAGE] });
+      assert.deepEqual(snapshotTree(root), tree);
+    });
   }
 });
+
+const AGENTS_KEY = 'agents';
+const OFFER_VARIANT = 'agents';
+const KIT_VARIANT = 'agents.not-current';
+const RETIRED_VARIANT = 'agents.lens-rederive';
+const HARNESS_LANE = 'harness';
+const KIT_LANE = 'kit';
+const LINUX = 'linux';
+const EARLIER_STAMP = '0.0.1';
+const WIDEST_COUNT = '999';
+const OFFER_WITHOUT_AUTHOR = '5 bundled subagent vehicle(s) not current (Claude Code) — 4 read-only, 0 author, 1 full-tool executor; the apply PREVIEWS first';
+const composeKitText = (count) => `${count} kit agent file(s) in .claude/agents/ not current — each is written with the body the kit writes for it, with no question`;
+const toolsDirectory = import.meta.dirname;
+const composeSlot = (variant, root) => applySlot(variant, { toolsDir: toolsDirectory, root, env: {}, home: root, platform: LINUX });
+const composeFollowUp = (root) =>
+  `hidden-mode deployments only: after the --apply the preview prints, run node ${join(toolsDirectory, 'hide-footprint.mjs')} --dir ${root} --reconcile so the placed .claude/agents/ stays invisible to git status`;
+
+const readAgentsKey = (root, dependencies = {}) => {
+  const { items, skips } = buildRecommendations({ cwd: root, deps: { ...hermeticAdvisorDeps(root), ...dependencies } });
+  return {
+    items: items.filter(({ key }) => key === AGENTS_KEY).map(({ variant, lane, what, detail, check, apply }) => ({ variant, lane, what, detail, check, apply })),
+    skipReasons: skips.filter(({ key }) => key === AGENTS_KEY).map(({ reason }) => reason),
+  };
+};
+const ageStamp = (root) => writeFixtureText(root, { relativePath: WORKFLOW_STAMP, text: EARLIER_STAMP });
+const removeDerivedLens = (root) => rmSync(composeAgentPath(root, DERIVED_FILE));
+
+const offerRows = Object.freeze([
+  Object.freeze({ state: 'a current author is not counted, nor is a planned file the kit does not bundle', authorBody: readBundledBody(AUTHOR_FILE), what: OFFER_WITHOUT_AUTHOR }),
+  Object.freeze({ state: 'a differing author is counted not current', authorBody: EARLIER_BODY, what: BUNDLED_OFFER }),
+]);
+
+const notCurrentRows = Object.freeze([
+  Object.freeze({
+    state: 'an absent executor is the one file named', count: 1, detail: 'writes: .claude/agents/executor.md',
+    prepare: (root) => rmSync(composeAgentPath(root, EXECUTOR_FILE)),
+  }),
+  Object.freeze({
+    state: 'differing files of every kind are all counted and named, the executor and both lenses among them', count: 4,
+    detail: 'writes: .claude/agents/executor.md, .claude/agents/mechanical-sweep.md, .claude/agents/review-lens.md, .claude/agents/review-lens-opus-xhigh.md',
+    prepare: (root) => [EXECUTOR_FILE, SWEEP_FILE, LENS_FILE, DERIVED_FILE].forEach((file) => writeAgentFile(root, { file, body: EARLIER_BODY })),
+  }),
+]);
+
+const currentRows = Object.freeze([
+  Object.freeze({ state: 'a current component', prepare: () => undefined }),
+  Object.freeze({ state: 'a current component under a stale stamp', prepare: ageStamp }),
+]);
+
+const deviceStatus = Object.freeze({
+  isCharacterDevice: () => true, isBlockDevice: () => false, isFIFO: () => false, isSocket: () => false,
+  isSymbolicLink: () => false, isDirectory: () => false, isFile: () => false,
+});
+const makeDeviceDependencies = (root) => ({
+  lstat: (path, ...options) => (path === composeAgentPath(root, TRIAGE_FILE) ? deviceStatus : lstatSync(path, ...options)),
+});
+const skipRows = Object.freeze([
+  Object.freeze({
+    state: 'a character device at a kit agent path is named, never read as absent',
+    prepare: () => undefined, makeDependencies: makeDeviceDependencies, reasonPattern: /\.claude\/agents\/gate-triage\.md/u,
+  }),
+  Object.freeze({
+    state: 'a symlink at a derived lens path is named, never offered as a file to write',
+    prepare: (root) => {
+      removeDerivedLens(root);
+      symlinkSync(join(root, ORCHESTRATION), composeAgentPath(root, DERIVED_FILE));
+    },
+    reasonPattern: /\.claude\/agents\/review-lens-opus-xhigh\.md/u,
+  }),
+  Object.freeze({
+    state: 'a stale stamp beside a planned file asks for the upgrade first, never for an apply that would refuse',
+    prepare: (root) => {
+      removeDerivedLens(root);
+      ageStamp(root);
+    },
+    reasonPattern: /run \/agent-workflow-kit upgrade first/u,
+  }),
+]);
+
+const PLACEHOLDER_PATTERN = /\{[A-Za-z]+\}/gu;
 
 describe('the agents key by its state table (spec:carriers/S26)', () => {
-  it("not accepted with a planned place renders the agents offer with today's texts", () => {
-    const root = makeProject();
-    mkdirSync(join(root, AGENTS_DIR), { recursive: true });
-    writeFileSync(agentPath(root, 'doc-research.md'), 'own vehicle\n');
-    const follow = `hidden-mode deployments only: after the --apply the preview prints, run node ${join(TOOLS, 'hide-footprint.mjs')} --dir ${root} --reconcile so the placed .claude/agents/ stays invisible to git status`;
-    for (const authorCount of [1, 0]) {
-      if (authorCount === 0) writeFileSync(agentPath(root, 'author.md'), readBundledAgents().find(({ name }) => name === 'author.md').content);
-      const [[item, ...more], skips] = agentsKey(root);
-      assert.deepEqual([item.variant, item.lane, item.detail, item.apply, more, skips], ['agents', 'harness', follow, slotOf('agents', root).apply, [], []]);
-      assert.match(item.what, new RegExp(`^${5 + authorCount}\\b`, 'u'));
-      assert.match(item.what, /\b4 read-only\b/u);
-      assert.match(item.what, new RegExp(`\\b${authorCount}\\b[^,;—]*\\bauthor\\b`, 'u'));
-      assert.match(item.what, /\b1\b[^,;—]*\bexecutor\b/u);
-      assert.ok(item.what.length <= ITEM_LINE_CAP);
-    }
-  });
+  const acceptedProject = makeProject({ after }, { review: DERIVED_REVIEW, vehicles: LENS_SETTINGS });
+  writeCheapAgents({ cwd: acceptedProject, dryRun: false });
+  const copyAcceptedProject = (context) => {
+    const root = makeTemporaryDirectory(context);
+    cpSync(acceptedProject, root, { recursive: true });
+    return root;
+  };
 
-  it('not accepted, a differing author.md is counted not current, never not placed', () => {
-    const root = makeProject();
-    mkdirSync(join(root, AGENTS_DIR), { recursive: true });
-    writeFileSync(agentPath(root, 'doc-research.md'), 'own vehicle\n');
-    writeFileSync(agentPath(root, 'author.md'), 'an earlier author body\n');
-    const [[item]] = agentsKey(root);
-    assert.equal(item.variant, 'agents');
-    assert.match(item.what, /^6 bundled subagent vehicle\(s\) not current\b/u);
-    assert.match(item.what, /\b1\b[^,;—]*\bauthor\b/u);
-    assert.ok(!item.what.includes('not placed'), item.what);
-  });
+  for (const { state, authorBody, what } of offerRows) {
+    it(`a component not accepted renders the offer: ${state}`, (context) => {
+      const root = makeProject(context);
+      writeAgentFile(root, { file: OWN_FILE, body: OWN_BODY });
+      if (authorBody !== undefined) writeAgentFile(root, { file: AUTHOR_FILE, body: authorBody });
+      const { check, apply } = composeSlot(OFFER_VARIANT, root);
+      assert.deepEqual(readAgentsKey(root), {
+        items: [{ variant: OFFER_VARIANT, lane: HARNESS_LANE, what, detail: composeFollowUp(root), check, apply }], skipReasons: [],
+      });
+    });
+  }
 
-  it('accepted with a planned place or re-derive renders agents.not-current: lane kit, its count, every planned file, the executor included, no hidden-mode follow-up', () => {
-    for (const older of [[EXECUTOR], [EXECUTOR, LENS, SWEEP, DERIVED_LENS]]) {
-      const root = makeProject(settingsWith({ model: 'sonnet', effort: 'high' }), REVIEW);
-      writeCheapAgents({ cwd: root, dryRun: false });
-      if (older.length === 1) rmSync(agentPath(root, EXECUTOR));
-      else for (const name of older) writeFileSync(agentPath(root, name), 'an earlier body\n');
-      const planned = plannedRels(root);
-      const [[item, ...more], skips] = agentsKey(root);
-      assert.equal(item?.variant, 'agents.not-current', JSON.stringify(item));
-      const slot = slotOf('agents.not-current', root);
-      assert.deepEqual([item?.variant, item?.lane, item?.what, item?.detail, item?.check, item?.apply, more, skips],
-        ['agents.not-current', 'kit', fill(KIT_WHAT, { n: planned.length }), `writes: ${planned.join(', ')}`, slot.check, slot.apply, [], []]);
-      assert.deepEqual(older.map((name) => planned.includes(`${AGENTS_DIR}/${name}`)), older.map(() => true));
-    }
-  });
+  for (const { state, count, detail, prepare } of notCurrentRows) {
+    it(`an accepted component renders the kit item alone, with no hidden-mode follow-up: ${state}`, (context) => {
+      const root = copyAcceptedProject(context);
+      prepare(root);
+      const { check, apply } = composeSlot(KIT_VARIANT, root);
+      assert.deepEqual(readAgentsKey(root), {
+        items: [{ variant: KIT_VARIANT, lane: KIT_LANE, what: composeKitText(count), detail, check, apply }], skipReasons: [],
+      });
+    });
+  }
 
-  it('a throw is one stated skip naming it, a character device at a kit agent path among them; a stale stamp beside a planned item the upgrade-first skip; nothing planned renders nothing', () => {
-    const root = makeProject(undefined, REVIEW);
-    writeCheapAgents({ cwd: root, dryRun: false });
-    const device = agentPath(root, 'gate-triage.md');
-    const kinds = ['isCharacterDevice', 'isBlockDevice', 'isFIFO', 'isSocket', 'isSymbolicLink', 'isDirectory', 'isFile'];
-    const lstat = (path, ...rest) => (path === device ? Object.fromEntries(kinds.map((kind) => [kind, () => kind === 'isCharacterDevice'])) : lstatSync(path, ...rest));
-    const answers = [agentsKey(root), agentsKey(root, { lstat })];
-    rmSync(agentPath(root, DERIVED_LENS));
-    symlinkSync(join(root, CONFIG_REL), agentPath(root, DERIVED_LENS));
-    answers.push(agentsKey(root));
-    rmSync(agentPath(root, DERIVED_LENS));
-    writeFileSync(join(root, WORKFLOW_STAMP), '0.0.1\n');
-    answers.push(agentsKey(root));
-    writeCheapAgents({ cwd: root, dryRun: false }, { readFile: (path, ...rest) => (path === join(root, WORKFLOW_STAMP) ? `${EXPECTED_WORKFLOW_VERSION}\n` : readFileSync(path, ...rest)) });
-    answers.push(agentsKey(root));
-    const named = [null, /\.claude\/agents\/gate-triage\.md/u, /\.claude\/agents\/review-lens-opus-xhigh\.md/u, /run \/agent-workflow-kit upgrade first/u, null];
-    assert.deepEqual(answers.map(([items, skips]) => [items.length, skips.length]), named.map((pattern) => [0, pattern ? 1 : 0]));
-    named.forEach((pattern, index) => pattern && assert.match(answers[index][1][0].reason, pattern));
-  });
+  for (const { state, prepare } of currentRows) {
+    it(`${state} renders nothing, neither an item nor a skip`, (context) => {
+      const root = copyAcceptedProject(context);
+      prepare(root);
+      assert.deepEqual(readAgentsKey(root), { items: [], skipReasons: [] });
+    });
+  }
 
-  it('every filled agents text stays within ITEM_LINE_CAP at every count, and agents.lens-rederive is no WHATS key', () => {
-    assert.deepEqual([WHATS['agents.not-current'], Object.hasOwn(WHATS, 'agents.lens-rederive')], [KIT_WHAT, false]);
-    const total = readBundledAgents().length;
-    assert.equal(total, 6);
-    const authorKeys = [...WHATS.agents.matchAll(/\{([A-Za-z]+)\}/gu)].map((match) => match[1]).filter((key) => !['n', 'ro', 'ex'].includes(key));
-    assert.equal(authorKeys.length, 1);
-    const fills = [...[0, 1, 9, 10, 99, 100, 999].map((n) => fill(KIT_WHAT, { n })),
-      ...Array.from({ length: total - 1 }, (_, ro) => [0, 1].flatMap((ex) => [0, 1].map((author) => fill(WHATS.agents, { n: ro + ex + author, ro, ex, [authorKeys[0]]: author })))).flat()];
-    assert.deepEqual(fills.filter((what) => what.length > ITEM_LINE_CAP || /[{}\r\n]/u.test(what) || what.includes('undefined')), []);
-  });
+  for (const { state, prepare, makeDependencies, reasonPattern } of skipRows) {
+    it(`one stated skip and no item: ${state}`, (context) => {
+      const root = copyAcceptedProject(context);
+      prepare(root);
+      const { items, skipReasons: [reason, ...otherReasons] } = readAgentsKey(root, makeDependencies?.(root));
+      assert.deepEqual([items, otherReasons], [[], []]);
+      assert.match(reason, reasonPattern);
+    });
+  }
+
+  it('the not-current text fits one item line at its widest count, never dropped for its length', () =>
+    assert.ok(WHATS[KIT_VARIANT].replace(PLACEHOLDER_PATTERN, WIDEST_COUNT).length <= ITEM_LINE_CAP));
+
+  it('the retired lens text is no key of the texts', () => assert.equal(Object.hasOwn(WHATS, RETIRED_VARIANT), false));
 });

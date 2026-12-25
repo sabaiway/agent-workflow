@@ -1,489 +1,336 @@
-import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, symlinkSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { describe, it } from 'node:test';
+import { LINE_FEED, SUCCESS_EXIT } from '../../scripts/testing/process-text/index.mjs';
+import { makeTemporaryDirectory } from '../../scripts/testing/repository-builders/index.mjs';
+import { snapshotTree } from '../../scripts/testing/tree-snapshot/index.mjs';
+import { writeFixtureText } from '../references/scripts/test-support/index.mjs';
+import { WORKFLOW_STAMP, formatResult, parseArgs, readBundledAgents, surveyExecutorVehicle, writeCheapAgents } from './cheap-agents.mjs';
 import {
-  AGENTS_DIR,
-  WORKFLOW_STAMP,
-  EXPECTED_WORKFLOW_VERSION,
-  BUNDLED_AGENTS_DIR,
-  readBundledAgents,
-  writeCheapAgents,
-  formatResult,
-  parseArgs,
-  main,
-  CHEAP_AGENTS_STAMP,
-  CHEAP_AGENTS_SYMLINK,
-  FALLBACK_LENS_ADDITIONAL_ONLY,
-  EXECUTOR_VEHICLE,
-  EXECUTOR_VEHICLE_REL,
-  surveyExecutorVehicle,
-  CLAUDE_DIR,
-} from './cheap-agents.mjs';
+  AGENTS_ENTRY, APPLY_FLAG, AUTHOR_FILE, BUNDLED_FILES, BUNDLE_CODE, CHANGELOG_FILE, CLAUDE_ENTRY, CLAUDE_LINK_REFUSAL, CURRENT, CUSTOMIZED, DIRECTORY_KIND, DRY_RUN_FLAG, EXECUTOR_ENTRY,
+  EXECUTOR_FILE, FALLBACK_FILE, HELP_FLAG, KIT_FILES, LENS_FILE, LINK_CODE, LINK_KIND, PLACE, REDERIVE, REFUSED_EXIT, RUN_MODES, SWEEP_FILE, TRIAGE_FILE,
+  UNREADABLE_KIND, UNUSABLE, USAGE_EXIT, WORKING_DIRECTORY_FLAG,
+  composeAgentPath, composePlannedBody, fillComponent, makeProject, makeStopDependencies, mapActions, placeEntry, readAgentBody, readAgentFiles,
+  readBundledBody, runMain, runWriter, writeAgentFile,
+} from './cheap-agents.test/harness.test.mjs';
+import { shellQuoteArg } from './repo-lex.mjs';
 
-const tempDirs = [];
-const makeProject = ({ stamp = EXPECTED_WORKFLOW_VERSION } = {}) => {
-  const dir = mkdtempSync(join(tmpdir(), 'cheap-agents-'));
-  tempDirs.push(dir);
-  if (stamp !== null) {
-    mkdirSync(join(dir, 'docs', 'ai'), { recursive: true });
-    writeFileSync(join(dir, WORKFLOW_STAMP), `${stamp}\n`);
-  }
-  return dir;
+const STAMP_CODE = 'CHEAP_AGENTS_STAMP';
+const OTHER_STAMP = '9.9.9';
+
+const assertStatements = (text, statements) => {
+  for (const { statement, pattern } of statements) assert.match(text, pattern, statement);
 };
-afterEach(() => {
-  while (tempDirs.length) rmSync(tempDirs.pop(), { recursive: true, force: true });
-});
 
-const BUNDLE = readBundledAgents();
-const EXPECTED_VEHICLES = ['author.md', 'changelog-skeleton.md', 'executor.md', 'gate-triage.md', 'mechanical-sweep.md', 'review-lens.md'];
-// The CHEAP subset is model-pinned to haiku/low. `review-lens` is deliberately NOT in it: it exists
-// so a read-only REVIEW has a vehicle at all, and a review on the cheap model would be theatre.
-const CHEAP_VEHICLES = new Set(['changelog-skeleton.md', 'gate-triage.md', 'mechanical-sweep.md']);
-const READ_ONLY_BUNDLE = BUNDLE.filter((template) => ![EXECUTOR_VEHICLE, 'author.md'].includes(template.name));
-const EXECUTOR = BUNDLE.find((template) => template.name === EXECUTOR_VEHICLE);
+const VEHICLE_ROWS = Object.freeze([
+  Object.freeze({
+    file: AUTHOR_FILE, grant: 'the five authoring tools and no shell on a frontier model',
+    frontmatterLines: Object.freeze(['name: author', 'model: opus', 'effort: high', 'tools: Read, Grep, Glob, Write, Edit']),
+  }),
+  Object.freeze({
+    file: CHANGELOG_FILE, grant: 'read-only tools and no shell on the cheap model',
+    frontmatterLines: Object.freeze(['name: changelog-skeleton', 'model: haiku', 'effort: low', 'tools: Read, Grep, Glob']),
+  }),
+  Object.freeze({
+    file: EXECUTOR_FILE, grant: 'every tool, by no tools line, on a frontier model',
+    frontmatterLines: Object.freeze(['name: executor', 'model: opus', 'effort: high']),
+  }),
+  Object.freeze({
+    file: TRIAGE_FILE, grant: 'read-only tools and no shell on the cheap model',
+    frontmatterLines: Object.freeze(['name: gate-triage', 'model: haiku', 'effort: low', 'tools: Read, Grep, Glob']),
+  }),
+  Object.freeze({
+    file: SWEEP_FILE, grant: 'read-only tools and no shell on the cheap model',
+    frontmatterLines: Object.freeze(['name: mechanical-sweep', 'model: haiku', 'effort: low', 'tools: Read, Grep, Glob']),
+  }),
+  Object.freeze({
+    file: LENS_FILE, grant: 'read-only tools and no shell, never on the cheap model or an inherited one',
+    frontmatterLines: Object.freeze(['name: review-lens', 'model: opus', 'effort: high', 'tools: Read, Grep, Glob']),
+  }),
+]);
+const VEHICLE_PATTERN = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/u;
+const DESCRIPTION_LEAD = 'description: ';
+const ROUTING_DESCRIPTION_PATTERN = /^description: .{40,}$/u;
+const MINIMUM_PROMPT_LENGTH = 200;
+const splitVehicle = (file) => {
+  const [, frontmatter, prompt] = readBundledBody(file).match(VEHICLE_PATTERN) ?? assert.fail(`${file} has no frontmatter`);
+  return { frontmatterLines: frontmatter.split(LINE_FEED), prompt };
+};
 
-// ── the bundled vehicles: content pins (bounded read-only tools; cheap subset model-pinned) ────
+const READ_ONLY_FILES = Object.freeze([CHANGELOG_FILE, TRIAGE_FILE, SWEEP_FILE, LENS_FILE]);
+const READ_ONLY_STATEMENTS = Object.freeze([
+  Object.freeze({ statement: 'it never changes a file', pattern: /never (?:modify|edit) files/u }),
+  Object.freeze({ statement: 'it is granted no Bash', pattern: /no `Bash`/u }),
+  Object.freeze({ statement: 'a missing Grep or Glob falls back to the Read tool', pattern: /fall back to the `Read` tool/u }),
+  Object.freeze({ statement: 'a read a harness sends through Bash is one plain command', pattern: /plain single read-only command/u }),
+  Object.freeze({ statement: 'node -e is never used', pattern: /never `node -e`/u }),
+  Object.freeze({ statement: 'the read-lane keeps such reads promptless', pattern: /read-lane/u }),
+]);
+const AUTHOR_WORDS = Object.freeze([
+  'one authoring slice', 'plan', 'contract', 'epic', 'fold', 'brief', 'red line', 'stop', 'report', 'approval', 'network', 'credential', 'project rules',
+]);
+const AUTHOR_STATEMENTS = Object.freeze([
+  Object.freeze({ statement: 'it writes no code', pattern: /\b(?:no|never)\b[^.]*\bcode\b/iu }),
+  Object.freeze({ statement: 'it writes no test', pattern: /\b(?:no|never)\b[^.]*\btest\b/iu }),
+  Object.freeze({ statement: 'it writes only the files its brief names', pattern: /\b(?:only|no other)\b[^.]*\bfiles?\b[^.]*\bbrief\b|\bfiles?\b[^.]*\bbrief\b[^.]*\b(?:only|no other)\b/iu }),
+  Object.freeze({ statement: 'it never commits', pattern: /\b(?:no|never)\b[^.]*\bcommit\b/iu }),
+  Object.freeze({ statement: 'it runs no git command', pattern: /\b(?:no|never)\b[^.]*\bgit\b[^.]*\bcommands?\b/iu }),
+  Object.freeze({ statement: 'it has no shell', pattern: /\b(?:no|never)\b[^.]*\bshell\b/iu }),
+  Object.freeze({ statement: 'it reads first', pattern: /\bread\b[^.]*\bfirst\b/iu }),
+  Object.freeze({ statement: 'it returns the paths it wrote', pattern: /\bpaths\b[^.]*\bwrote\b|\bwritten\b[^.]*\bpaths\b/iu }),
+  Object.freeze({ statement: 'it returns what is undone with the reason', pattern: /\bundone\b[^.]*\breason\b/iu }),
+]);
+const EXECUTOR_STATEMENTS = Object.freeze([
+  Object.freeze({ statement: 'it is never dispatched for read-only work', pattern: /never dispatched for read-only work/iu }),
+  Object.freeze({ statement: 'it never commits', pattern: /You never commit/u }),
+  Object.freeze({ statement: 'no implementation file goes to node --test', pattern: /never hand an implementation file to `node --test`/u }),
+  Object.freeze({ statement: 'a regenerated document of a routine slice is its one named deliverable', pattern: /\bregenerated document\b[^.]*\broutine slice\b[^.]*\b(?:named file|deliverable)\b|\bregenerated document\b[^.]*\bdeliverable\b[^.]*\broutine slice\b/iu }),
+  Object.freeze({ statement: 'the contracts stay the orchestrator\'s', pattern: /docs\/ai\/specs\//u }),
+  Object.freeze({ statement: 'language and encoding are the project\'s, never this repository\'s', pattern: /language and encoding rules come from its `AGENTS\.md` and the brief/u }),
+]);
+const EXECUTOR_REFUSED_STATEMENTS = Object.freeze([
+  Object.freeze({ statement: 'no authoring slice is offered to it', pattern: /\bauthoring\b|\b(?:plan|contract) draft\b/iu }),
+  Object.freeze({ statement: 'no language rule of this repository is baked in', pattern: /English only|ASCII letters only/u }),
+]);
+const REFUSED_GIT_PATTERN = /No git write at all:[^.]+/u;
+const REFUSED_GIT_WRITES = Object.freeze(['add', 'commit', 'push', 'stash', 'reset', 'checkout', 'tag', 'worktree']);
 
-describe('bundled vehicles — frontmatter pins', () => {
-  it('ships exactly the documented vehicles', () => {
-    assert.deepEqual(BUNDLE.map((t) => t.name), EXPECTED_VEHICLES);
+describe('the bundled vehicles (spec:carriers/S8)', () => {
+  it('exactly the documented files are bundled', () => {
+    assert.deepEqual(readBundledAgents().map(({ name }) => name), BUNDLED_FILES);
   });
 
-  // THE invariant that closes the recurring prompt-flood class: a read-only fan-out vehicle grants
-  // no shell, so it CANNOT reach for one no matter what it is asked to do. It holds for EVERY
-  // vehicle including the review lens — that is what makes the lens a safe place to send a review.
-  it('NO read-only vehicle grants Bash — the property that makes a read-only fan-out structurally quiet', () => {
-    for (const template of READ_ONLY_BUNDLE) {
-      const tools = template.content.match(/^tools: (.+)$/m);
-      assert.ok(tools, `${template.name} declares a tools list`);
-      const toolList = tools[1].split(',').map((t) => t.trim());
-      assert.ok(!toolList.includes('Bash'), `${template.name} must not grant Bash`);
-      assert.ok(toolList.length > 0, `${template.name} grants at least one tool`);
-    }
-  });
-
-  it('EXACTLY ONE bundled vehicle omits the tools list — executor, the full-tool one, on a frontier model', () => {
-    const fullTool = BUNDLE.filter((template) => !/^tools: /m.test(template.content));
-    assert.deepEqual(fullTool.map((t) => t.name), [EXECUTOR_VEHICLE]);
-    assert.match(EXECUTOR.content, /^model: opus$/m, 'the executor is pinned to a frontier model');
-    assert.match(EXECUTOR.content, /^effort: high$/m);
-    assert.match(EXECUTOR.content, /^description: .{40,}/m, 'carries a routing description');
-    assert.match(EXECUTOR.content, /never dispatched for read-only work/i, 'the description scopes it away from read-only fan-out');
-  });
-
-  const READ_ONLY_TOOLS = new Set(['Read', 'Grep', 'Glob']);
-  for (const template of READ_ONLY_BUNDLE) {
-    it(`${template.name}: bounded read-only tools, name matches file, non-trivial prompt`, () => {
-      const fm = template.content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
-      assert.ok(fm, 'has YAML frontmatter');
-      const [, frontmatter, body] = fm;
-      // EVERY vehicle pins an EXACT model. A `doesNotMatch(/haiku/)` was vacuous: a vehicle with no
-      // `model:` line at all passed it while INHERITING the caller's model — so a review lens driven
-      // from a cheap session would have been a cheap review wearing a review-capable label.
-      const model = frontmatter.match(/^model: (\S+)$/m);
-      assert.ok(model, `${template.name} must PIN a model, never inherit the caller's`);
-      if (CHEAP_VEHICLES.has(template.name)) {
-        assert.equal(model[1], 'haiku', 'a cheap-lane vehicle is pinned to the cheap model');
-        assert.match(frontmatter, /^effort: low$/m, 'a cheap-lane vehicle is pinned to low effort');
-      } else {
-        assert.notEqual(model[1], 'haiku', 'the review lens is pinned off the cheap model (its value pin lives in the review-lens suite)');
-        assert.match(frontmatter, /^effort: high$/m, 'and to an effort that can actually review');
-      }
-      const name = frontmatter.match(/^name: (\S+)$/m);
-      assert.equal(`${name?.[1]}.md`, template.name, 'frontmatter name matches the filename');
-      const tools = frontmatter.match(/^tools: (.+)$/m);
-      assert.ok(tools, 'declares a bounded tools list');
-      const toolList = tools[1].split(',').map((t) => t.trim());
-      for (const tool of toolList) {
-        assert.ok(READ_ONLY_TOOLS.has(tool), `${tool} must be one of the bounded read-only tools (Read/Grep/Glob)`);
-      }
-      assert.ok(body.trim().length > 200, 'carries a substantive task-scoped prompt');
-      assert.match(frontmatter, /^description: .{40,}/m, 'carries a routing description');
+  for (const { file, grant, frontmatterLines } of VEHICLE_ROWS) {
+    it(`${file} is granted ${grant}, beside a routing description and a real prompt`, () => {
+      const { frontmatterLines: bundledLines, prompt } = splitVehicle(file);
+      assert.deepEqual(bundledLines.filter((line) => !line.startsWith(DESCRIPTION_LEAD)), frontmatterLines);
+      assert.deepEqual(bundledLines.filter((line) => line.startsWith(DESCRIPTION_LEAD)).map((line) => ROUTING_DESCRIPTION_PATTERN.test(line)), [true]);
+      assert.ok(prompt.trim().length > MINIMUM_PROMPT_LENGTH, `the prompt of ${file} is ${prompt.trim().length} characters long`);
     });
   }
 
-  // The read-prompt-economy honesty line (AD-055 Part II, reconciled by council B9) — CONTENT, not
-  // just placement: the vehicle grants NO Bash (consistent with `tools: Read, Grep, Glob`), so a
-  // missing Grep/Glob falls back to the READ tool (never a shelled-out command); only IF a harness
-  // routes reads through Bash does the plain-single + read-lane guidance apply. This reconciles the
-  // "never run commands" rule with the Bash-fallback note codex B9 flagged as self-contradictory.
-  it('every read-only vehicle carries the reconciled read-lane honesty line (no Bash grant → Read fallback → conditional read-lane)', () => {
-    for (const template of READ_ONLY_BUNDLE) {
-      assert.match(template.content, /no `Bash`/u, `${template.name} states the vehicle grants no Bash`);
-      assert.match(template.content, /fall back to the `Read` tool/u, `${template.name} directs the missing-Grep/Glob fallback to the Read tool`);
-      assert.match(template.content, /plain single read-only command/u, `${template.name} pins plain single reads for a harness-forced Bash read`);
-      assert.match(template.content, /never `node -e`/u, `${template.name} bans node -e`);
-      assert.match(template.content, /read-lane/u, `${template.name} names the read-lane mechanism`);
-    }
-  });
-});
-
-// The fallback-lens additional-only sentence is an EXPORTED constant (flow-orchestration #15/#3,
-// Phase 4.3): the internal-attestation evaluation consumes it, and the apply report renders it —
-// one home, two consumers, no drift.
-describe('FALLBACK_LENS_ADDITIONAL_ONLY — the formalized fallback-lens contract', () => {
-  it('the constant is the exact additional-only sentence and the report renders it verbatim', () => {
-    assert.equal(
-      FALLBACK_LENS_ADDITIONAL_ONLY,
-      'review-lens is an ADDITIONAL read-only review opinion, not a replacement for your plan or diff review recipe.',
-    );
-    const project = makeProject();
-    const out = formatResult(writeCheapAgents({ cwd: project, dryRun: true }));
-    assert.ok(out.includes(FALLBACK_LENS_ADDITIONAL_ONLY), 'the report line consumes the one-home constant');
-  });
-});
-
-const VIRTUAL_PROJECT = join(tmpdir(), 'cheap-agents-virtual');
-const enoent = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-
-const surveyWith = (existing, { kind = 'file', readFileError = null } = {}) => {
-  const target = join(VIRTUAL_PROJECT, AGENTS_DIR, EXECUTOR_VEHICLE);
-  return surveyExecutorVehicle(VIRTUAL_PROJECT, {
-    lstat: (path) => {
-      if (String(path) !== target || existing === null) throw enoent();
-      return {
-        isSymbolicLink: () => kind === 'symlink',
-        isFile: () => kind === 'file',
-        isDirectory: () => kind === 'dir',
-      };
-    },
-    readFile: (path, encoding) => {
-      if (String(path) !== target) return readFileSync(path, encoding);
-      if (readFileError) throw new Error(readFileError);
-      return existing;
-    },
-  });
-};
-
-describe('surveyExecutorVehicle — the subagent carrier readiness (spec:carriers/S8)', () => {
-  it('the author pins its five tools and carries only one named authoring slice, with no code, tests, shell or git command', () => {
-    const author = BUNDLE.find((template) => template.name === 'author.md');
-    assert.ok(author, 'author.md is bundled');
-    const [, frontmatter, body] = author.content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/u);
-    for (const line of ['name: author', 'model: opus', 'effort: high', 'tools: Read, Grep, Glob, Write, Edit']) assert.deepEqual(frontmatter.split('\n').filter((entry) => entry.startsWith(`${line.split(':')[0]}:`)), [line]);
-    assert.match(frontmatter, /^description: .+/mu);
-    for (const word of ['one authoring slice', 'plan', 'contract', 'epic', 'fold', 'brief', 'red line', 'stop', 'report', 'approval', 'network', 'credential', 'project rules']) assert.match(body, new RegExp(`\\b${word}\\b`, 'iu'));
-    assert.match(body, /\b(?:no|never)\b[^.]*\bcode\b/iu);
-    assert.match(body, /\b(?:no|never)\b[^.]*\btest\b/iu);
-    assert.match(body, /\b(?:only|no other)\b[^.]*\bfiles?\b[^.]*\bbrief\b|\bfiles?\b[^.]*\bbrief\b[^.]*\b(?:only|no other)\b/iu);
-    assert.match(body, /\b(?:no|never)\b[^.]*\bcommit\b/iu);
-    assert.match(body, /\b(?:no|never)\b[^.]*\bgit\b[^.]*\bcommands?\b/iu);
-    assert.match(body, /\b(?:no|never)\b[^.]*\bshell\b/iu);
-    assert.match(body, /\bread\b[^.]*\bfirst\b/iu);
-    assert.match(body, /\bpaths\b[^.]*\bwrote\b|\bwritten\b[^.]*\bpaths\b/iu);
-    assert.match(body, /\bundone\b[^.]*\breason\b/iu);
-    for (const template of READ_ONLY_BUNDLE) assert.match(template.content, /never (?:modify|edit) files/u);
-  });
-  it('the executor prompt states it never commits and lists the writes it refuses', () => {
-    assert.match(EXECUTOR.content, /You never commit/u);
-    assert.match(EXECUTOR.content, /never hand an implementation file to `node --test`/u);
-    assert.doesNotMatch(EXECUTOR.content, /\bauthoring\b|\b(?:plan|contract) draft\b/iu);
-    assert.match(EXECUTOR.content, /\bregenerated document\b[^.]*\broutine slice\b[^.]*\b(?:named file|deliverable)\b|\bregenerated document\b[^.]*\bdeliverable\b[^.]*\broutine slice\b/iu);
-    const refused = EXECUTOR.content.match(/No git write at all:[^.]+/u)?.[0] ?? '';
-    for (const gitWrite of ['add', 'commit', 'push', 'stash', 'reset', 'checkout', 'tag', 'worktree']) {
-      assert.match(refused, new RegExp(`\`${gitWrite}\``, 'u'), `names ${gitWrite} among the refused git writes`);
-    }
-    assert.match(EXECUTOR.content, /docs\/ai\/specs\//u, 'the contracts stay the orchestrator\'s');
-    assert.match(EXECUTOR.content, /language and encoding rules come from its `AGENTS\.md` and the brief/u, 'a portable vehicle takes the project\'s rules, never this repo\'s');
-    assert.doesNotMatch(EXECUTOR.content, /English only|ASCII letters only/u, 'no repo-local language rule is baked into the vehicle');
-  });
-
-  it('an unreadable deployment stamp reads as no stamp — the preflight reports it, never throws', () => {
-    const project = makeProject();
-    const stampPath = join(project, WORKFLOW_STAMP);
-    const result = writeCheapAgents({ cwd: project, dryRun: true }, {
-      exists: () => true,
-      readFile: (path, encoding) => {
-        if (String(path) === stampPath) throw new Error('EACCES');
-        return readFileSync(path, encoding);
-      },
+  for (const file of READ_ONLY_FILES) {
+    it(`${file} says it changes nothing and reads with no shell, the fallback of a poorer harness included`, () => {
+      assertStatements(readBundledBody(file), READ_ONLY_STATEMENTS);
     });
-    assert.equal(result.stamp, null);
-    assert.equal(result.stampOk, false);
+  }
+
+  it('the author carries one named authoring slice, with no code, test, shell or git command', () => {
+    const { prompt } = splitVehicle(AUTHOR_FILE);
+    for (const word of AUTHOR_WORDS) assert.match(prompt, new RegExp(`\\b${word}\\b`, 'iu'));
+    assertStatements(prompt, AUTHOR_STATEMENTS);
   });
 
-  it('the bundled bytes at the placed path → placed', () => {
-    assert.deepEqual(surveyWith(EXECUTOR.content), { state: 'placed', reason: null, rel: EXECUTOR_VEHICLE_REL });
-    assert.equal(EXECUTOR_VEHICLE_REL, '.claude/agents/executor.md');
-  });
-
-  it('no file at the placed path → missing', () => {
-    assert.deepEqual(surveyWith(null), { state: 'missing', reason: null, rel: EXECUTOR_VEHICLE_REL });
-  });
-
-  it('a customization naming executor with NO tools line still grants every tool → customized', () => {
-    assert.deepEqual(
-      surveyWith('---\nname: executor\nmodel: opus\n---\nmy own dispatch form\n'),
-      { state: 'customized', reason: null, rel: EXECUTOR_VEHICLE_REL },
-    );
-  });
-
-  it('the closing marker is a whole line: a `---junk` line never closes the frontmatter early', () => {
-    assert.equal(surveyWith('---\nname: executor\n---junk\ntools: Read, Bash\n---\nmine\n').state, 'customized');
-    const open = surveyWith('---\nname: executor\n---junk\ntools: Read, Bash\nmine\n');
-    assert.equal(open.state, 'unusable', 'no full closing line → no frontmatter → not an executor');
-    assert.match(open.reason, /name: executor/u);
-  });
-
-  it('--help names bounded execution and write-capable routine slices for the full-tool executor, and authoring for author', () => {
-    const out = [];
-    assert.equal(main(['--help'], { log: (line) => out.push(line) }), 0);
-    const help = out.join('\n');
-    assert.match(help, /bounded execution\s*,?\s+or write-capable routine slice/u);
-    assert.match(help, /\bauthor\b[^.]*\bauthoring\b/iu);
-    assert.doesNotMatch(help, /execution,\s+authoring, or write-capable/u);
-  });
-
-  it('a duplicated name: or tools: key is unusable in either order — the parser never picks one silently', () => {
-    for (const fm of ['name: executor\nname: other\ntools: Bash', 'name: other\nname: executor\ntools: Bash', 'name: executor\ntools: Bash\ntools: Read', 'name: executor\ntools: Read\ntools: Bash']) {
-      const survey = surveyWith(`---\n${fm}\n---\nmine\n`);
-      assert.equal(survey.state, 'unusable', fm);
-      assert.match(survey.reason, /duplicate `(name|tools):` key/u, fm);
-    }
-  });
-
-  it('the YAML subset: a quoted name with trailing blanks, a trailing comment, and commented block items', () => {
-    assert.equal(surveyWith('---\nname: "executor"  \ntools: Read, Bash # note\n---\nmine\n').state, 'customized');
-    const quotedReadOnly = surveyWith("---\nname: executor\ntools: 'Read'  # ro\n---\nmine\n");
-    assert.equal(quotedReadOnly.state, 'unusable');
-    assert.equal(quotedReadOnly.reason, 'tools: Read is read-only');
-    assert.equal(surveyWith('---\nname: executor\ntools: # list\n  - Read # r\n  - "Bash"\n---\nmine\n').state, 'customized');
-  });
-
-  it('a YAML flow sequence and quoted tokens are read as a list: [Read, Bash] → customized, ["Read", "Grep"] → unusable', () => {
-    assert.equal(surveyWith('---\nname: executor\ntools: [Read, Bash]\n---\nmine\n').state, 'customized');
-    const readOnly = surveyWith('---\nname: executor\ntools: ["Read", "Grep"]\n---\nmine\n');
-    assert.equal(readOnly.state, 'unusable');
-    assert.match(readOnly.reason, /is read-only/u);
-  });
-
-  it('a customization whose tools list grants Bash → customized', () => {
-    assert.deepEqual(
-      surveyWith('---\nname: executor\ntools: Read, Edit, Bash\n---\nmine\n'),
-      { state: 'customized', reason: null, rel: EXECUTOR_VEHICLE_REL },
-    );
-  });
-
-  it('a CRLF-saved customization is judged like its LF twin (Windows/WSL editors) → customized', () => {
-    assert.deepEqual(
-      surveyWith('---\r\nname: executor\r\ntools: Read, Edit, Bash\r\n---\r\nmine\r\n'),
-      { state: 'customized', reason: null, rel: EXECUTOR_VEHICLE_REL },
-    );
-  });
-
-  it('a quoted YAML tools value granting Bash → customized (the quotes are not part of a tool name)', () => {
-    for (const tools of ['"Read, Edit, Bash"', "'Bash, Read'"]) {
-      assert.deepEqual(
-        surveyWith(`---\nname: executor\ntools: ${tools}\n---\nmine\n`),
-        { state: 'customized', reason: null, rel: EXECUTOR_VEHICLE_REL },
-        tools,
-      );
-    }
-  });
-
-  it('a nested tools: key under another key never stands in for the root key', () => {
-    const nested = surveyWith('---\nname: executor\nmetadata:\n  tools:\n    - Bash\ntools:\n  - Read\n---\nmine\n');
-    assert.equal(nested.state, 'unusable', 'the root list (Read) decides, never the nested one (Bash)');
-    assert.equal(nested.reason, 'tools: Read is read-only');
-    assert.equal(surveyWith('---\nname: executor\nmetadata:\n  tools: [Bash]\n---\nmine\n').state, 'customized', 'no root tools: key → every tool, whatever a nested key says');
-  });
-
-  it('a block list survives a comment or a blank line between items, ends at the next key, and needs a deeper indent', () => {
-    assert.equal(surveyWith('---\nname: executor\ntools:\n  - Read\n  # a comment\n\n  - Bash\n---\nmine\n').state, 'customized');
-    const ended = surveyWith('---\nname: executor\ntools:\n  - Read\nmodel: opus\n  - Bash\n---\nmine\n');
-    assert.equal(ended.state, 'unusable', 'the list ends at the next key — the later dash is not an item');
-    assert.equal(ended.reason, 'tools: Read is read-only');
-    assert.equal(surveyWith('---\nname: executor\ntools:\n- Bash\n---\nmine\n').state, 'unusable', 'a same-indent dash is not an item of the key');
-  });
-
-  it('a YAML block-sequence tools list is read as a list: read-only → unusable, Bash → customized', () => {
-    const readOnly = surveyWith('---\nname: executor\ntools:\n  - Read\n  - Grep\n---\nmine\n');
-    assert.equal(readOnly.state, 'unusable');
-    assert.equal(readOnly.reason, 'tools: Read, Grep is read-only');
-    assert.equal(surveyWith('---\nname: executor\ntools:\n  - Read\n  - Bash\n---\nmine\n').state, 'customized');
-  });
-
-  it('a customization whose tools list is read-only → unusable, the reason quoting the list', () => {
-    const survey = surveyWith('---\nname: executor\ntools: Read, Grep, Glob\n---\nmine\n');
-    assert.equal(survey.state, 'unusable');
-    assert.equal(survey.reason, 'tools: Read, Grep, Glob is read-only');
-  });
-
-  it('a customization whose frontmatter names another vehicle → unusable', () => {
-    const survey = surveyWith('---\nname: review-lens\ntools: Read, Bash\n---\nmine\n');
-    assert.equal(survey.state, 'unusable');
-    assert.match(survey.reason, /name: executor/u);
-  });
-
-  it('an explicit but EMPTY tools: key → unusable (only an absent key means every tool)', () => {
-    for (const line of ['tools:', 'tools:   ']) {
-      const survey = surveyWith(`---\nname: executor\n${line}\n---\nmine\n`);
-      assert.equal(survey.state, 'unusable', line);
-      assert.match(survey.reason, /tools: is empty/u);
-    }
-  });
-
-  it('a symlinked .claude or .claude/agents ancestor → unusable with the writer\'s own refusal, never read through', () => {
-    for (const rel of [CLAUDE_DIR, AGENTS_DIR]) {
-      const linked = join(VIRTUAL_PROJECT, rel);
-      const survey = surveyExecutorVehicle(VIRTUAL_PROJECT, {
-        lstat: (path) => (String(path) === linked
-          ? { isSymbolicLink: () => true, isFile: () => false, isDirectory: () => false }
-          : { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => true }),
-        readFile: () => EXECUTOR.content,
-      });
-      assert.equal(survey.state, 'unusable', rel);
-      assert.match(survey.reason, /symlink/u, rel);
-    }
-  });
-
-  it('a symlinked vehicle → unusable carrying the refusal message, never an exception', () => {
-    const survey = surveyWith('whatever', { kind: 'symlink' });
-    assert.equal(survey.state, 'unusable');
-    assert.match(survey.reason, /refusing to touch it/u);
-  });
-
-  it('an unreadable vehicle → unusable carrying the thrown message, never an exception', () => {
-    const survey = surveyWith('whatever', { readFileError: 'EACCES: permission denied' });
-    assert.equal(survey.state, 'unusable');
-    assert.equal(survey.reason, 'EACCES: permission denied');
+  it('the executor names each write it refuses and carries no authoring slice', () => {
+    const body = readBundledBody(EXECUTOR_FILE);
+    assertStatements(body, EXECUTOR_STATEMENTS);
+    for (const { statement, pattern } of EXECUTOR_REFUSED_STATEMENTS) assert.doesNotMatch(body, pattern, statement);
+    const [refusedWrites] = body.match(REFUSED_GIT_PATTERN) ?? assert.fail('the executor refuses no git write');
+    assert.deepEqual(REFUSED_GIT_WRITES.filter((gitWrite) => !refusedWrites.includes(`\`${gitWrite}\``)), []);
   });
 });
 
-// ── the writer: velocity discipline ────────────────────────────────────────────────────
+const CUSTOMIZED_SURVEY = Object.freeze({ state: CUSTOMIZED, reason: null, rel: EXECUTOR_ENTRY });
+const OTHER_NAME_REASON = 'frontmatter does not declare `name: executor`';
+const REPEATED_NAME_REASON = 'duplicate `name:` key in the frontmatter';
+const REPEATED_TOOLS_REASON = 'duplicate `tools:` key in the frontmatter';
+const EMPTY_TOOLS_REASON = 'tools: is empty — grant a list that includes Bash, or drop the line';
+const READ_ONLY_REASON = 'tools: Read is read-only';
+const TWO_READ_ONLY_REASON = 'tools: Read, Grep is read-only';
+const CUSTOMIZED_ROWS = Object.freeze([
+  Object.freeze({ form: 'a ---junk line that never closes the frontmatter early', body: '---\nname: executor\n---junk\ntools: Read, Bash\n---\nmine\n' }),
+  Object.freeze({ form: 'a quoted name with trailing blanks and a commented tools value', body: '---\nname: "executor"  \ntools: Read, Bash # note\n---\nmine\n' }),
+  Object.freeze({ form: 'a commented block list with a quoted item', body: '---\nname: executor\ntools: # list\n  - Read # r\n  - "Bash"\n---\nmine\n' }),
+  Object.freeze({ form: 'a flow sequence holding Bash', body: '---\nname: executor\ntools: [Read, Bash]\n---\nmine\n' }),
+  Object.freeze({ form: 'CRLF line ends', body: '---\r\nname: executor\r\ntools: Read, Edit, Bash\r\n---\r\nmine\r\n' }),
+  Object.freeze({ form: 'a double-quoted list ending with Bash', body: '---\nname: executor\ntools: "Read, Edit, Bash"\n---\nmine\n' }),
+  Object.freeze({ form: 'a single-quoted list opening with Bash', body: '---\nname: executor\ntools: \'Bash, Read\'\n---\nmine\n' }),
+  Object.freeze({ form: 'a nested tools key alone, which leaves every tool', body: '---\nname: executor\nmetadata:\n  tools: [Bash]\n---\nmine\n' }),
+  Object.freeze({ form: 'a block list with a comment and a blank line between items', body: '---\nname: executor\ntools:\n  - Read\n  # a comment\n\n  - Bash\n---\nmine\n' }),
+]);
+const UNUSABLE_ROWS = Object.freeze([
+  Object.freeze({ form: 'no whole closing line, so no frontmatter', body: '---\nname: executor\n---junk\ntools: Read, Bash\nmine\n', reason: OTHER_NAME_REASON }),
+  Object.freeze({ form: 'the name of another vehicle', body: '---\nname: review-lens\ntools: Read, Bash\n---\nmine\n', reason: OTHER_NAME_REASON }),
+  Object.freeze({ form: 'a repeated name, the right one first', body: '---\nname: executor\nname: other\ntools: Bash\n---\nmine\n', reason: REPEATED_NAME_REASON }),
+  Object.freeze({ form: 'a repeated name, the right one last', body: '---\nname: other\nname: executor\ntools: Bash\n---\nmine\n', reason: REPEATED_NAME_REASON }),
+  Object.freeze({ form: 'repeated tools, Bash first', body: '---\nname: executor\ntools: Bash\ntools: Read\n---\nmine\n', reason: REPEATED_TOOLS_REASON }),
+  Object.freeze({ form: 'repeated tools, Bash last', body: '---\nname: executor\ntools: Read\ntools: Bash\n---\nmine\n', reason: REPEATED_TOOLS_REASON }),
+  Object.freeze({ form: 'a quoted read-only tool with a comment', body: '---\nname: executor\ntools: \'Read\'  # ro\n---\nmine\n', reason: READ_ONLY_REASON }),
+  Object.freeze({ form: 'a read-only flow sequence', body: '---\nname: executor\ntools: ["Read", "Grep"]\n---\nmine\n', reason: TWO_READ_ONLY_REASON }),
+  Object.freeze({ form: 'a nested Bash beside a read-only root list', body: '---\nname: executor\nmetadata:\n  tools:\n    - Bash\ntools:\n  - Read\n---\nmine\n', reason: READ_ONLY_REASON }),
+  Object.freeze({ form: 'a Bash item after the next key', body: '---\nname: executor\ntools:\n  - Read\nmodel: opus\n  - Bash\n---\nmine\n', reason: READ_ONLY_REASON }),
+  Object.freeze({ form: 'a Bash item no deeper than its key', body: '---\nname: executor\ntools:\n- Bash\n---\nmine\n', reason: EMPTY_TOOLS_REASON }),
+  Object.freeze({ form: 'a read-only block list', body: '---\nname: executor\ntools:\n  - Read\n  - Grep\n---\nmine\n', reason: TWO_READ_ONLY_REASON }),
+  Object.freeze({ form: 'a read-only list', body: '---\nname: executor\ntools: Read, Grep, Glob\n---\nmine\n', reason: 'tools: Read, Grep, Glob is read-only' }),
+  Object.freeze({ form: 'an empty tools line', body: '---\nname: executor\ntools:\n---\nmine\n', reason: EMPTY_TOOLS_REASON }),
+  Object.freeze({ form: 'a blank tools line', body: '---\nname: executor\ntools:   \n---\nmine\n', reason: EMPTY_TOOLS_REASON }),
+]);
+const NOT_A_FILE_REASON = '[agent-workflow-kit] .claude/agents/executor.md exists but is not a regular file — refusing to touch it';
+const refusedNodeRows = Object.freeze([
+  { kind: LINK_KIND, composeReason: () => NOT_A_FILE_REASON },
+  { kind: DIRECTORY_KIND, composeReason: () => NOT_A_FILE_REASON },
+  { kind: UNREADABLE_KIND, composeReason: (path) => `EACCES: permission denied, open '${path}'` },
+].map(Object.freeze));
 
-describe('writeCheapAgents — preview-then-mutate', () => {
-  it('dry-run (the default) previews the placement and writes NOTHING', () => {
-    const project = makeProject();
-    const result = writeCheapAgents({ cwd: project, dryRun: true });
-    assert.equal(result.wrote, false);
-    assert.deepEqual(result.plan.map((p) => p.action), EXPECTED_VEHICLES.map(() => 'place'));
-    assert.ok(!existsSync(join(project, AGENTS_DIR)), 'no directory created on dry-run');
+describe('the frontmatter of an executor of the user\'s own', () => {
+  for (const { form, body } of CUSTOMIZED_ROWS) {
+    it(`${form} is customized, never unusable`, (context) => {
+      const root = makeProject(context);
+      writeAgentFile(root, { file: EXECUTOR_FILE, body });
+      assert.deepEqual(surveyExecutorVehicle(root), CUSTOMIZED_SURVEY);
+    });
+  }
+
+  for (const { form, body, reason } of UNUSABLE_ROWS) {
+    it(`${form} is unusable with its reason, never customized`, (context) => {
+      const root = makeProject(context);
+      writeAgentFile(root, { file: EXECUTOR_FILE, body });
+      assert.deepEqual(surveyExecutorVehicle(root), { state: UNUSABLE, reason, rel: EXECUTOR_ENTRY });
+    });
+  }
+
+  for (const { kind, composeReason } of refusedNodeRows) {
+    it(`${kind} is unusable with the refusal, never an exception`, (context) => {
+      const root = makeProject(context);
+      placeEntry(root, { file: EXECUTOR_FILE, kind });
+      const target = composeAgentPath(root, EXECUTOR_FILE);
+      assert.deepEqual(surveyExecutorVehicle(root, makeStopDependencies({ target, kind })), { state: UNUSABLE, reason: composeReason(target), rel: EXECUTOR_ENTRY });
+    });
+  }
+});
+
+const writerPath = join(import.meta.dirname, 'cheap-agents.mjs');
+const composeApplyLine = (root) => `to apply, run exactly: node ${shellQuoteArg(writerPath)} --apply --cwd ${shellQuoteArg(root)}`;
+const listApplyLines = (placement) => formatResult(placement).split(LINE_FEED).filter((line) => line.includes(APPLY_FLAG));
+
+describe('writeCheapAgents previews, then writes', () => {
+  it('a dry run plans every file as placed, the fallback included, and writes nothing', (context) => {
+    const root = makeProject(context);
+    const tree = snapshotTree(root);
+    const { wrote, plan } = runWriter(root, true);
+    assert.deepEqual([wrote, mapActions(plan)], [false, KIT_FILES.map((file) => [file, PLACE])]);
+    assert.deepEqual(snapshotTree(root), tree);
   });
 
-  // The advisor renders this dry-run as an item's apply one-liner, and that consent flow's contract
-  // is «run the printed command, no improvisation». A bare "re-run with --apply" would leave the
-  // caller to reconstruct --cwd and its quoting — so the preview must print the EXACT follow-up.
-  it('the preview prints the exact runnable --apply follow-up, with --cwd, not a bare hint', () => {
-    const project = makeProject();
-    const out = formatResult(writeCheapAgents({ cwd: project, dryRun: true }));
-    assert.match(out, /to apply, run exactly: node .*cheap-agents\.mjs.* --apply --cwd /u);
-    assert.ok(out.includes(project), 'the printed command pins the SAME project dir the preview ran against');
-    assert.doesNotMatch(out, /re-run with --apply/u, 'the vague hint is gone');
+  it('a preview with a file to place prints the one runnable apply command of its own project, never a vague hint', (context) => {
+    const root = makeProject(context);
+    assert.deepEqual(listApplyLines(runWriter(root, true)), [composeApplyLine(root)]);
   });
 
-  it('a converged project prints NO apply follow-up (nothing to place)', () => {
-    const project = makeProject();
-    writeCheapAgents({ cwd: project, dryRun: false });
-    const out = formatResult(writeCheapAgents({ cwd: project, dryRun: true }));
-    assert.doesNotMatch(out, /to apply, run exactly/u, 'no follow-up when there is nothing to do');
+  it('a preview with nothing to place prints no apply command', (context) => {
+    const root = makeProject(context);
+    runWriter(root, false);
+    assert.deepEqual(listApplyLines(runWriter(root, true)), []);
   });
 
-  it('apply places exactly the bundled set, byte-identical', () => {
-    const project = makeProject();
-    const result = writeCheapAgents({ cwd: project, dryRun: false });
-    assert.equal(result.wrote, true);
-    assert.deepEqual(readdirSync(join(project, AGENTS_DIR)).sort(), EXPECTED_VEHICLES);
-    for (const template of BUNDLE) {
-      assert.equal(readFileSync(join(project, AGENTS_DIR, template.name), 'utf8'), template.content);
-    }
+  it('an apply places the bundled set byte-identical and the fallback with its own body, and no other file', (context) => {
+    const root = makeProject(context);
+    assert.equal(runWriter(root, false).wrote, true);
+    assert.deepEqual(readAgentFiles(root), KIT_FILES.toSorted());
+    assert.deepEqual(BUNDLED_FILES.map((file) => readAgentBody(root, file)), BUNDLED_FILES.map(readBundledBody));
+    assert.equal(readAgentBody(root, FALLBACK_FILE), composePlannedBody(FALLBACK_FILE));
   });
 
-  it('a re-run is idempotent: everything already current, nothing rewritten', () => {
-    const project = makeProject();
-    writeCheapAgents({ cwd: project, dryRun: false });
-    const writes = [];
-    const again = writeCheapAgents(
-      { cwd: project, dryRun: false },
-      { writeFile: (path, content) => writes.push(path) },
-    );
-    assert.equal(again.wrote, false);
-    assert.deepEqual(again.plan.map((p) => p.action), EXPECTED_VEHICLES.map(() => 'already-current'));
-    assert.deepEqual(writes, [], 'no write call on an already-current set');
-  });
-
-  it('writes a differing cheap vehicle with the bundled bytes and its agent line, no copy kept, others still place', () => {
-    const project = makeProject();
-    mkdirSync(join(project, AGENTS_DIR), { recursive: true });
-    writeFileSync(join(project, AGENTS_DIR, 'gate-triage.md'), '---\nname: gate-triage\nmodel: opus\n---\nmy own prompt\n');
-    const line = (verb) => `  - ${AGENTS_DIR}/gate-triage.md: differs from the body the kit writes for it — ${verb} with that body; a vehicle of your own goes in .claude/agents/<name>.local.md with a name: of its own`;
-    const out = [];
-    assert.equal(main(['--cwd', project], { log: (l) => out.push(l), errlog: (l) => out.push(l) }), 0);
-    const result = writeCheapAgents({ cwd: project, dryRun: false });
-    const byName = Object.fromEntries(result.plan.map((p) => [p.name, p.action]));
-    assert.deepEqual([byName['gate-triage.md'], byName['mechanical-sweep.md'], readdirSync(join(project, AGENTS_DIR)).sort()], ['re-derive', 'place', EXPECTED_VEHICLES], 'no copy kept beside it');
-    assert.equal(readFileSync(join(project, AGENTS_DIR, 'gate-triage.md'), 'utf8'), BUNDLE.find((t) => t.name === 'gate-triage.md').content);
-    assert.deepEqual([out.join('\n').split('\n').find((l) => l.includes('gate-triage.md')), formatResult(result).split('\n').find((l) => l.includes('gate-triage.md'))], [line('would be written'), line('written')]);
-  });
-
-  it('writes ONLY under .claude/agents/ — never settings*.json (capture every write)', () => {
-    const project = makeProject();
-    const writes = [];
-    writeCheapAgents({ cwd: project, dryRun: false }, { writeFile: (path, ...rest) => writes.push(String(path).replace(/\\/g, '/')) && writeFileSync(path, ...rest) });
-    assert.equal(writes.length, EXPECTED_VEHICLES.length);
-    for (const path of writes) {
-      assert.ok(path.includes(`/${AGENTS_DIR}/`), `write outside ${AGENTS_DIR}: ${path}`);
-      assert.ok(!path.includes('settings'), `must never touch settings files: ${path}`);
-    }
+  it('every write lands in .claude/agents, never beside it in a settings file', (context) => {
+    const root = makeProject(context);
+    const writtenDirectories = [];
+    const writeFile = (path, ...options) => {
+      writtenDirectories.push(dirname(path));
+      return writeFileSync(path, ...options);
+    };
+    writeCheapAgents({ cwd: root, dryRun: false }, { writeFile });
+    assert.deepEqual(writtenDirectories, KIT_FILES.map(() => join(root, AGENTS_ENTRY)));
   });
 });
 
-describe('writeCheapAgents — preconditions (STOPs)', () => {
-  it('apply without a current deployment stamp → STOP (dry-run still previews)', () => {
-    const project = makeProject({ stamp: null });
-    assert.doesNotThrow(() => writeCheapAgents({ cwd: project, dryRun: true }));
-    assert.throws(() => writeCheapAgents({ cwd: project, dryRun: false }), (e) => e.code === CHEAP_AGENTS_STAMP);
-  });
+const stampRows = Object.freeze([
+  {
+    stampState: 'an absent stamp', stamp: null,
+    breakStamp: (root) => {
+      rmSync(join(root, WORKFLOW_STAMP));
+      return {};
+    },
+  },
+  { stampState: 'an unreadable stamp', stamp: null, breakStamp: (root) => makeStopDependencies({ target: join(root, WORKFLOW_STAMP), kind: UNREADABLE_KIND }) },
+  {
+    stampState: 'a stamp of another lineage', stamp: OTHER_STAMP,
+    breakStamp: (root) => {
+      writeFixtureText(root, { relativePath: WORKFLOW_STAMP, text: `${OTHER_STAMP}${LINE_FEED}` });
+      return {};
+    },
+  },
+].map(Object.freeze));
 
-  it('a wrong-lineage stamp → STOP on apply', () => {
-    const project = makeProject({ stamp: '9.9.9' });
-    assert.throws(() => writeCheapAgents({ cwd: project, dryRun: false }), (e) => e.code === CHEAP_AGENTS_STAMP);
-  });
+describe('writeCheapAgents stops on a project it may not write', () => {
+  for (const { stampState, stamp, breakStamp } of stampRows) {
+    it(`${stampState} is reported by a dry run and stops an apply with nothing written`, (context) => {
+      const root = makeProject(context);
+      const dependencies = breakStamp(root);
+      const tree = snapshotTree(root);
+      const preview = writeCheapAgents({ cwd: root, dryRun: true }, dependencies);
+      assert.deepEqual([preview.stamp, preview.stampOk], [stamp, false]);
+      assert.throws(() => writeCheapAgents({ cwd: root, dryRun: false }, dependencies), { code: STAMP_CODE, exitCode: REFUSED_EXIT });
+      assert.deepEqual(snapshotTree(root), tree);
+    });
+  }
 
-  it('a symlinked .claude → STOP (both modes — a dry-run never promises what apply refuses)', () => {
-    const project = makeProject();
-    const elsewhere = mkdtempSync(join(tmpdir(), 'cheap-agents-elsewhere-'));
-    tempDirs.push(elsewhere);
-    symlinkSync(elsewhere, join(project, '.claude'));
-    assert.throws(() => writeCheapAgents({ cwd: project, dryRun: true }), (e) => e.code === CHEAP_AGENTS_SYMLINK);
-  });
+  for (const { mode, dryRun } of RUN_MODES) {
+    it(`${mode}: a symlinked .claude stops the run, never written through`, (context) => {
+      const root = makeProject(context);
+      const linkedDirectory = makeTemporaryDirectory(context);
+      symlinkSync(linkedDirectory, join(root, CLAUDE_ENTRY));
+      assert.throws(() => runWriter(root, dryRun), { code: LINK_CODE, message: CLAUDE_LINK_REFUSAL });
+      assert.deepEqual(snapshotTree(linkedDirectory), []);
+    });
 
-  it('a symlinked target file stops the run naming it, exit 1, nothing written, in a dry run and an apply', () => {
-    const project = makeProject();
-    mkdirSync(join(project, AGENTS_DIR), { recursive: true });
-    const elsewhere = join(project, 'elsewhere.md');
-    writeFileSync(elsewhere, 'x');
-    symlinkSync(elsewhere, join(project, AGENTS_DIR, 'mechanical-sweep.md'));
-    for (const argv of [[], ['--apply']]) {
-      const errors = [];
-      assert.deepEqual([main([...argv, '--cwd', project], { log: () => {}, errlog: (l) => errors.push(l) }), errors.some((l) => l.includes(`${AGENTS_DIR}/mechanical-sweep.md`))], [1, true]);
-      assert.deepEqual([readdirSync(join(project, AGENTS_DIR)), readFileSync(elsewhere, 'utf8')], [['mechanical-sweep.md'], 'x']);
-    }
-  });
+  }
 
-  it('an empty bundle dir → loud BUNDLE stop (an incomplete kit install is never a silent no-op)', () => {
-    const emptyBundle = mkdtempSync(join(tmpdir(), 'cheap-agents-bundle-'));
-    tempDirs.push(emptyBundle);
-    assert.throws(() => writeCheapAgents({ cwd: makeProject(), dryRun: true }, { bundleDir: emptyBundle }), /no bundled agent templates/);
+  it('an empty bundle is refused in its own words, never a silent run that places nothing', (context) => {
+    const dependencies = { bundleDir: makeTemporaryDirectory(context) };
+    assert.throws(() => writeCheapAgents({ cwd: makeProject(context), dryRun: true }, dependencies), { code: BUNDLE_CODE, message: /no bundled agent templates/u });
   });
 });
 
-describe('parseArgs / main', () => {
-  it('--dry-run is the default; --dry-run with --apply is a usage error', () => {
-    assert.equal(parseArgs([]).dryRun, true);
-    assert.equal(parseArgs(['--apply']).dryRun, false);
-    assert.throws(() => parseArgs(['--dry-run', '--apply']), (e) => e.exitCode === 2);
-    assert.throws(() => parseArgs(['--frobnicate']), (e) => e.exitCode === 2);
+const ARGUMENT_ROWS = Object.freeze([
+  Object.freeze({ reading: 'no argument is a dry run, never an apply', argumentsList: Object.freeze([]), dryRun: true }),
+  Object.freeze({ reading: '--apply is an apply, never a dry run', argumentsList: Object.freeze([APPLY_FLAG]), dryRun: false }),
+]);
+const USAGE_ROWS = Object.freeze([
+  Object.freeze({
+    misuse: '--dry-run beside --apply is refused, neither one picked', argumentsList: Object.freeze([DRY_RUN_FLAG, APPLY_FLAG]),
+    message: '--dry-run and --apply cannot be used together',
+  }),
+  Object.freeze({ misuse: 'an unknown argument is refused, never skipped', argumentsList: Object.freeze(['--frobnicate']), message: 'unknown argument: --frobnicate' }),
+]);
+const HELP_STATEMENTS = Object.freeze([
+  Object.freeze({ statement: 'the executor takes a bounded execution or a write-capable routine slice', pattern: /bounded execution\s*,?\s+or write-capable routine slice/u }),
+  Object.freeze({ statement: 'the author takes authoring', pattern: /\bauthor\b[^.]*\bauthoring\b/iu }),
+]);
+const EXECUTOR_AUTHORING_PATTERN = /execution,\s+authoring, or write-capable/u;
+
+describe('the command line of the agents writer', () => {
+  for (const { reading, argumentsList, dryRun } of ARGUMENT_ROWS) {
+    it(reading, () => assert.deepEqual(parseArgs(argumentsList), { help: false, dryRun, cwd: undefined }));
+  }
+
+  for (const { misuse, argumentsList, message } of USAGE_ROWS) {
+    it(misuse, () => assert.throws(() => parseArgs(argumentsList), { exitCode: USAGE_EXIT, message }));
+  }
+
+  it('--help gives authoring to the author and never to the executor', () => {
+    const { exit, output, errors } = runMain([HELP_FLAG]);
+    const help = output.join(LINE_FEED);
+    assert.deepEqual([exit, errors], [SUCCESS_EXIT, []]);
+    assertStatements(help, HELP_STATEMENTS);
+    assert.doesNotMatch(help, EXECUTOR_AUTHORING_PATTERN);
   });
 
-  it('main dry-run on a fresh project → exit 0 with a would-place preview', () => {
-    const project = makeProject();
-    const out = [];
-    const code = main(['--cwd', project], { log: (l) => out.push(l) });
-    assert.equal(code, 0);
-    assert.match(out.join('\n'), /DRY RUN/);
-    assert.match(out.join('\n'), /mechanical-sweep\.md: would place/);
+  it('main prints the whole report of the named project in one emission, a placed and a re-derived file in it', (context) => {
+    const root = makeProject(context);
+    fillComponent(root, { differingFiles: [TRIAGE_FILE], currentFiles: KIT_FILES.filter((file) => ![TRIAGE_FILE, SWEEP_FILE].includes(file)) });
+    const placement = runWriter(root, true);
+    assert.deepEqual(mapActions(placement.plan.filter(({ action }) => action !== CURRENT)), [[TRIAGE_FILE, REDERIVE], [SWEEP_FILE, PLACE]]);
+    assert.deepEqual(runMain([WORKING_DIRECTORY_FLAG, root]), { exit: SUCCESS_EXIT, output: [formatResult(placement)], errors: [] });
   });
 });

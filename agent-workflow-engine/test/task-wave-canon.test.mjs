@@ -64,11 +64,10 @@ describe('spec:story-flow/S8 The task hands out one prompt and reads the returne
     ['the tests are not its one check', /the row's tests are its one check/],
     ['an interrupted run or one with no edit is accepted', /was interrupted or returned no edit/],
   ], 'S8'));
-  it('S8: retries vehicle quota refusal once and names the model in the session record', () => {
+  it('S8: retries vehicle quota refusal once with a session record and no recorded dispatch', () => {
     assertTokens(task, [
       ['the retry omits quota refusal', /\bquota\b/i], ['the retry omits its once limit', /\bonce\b/i],
       ['the retry omits the fallback model', /\bfallback\b/i], ['the retry omits its session record', /\bsession record\b/i],
-      ['the retry omits the model that ran', /\bmodel\b/i],
     ], 'S8');
     assert.doesNotMatch(task, /\bas a recorded dispatch\b/i, 'S8: the retry still rides a recorded dispatch');
   });

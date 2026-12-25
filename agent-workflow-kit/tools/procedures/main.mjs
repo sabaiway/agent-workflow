@@ -51,7 +51,7 @@ const readRender = ({ activity, overrides, json }, context) => {
   const { config, source: configSource } = loadConfig(workingDirectory, readFile, lstat);
   const section = extractSection(readProceduresCanon(context), activity);
   const { detection, warnings: detectionWarnings } = readDetection(context);
-  const surveyLens = context.surveyLens ?? ((specification) => surveyReviewVehicle(workingDirectory, specification, context));
+  const surveyLens = context.surveyLens ?? ((specification) => surveyReviewVehicle(workingDirectory, { spec: specification, deps: context }));
   const { slots, warnings: registryWarnings } = resolveSlots({ activity, config, detection, overrides, surveyLens, loadBridgeSettingsRegistry: context.loadBridgeSettingsRegistry });
   const listing = listPlansInFlight(workingDirectory, context.readPlanEntries);
   const autonomy = readAutonomyFacts(context);

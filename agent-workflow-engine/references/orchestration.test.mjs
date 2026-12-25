@@ -19,6 +19,8 @@ const RECIPE_ROW_PATTERN = /^\| \*\*\w+\*\* \(`(?<id>\w+)`\)/gm;
 const RECIPE_IDS = ['solo', 'reviewed', 'council', 'delegated', 'subagent'];
 const AGENT_LIST_PATTERN = /\bagent[- ]list\b/i;
 const everyAgentListPattern = new RegExp(AGENT_LIST_PATTERN, 'gi');
+const MODEL_PATTERN = /\bmodels?\b/iu;
+const EVERY_PER_CALL_MODEL_PATTERN = /\bper[- ]call models?\b|\bmodels? per call\b/giu;
 const DEGRADATION_HEADING = '4. Graceful degradation (never silent)';
 const RECIPES_HEADING = '2. The five recipes';
 const RECIPE_CHOICE_HEADING = '3. When / why to reach for each (the decision vocabulary)';
@@ -27,6 +29,7 @@ const SOLO_ITEM_PATTERN = /^[ \t]*(?:[-*+]|\d+[.)])\s+\*\*Solo\*\*/mu;
 const WRAPPED_LINE_BREAK = /\n {2}(?=[A-Za-z(—]|\[[^^]|\d+(?![\d.)])|\*{1,2}[^\s*]|`[^`])/gu;
 const SOLO_LAST_SENTENCE = 'A recipe says who does the work, never how many sessions it takes, which [`planning.md`](planning.md), *The story flow*, states.';
 const AGENT_LIST_CONDITION = "The author vehicle is a Claude Code lane loaded at session start — dispatch only when this session's agent list shows author with exactly Read, Grep, Glob, Write and Edit; otherwise, a file placed or written during this session included, carry the slice solo and say so; never another subagent.";
+const PER_CALL_MODEL_RULE = "Any dispatch of a vehicle may give a per-call model, and an effort where the call takes one, on the user's word or for a reason the orchestrator names. It beats the vehicle's file for that run alone, and the session record names it. It takes a family name; an exact id is set in `docs/ai/vehicles.json` or in a review roster member.";
 const SHELL_FORM_RULE = 'the shell form binds only a command an allow rule approves';
 
 const SPEC_REVIEW_CLEAN_ROUND = 'The spec review converges when one round returns **0 blockers + 0 majors** from every member the recipe names, each verdict ship-class.';
@@ -74,7 +77,7 @@ const clauseGroups = [
       { wrongText: 'the opening sentence names one vehicle for every slot', text: normalize(openingParagraph), clause: "Canonical, on-demand reference for **how an orchestrating agent composes the carriers of a step** — itself, the optional execution-backends (the family's subscription-CLI bridges) and a frontier subagent (the no-shell author vehicle for an author slot, the full-tool executor for every other slot) — into the `plan → execute → review` flow." },
       { wrongText: '§1 names no subagent among the carriers of a step', text: sections.roleVocabulary, clause: "It names **who carries a step** — the **orchestrator** itself (Solo), a **bridge backend** (Reviewed / Council / Delegated), or a **frontier subagent** dispatched from the placed vehicle of the slot's role (Subagent)." },
       { wrongText: '§1 lets another carrier decide, act alone or commit', text: sections.roleVocabulary, clause: 'The orchestrator (the main agent) always owns the decisions, the edits it accepts, verification, and the **single commit** — every other carrier is **advisory or delegated, never autonomous, and never commits**.' },
-      { wrongText: '§1 gives a role the other vehicle or another file', text: sections.roleVocabulary, clause: 'the **no-shell author vehicle** for the `author` role (`plan-authoring.author`, `plan-authoring.fold` and `epic.author`), dispatched from the placed `.claude/agents/author.md`, and the **full-tool executor vehicle** for the `carry` role (every other subagent slot), dispatched from the placed `.claude/agents/executor.md`.' },
+      { wrongText: '§1 gives a role the other vehicle or another file, or leaves the quota retry on the executor', text: sections.roleVocabulary, clause: "the **no-shell author vehicle** for the `author` role (`plan-authoring.author`, `plan-authoring.fold` and `epic.author`), dispatched from the placed `.claude/agents/author.md`, and the **full-tool executor vehicle** for the `carry` role (every other subagent slot), dispatched from the placed `.claude/agents/executor.md`; the one retry after its model's quota limit goes to the `executor-fallback` vehicle, as *The task* of `planning.md` states." },
       { wrongText: '§2 sends an authoring slice to the executor or takes a draft unread', text: subagentRow, clause: 'The orchestrator hands a **bounded, file-disjoint** slice to a frontier subagent: an authoring slice (a plan, a contract, a fold or an epic) rides the no-shell author vehicle, and the orchestrator reviews the returned draft as its own;' },
       { wrongText: '§2 sends execution to the author vehicle or takes a slice unverified', text: subagentRow, clause: 'execution (including one prompt the orchestrator wrote from one ledger row run inside its Files) or routine work rides the full-tool executor, and the orchestrator verifies the returned slice by running its suites.' },
       { wrongText: '§2 sends a read-only chore to the executor', text: subagentRow, clause: 'A routine slice is classified first: a read-only one rides a placed read-only vehicle (or is carried Solo with a stated reason when that vehicle is absent); a write-capable one rides the executor.' },
@@ -101,7 +104,7 @@ const clauseGroups = [
     rows: [
       { wrongText: 'a step takes the strongest executor', text: sections.guard, clause: 'every step routes to the **cheapest adequate executor**:' },
       { wrongText: 'L0 leaves a check with an exit code to a model', text: sections.guard, clause: '- **L0 — deterministic script.** Anything rule-driven and verifiable by exit code: the batched project gate matrix (the family\'s generic gate runner over a project-declared `docs/ai/gates.json`), the docs cap/index checks, the rotation `--check` scripts (changelog / issues / decisions).' },
-      { wrongText: 'L1 is no cheap read-only subagent', text: sections.guard, clause: '- **L1 — cheap subagent** (a small model at low effort, bounded read-only tools):' },
+      { wrongText: 'L1 is no cheap read-only subagent, or its model and effort are fixed', text: sections.guard, clause: '- **L1 — cheap subagent** (by default a small model at low effort, bounded read-only tools):' },
       { wrongText: 'L2 downgrades a bridge per call', text: sections.guard, clause: "- **L2 — subscription bridge** (`codex` / `agy`): review and bounded delegated execution, governed by the recipes above; every kept or attesting run is on the bridge's host posture" },
       { wrongText: 'L3 gives judgment or real code away', text: sections.guard, clause: '- **L3 — frontier main lane**: judgment — plans, folds, syntheses, ADR / handover / changelog-entry wording, user-facing copy, go/no-go, real code.' },
       { wrongText: 'a step with no guardrail moves down a lane', text: sections.guard, clause: "**A step with no named guardrail does not move down a lane** — a deterministic checker, a pinned test, or a verifying orchestrator must catch a cheaper executor's error, otherwise the step stays where it is." },
@@ -173,19 +176,37 @@ describe('orchestration.md keeps no clause its rules retired', () => {
   }
 });
 
+const degradationParagraphs = readLastSection(orchestration, DEGRADATION_HEADING).split(PARAGRAPH_BREAK).map((paragraph) => normalize(paragraph).trim());
+
 describe('orchestration.md: the recipes table and the agent-list condition', () => {
   it('catches a table where Subagent is not the fifth recipe', () => {
     assert.deepEqual([...recipesTable.matchAll(RECIPE_ROW_PATTERN)].map((match) => match.groups.id), RECIPE_IDS);
   });
 
   it('catches a §4 condition with other tools, no session list or another subagent in place of solo', () => {
-    const condition = readLastSection(orchestration, DEGRADATION_HEADING).split(PARAGRAPH_BREAK).find((paragraph) => AGENT_LIST_PATTERN.test(normalize(paragraph)));
-    assert.equal(normalize(condition ?? EMPTY), AGENT_LIST_CONDITION);
+    const condition = degradationParagraphs.find((paragraph) => AGENT_LIST_PATTERN.test(paragraph));
+    assert.equal(condition, AGENT_LIST_CONDITION);
   });
+});
 
-  it('catches a canon that states the agent-list condition twice', () => {
-    assert.equal([...normalize(orchestration).matchAll(everyAgentListPattern)].length, SINGLE_OCCURRENCE);
+describe('orchestration.md: a per-call model', () => {
+  it('spec:story-flow/S38 catches a §4 with no rule on a per-call model, one limited to named places or to the user, one that takes an exact id, outlives its run or goes unrecorded, or another word on a model beside the rule', () => {
+    const modelParagraphs = degradationParagraphs.filter((paragraph) => MODEL_PATTERN.test(paragraph));
+    assert.deepEqual(modelParagraphs, [PER_CALL_MODEL_RULE]);
   });
+});
+
+const singleStatements = [
+  { statement: 'the agent-list condition', pattern: everyAgentListPattern },
+  { statement: 'the rule on a per-call model (S38)', pattern: EVERY_PER_CALL_MODEL_PATTERN },
+];
+
+describe('orchestration.md states a rule once', () => {
+  for (const { statement, pattern } of singleStatements) {
+    it(`catches a canon that states ${statement} twice`, () => {
+      assert.equal([...normalize(orchestration).matchAll(pattern)].length, SINGLE_OCCURRENCE);
+    });
+  }
 });
 
 const FORBIDDEN_SLOT_PARTS = [
