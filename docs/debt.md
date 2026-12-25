@@ -2931,7 +2931,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   queue stand in the quality-rungs and the dogfood suites for the same fact: the approved row closes the harness's exports.
   Proof: read, not run.
 - **GIT-SHIM-WRITER-STANDS-IN-THREE-PLACES** — invariant: no duplicated logic; a helper has one definition every user takes. Origin: TEST-SUITE S12:
-  `agent-workflow-kit/tools/stage-write-guard/hook.test.mjs:181-186` and `agent-workflow-kit/tools/stage-render/cli.test.mjs:116,415-416`
+  `agent-workflow-kit/tools/stage-write-guard/hook.test.mjs:181-186` and `agent-workflow-kit/tools/stage-render/cli.test.mjs:116,406-407`
   write their stand-in git beside `scripts/testing/hostile-git/shims.mjs:32-36`, whose door exports no writer and whose writer fixes the mode one case must change. Named fact: no approved row of that story edits `scripts/testing/hostile-git/`. Narrow fix: export the
   writer with a mode and take it. Residual exposure, not live: test code only. Proof: read, not run.
 - **HOOK-PROJECT-HARNESS-REACHED-PAST-THE-WRITER-DOOR** — invariant: a module's index is its one door. Origin: TEST-SUITE S12:
@@ -2939,12 +2939,19 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `docs/ai/kit-lint.json`; `agent-workflow-kit/tools/state-block-hook.test.mjs:10` does the same. Named fact: that door exports no test helper, and a second project builder would
   repeat `makeHookProject`. Narrow fix: none. Direction: the project builder moves to `scripts/testing/`. Residual exposure, not live: test code only. Proof: read, not run.
 - **START-PROMPT-SENTENCE-STANDS-IN-TWO-SUITES** — invariant: what a contract states is written out once for its module's tests. Origin: TEST-SUITE S12: the sentence
-  "To start: run …" stands at `agent-workflow-kit/tools/stage-render/index.test.mjs:309` and at `agent-workflow-kit/tools/stage-render/cli.test.mjs:253`. Named fact: no row of
+  "To start: run …" stands at `agent-workflow-kit/tools/stage-render/index.test.mjs:309` and at `agent-workflow-kit/tools/stage-render/cli.test.mjs:244`. Named fact: no row of
   that story edits the first file. Narrow fix: none. Direction: one fixture of the module holds the sentence when `index.test.mjs` is rewritten. Residual exposure, not live:
   a change of the sentence turns both suites red. Proof: read, not run.
 - **TIER-GUIDE-SECOND-POINTER-SEEN-ONLY-IN-ONE-SPELLING** — invariant: a check of one printed pointer sees every second one. Origin: codex and agy, the last re-check of
   TEST-SUITE S12: `agent-workflow-kit/tools/tier-guide.test.mjs:185` finds a pointer by the first two words of a line, so a second one with its path in double quotes, or in
   the middle of a line, passes. Narrow fix: count the lines that hold the tool's file name after `node`. Residual exposure, not live: the guide prints one. Proof: read, not run.
+- **SUITES-PUT-ANOTHER-OBJECT-IN-PLACE-OF-THE-PROCESS-ENVIRONMENT** — invariant: a variable a case sets reaches every child the case starts. Origin: a red CI job of TEST-SUITE
+  S12 on Node 24.24.0, `agent-workflow-kit/tools/flow-writer.test/harness.test.mjs:88`: a child started with no `env` gets the process's own variables, never those of an object put
+  in place of `process.env`. That helper replaces them in place since. The object is still put in place at `agent-workflow-kit/tools/coverage-check-harness.test.mjs:60`,
+  `agent-workflow-kit/tools/coverage-declared/checker.test.mjs:74`, `agent-workflow-kit/tools/coverage-declared/judge.test.mjs:58`, `agent-workflow-kit/tools/coverage-declared/final-run.test.mjs:43`,
+  `agent-workflow-kit/tools/git-hooks.test.mjs:90`, `agent-workflow-kit/tools/init-project.test/batch.test.mjs:64`, `scripts/release/bridge-baseline.test.mjs:83` and
+  `agent-workflow-kit/tools/plan-approval/record-environment.test.mjs:38`; `agent-workflow-kit/tools/apply-danger-check.test.mjs:1431` holds an in-place helper of its own. Narrow fix: one
+  shared helper that replaces in place. Residual exposure, not live: those files passed in that CI job. Proof: read, not run.
 
 ## Closed
 

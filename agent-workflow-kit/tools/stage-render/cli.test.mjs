@@ -158,31 +158,22 @@ const makeLinkedTree = (context, root) => {
   return linkedRoot;
 };
 
-const runInSharedEnvironment = (operation) => runInEnvironment({ ...sharedEnvironment }, operation);
-const runInZone = (zone, operation) => {
-  const { TZ: ambientZone } = process.env;
-  process.env.TZ = zone;
-  try {
-    return operation();
-  } finally {
-    if (ambientZone === undefined) delete process.env.TZ;
-    else process.env.TZ = ambientZone;
-  }
-};
-const approvePlan = (root) => runInSharedEnvironment(() => recordApproval(root, PLAN));
-const runInProcess = (root, { argumentsList, environment = {}, stagesPath }) => {
+const approvePlan = (root) => runInEnvironment(sharedEnvironment, () => recordApproval(root, PLAN));
+const runInProcess = (root, { argumentsList, environment, stagesPath }) => {
   const output = [];
   const diagnostics = [];
-  mock.timers.enable({ apis: [...MOCKED_CLOCK], now: new Date(LOCAL_NOON) });
-  try {
-    const exitCode = runInSharedEnvironment(() => main(argumentsList, {
-      cwd: root, env: { ...sharedEnvironment, ...environment }, stagesPath,
-      stdout: (text) => output.push(text), stderr: (text) => diagnostics.push(text),
-    }));
-    return { exitCode, stdout: output.join(EMPTY_TEXT), stderr: diagnostics.join(EMPTY_TEXT) };
-  } finally {
-    mock.timers.reset();
-  }
+  const variables = { ...sharedEnvironment, ...environment };
+  return runInEnvironment(variables, () => {
+    mock.timers.enable({ apis: [...MOCKED_CLOCK], now: new Date(LOCAL_NOON) });
+    try {
+      const exitCode = main(argumentsList, {
+        cwd: root, env: variables, stagesPath, stdout: (text) => output.push(text), stderr: (text) => diagnostics.push(text),
+      });
+      return { exitCode, stdout: output.join(EMPTY_TEXT), stderr: diagnostics.join(EMPTY_TEXT) };
+    } finally {
+      mock.timers.reset();
+    }
+  });
 };
 const runInChild = (root, { argumentsList, environment = {}, commandPath = cliPath }) => {
   const { status: exitCode, stdout, stderr, error } = spawnSync(process.execPath, [commandPath, ...argumentsList], {
@@ -576,7 +567,7 @@ describe('spec:stage-render/S13 writes only validated slots after the live appro
   });
   it('writes the decisions and queue-row slots of a stage that names them, dated by the local day and never the UTC one', (context) => {
     const root = makeRepository(context);
-    const execution = runInZone(ZONE_AHEAD_OF_THE_UTC_DAY, () => runInProcess(root, { argumentsList: WRITE_EPIC }));
+    const execution = runInProcess(root, { argumentsList: WRITE_EPIC, environment: { TZ: ZONE_AHEAD_OF_THE_UTC_DAY } });
     assert.deepEqual(execution, accept(composeWrittenLines(EPIC_STAGE)));
     assert.equal(readText(root, SLOT), composeSlotText({
       stage: EPIC_STAGE, date: CLOCK_DATE, 'queue-row': QUEUE_ROW, decisions: [{ path: NOTES_DOCUMENT, heading: DECISIONS_HEADING }],

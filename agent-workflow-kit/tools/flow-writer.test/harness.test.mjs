@@ -78,13 +78,19 @@ export const composeEnvironment = ({ home, inherited }) => ({
   GIT_AUTHOR_NAME: FIXTURE_NAME, GIT_AUTHOR_EMAIL: FIXTURE_EMAIL, GIT_COMMITTER_NAME: FIXTURE_NAME, GIT_COMMITTER_EMAIL: FIXTURE_EMAIL,
 });
 
+// The variables change in place: Node 24.24 gives a child started with no `env` the process's own ones, never an object put in place of `process.env`.
+const replaceVariables = (variables) => {
+  for (const name of Object.keys(process.env)) delete process.env[name];
+  Object.assign(process.env, variables);
+};
+
 // The action must be synchronous: the process environment is put back as soon as it returns.
 export const runInEnvironment = (environment, action) => {
-  const ambient = process.env;
-  process.env = environment;
+  const ambient = { ...process.env };
   try {
+    replaceVariables(environment);
     return action();
   } finally {
-    process.env = ambient;
+    replaceVariables(ambient);
   }
 };
