@@ -1037,10 +1037,13 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `resolveBase` (`:25`) is null, `currentBase` at `agent-workflow-kit/tools/flow-check.mjs:96` is null, and the rung at
   `agent-workflow-kit/tools/flow-check-rungs.mjs:222` (`bases[0] !== currentBase`) skips its refusal without a word.
   Seen once and unproven: on 2026-11-11, in the S3 diff review, `run-gates --pre-review` went red on one test,
-  `agent-workflow-kit/tools/flow-dogfood.integration.test.mjs:604` (no #65 refusal recorded), 14 496 of 14 497 green,
+  `agent-workflow-kit/tools/flow-dogfood.integration.test.mjs:443` (no #65 refusal recorded), 14 496 of 14 497 green,
   with 716 MB of swap in use; the case alone, its file whole and the following `--final` were green. Narrow fix: none
-  shipped; the cause is a hypothesis by code. Next step: a second red of that test stops the work for the council and
-  Fable (the maintainer's ruling of 2026-11-11). Generalization: `gitBuf` tells a failed spawn from git's own answer,
+  shipped; the cause is a hypothesis by code. The second red came on 2026-12-25 (TEST-SUITE S12); the council and Fable
+  judged it. Probable cause: the host clock stepped back in the window of the run, so the seeded red stood before the
+  arming and the rung skipped it (`flow-check-rungs.mjs:208`): the mechanism is reproduced, the size and the instant of
+  that step are not shown, and the failed git query stays possible for both reds. The suite now dates the red by the
+  arming itself, so a third red with an empty refusal list points at the git query. Generalization: `gitBuf` tells a failed spawn from git's own answer,
   and every caller that reads null as absence states which it means. Residual exposure, declared: under memory
   pressure a flow-check rung may pass a tree it should refuse; the commit guard's other arms and the final gate matrix
   still judge that tree.
@@ -1725,8 +1728,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   steps stage and commit (lens); the walk's own staging of the epic (`agent-workflow-kit/test/tier-walk-e2e.test.mjs:91,99`)
   is neither a printed tool step nor an authoring step (lens); narrow fix: S6 names the walk's end state, "carry out
   the write action the stage names", and admits the epic's staging under that write action. (6) `index.md:44` says
-  the guide spawns only two git queries while S7 (`agent-workflow-kit/tools/tier-guide.test.mjs:101`) proves
-  read-only by hashes alone, so a third query passes (lens); narrow fix: an S7 cell counting spawned git calls
+  the guide spawns only two git queries while S7 (`agent-workflow-kit/tools/tier-guide.test.mjs:191`) proves
+  read-only by whole snapshots, so a third query passes (lens); narrow fix: an S7 cell counting spawned git calls
   through a PATH shim, or the bullet drops the count. Not live after the cut (kept for the record): (7) a row on a
   git-ignored path outside `docs/ai/` (agy) is the stated limit of guide-stages's LEDGER ROWS; (8) the two-epic
   leftover printing the removal (lens): with the index differing the state carries no action and both entries
@@ -1737,12 +1740,12 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   them; the rest is display and contract wording; the walk and every guided line pass. Raised by agy and the review
   lens at the S5 spec review.
 - **STORY-FLOW-S5-DIFF-REVIEW-TEST-PINS** — invariant: each tier-guide cell pins the exact actions its scenario
-  states; the code is right today. (1) `agent-workflow-kit/tools/tier-guide.test/states.test.mjs:79`: the
-  index-refusal cells exclude only the diff and commit commands, so a removal printed after a refused index read
-  passes; fix: no action at all after a refused read. (2) `agent-workflow-kit/tools/tier-guide-facts.test.mjs:25`:
+  states; the code is right today. (1) closed 2026-12-25 by TEST-SUITE
+  S12: the index-refusal cells compare the whole action list of every entry
+  (`agent-workflow-kit/tools/tier-guide.test/states.test.mjs:139`), so a removal after a refused index read is red. (2) `agent-workflow-kit/tools/tier-guide-facts.test.mjs:25`:
   `REMOVAL` never pins which prompts the removal names, so a removal naming "none on disk" beside a prompt on disk
   passes; fix: the named list per cell. (3) No cell stages a path that needs quoting, so an unquoted `row.path`
-  (`tier-guide-facts.mjs:60-62`) passes; fix: one S4 cell with `src/my greet.mjs` (the stage line `git
+  (`tier-guide-facts.mjs:61-63`) passes; fix: one S4 cell with `src/my greet.mjs` (the stage line `git
   --literal-pathspecs add -- 'src/my greet.mjs'`). The sweep half landed at the release review: cell `S4-sweep`. Proof: each cell fails on the walk-around it names.
   Residual exposure, not live: the code quotes, filters and refuses as stated. Raised by codex and the review lens
   at the S5 diff review (2026-10-05).
@@ -2745,9 +2748,13 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   advisor suites, and `agent-workflow-kit/tools/ensure.test/harness.test.mjs` (`ACCESS_DENIED`, `MISSING_PATH_CODE`,
   `RECURSIVE`, `EMPTY_LENGTH`, `makeCodedError`, `denyAccessToPath`, `UNICODE_PATTERN`) is imported by the dispatch,
   checkpoint, task-brief, exec-producer, dispatch-store, dispatch-baseline and advisor suites. The code they test is flat,
-  with no module index, and S11 of TEST-SUITE-FITS-FIVE-MINUTES moves no source. Narrow fix: none. Direction: when the
-  flat dispatch and ensure code moves into modules, the shared test helpers move with it into a shared test layer.
-  Residual exposure, not live: import paths only, no behaviour.
+  with no module index, and S11 of TEST-SUITE-FITS-FIVE-MINUTES moves no source. S12 of the same epic adds `runInEnvironment` of
+  `agent-workflow-kit/tools/flow-writer.test/harness.test.mjs`, imported by `agent-workflow-kit/tools/stage-render/cli.test.mjs`, and
+  two more importers of `dispatch.test/harness`: `agent-workflow-kit/tools/flow-dogfood.integration.test.mjs` and
+  `agent-workflow-kit/tools/flow-writer.test/quality-rungs.test.mjs`. Named fact: S12's approved row places that helper there and
+  closes the list of exports. Narrow fix: none. Direction: when the flat dispatch, ensure and flow code moves into modules,
+  the shared test helpers move with it into a shared test layer. Residual exposure, not live: import paths only, no behaviour.
+  Proof: read, not run.
 - **DISPATCH-WORKSPACE-SHAPE-KINDS-NOT-EXPORTED** — invariant: a value a module's callers must pass has one definition
   they import. Origin: `scripts/testing/dispatch-workspace/workspace.mjs` keeps the shape kinds (`committed`, `unborn`,
   `ignoring`) private, while its contract `docs/ai/specs/testing/dispatch-workspace.md` fixes the door's surface at
@@ -2789,8 +2796,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `agent-workflow-kit/test/tier-walk-harness.test.mjs:34`, `agent-workflow-kit/tools/core-seeds/harness.test.mjs:102`,
   `agent-workflow-kit/tools/script-gate/project-harness.test.mjs:39`,
   `agent-workflow-kit/tools/kit-lint-adopt/project-harness.test.mjs:315`,
-  `agent-workflow-kit/tools/epic-shape.test/cli.test.mjs:58` and `agent-workflow-kit/tools/tier-guide.test.mjs:50`. Named
-  fact: those files are other stories' rewrites. Narrow fix: none. Direction: each suite takes the helper when it is
+  `agent-workflow-kit/tools/epic-shape.test/cli.test.mjs:58` and, for the work tree alone,
+  `agent-workflow-kit/tools/tier-guide.test.mjs:100`. Named facts: the first five are other stories' rewrites; the last was
+  rewritten by TEST-SUITE S12, takes the shared snapshot for `.git` and keeps its walker for the work tree, since that one also
+  records mode, size and modification time and marks an unreadable file, while `snapshotTree` throws on the two cells that
+  hold a mode-000 file. Narrow fix: none. Direction: each suite takes the helper when it is
   rewritten whole. Residual exposure, NOT live: a copy that records fewer facts sees fewer changes, in its suite alone.
 - **SIZE-ROUTE-ADMITS-ONE-REASON-FORM-OF-THREE** — invariant: the size route admits every reason form of the lens theme.
   Origin: `agent-workflow-engine/references/planning.md:151` lets only a named fact that blocks the fix take a recorded
@@ -2882,6 +2892,59 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `docs/ai/specs/kit/carriers/index.md:91` (S8) says each prompt carries never-commit, and `agent-workflow-kit/tools/cheap-agents.test.mjs` checks the author's and the
   executor's alone; older than kit 28.10.0. Narrow fix: S8 names the two vehicles that can write, since the others hold no shell and no write tool. Residual exposure, not
   live: a read-only vehicle cannot commit. Proof: read, not run.
+- **OFFER-TO-MOVE-THE-TESTS-GATE-LIVES-ONLY-IN-THE-GATES-MODE** — invariant: an agent that follows the printed review steps alone meets every offer the kit makes about
+  the final run. Origin: the diff review of kit 28.11.0 (codex): `agent-workflow-kit/references/modes/gates.md` tells the agent it may offer to move the tests gate after the
+  checks; `agent-workflow-kit/tools/procedures/review/review-loop.mjs` names the final run and not the offer. No contract is broken: `kit/run-gates` names the homes of the rule and this file is none.
+  Narrow fix: none. Direction: a pointer in the printed step, by a revision of the contract that pins its lines. Residual exposure, not live: where the tests gate stands
+  first, the run goes on as before 28.11.0. Proof: read, not run.
+- **MARKED-GATE-COMMENT-SPEAKS-OF-EVERY-RUN** — invariant: a comment is true of the tree. Origin: the code session of kit 28.11.0: `agent-workflow-kit/tools/coverage-producer.mjs:125`
+  and its twin `agent-workflow-memory/references/scripts/gates/migrate-gates.mjs:171` (mirrored in the kit) say a mark is "about the DECLARATION, never the run", while since
+  28.11.0 the final run also reads the mark to hold a gate back. Narrow fix: the sentence says the mark is no proof that an lcov was written. Residual exposure, not live:
+  no reader acts on a comment. Proof: read.
+- **FINAL-RECORD-REFUSAL-NAMES-ONE-CAUSE-OF-A-NULL-CODE** — invariant: a refusal names every state its field admits. Origin: the code session of kit 28.11.0:
+  `agent-workflow-kit/tools/core-evidence-store-read.mjs:87` says "null on a spawn failure"; a gate ended by a signal and a gate that was held back have a null code too.
+  Narrow fix: the text says "null where the gate gave no exit code". Residual exposure, not live: the check itself admits all three. Proof: read.
+- **LINT-INVENTORY-CASE-READS-ABOVE-ITS-FIXTURE** — invariant: a test depends on nothing outside its fixture. Origin: the first final run of kit 28.11.0: the case "answers empty git
+  inventories without a repository" of `agent-workflow-memory/references/scripts/kit-lint/rules-table.test.mjs:189` is red when an empty `.git` stands above the temp
+  folder (`/tmp/.git`). Narrow fix: the fixture bounds git's upward search at its own root. Residual exposure, not live: a false red of a test run, never a false green.
+  Proof: reproduced with an empty `.git` above a private temp folder; green twice without it.
+- **ENDED-TEST-RUN-LEAVES-ITS-COVERAGE-FOLDER** — invariant: a run the kit ends leaves nothing behind. Origin: the same final run: the hang guard ended `unit-tests` and Node's raw
+  coverage folder (`node-coverage-*`, 1.1 GB) stayed in `/tmp`. Narrow fix: none. Direction: the runner gives the run a temp folder of its own and
+  removes it at every end. Residual exposure, declared: disk, and memory where `/tmp` is held in memory, until the folder is removed by hand. Proof: seen
+  after two ended runs of 2026-12-25.
+- **VERIFY-STEP-PIN-MISSES-A-RETRY-RESTATED-BESIDE-THE-POINTER** — invariant: a check that a text restates no rule catches the rule restated anywhere in that text.
+  Origin: codex, a spec re-read of AN-AGENT-MODEL-IS-A-FAMILY-OR-A-VERSION: `agent-workflow-engine/references/procedures.test.mjs:120-123` (`declareSentenceCases`) selects
+  matching sentences alone, so a retry rule beside the right pointer in task step 3 stays green. Narrow fix: S24 compares the whole normalized text of task step 3.
+  Residual exposure, not live: the shipped sentence is checked. Proof: read, not run.
+- **S1-EXISTING-MESSAGES-ARE-A-PIN** — invariant: a plan names each test's kind of proof. Origin: the lens, the same re-read: the exact messages for `codex-review:opus:high` and
+  `review-lens:opus` pass on the code as it was (`agent-workflow-kit/tools/review-roster.mjs:46,48`). Narrow fix: the tests are named a characterization pin that catches the
+  file-name explanation put on another refusal. Residual exposure, not live: the messages are checked. Proof: read, not run.
+- **VALIDATE-VEHICLES-EMPTY-BODY-WORDS-ARE-COMPARED-WITH-THEMSELVES** — invariant: an expected value is written out in the tests, never returned by the checked module.
+  Origin: codex, the last re-check of kit 28.10.0: `agent-workflow-kit/tools/vehicle-settings.test.mjs:238` compares `validateVehicles(body)` with the reason `readVehicles`
+  returned, so a refusal of `{}` that says "unknown key" in place of "required key is missing" passes. Narrow fix: the row of `{}` carries the whole written reason.
+  Residual exposure, not live: only the words of a refusal. Proof: read, not run.
+- **FLOW-RECORD-HELPERS-STAND-IN-TWO-SUITES** — invariant: no duplicated logic; a fixture has one definition every user takes. Origin: TEST-SUITE S12:
+  `agent-workflow-kit/tools/flow-writer.test.mjs:522,713-724` keeps its own manifest, receipt and last-round helpers beside those of
+  `agent-workflow-kit/tools/flow-writer.test/harness.test.mjs`. Named fact: no row of that story edits the file, the largest suite of the area. Narrow fix: none. Direction: the
+  suite takes the harness when it is rewritten whole. Residual exposure, not live: test code only; a change of the wire form is made in two places. The
+  small constants `COUNCIL`, `GIT_OPTIONS`, `CONFIGURATION_FILE`, `DEBT_FILE`, `ADOPTION`, the tracked file `app.txt` and the text of an empty debt
+  queue stand in the quality-rungs and the dogfood suites for the same fact: the approved row closes the harness's exports.
+  Proof: read, not run.
+- **GIT-SHIM-WRITER-STANDS-IN-THREE-PLACES** — invariant: no duplicated logic; a helper has one definition every user takes. Origin: TEST-SUITE S12:
+  `agent-workflow-kit/tools/stage-write-guard/hook.test.mjs:181-186` and `agent-workflow-kit/tools/stage-render/cli.test.mjs:116,415-416`
+  write their stand-in git beside `scripts/testing/hostile-git/shims.mjs:32-36`, whose door exports no writer and whose writer fixes the mode one case must change. Named fact: no approved row of that story edits `scripts/testing/hostile-git/`. Narrow fix: export the
+  writer with a mode and take it. Residual exposure, not live: test code only. Proof: read, not run.
+- **HOOK-PROJECT-HARNESS-REACHED-PAST-THE-WRITER-DOOR** — invariant: a module's index is its one door. Origin: TEST-SUITE S12:
+  `agent-workflow-kit/tools/stage-write-guard/index.test.mjs:9` imports `agent-workflow-kit/tools/hook-writer/hook-harness.test.mjs`, a settings exception in
+  `docs/ai/kit-lint.json`; `agent-workflow-kit/tools/state-block-hook.test.mjs:10` does the same. Named fact: that door exports no test helper, and a second project builder would
+  repeat `makeHookProject`. Narrow fix: none. Direction: the project builder moves to `scripts/testing/`. Residual exposure, not live: test code only. Proof: read, not run.
+- **START-PROMPT-SENTENCE-STANDS-IN-TWO-SUITES** — invariant: what a contract states is written out once for its module's tests. Origin: TEST-SUITE S12: the sentence
+  "To start: run …" stands at `agent-workflow-kit/tools/stage-render/index.test.mjs:309` and at `agent-workflow-kit/tools/stage-render/cli.test.mjs:253`. Named fact: no row of
+  that story edits the first file. Narrow fix: none. Direction: one fixture of the module holds the sentence when `index.test.mjs` is rewritten. Residual exposure, not live:
+  a change of the sentence turns both suites red. Proof: read, not run.
+- **TIER-GUIDE-SECOND-POINTER-SEEN-ONLY-IN-ONE-SPELLING** — invariant: a check of one printed pointer sees every second one. Origin: codex and agy, the last re-check of
+  TEST-SUITE S12: `agent-workflow-kit/tools/tier-guide.test.mjs:185` finds a pointer by the first two words of a line, so a second one with its path in double quotes, or in
+  the middle of a line, passes. Narrow fix: count the lines that hold the tool's file name after `node`. Residual exposure, not live: the guide prints one. Proof: read, not run.
 
 ## Closed
 

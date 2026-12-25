@@ -3,206 +3,263 @@ import assert from 'node:assert/strict';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { skipWithoutGit } from '../../../scripts/testing/hostile-git/index.mjs';
-import { shellQuoteArg } from '../repo-lex.mjs';
-import { CELL_NAMES, EPIC, EPIC_STAND_IN, OTHER_PLAN, PLAN_STAND_IN, SHARED_PROMPT, UNRENDERABLE_PLAN, listActions,
-  makeStageRepo, toolLine } from '../tier-guide-harness.test.mjs';
-import { LF, PLAN, PROMPT } from '../../test/tier-walk-harness.test.mjs';
+import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT, TEXT_TYPE } from '../../../scripts/testing/process-text/index.mjs';
+import { DENIED_ACCESS, skipWhereRootReads } from '../../../scripts/testing/repository-builders/index.mjs';
+import { PLAN, PROMPT } from '../../test/tier-walk-harness.test.mjs';
+import { main } from '../tier-guide.mjs';
+import {
+  CELL_NAMES, COPIED_PLAN, EPIC, EPICS_DIRECTORY, EPIC_STAND_IN, LINE_SEPARATOR, LINKED_EPIC, LOCKED_EPIC, NOTES_PATH, OTHER_PLAN,
+  JSON_FORMAT, PLAIN_FORMAT, PLANS_DIRECTORY, PLAN_STAND_IN, RUN_KIND, SHARED_PROMPT, UNRENDERABLE_PLAN, WRITE_KIND, captureRender, composeToolCommand,
+  listActions, makeStageRepository,
+} from '../tier-guide-harness.test.mjs';
 
-const loaded = await import('../tier-guide.mjs').catch(() => ({}));
-const main = loaded.main ?? (() => { throw new Error('main is absent'); });
-const TOOLS = dirname(dirname(fileURLToPath(import.meta.url)));
-const TODAY = '2026-09-22';
-const LINE_SEPARATOR = String.fromCharCode(0x2028);
-const SKIP_UNREADABLE = process.getuid?.() === 0 ? 'root reads a mode 000 file' : false;
-const UNREADABLE = new Set(['entry-unreadable', 'prompt-unreadable']);
-const ANY = Symbol('a cell of the table the contract leaves to the code: any non-empty name or path');
-const node = (name, ...args) => toolLine(TOOLS, name, ...args);
-const check = node('epic-shape-cli.mjs', '--check', EPIC);
-const planCheck = node('plan-shape-cli.mjs', '--check', PLAN);
+const EPIC_TOOL = 'epic-shape-cli.mjs';
+const PLAN_TOOL = 'plan-shape-cli.mjs';
+const REVIEW_TOOL = 'review-state.mjs';
+const CHECK_OPTION = '--check';
+const RENAMED_PLAN = 'docs/plans/renamed.md';
+const ESCAPED_LINE_SEPARATOR = '\\u2028';
+// A field the contract leaves to the code: any text that is not empty.
+const ANY_TEXT = 'any text';
+const SHARED_NAME_CAUSE = /(?=.*docs\/plans\/greet\.md)(?=.*docs\/plans\/greet-x\.md)/;
+const LEDGER_READER = 'parseLedger';
+const STORE_READER = 'readEpicStore';
+const SIBLING_READER = 'sweepSiblings';
+const PLAN_READER = 'plansInFlight';
+const FILE_READER = 'readRegularFileNoFollow';
+const LANDED_STAGE = 'E4';
+const LANDED_ENTRY = [LANDED_STAGE, []];
+const OPEN_ENTRY = ['E3', []];
 
-const runCell = (cell, options, argv = ['--json']) => {
-  const repo = makeStageRepo(cell, options);
-  const out = [];
+const toolsDirectory = dirname(dirname(fileURLToPath(import.meta.url)));
+const composeKitCommand = (commandWords) => composeToolCommand(toolsDirectory, commandWords);
+const composePlanCheck = (planWord) => composeKitCommand([PLAN_TOOL, CHECK_OPTION, planWord]);
+const epicCheck = composeKitCommand([EPIC_TOOL, CHECK_OPTION, EPIC]);
+const epicCheckStep = [RUN_KIND, epicCheck];
+const planCheckStep = [RUN_KIND, composePlanCheck(PLAN)];
+const refusedEntry = ['E2', [epicCheckStep]];
+
+const renderCell = (cell, options) => {
+  const repository = makeStageRepository(cell, options);
   try {
-    const code = main(['--dir', repo.directory, ...argv], { log: (text) => out.push(text), error: (text) => out.push(text), env: repo.environment, today: TODAY });
-    assert.equal(code, 0, `${cell}: ${out.join(LF)}`);
-    return argv.includes('--json') ? JSON.parse(out.join(LF)) : out.join(LF);
+    return {
+      plain: { cell, ...captureRender(main, { repository, format: PLAIN_FORMAT }) },
+      json: { cell, ...captureRender(main, { repository, format: JSON_FORMAT }) },
+    };
   } finally {
-    repo.remove();
+    repository.remove();
   }
 };
-const storiesOf = (envelope) => envelope.entries.flatMap((entry) => entry.stories);
-const storyOf = (envelope) => storiesOf(envelope)[0] ?? assert.fail(`no story in hand: ${JSON.stringify(envelope.states)}`);
-const commandsOf = (envelope) => listActions(envelope).map(({ command }) => command).filter(Boolean);
-const assertField = (actual, expected, label) => (expected === ANY
-  ? assert.ok(typeof actual === 'string' && actual !== '', `${label}: ${actual}`) : assert.deepEqual(actual, expected, label));
+const cellRenders = Object.freeze(Object.fromEntries(
+  (skipWithoutGit ? [] : CELL_NAMES).map((cell) => [cell, renderCell(cell)]),
+));
 
-const STATES = [
-  ['store-refused', 'readEpicStore', 'docs/ai/epics', /regular file/, null, []],
-  ['entry-unreadable', 'readEpicStore', 'docs/ai/epics/LOCKED.md', /unreadable/, null, ['E2'], SKIP_UNREADABLE],
-  ['entry-non-regular', 'readEpicStore', 'docs/ai/epics/LINK.md', /non-regular/, null, ['E2']],
-  ['sibling-unclosed', 'sweepSiblings', 'docs/ai/epics/NOTES.md', /never closes/, check, ['E2']],
-  ['sibling-field', 'sweepSiblings', 'docs/ai/epics/NOTES.md', /repeated field/, check, ['E2']],
-  ['plans-unreadable', 'readPlanEntries', 'docs/plans', /^docs\/plans could not be read \(ENOTDIR\)$/, null, []],
-  ['two-plans', 'plansInFlight', 'docs/plans/greet-copy.md', /greet-copy\.md.*docs\/plans\/greet\.md/, null, ['E3']],
-  ['standin-epic', 'readEpicStore', EPIC_STAND_IN, /stand-in/, null, []],
-  ['standin-plan', 'plansInFlight', PLAN_STAND_IN, /stand-in/, null, ['E3']],
-  ['plan-unreadable', 'plansInFlight', PLAN, /UTF-8/, null, ['E3']],
-  ['plan-unparseable', 'parseLedger', PLAN, /fence/, planCheck, ['E3']],
-  ['plan-two-stories', 'readStoryLine', PLAN, /names its story with one line/, planCheck, ['E3']],
-  ['prompt-unreadable', 'readRegularFileNoFollow', PROMPT, /EACCES/, null, ['E3'], SKIP_UNREADABLE],
-  ['prompt-non-regular', 'readRegularFileNoFollow', PROMPT, /symlink/, null, ['E3']],
-  ['prompt-shared-name', ANY, SHARED_PROMPT, /(?=.*docs\/plans\/greet\.md)(?=.*docs\/plans\/greet-x\.md)/, null, ['E3']],
-  ['prompt-gap', ANY, ANY, /(?=.*\bM1\b)(?=.*\bM2\b)/, ANY, ['E3']],
-  ['leftover-two-epics', ANY, ANY, new RegExp(`(?=.*${PLAN})(?=.*${OTHER_PLAN})`), null, ANY],
-  ['leftover-unborn', ANY, ANY, /unborn/, null, ANY],
-  ['index-unreadable', ANY, ANY, /index file/, null, ANY],
-  ['leftover-shared-name', ANY, SHARED_PROMPT, /(?=.*docs\/plans\/greet\.md)(?=.*docs\/plans\/greet-x\.md)/, null, ['E3']],
-  ['head-unreadable', 'readGit', null, /corrupt/, null, []],
+const readOutput = ({ cell, code, stdout, stderr }) => {
+  assert.deepEqual({ cell, code, stderr }, { cell, code: SUCCESS_EXIT, stderr: EMPTY_TEXT });
+  return stdout;
+};
+const readLines = ({ plain }) => readOutput(plain).split(LINE_FEED);
+const readEnvelope = ({ json }) => JSON.parse(readOutput(json));
+const listStories = (envelope) => envelope.entries.flatMap(({ stories }) => stories);
+const getFirstStory = (envelope) => {
+  const [story] = listStories(envelope);
+  assert.ok(story, `no story in hand: ${JSON.stringify(envelope.states)}`);
+  return story;
+};
+const readStory = (render) => getFirstStory(readEnvelope(render));
+const listCommands = (envelope) => listActions(envelope).map(({ command }) => command).filter((command) => command !== null);
+const describeAction = ({ kind, command }) => [kind, command];
+const describeEntry = ({ stage, actions }) => [stage, actions.map(describeAction)];
+
+const stateRows = [
+  { cell: 'store-refused', reader: STORE_READER, file: EPICS_DIRECTORY, cause: /regular file/, entries: [] },
+  { cell: 'entry-unreadable', reader: STORE_READER, file: LOCKED_EPIC, cause: /unreadable/,
+    entries: [refusedEntry], access: DENIED_ACCESS },
+  { cell: 'entry-non-regular', reader: STORE_READER, file: LINKED_EPIC, cause: /non-regular/,
+    entries: [refusedEntry] },
+  { cell: 'sibling-unclosed', reader: SIBLING_READER, file: NOTES_PATH, cause: /never closes/, next: epicCheckStep,
+    entries: [refusedEntry] },
+  { cell: 'sibling-field', reader: SIBLING_READER, file: NOTES_PATH, cause: /repeated field/, next: epicCheckStep,
+    entries: [refusedEntry] },
+  { cell: 'plans-unreadable', reader: 'readPlanEntries', file: PLANS_DIRECTORY,
+    cause: /^docs\/plans could not be read \(ENOTDIR\)$/, entries: [] },
+  { cell: 'two-plans', reader: PLAN_READER, file: COPIED_PLAN,
+    cause: /greet-copy\.md.*docs\/plans\/greet\.md/, entries: [OPEN_ENTRY] },
+  { cell: 'standin-epic', reader: STORE_READER, file: EPIC_STAND_IN, cause: /stand-in/, entries: [] },
+  { cell: 'standin-plan', reader: PLAN_READER, file: PLAN_STAND_IN, cause: /stand-in/, entries: [OPEN_ENTRY] },
+  { cell: 'plan-unreadable', reader: PLAN_READER, file: PLAN, cause: /UTF-8/, entries: [OPEN_ENTRY] },
+  { cell: 'plan-unparseable', reader: LEDGER_READER, file: PLAN, cause: /fence/, next: planCheckStep, entries: [OPEN_ENTRY] },
+  { cell: 'plan-no-row', caught: 'an ask to add a row beside one that is there', reader: LEDGER_READER, file: PLAN, cause: /^the plan has no valid row in its Module ledger$/, next: planCheckStep,
+    nextText: /^check the plan docs\/plans\/greet\.md$/, entries: [OPEN_ENTRY] },
+  { cell: 'plan-two-stories', caught: 'a leftover action for a plan whose story is unread', reader: 'readStoryLine', file: PLAN, cause: /names its story with one line/,
+    next: planCheckStep, entries: [OPEN_ENTRY] },
+  { cell: 'prompt-unreadable', reader: FILE_READER, file: PROMPT, cause: /EACCES/, entries: [OPEN_ENTRY],
+    access: DENIED_ACCESS },
+  { cell: 'prompt-non-regular', reader: FILE_READER, file: PROMPT, cause: /symlink/, entries: [OPEN_ENTRY] },
+  { cell: 'prompt-shared-name', reader: ANY_TEXT, file: SHARED_PROMPT, cause: SHARED_NAME_CAUSE, entries: [OPEN_ENTRY] },
+  { cell: 'prompt-gap', caught: 'a next step with a command of its own', reader: ANY_TEXT, file: ANY_TEXT, cause: /(?=.*\bM1\b)(?=.*\bM2\b)/, next: [WRITE_KIND, null],
+    nextText: /remove .*EXECUTE-PROMPT-greet-M2\.md.*copy and fill .*\bM1$/, entries: [OPEN_ENTRY] },
+  { cell: 'leftover-two-epics', caught: 'a leftover action beside the shared index', reader: ANY_TEXT, file: ANY_TEXT,
+    cause: /(?=.*docs\/plans\/greet\.md)(?=.*docs\/plans\/other\.md)/, entries: [LANDED_ENTRY, LANDED_ENTRY] },
+  { cell: 'leftover-unborn', caught: 'a removal printed with no commit to hold it', reader: ANY_TEXT, file: ANY_TEXT, cause: /unborn/, entries: [LANDED_ENTRY] },
+  { cell: 'index-unreadable', caught: 'a removal printed after a refused index read', reader: ANY_TEXT, file: ANY_TEXT, cause: /index file/, entries: [LANDED_ENTRY] },
+  { cell: 'leftover-shared-name', caught: 'a removal of a prompt another plan derives', reader: ANY_TEXT, file: SHARED_PROMPT, cause: SHARED_NAME_CAUSE, entries: [OPEN_ENTRY] },
+  { cell: 'head-unreadable', reader: 'readGit', file: null, cause: /corrupt/, entries: [] },
 ];
+const assertField = (actual, { expected, label }) => {
+  if (expected !== ANY_TEXT) {
+    assert.equal(actual, expected, label);
+    return;
+  }
+  assert.equal(typeof actual, TEXT_TYPE, label);
+  assert.notEqual(actual, EMPTY_TEXT, label);
+};
+const assertPlanState = (envelope, { file, asksForRow }) => {
+  const states = envelope.states.filter(({ reader }) => reader === LEDGER_READER);
+  assert.deepEqual(states.map((state) => state.file), [file]);
+  const [{ cause, next }] = states;
+  assert.match(cause, /^\S[^\n]*$/u);
+  assert.deepEqual(describeAction(next), [RUN_KIND, composePlanCheck(file)]);
+  assert.equal(/add a ledger row/i.test(next.text), asksForRow, next.text);
+  assert.deepEqual(listStories(envelope), []);
+};
 
 describe('spec:tier-guide/S3 every rendered state names its reader, file and cause', { skip: skipWithoutGit }, () => {
-  for (const [cell, reader, file, cause, next, stages, skip = false] of STATES) it(cell, { skip }, () => {
-    const envelope = runCell(cell);
+  for (const { cell, caught, reader, file, cause, next = null, nextText, entries, access } of stateRows) it(caught === undefined ? cell : `${cell}, never ${caught}`, (context) => {
+    if (skipWhereRootReads(context, { access })) return;
+    const envelope = readEnvelope(cellRenders[cell]);
     assert.equal(envelope.states.length, 1, `rendered states: ${JSON.stringify(envelope.states)}`);
-    const [item] = envelope.states;
-    assertField(item.reader, reader, 'reader');
-    assertField(item.file, file, 'file');
-    assert.match(item.cause, cause);
-    assert.ok(!item.cause.includes(LF));
-    if (next === ANY) assert.match(item.next?.text ?? '', /remove/, 'remove the prompts after the gap, then copy and fill the first');
-    else assert.equal(item.next?.command ?? null, next);
-    if (typeof next === 'string') assert.equal(item.next.kind, 'run');
-    if (stages !== ANY) assert.deepEqual(envelope.entries.map((entry) => entry.stage), stages);
-    else assert.ok(!commandsOf(envelope).some((command) => /^git (commit|diff) /.test(command)), 'no diff or commit line');
-    assert.deepEqual(storiesOf(envelope), [], 'no story stage renders beside the state');
-    for (const entry of envelope.entries.filter(({ stage }) => stage === 'E2')) assert.deepEqual(entry.actions.map(({ command }) => command), [check]);
-    if (cell === 'plan-two-stories') assert.deepEqual(envelope.entries[0].actions, [], 'no leftover for a plan whose story is unread');
-    if (cell === 'leftover-shared-name') assert.deepEqual(envelope.entries[0].actions, [], 'no leftover removes a prompt another plan derives');
+    const [state] = envelope.states;
+    assertField(state.reader, { expected: reader, label: 'reader' });
+    assertField(state.file, { expected: file, label: 'file' });
+    assert.match(state.cause, cause);
+    assert.ok(!state.cause.includes(LINE_FEED), state.cause);
+    assert.deepEqual(state.next === null ? null : describeAction(state.next), next, 'the next step');
+    if (nextText !== undefined) assert.match(state.next.text, nextText);
+    assert.deepEqual(envelope.entries.map(describeEntry), entries, 'the whole action list of every entry');
+    assert.deepEqual(listStories(envelope), [], 'no story stage renders beside the state');
   });
 
-  const assertPlanState = (envelope, file, addRow = false) => {
-    const states = envelope.states.filter((state) => state.reader === 'parseLedger');
-    assert.deepEqual(states.map((state) => state.file), [file]);
-    const [{ cause, next }] = states;
-    assert.match(cause, /^\S[^\n]*$/u);
-    assert.deepEqual([next?.kind, next?.command], ['run', node('plan-shape-cli.mjs', '--check', file)]);
-    assert.equal(/add a ledger row/i.test(next.text), addRow, next.text);
-    assert.deepEqual(storiesOf(envelope), []);
-  };
-
-  it('renders only the epic check on refusal and distinguishes an empty ledger from a missing Verification heading', () => {
-    const refused = runCell('E2');
-    assert.deepEqual(refused.states, []);
-    assert.deepEqual(refused.entries.map(({ stage, actions }) => [stage, actions.map(({ command }) => command)]), [['E2', [check]]]);
-    assertPlanState(runCell('empty-ledger'), PLAN, true);
-    assertPlanState(runCell('missing-verification'), PLAN);
+  it('renders only the epic check for an epic the check refuses', () => {
+    const envelope = readEnvelope(cellRenders.E2);
+    assert.deepEqual(envelope.states, []);
+    assert.deepEqual(envelope.entries.map(describeEntry), [refusedEntry]);
   });
 
-  for (const cell of ['mixed-ledger', 'ledger-with-total']) it(`${cell} renders the plan check alone`, () => {
-    const envelope = runCell(cell);
-    assert.deepEqual(envelope.states.map(({ reader, file }) => [reader, file]), [['parseLedger', PLAN]]);
-    assertPlanState(envelope, PLAN);
+  for (const { cell, asksForRow } of [
+    { cell: 'empty-ledger', asksForRow: true },
+    { cell: 'missing-verification', asksForRow: false },
+    { cell: 'mixed-ledger', asksForRow: false },
+    { cell: 'ledger-with-total', asksForRow: false },
+  ]) it(`${cell} renders the plan check${asksForRow ? ' after a row to add' : ' alone'}`, () => {
+    const envelope = readEnvelope(renderCell(cell));
+    assert.deepEqual(envelope.states.map(({ reader, file }) => [reader, file]), [[LEDGER_READER, PLAN]]);
+    assertPlanState(envelope, { file: PLAN, asksForRow });
+    assert.deepEqual(envelope.entries.map(describeEntry), [OPEN_ENTRY]);
   });
 
   it('suppresses the whole leftover of an epic when one of its two plans fails the prerequisite', () => {
-    const envelope = runCell('leftover-one-failing-plan');
-    assert.deepEqual(envelope.entries.map(({ path, stage, actions }) => [path, stage, actions]), [[EPIC, 'E4', []]]);
-    assertPlanState(envelope, OTHER_PLAN);
+    const envelope = readEnvelope(renderCell('leftover-one-failing-plan'));
+    assert.deepEqual(envelope.entries.map(({ path, stage, actions }) => [path, stage, actions]), [[EPIC, LANDED_STAGE, []]]);
+    assertPlanState(envelope, { file: OTHER_PLAN, asksForRow: false });
   });
 
-  for (const differing of [true, false]) it(`with two epics and ${differing ? 'a differing' : 'an equal'} index, keeps only allowed leftover actions`, () => {
-    const envelope = runCell(differing ? 'leftover-two-epics-differing-index' : 'leftover-two-epics-equal-index');
-    assert.deepEqual(envelope.entries.map(({ id, stage }) => [id, stage]).sort(), [['OTHER', 'E4'], ['WALK-EPIC', 'E4']]);
-    assert.deepEqual(envelope.entries.find(({ id }) => id === 'OTHER').actions, []);
-    const soundActions = envelope.entries.find(({ path }) => path === EPIC).actions;
-    assert.deepEqual(soundActions.map(({ kind, command }) => [kind, command]), differing ? [] : [['write', null]]);
-    for (const { text } of soundActions) {
+  for (const { cell, index, soundActions } of [
+    { cell: 'leftover-two-epics-differing-index', index: 'a differing', soundActions: [] },
+    { cell: 'leftover-two-epics-equal-index', index: 'an equal', soundActions: [[WRITE_KIND, null]] },
+  ]) it(`with two epics and ${index} index, keeps only allowed leftover actions`, () => {
+    const envelope = readEnvelope(renderCell(cell));
+    const describedEntries = envelope.entries.map(({ id, ...entry }) => [id, ...describeEntry(entry)]);
+    assert.deepEqual(describedEntries.toSorted(), [['OTHER', ...LANDED_ENTRY], ['WALK-EPIC', LANDED_STAGE, soundActions]]);
+    for (const { text } of envelope.entries.flatMap(({ actions }) => actions)) {
       for (const part of ['remove', PLAN, PROMPT]) assert.ok(text.includes(part), text);
     }
-    assertPlanState(envelope, OTHER_PLAN);
+    assertPlanState(envelope, { file: OTHER_PLAN, asksForRow: false });
   });
 });
 
 describe('spec:tier-guide/S4 a placeholder left in an accepted epic or a prompt of the plan comes first', { skip: skipWithoutGit }, () => {
   it('names the epic span before the fact and the story list', () => {
-    const envelope = runCell('residual-epic');
-    assert.deepEqual(envelope.entries[0].residual, [{ file: EPIC, span: 'INTENT' }]);
-    const lines = runCell('residual-epic', {}, []).split(LF);
-    const residual = lines.indexOf(`  placeholder INTENT in ${EPIC}`);
-    assert.ok(residual > 0 && residual < lines.indexOf(check), 'the residual precedes the fact line');
+    const render = cellRenders['residual-epic'];
+    assert.deepEqual(readEnvelope(render).entries[0].residual, [{ file: EPIC, span: 'INTENT' }]);
+    const lines = readLines(render);
+    const residualIndex = lines.indexOf(`  placeholder INTENT in ${EPIC}`);
+    assert.ok(residualIndex > 0 && residualIndex < lines.indexOf(epicCheck), 'the residual precedes the fact line');
   });
 
   it('names the prompt span before the stage list and never scans the plan', () => {
-    const envelope = runCell('residual-prompt');
-    const story = storyOf(envelope);
+    const render = cellRenders['residual-prompt'];
+    const story = readStory(render);
     assert.equal(story.stage, 'S4', 'the stage is unchanged by the span');
     assert.deepEqual(story.residual, [{ file: PROMPT, span: 'SCENARIO_LINE' }]);
-    assert.ok(!JSON.stringify(envelope).includes('PLAN_NOTE'));
-    const lines = runCell('residual-prompt', {}, []).split(LF);
-    const residual = lines.indexOf(`    placeholder SCENARIO_LINE in ${PROMPT}`);
-    assert.ok(residual > 0 && residual < lines.findIndex((line) => line.startsWith('    1. ')), 'the residual precedes the first action');
+    assert.ok(!render.json.stdout.includes('PLAN_NOTE'));
+    const lines = readLines(render);
+    const residualIndex = lines.indexOf(`    placeholder SCENARIO_LINE in ${PROMPT}`);
+    const firstActionIndex = lines.findIndex((line) => line.startsWith('    1. '));
+    assert.ok(residualIndex > 0 && residualIndex < firstActionIndex, 'the residual precedes the first action');
   });
 
   it('names no span of a filled prompt or of an epic the check refuses', () => {
-    assert.deepEqual(storyOf(runCell('S4')).residual, []);
-    assert.deepEqual(runCell('E2').entries[0].residual, []);
+    assert.deepEqual(readStory(cellRenders.S4).residual, []);
+    assert.deepEqual(readEnvelope(cellRenders.E2).entries[0].residual, []);
   });
 });
 
 describe('spec:tier-guide/S5 every printed command is runnable as printed', { skip: skipWithoutGit }, () => {
-  const storyActions = (envelope) => storyOf(envelope).actions;
   it('quotes a path with a space as one shell word', () => {
-    const path = 'docs/plans/greet copy.md';
-    const [planCheckLine, copy] = storyActions(runCell('S2', { plan: path }));
-    assert.equal(planCheckLine.command, node('plan-shape-cli.mjs', '--check', `'${path}'`));
+    const [planCheck, copy] = readStory(renderCell('S2', { plan: 'docs/plans/greet copy.md' })).actions;
+    assert.equal(planCheck.command, composePlanCheck("'docs/plans/greet copy.md'"));
     assert.ok(copy.command.endsWith(" 'docs/plans/EXECUTE-PROMPT-greet copy-M1.md'"), copy.command);
   });
 
   it('quotes the plan title after -m as one shell word', () => {
-    const commands = commandsOf(runCell('E4-leftover', { title: "Greet the reader's name" }));
+    const commands = listCommands(readEnvelope(renderCell('E4-leftover', { title: "Greet the reader's name" })));
     assert.deepEqual(commands.filter((command) => command.startsWith('git commit')), ["git commit -m 'Greet the reader'\\''s name'"]);
   });
 
   it('prints no line of a prompt: its Run commands are named in a run action with no command', () => {
     const task = { RUN_COMMAND: "node --test 'src/greet.test.mjs' && echo done", FORBIDDEN_COMMAND: 'git push --force' };
-    const [envelope, plain] = [runCell('S4', { task }), runCell('S4', { task }, [])];
-    for (const line of Object.values(task)) assert.ok(!plain.includes(line) && !JSON.stringify(envelope).includes(line), line);
-    assert.deepEqual(storyActions(envelope).filter(({ kind, command }) => kind === 'run' && command === null)
-      .map(({ text }) => text.includes(PROMPT)), [true], 'one run action, naming the prompt');
+    const render = renderCell('S4', { task });
+    for (const promptLine of Object.values(task)) {
+      for (const output of [readOutput(render.plain), readOutput(render.json)]) assert.ok(!output.includes(promptLine), promptLine);
+    }
+    const unprintedRuns = readStory(render).actions.filter(({ kind, command }) => kind === RUN_KIND && command === null);
+    assert.deepEqual(unprintedRuns.map(({ text }) => text.includes(PROMPT)), [true], 'one run action, naming the prompt');
   });
 
   it('names a value no line can carry and prints no command for it', () => {
-    const [planCheckLine] = storyActions(runCell('S2', { plan: UNRENDERABLE_PLAN }));
-    assert.equal(planCheckLine.command, null);
-    assert.ok(planCheckLine.text.includes('\\u2028') && !planCheckLine.text.includes(LINE_SEPARATOR), planCheckLine.text);
+    const [planCheck] = readStory(renderCell('S2', { plan: UNRENDERABLE_PLAN })).actions;
+    assert.equal(planCheck.command, null);
+    assert.ok(planCheck.text.includes(ESCAPED_LINE_SEPARATOR) && !planCheck.text.includes(LINE_SEPARATOR), planCheck.text);
   });
 
   it('prints no angle-bracket placeholder and the tools directory as given, in every cell', () => {
-    for (const cell of CELL_NAMES.filter((name) => !UNREADABLE.has(name) || !SKIP_UNREADABLE)) {
-      assert.doesNotMatch(runCell(cell, {}, []), /<[A-Za-z_-]+>/, cell);
-      for (const command of commandsOf(runCell(cell)).filter((line) => line.startsWith('node '))) {
-        assert.ok(command.startsWith(`node ${shellQuoteArg(`${TOOLS}/`)}`), `${cell}: ${command}`);
+    const kitCommandStarts = [EPIC_TOOL, PLAN_TOOL, REVIEW_TOOL].map((toolName) => `${composeKitCommand([toolName])} `);
+    for (const cell of CELL_NAMES) {
+      const render = cellRenders[cell];
+      assert.doesNotMatch(readOutput(render.plain), /<[A-Za-z_-]+>/, cell);
+      const kitCommands = listCommands(readEnvelope(render)).filter((command) => command.startsWith('node '));
+      for (const command of kitCommands) {
+        assert.ok(kitCommandStarts.some((start) => command.startsWith(start)), `${cell}: ${command}`);
       }
     }
   });
 
-  it('derives the plan stand-in from the epic id and the prompt name from the plan stem on disk', () => {
-    const plan = storyActions(runCell('S1', { epic: { EPIC_ID: 'OTHER-EPIC' } }))[1];
-    assert.match(plan.text, /docs\/plans\/OTHER-EPIC-S1\.md/);
-    const [, copy] = storyActions(runCell('S2', { plan: 'docs/plans/renamed.md' }));
+  it('derives the plan stand-in from the epic id', () => {
+    const [, authorStep] = readStory(renderCell('S1', { epic: { EPIC_ID: 'OTHER-EPIC' } })).actions;
+    assert.match(authorStep.text, /docs\/plans\/OTHER-EPIC-S1\.md/);
+  });
+
+  it('finds the plan by its Story line under another name and derives the prompt name from its stem', () => {
+    const { stage, plan, actions: [planCheck, copy] } = readStory(renderCell('S2', { plan: RENAMED_PLAN }));
+    assert.deepEqual([stage, plan], ['S2', RENAMED_PLAN]);
+    assert.equal(planCheck.command, composePlanCheck(RENAMED_PLAN));
     assert.ok(copy.command.endsWith(' docs/plans/EXECUTE-PROMPT-renamed-M1.md'), copy.command);
   });
 
-  it('finds the plan by its Story line under another name', () => {
-    const story = storyOf(runCell('S2', { plan: 'docs/plans/renamed.md' }));
-    assert.deepEqual([story.stage, story.plan], ['S2', 'docs/plans/renamed.md']);
-    assert.equal(story.actions[0].command, node('plan-shape-cli.mjs', '--check', 'docs/plans/renamed.md'));
-  });
-
   it('finds a prompt by its canonical name and never by its content', () => {
-    const story = storyOf(runCell('prompt-offname'));
-    assert.equal(story.stage, 'S2', 'a TASK brief and a prompt under another plan\'s name carry no row');
-    assert.ok(story.actions[1].command.endsWith(` ${PROMPT}`), story.actions[1].command);
+    const { stage, actions: [, copy] } = readStory(cellRenders['prompt-offname']);
+    assert.equal(stage, 'S2', 'a TASK brief and a prompt under another plan\'s name carry no row');
+    assert.ok(copy.command.endsWith(` ${PROMPT}`), copy.command);
   });
 });

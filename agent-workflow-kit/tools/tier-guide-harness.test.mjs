@@ -1,35 +1,97 @@
 // The ladder of the tier-guide suites: one repository per stage E1 to E5 and S1 to S4, per leftover of a landed
-// story, per rendered state and per residual cell, over makeRepo. It declares no test and imports nothing under test.
+// story, per rendered state and per residual cell. It declares no test and imports nothing under test.
+import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { makeRepository } from '../../scripts/testing/hostile-git/index.mjs';
+import { LINE_FEED, TEXT_ENCODING } from '../../scripts/testing/process-text/index.mjs';
+import {
+  GIT_ADD_COMMAND, GIT_DIRECTORY, GIT_HEAD, GIT_REVISION_COMMAND, NO_PERMISSIONS,
+} from '../../scripts/testing/repository-builders/index.mjs';
 import { shellQuoteArg } from './repo-lex.mjs';
-import { EPIC_VALUES, LF, MODULE, MODULE_ROW, PLAN, TASK_VALUES, addResultLine, landStory, renderLines, renderPlan,
-  renderTemplate } from '../test/tier-walk-harness.test.mjs';
+import {
+  EPIC_VALUES, MODULE, MODULE_ROW, PLAN, TASK_VALUES, addResultLine, landStory, renderLines, renderPlan, renderTemplate,
+} from '../test/tier-walk-harness.test.mjs';
 
-const AUTHORING = new URL('../references/authoring/', import.meta.url);
-const EPIC_TEMPLATE = readFileSync(new URL('EPIC_TEMPLATE.md', AUTHORING), 'utf8');
-const TASK_TEMPLATE = readFileSync(new URL('TASK_TEMPLATE.md', AUTHORING), 'utf8');
-const FENCE = String.fromCharCode(96).repeat(3);
-const LINE_SEPARATOR = String.fromCharCode(0x2028);
-const PLAN_TITLE = '# Plan: Greet the reader';
-export const EPIC = 'docs/ai/epics/WALK-EPIC.md';
-export const EPIC_STAND_IN = 'docs/ai/epics/NEW-EPIC.md';
+export const EPICS_DIRECTORY = 'docs/ai/epics';
+export const PLANS_DIRECTORY = 'docs/plans';
+export const LINKED_EPIC = `${EPICS_DIRECTORY}/LINK.md`;
+export const LOCKED_EPIC = `${EPICS_DIRECTORY}/LOCKED.md`;
+export const NOTES_PATH = `${EPICS_DIRECTORY}/NOTES.md`;
+export const COPIED_PLAN = `${PLANS_DIRECTORY}/greet-copy.md`;
+const PREFIX_PLAN = `${PLANS_DIRECTORY}/greet-x.md`;
+const EARLIER_BRIEF = `${PLANS_DIRECTORY}/TASK-greet-T1.md`;
+const TODAY = '2026-09-22';
+const LABEL_PREFIX = 'tier-guide-';
+const MARKDOWN = '.md';
+const SIZE_RECORD = 'docs/ai/source-size.json';
+const SHARED_MODULE = 'src/shared.txt';
+const EPIC_LINK_TARGET = '../../../src/greet.mjs';
+const PROMPT_LINK_TARGET = '../../src/greet.mjs';
+const INDEX_FILE = `${GIT_DIRECTORY}/index`;
+const OBJECTS_DIRECTORY = `${GIT_DIRECTORY}/objects`;
+const OBJECT_DIRECTORY_LENGTH = 2;
+const WRITABLE_FILE = 0o644;
+const DELETE_HEAD_ARGUMENTS = Object.freeze(['update-ref', '-d', GIT_HEAD]);
+const MODULE_LINE = "export const greet = () => 'Hello';";
+const INVALID_TEXT_BYTES = Object.freeze([0x23, 0x20, 0xff, 0x0a]);
+const BROKEN_INDEX = 'not an index';
+const BROKEN_OBJECT = 'not a zlib stream';
+const NOTES_LINE = '# Notes';
+const NOT_A_DIRECTORY_LINE = 'not a directory';
+const NOT_JSON_LINE = 'not json';
+const FENCE = '```';
+const CARRIAGE_RETURN = '\r';
+const PLAN_TITLE_START = '# Plan: ';
+const PLAN_TITLE = `${PLAN_TITLE_START}Greet the reader`;
+const VERIFICATION_HEADING = '## Verification';
+const CLEANUP_HEADING = '## Phase: Cleanup';
+const NO_STORY_LINE = 'Scope: the greeting.';
+const OPEN_STATE = 'state: open';
+const LANDED_STATE = 'state: landed';
+const NO_SHARED_FILE = 'shared: none';
+const FIELD_SEPARATOR = ' | ';
+const FIRST_ROW_ID = 'M1';
+const SECOND_ROW_ID = 'M2';
+const FIRST_STORY_ID = 'S1';
+const SECOND_STORY_ID = 'S2';
+const NO_DEPENDENCY = 'none';
+const LOCKED_EPIC_ID = 'LOCKED';
+const OTHER_EPIC_VALUES = Object.freeze({ EPIC_ID: 'OTHER', OWNED_PATHS: 'src/other.mjs' });
+const THIRD_EPIC_VALUES = Object.freeze({ EPIC_ID: 'THIRD', OWNED_PATHS: 'src/third.mjs' });
+const INTENT_PLACEHOLDER = '{{INTENT}}';
+const SCENARIO_PLACEHOLDER = '{{SCENARIO_LINE}}';
+const PLAN_PLACEHOLDER_STEP = '- None {{PLAN_NOTE}}.';
+const TOTAL_LINE = 'total: 0 → 0 lines';
+const SECOND_MODULE = 'src/farewell.mjs';
+const SECOND_STORY_MODULE = 'src/twice.mjs';
+const OLD_FORM_ROW = `M2 | create | ${SECOND_MODULE} | Bid the reader farewell | n/a | ${MODULE}:1`;
+const SECOND_STORY_ROW = `M1 | create | ${SECOND_STORY_MODULE} | Greet twice | ${MODULE}:1`;
+
+export const DIRECTORY_OPTION = '--dir';
+export const JSON_OPTION = '--json';
+export const PLAIN_FORMAT = 'plain';
+export const JSON_FORMAT = 'json';
+export const FORMAT_ARGUMENTS = Object.freeze({ [PLAIN_FORMAT]: Object.freeze([]), [JSON_FORMAT]: Object.freeze([JSON_OPTION]) });
+export const RUN_KIND = 'run';
+export const WRITE_KIND = 'write';
+export const FACT_KIND = 'fact';
+export const LINE_SEPARATOR = '\u2028';
+export const EPIC = `${EPICS_DIRECTORY}/WALK-EPIC.md`;
+export const EPIC_STAND_IN = `${EPICS_DIRECTORY}/NEW-EPIC.md`;
 export const SCRATCH_EPIC = 'FEEDBACK-LOOP';
 export const DOTTED_EPIC = 'WALK..EPIC';
-export const PLAN_STAND_IN = 'docs/plans/WALK-EPIC-S1.md';
-export const OTHER_PLAN = 'docs/plans/other.md';
+export const PLAN_STAND_IN = `${PLANS_DIRECTORY}/WALK-EPIC-S1.md`;
+export const OTHER_PLAN = `${PLANS_DIRECTORY}/other.md`;
 export const UNRENDERABLE_PLAN = `docs/plans/greet${LINE_SEPARATOR}note.md`;
-export const SECOND_ROW = 'M2 | create | src/farewell.mjs | Bid the reader farewell | src/greet.mjs:1';
+export const SECOND_ROW = `M2 | create | ${SECOND_MODULE} | Bid the reader farewell | ${MODULE}:1`;
 // A contract row: a LEDGER ROW lies outside docs/ai/, so no prompt is ever owed for it.
 export const DOCS_ROW = 'D1 | modify | docs/ai/specs/greet.md | State the greeting | docs/ai/specs/greet.md:1';
 // A sweep row: its stage line names the paths the glob expands to on disk, never a git add of the glob.
-export const SWEEP_ROW = 'M1 | modify | src/*.mjs | Greet the reader by name | src/greet.mjs:1';
-// The canonical prompt name, docs/plans/EXECUTE-PROMPT-<plan stem>-<row id>.md: plan greet row x-M1 and plan
-// greet-x row M1 derive the same one.
-export const promptPath = (plan, id) => `docs/plans/EXECUTE-PROMPT-${posix.basename(plan, '.md')}-${id}.md`;
-export const SECOND_PROMPT = promptPath(PLAN, 'M2');
-export const SHARED_PROMPT = promptPath(PLAN, 'x-M1');
+export const SWEEP_ROW = `M1 | modify | src/*.mjs | Greet the reader by name | ${MODULE}:1`;
+export const SECOND_PROMPT = 'docs/plans/EXECUTE-PROMPT-greet-M2.md';
+// Plan greet row x-M1 and plan greet-x row M1 derive this one name.
+export const SHARED_PROMPT = 'docs/plans/EXECUTE-PROMPT-greet-x-M1.md';
 export const STAGE_CELLS = ['E1-absent', 'E1-empty', 'E2', 'E3', 'E4', 'E5', 'E4-shared', 'epic-crlf', 'standin-scratch',
   'standin-dotted', 'E5-foreign', 'S1', 'S2', 'S3', 'S4', 'S2-docs-row', 'S4-docs-only', 'S4-sweep', 'plan-refused-premint',
   'plan-facts-refused', 'prompt-offname', 'E3-leftover', 'E3-leftover-staged', 'E4-leftover', 'E5-leftover',
@@ -41,234 +103,243 @@ export const STATE_CELLS = ['store-refused', 'entry-unreadable', 'entry-non-regu
 export const RESIDUAL_CELLS = ['residual-epic', 'residual-prompt'];
 export const CELL_NAMES = [...STAGE_CELLS, ...STATE_CELLS, ...RESIDUAL_CELLS, 'head-unborn'];
 
-export const renderEpic = (values = {}) => renderTemplate(EPIC_TEMPLATE, { ...EPIC_VALUES, ...values });
-export const renderPrompt = (values = {}) => renderTemplate(TASK_TEMPLATE, { ...TASK_VALUES, ...values });
-export const toolLine = (toolsDir, name, ...args) => ['node', shellQuoteArg(`${toolsDir}/${name}`), ...args].join(' ');
+const TWO_ROW_LEDGER = `${MODULE_ROW}${LINE_FEED}${SECOND_ROW}`;
+const PREFIXED_ROW = `x-${MODULE_ROW}`;
+const PROMPT_VALUES_BY_ROW = Object.freeze({
+  [FIRST_ROW_ID]: Object.freeze({}),
+  [SECOND_ROW_ID]: Object.freeze({ ROW_LINE: SECOND_ROW, FILE_PATH: SECOND_MODULE }),
+});
+
+const authoringDirectory = new URL('../references/authoring/', import.meta.url);
+const epicTemplate = readFileSync(new URL('EPIC_TEMPLATE.md', authoringDirectory), TEXT_ENCODING);
+const taskTemplate = readFileSync(new URL('TASK_TEMPLATE.md', authoringDirectory), TEXT_ENCODING);
+
+export const composePromptPath = (planPath, rowId) =>
+  `${PLANS_DIRECTORY}/EXECUTE-PROMPT-${posix.basename(planPath, MARKDOWN)}-${rowId}${MARKDOWN}`;
+export const composeToolCommand = (toolsDirectory, [toolName, ...argumentsList]) =>
+  ['node', shellQuoteArg(`${toolsDirectory}/${toolName}`), ...argumentsList].join(' ');
+export const renderEpic = (epicValues = {}) => renderTemplate(epicTemplate, { ...EPIC_VALUES, ...epicValues });
+export const renderPrompt = (taskValues = {}) => renderTemplate(taskTemplate, { ...TASK_VALUES, ...taskValues });
 export const listActions = (envelope) => [
-  ...envelope.states.map((item) => item.next),
+  ...envelope.states.map((state) => state.next),
   ...envelope.entries.flatMap((entry) => [entry.fact, ...entry.actions, ...entry.stories.flatMap((story) => story.actions)]),
 ].filter(Boolean);
-const closeEpic = (text) => addResultLine(landStory(text)).replace(`state: open${LF}`, `state: landed${LF}`);
-const storyRow = (dependsOn) => `- S2 | Greet twice | depends-on: ${dependsOn} | owns: src/twice.mjs | shared: none | state: planned`;
-const addSecondStory = (text, dependsOn = 'S1') => text.replace(/^(- S1 \|.*)$/m, `$1${LF}${storyRow(dependsOn)}`);
-const shareStory = (text) => text.replace('shared: none', 'shared: src/shared.txt');
-const TWO_ROWS = [MODULE_ROW, SECOND_ROW].join(LF);
-const ROW_VALUES = { M1: {}, M2: { ROW_LINE: SECOND_ROW, FILE_PATH: 'src/farewell.mjs' } };
 
-const createCell = (cell, options) => {
-  const repo = makeRepository(`tier-guide-${cell}`, { [MODULE]: renderLines(["export const greet = () => 'Hello';"]) });
-  const paths = [];
-  const write = (path, text) => {
-    repo.writeFile(path, text);
-    paths.push(path);
+// main returns its exit code and only the entry sets process.exitCode, so a run that sets it fails here.
+export const captureRun = (main, { argumentsList, environment }) => {
+  const output = [];
+  const errors = [];
+  const { exitCode } = process;
+  const code = main(argumentsList, {
+    log: (text) => output.push(text), error: (text) => errors.push(text), env: environment, today: TODAY,
+  });
+  assert.equal(process.exitCode, exitCode, `${argumentsList.join(' ')} set process.exitCode`);
+  return { code, stdout: output.join(LINE_FEED), stderr: errors.join(LINE_FEED) };
+};
+export const captureRender = (main, { repository: { directory, environment }, format }) =>
+  captureRun(main, { argumentsList: [DIRECTORY_OPTION, directory, ...FORMAT_ARGUMENTS[format]], environment });
+
+const composeEpicPath = (epicId) => `${EPICS_DIRECTORY}/${epicId}${MARKDOWN}`;
+const composeStoryLine = (storyId, epicId = EPIC_VALUES.EPIC_ID) => `Story: ${storyId} of ${epicId}`;
+const closeEpic = (text) => addResultLine(landStory(text)).replace(OPEN_STATE, LANDED_STATE);
+const addSecondStory = (text, dependency = FIRST_STORY_ID) => text.replace(/^- S1 \|.*$/m, (firstRow) =>
+  `${firstRow}${LINE_FEED}- S2 | Greet twice | depends-on: ${dependency} | owns: ${SECOND_STORY_MODULE} | shared: none | state: planned`);
+const shareModule = (text) => text.replace(NO_SHARED_FILE, `shared: ${SHARED_MODULE}`);
+const keepText = (text) => text;
+const leaveProject = () => {};
+
+const createProject = (cell, { epic: epicValues = {}, task: taskValues = {}, plan: planPath = PLAN, title }) => {
+  const repository = makeRepository(`${LABEL_PREFIX}${cell}`);
+  const { EPIC_ID: epicId } = { ...EPIC_VALUES, ...epicValues };
+  const write = repository.writeFile;
+  const renderPlanText = (planValues = {}) => {
+    const text = renderPlan({ story: composeStoryLine(FIRST_STORY_ID, epicId), ...planValues });
+    return title === undefined ? text : text.replace(PLAN_TITLE, () => `${PLAN_TITLE_START}${title}`);
   };
-  const epicId = options.epic?.EPIC_ID ?? 'WALK-EPIC';
-  const epicPath = `docs/ai/epics/${epicId}.md`;
-  const plan = options.plan ?? PLAN;
-  const planText = (values = {}) => {
-    const text = renderPlan({ story: `Story: S1 of ${epicId}`, ...values });
-    return options.title ? text.replace(PLAN_TITLE, `# Plan: ${options.title}`) : text;
+  return {
+    repository, planPath, write, renderPlanText,
+    locate: (path) => join(repository.directory, path),
+    writeEpic: (text = renderEpic(epicValues)) => write(composeEpicPath(epicId), text),
+    writePlan: (planValues) => write(planPath, renderPlanText(planValues)),
+    writePrompt: (rowId, promptValues = {}) => write(composePromptPath(planPath, rowId),
+      renderPrompt({ PLAN_PATH: planPath, ...PROMPT_VALUES_BY_ROW[rowId], ...taskValues, ...promptValues })),
+    // The module is on disk and not in the base commit, so adding it makes the index differ from HEAD.
+    stageModule: () => repository.checkGit([GIT_ADD_COMMAND, '--', MODULE]),
   };
-  return { repo, paths, write, epicPath, plan, planText,
-    writeEpic: (text = renderEpic(options.epic)) => write(epicPath, text),
-    writePlan: (values) => write(plan, planText(values)),
-    writePrompt: (id = 'M1', values = {}) => write(promptPath(plan, id),
-      renderPrompt({ PLAN_PATH: plan, ...ROW_VALUES[id], ...options.task, ...values })),
-    // A staged index: a change of the module, added, so the index differs from HEAD.
-    stage: () => {
-      write(MODULE, renderLines(["export const greet = (name) => 'Hello, ' + name;"]));
-      repo.checkGit(['add', '--', MODULE]);
-    } };
 };
 
-const STORIES = {
-  S1: (c) => c.writeEpic(),
-  S2: (c) => { c.writeEpic(); c.writePlan(); },
-  S3: (c) => { c.writeEpic(); c.writePlan({ row: TWO_ROWS }); c.writePrompt('M1'); },
-  S4: (c) => { c.writeEpic(); c.writePlan(); c.writePrompt('M1'); },
+const buildS1 = (project) => project.writeEpic();
+const buildS2 = (project) => {
+  project.writeEpic();
+  project.writePlan();
 };
-const onStory = (stage, after) => (c) => {
-  STORIES[stage](c);
-  after(c);
+const writeFirstPrompt = (project) => project.writePrompt(FIRST_ROW_ID);
+const extendS1 = (extend) => (project) => {
+  buildS1(project);
+  extend(project);
 };
-// Plan greet row x-M1 on S1 and plan greet-x row M1 on S2 derive one prompt name.
-const sharedName = (c, epicOf = (text) => text) => {
-  c.writeEpic(epicOf(addSecondStory(renderEpic(), 'none')));
-  c.writePlan({ row: MODULE_ROW.replace('M1 |', 'x-M1 |') });
-  c.write('docs/plans/greet-x.md', c.planText({ story: 'Story: S2 of WALK-EPIC',
-    row: 'M1 | create | src/twice.mjs | Greet twice | src/greet.mjs:1' }));
+const extendS2 = (extend) => (project) => {
+  buildS2(project);
+  extend(project);
 };
-const leftover = (text, after = () => {}) => (c) => {
-  c.writeEpic(text);
-  c.writePlan();
-  after(c);
+const writeSharedNamePlans = (project, changeEpic = keepText) => {
+  project.writeEpic(changeEpic(addSecondStory(renderEpic(), NO_DEPENDENCY)));
+  project.writePlan({ row: PREFIXED_ROW });
+  project.write(PREFIX_PLAN, project.renderPlanText({ story: composeStoryLine(SECOND_STORY_ID), row: SECOND_STORY_ROW }));
 };
+const makeLeftoverBuilder = (epicText, extend = leaveProject) => (project) => {
+  project.writeEpic(epicText);
+  project.writePlan();
+  extend(project);
+};
+const makeLedgerBuilder = (row, extend = leaveProject) => (project) => {
+  project.writeEpic();
+  project.writePlan({ row });
+  extend(project);
+};
+const makeFailingLeftoverBuilder = ({ epicText, failingStory, extend }) => makeLeftoverBuilder(epicText, (project) => {
+  writeFirstPrompt(project);
+  project.write(OTHER_PLAN, renderPlan({ story: failingStory, row: OLD_FORM_ROW }));
+  extend(project);
+});
 
-const FIVE_FIELD_ROW = `M1 | modify | ${MODULE} | Greet the reader by name | ${MODULE}:1`;
-const OLD_FORM_ROW = 'M2 | create | src/farewell.mjs | Bid the reader farewell | n/a | src/greet.mjs:1';
-const TOTAL_LINE = 'total: 0 → 0 lines';
-const renderFiveFieldPlan = (row, story) => renderPlan({ row: 'LEDGER_ROWS', story })
-  .replace(`${TOTAL_LINE}${LF}`, '').replace('LEDGER_ROWS', () => row);
-const newFormStory = (row, { prompt = false, verification = true } = {}) => (c) => {
-  c.writeEpic();
-  const text = renderFiveFieldPlan(row);
-  c.write(c.plan, verification ? text : text.replace(`## Verification${LF}`, ''));
-  if (prompt) c.writePrompt('M1', { ROW_LINE: FIVE_FIELD_ROW });
-};
-const failingLeftover = (sameEpic, staged) => (c) => {
-  c.writeEpic(sameEpic ? landStory(landStory(addSecondStory(renderEpic()))) : landStory(renderEpic()));
-  if (!sameEpic) c.write('docs/ai/epics/OTHER.md', landStory(renderEpic({ EPIC_ID: 'OTHER', OWNED_PATHS: 'src/other.mjs' })));
-  c.write(c.plan, renderFiveFieldPlan(FIVE_FIELD_ROW));
-  c.writePrompt('M1', { ROW_LINE: FIVE_FIELD_ROW });
-  c.write(OTHER_PLAN, renderFiveFieldPlan(OLD_FORM_ROW, sameEpic ? 'Story: S2 of WALK-EPIC' : 'Story: S1 of OTHER'));
-  if (staged) c.stage();
-};
+const landedEpic = landStory(renderEpic());
+const closedEpic = closeEpic(renderEpic());
+const halfLandedEpic = landStory(addSecondStory(renderEpic()));
+const writeOtherLandedEpic = (project) =>
+  project.write(composeEpicPath(OTHER_EPIC_VALUES.EPIC_ID), landStory(renderEpic(OTHER_EPIC_VALUES)));
+const twoEpicsLeftover = { epicText: landedEpic, failingStory: composeStoryLine(FIRST_STORY_ID, OTHER_EPIC_VALUES.EPIC_ID) };
 
-const BUILDERS = {
-  'E1-absent': () => {},
-  'E1-empty': (c) => mkdirSync(join(c.repo.directory, 'docs/ai/epics'), { recursive: true }),
-  E2: (c) => c.writeEpic(EPIC_TEMPLATE),
-  E3: STORIES.S1,
-  E4: (c) => c.writeEpic(landStory(renderEpic())),
-  E5: (c) => c.writeEpic(closeEpic(renderEpic())),
-  'E4-shared': (c) => {
-    c.write('src/shared.txt', renderLines(['shared']));
-    c.writeEpic(landStory(renderEpic()));
-    for (const id of ['OTHER', 'THIRD']) c.write(`docs/ai/epics/${id}.md`, shareStory(renderEpic({ EPIC_ID: id, OWNED_PATHS: `src/${id}.mjs` })));
+const cellBuilders = {
+  'E1-absent': leaveProject,
+  'E1-empty': (project) => mkdirSync(project.locate(EPICS_DIRECTORY), { recursive: true }),
+  E2: (project) => project.writeEpic(epicTemplate),
+  E3: buildS1,
+  E4: (project) => project.writeEpic(landedEpic),
+  E5: (project) => project.writeEpic(closedEpic),
+  'E4-shared': (project) => {
+    project.write(SHARED_MODULE, renderLines(['shared']));
+    project.writeEpic(landedEpic);
+    for (const epicValues of [OTHER_EPIC_VALUES, THIRD_EPIC_VALUES]) {
+      project.write(composeEpicPath(epicValues.EPIC_ID), shareModule(renderEpic(epicValues)));
+    }
   },
-  'epic-crlf': (c) => c.writeEpic(renderEpic().replaceAll(LF, `\r${LF}`)),
-  'standin-scratch': (c) => c.write(`docs/ai/epics/${SCRATCH_EPIC}.md`, renderEpic({ EPIC_ID: SCRATCH_EPIC })),
-  'standin-dotted': (c) => c.write(`docs/ai/epics/${DOTTED_EPIC}.md`, renderEpic({ EPIC_ID: DOTTED_EPIC })),
-  'E5-foreign': (c) => {
-    c.writeEpic(closeEpic(renderEpic()));
-    c.writePlan({ story: 'Scope: the greeting.', next: 'Story: S1 of WALK-EPIC' });
+  'epic-crlf': (project) => project.writeEpic(renderEpic().replaceAll(LINE_FEED, `${CARRIAGE_RETURN}${LINE_FEED}`)),
+  'standin-scratch': (project) => project.write(composeEpicPath(SCRATCH_EPIC), renderEpic({ EPIC_ID: SCRATCH_EPIC })),
+  'standin-dotted': (project) => project.write(composeEpicPath(DOTTED_EPIC), renderEpic({ EPIC_ID: DOTTED_EPIC })),
+  'E5-foreign': (project) => {
+    project.writeEpic(closedEpic);
+    project.writePlan({ story: NO_STORY_LINE, next: composeStoryLine(FIRST_STORY_ID) });
   },
-  ...STORIES,
-  'S2-docs-row': (c) => { c.writeEpic(); c.writePlan({ row: [DOCS_ROW, MODULE_ROW].join(LF) }); },
-  'S4-docs-only': (c) => { c.writeEpic(); c.writePlan({ row: DOCS_ROW }); },
-  'S4-sweep': (c) => { c.writeEpic(); c.writePlan({ row: SWEEP_ROW }); c.writePrompt('M1', { ROW_LINE: SWEEP_ROW }); },
+  S1: buildS1,
+  S2: buildS2,
+  S3: makeLedgerBuilder(TWO_ROW_LEDGER, writeFirstPrompt),
+  S4: extendS2(writeFirstPrompt),
+  'S2-docs-row': makeLedgerBuilder(`${DOCS_ROW}${LINE_FEED}${MODULE_ROW}`),
+  'S4-docs-only': makeLedgerBuilder(DOCS_ROW),
+  'S4-sweep': makeLedgerBuilder(SWEEP_ROW, (project) => project.writePrompt(FIRST_ROW_ID, { ROW_LINE: SWEEP_ROW })),
   // Plans the plan check refuses — a create row whose file exists, an unreadable source-size record: the guide
   // judges no plan, so each stands at S2.
-  'plan-refused-premint': (c) => { c.writeEpic(); c.writePlan({ row: MODULE_ROW.replace('| modify |', '| create |') }); },
-  'plan-facts-refused': onStory('S2', (c) => c.write('docs/ai/source-size.json', renderLines(['not json']))),
+  'plan-refused-premint': makeLedgerBuilder(MODULE_ROW.replace('| modify |', '| create |')),
+  'plan-facts-refused': extendS2((project) => project.write(SIZE_RECORD, renderLines([NOT_JSON_LINE]))),
   // A brief an earlier kit left and a prompt under another plan's name: neither is the row's prompt.
-  'prompt-offname': onStory('S2', (c) => {
-    c.write('docs/plans/TASK-greet-T1.md', renderPrompt());
-    c.write(promptPath(OTHER_PLAN, 'M1'), renderPrompt());
+  'prompt-offname': extendS2((project) => {
+    project.write(EARLIER_BRIEF, renderPrompt());
+    project.write(composePromptPath(OTHER_PLAN, FIRST_ROW_ID), renderPrompt());
   }),
-  'E3-leftover': leftover(landStory(addSecondStory(renderEpic()))),
-  'E3-leftover-staged': leftover(landStory(addSecondStory(renderEpic())), (c) => c.stage()),
-  'E4-leftover': leftover(landStory(renderEpic()), (c) => { c.writePrompt('M1'); c.stage(); }),
-  'E5-leftover': leftover(closeEpic(renderEpic()), (c) => c.writePrompt('M1')),
-  'leftover-barrier': leftover(landStory(renderEpic()), (c) => {
-    c.write('docs/ai/epics/OTHER.md', renderEpic({ EPIC_ID: 'OTHER', OWNED_PATHS: 'src/other.mjs' }));
-    c.write('docs/ai/epics/THIRD.md', landStory(renderEpic({ EPIC_ID: 'THIRD', OWNED_PATHS: 'src/third.mjs' })));
+  'E3-leftover': makeLeftoverBuilder(halfLandedEpic),
+  'E3-leftover-staged': makeLeftoverBuilder(halfLandedEpic, (project) => project.stageModule()),
+  'E4-leftover': makeLeftoverBuilder(landedEpic, (project) => {
+    project.writePrompt(FIRST_ROW_ID);
+    project.stageModule();
   }),
-  'store-refused': (c) => c.write('docs/ai/epics', renderLines(['not a directory'])),
-  'entry-unreadable': (c) => {
-    c.writeEpic();
-    c.write('docs/ai/epics/LOCKED.md', renderEpic({ EPIC_ID: 'LOCKED' }));
-    chmodSync(join(c.repo.directory, 'docs/ai/epics/LOCKED.md'), 0o000);
-  },
-  'entry-non-regular': (c) => {
-    c.writeEpic();
-    symlinkSync('../../../src/greet.mjs', join(c.repo.directory, 'docs/ai/epics/LINK.md'));
-    c.paths.push('docs/ai/epics/LINK.md');
-  },
-  'sibling-unclosed': (c) => {
-    c.writeEpic();
-    c.write('docs/ai/epics/NOTES.md', renderLines(['---', 'type: note']));
-  },
-  'sibling-field': (c) => {
-    c.writeEpic();
-    c.write('docs/ai/epics/NOTES.md', renderLines(['---', 'type: note', 'type: note', '---', '', '# Notes']));
-  },
-  'plans-unreadable': (c) => {
-    c.writeEpic();
-    c.write('docs/plans', renderLines(['not a directory']));
-  },
-  'two-plans': onStory('S2', (c) => c.write('docs/plans/greet-copy.md', c.planText())),
-  'standin-epic': (c) => c.write(EPIC_STAND_IN, renderLines(['# Notes'])),
-  'standin-plan': (c) => {
-    c.writeEpic();
-    c.write(PLAN_STAND_IN, renderLines(['# Notes']));
-  },
-  'plan-unreadable': (c) => {
-    c.writeEpic();
-    c.writePlan();
-    writeFileSync(join(c.repo.directory, c.plan), Buffer.from([0x23, 0x20, 0xff, 0x0a]));
-  },
-  'plan-unparseable': onStory('S2', (c) => c.write(c.plan, c.planText().replace('## Phase: Cleanup', `${FENCE}${LF}## Phase: Cleanup`))),
-  'plan-two-stories': (c) => {
-    c.writeEpic(landStory(addSecondStory(renderEpic())));
-    c.writePlan({ story: `Story: S1 of WALK-EPIC${LF}Story: S2 of WALK-EPIC` });
-  },
-  'plan-no-row': (c) => {
-    c.writeEpic();
-    c.writePlan({ row: MODULE_ROW.slice(0, MODULE_ROW.lastIndexOf(' | ')) });
-  },
-  'empty-ledger': newFormStory(''),
-  'missing-verification': newFormStory(FIVE_FIELD_ROW, { verification: false }),
-  'mixed-ledger': newFormStory([FIVE_FIELD_ROW, OLD_FORM_ROW].join(LF), { prompt: true }),
-  'ledger-with-total': newFormStory([FIVE_FIELD_ROW, TOTAL_LINE].join(LF)),
-  'leftover-one-failing-plan': failingLeftover(true, false),
-  'leftover-two-epics-differing-index': failingLeftover(false, true),
-  'leftover-two-epics-equal-index': failingLeftover(false, false),
-  'prompt-unreadable': onStory('S2', (c) => {
-    c.writePrompt('M1');
-    chmodSync(join(c.repo.directory, promptPath(c.plan, 'M1')), 0o000);
+  'E5-leftover': makeLeftoverBuilder(closedEpic, writeFirstPrompt),
+  'leftover-barrier': makeLeftoverBuilder(landedEpic, (project) => {
+    project.write(composeEpicPath(OTHER_EPIC_VALUES.EPIC_ID), renderEpic(OTHER_EPIC_VALUES));
+    project.write(composeEpicPath(THIRD_EPIC_VALUES.EPIC_ID), landStory(renderEpic(THIRD_EPIC_VALUES)));
   }),
-  'prompt-non-regular': onStory('S2', (c) => {
-    symlinkSync('../../src/greet.mjs', join(c.repo.directory, promptPath(c.plan, 'M1')));
-    c.paths.push(promptPath(c.plan, 'M1'));
+  'store-refused': (project) => project.write(EPICS_DIRECTORY, renderLines([NOT_A_DIRECTORY_LINE])),
+  'entry-unreadable': extendS1((project) => {
+    project.write(LOCKED_EPIC, renderEpic({ EPIC_ID: LOCKED_EPIC_ID }));
+    chmodSync(project.locate(LOCKED_EPIC), NO_PERMISSIONS);
   }),
-  'prompt-shared-name': (c) => sharedName(c),
-  'prompt-gap': (c) => {
-    c.writeEpic();
-    c.writePlan({ row: TWO_ROWS });
-    c.writePrompt('M2');
+  'entry-non-regular': extendS1((project) => symlinkSync(EPIC_LINK_TARGET, project.locate(LINKED_EPIC))),
+  'sibling-unclosed': extendS1((project) => project.write(NOTES_PATH, renderLines(['---', 'type: note']))),
+  'sibling-field': extendS1((project) => project.write(NOTES_PATH,
+    renderLines(['---', 'type: note', 'type: note', '---', '', NOTES_LINE]))),
+  'plans-unreadable': extendS1((project) => project.write(PLANS_DIRECTORY, renderLines([NOT_A_DIRECTORY_LINE]))),
+  'two-plans': extendS2((project) => project.write(COPIED_PLAN, project.renderPlanText())),
+  'standin-epic': (project) => project.write(EPIC_STAND_IN, renderLines([NOTES_LINE])),
+  'standin-plan': extendS1((project) => project.write(PLAN_STAND_IN, renderLines([NOTES_LINE]))),
+  'plan-unreadable': extendS2((project) => writeFileSync(project.locate(project.planPath), Buffer.from(INVALID_TEXT_BYTES))),
+  'plan-unparseable': extendS2((project) => project.write(project.planPath,
+    project.renderPlanText().replace(CLEANUP_HEADING, `${FENCE}${LINE_FEED}${CLEANUP_HEADING}`))),
+  'plan-two-stories': (project) => {
+    project.writeEpic(halfLandedEpic);
+    project.writePlan({ story: [FIRST_STORY_ID, SECOND_STORY_ID].map((storyId) => composeStoryLine(storyId)).join(LINE_FEED) });
   },
-  'leftover-two-epics': leftover(landStory(renderEpic()), (c) => {
-    c.write('docs/ai/epics/OTHER.md', landStory(renderEpic({ EPIC_ID: 'OTHER', OWNED_PATHS: 'src/other.mjs' })));
-    c.write(OTHER_PLAN, c.planText({ story: 'Story: S1 of OTHER' }));
-    c.stage();
+  'plan-no-row': makeLedgerBuilder(MODULE_ROW.slice(0, MODULE_ROW.lastIndexOf(FIELD_SEPARATOR))),
+  'empty-ledger': makeLedgerBuilder(''),
+  'missing-verification': extendS1((project) => project.write(project.planPath,
+    project.renderPlanText().replace(`${VERIFICATION_HEADING}${LINE_FEED}`, ''))),
+  'mixed-ledger': makeLedgerBuilder(`${MODULE_ROW}${LINE_FEED}${OLD_FORM_ROW}`, writeFirstPrompt),
+  'ledger-with-total': makeLedgerBuilder(`${MODULE_ROW}${LINE_FEED}${TOTAL_LINE}`),
+  'leftover-one-failing-plan': makeFailingLeftoverBuilder({
+    epicText: landStory(halfLandedEpic), failingStory: composeStoryLine(SECOND_STORY_ID), extend: leaveProject,
   }),
-  'leftover-unborn': leftover(landStory(renderEpic()), (c) => c.repo.checkGit(['update-ref', '-d', 'HEAD'])),
-  'index-unreadable': leftover(landStory(renderEpic()),
-    (c) => writeFileSync(join(c.repo.directory, '.git/index'), 'not an index')),
+  'leftover-two-epics-differing-index': makeFailingLeftoverBuilder({ ...twoEpicsLeftover, extend: (project) => {
+    writeOtherLandedEpic(project);
+    project.stageModule();
+  } }),
+  'leftover-two-epics-equal-index': makeFailingLeftoverBuilder({ ...twoEpicsLeftover, extend: writeOtherLandedEpic }),
+  'prompt-unreadable': extendS2((project) => {
+    project.writePrompt(FIRST_ROW_ID);
+    chmodSync(project.locate(composePromptPath(project.planPath, FIRST_ROW_ID)), NO_PERMISSIONS);
+  }),
+  'prompt-non-regular': extendS2((project) => symlinkSync(PROMPT_LINK_TARGET,
+    project.locate(composePromptPath(project.planPath, FIRST_ROW_ID)))),
+  'prompt-shared-name': (project) => writeSharedNamePlans(project),
+  'prompt-gap': makeLedgerBuilder(TWO_ROW_LEDGER, (project) => project.writePrompt(SECOND_ROW_ID)),
+  'leftover-two-epics': makeLeftoverBuilder(landedEpic, (project) => {
+    writeOtherLandedEpic(project);
+    project.write(OTHER_PLAN, project.renderPlanText({ story: twoEpicsLeftover.failingStory }));
+    project.stageModule();
+  }),
+  'leftover-unborn': makeLeftoverBuilder(landedEpic, (project) => project.repository.checkGit(DELETE_HEAD_ARGUMENTS)),
+  'index-unreadable': makeLeftoverBuilder(landedEpic, (project) => writeFileSync(project.locate(INDEX_FILE), BROKEN_INDEX)),
   // A landed plan whose prompt name another plan derives: its leftover would remove the other plan's prompt.
-  'leftover-shared-name': (c) => {
-    sharedName(c, landStory);
-    c.write(SHARED_PROMPT, renderPrompt());
+  'leftover-shared-name': (project) => {
+    writeSharedNamePlans(project, landStory);
+    project.write(SHARED_PROMPT, renderPrompt());
   },
-  'residual-epic': (c) => c.writeEpic(renderEpic({ INTENT: '{{INTENT}}' })),
-  'residual-prompt': (c) => {
-    c.writeEpic();
-    c.writePlan({ next: '- None {{PLAN_NOTE}}.' });
-    c.writePrompt('M1', { SCENARIO_LINE: '{{SCENARIO_LINE}}' });
+  'residual-epic': (project) => project.writeEpic(renderEpic({ INTENT: INTENT_PLACEHOLDER })),
+  'residual-prompt': (project) => {
+    project.writeEpic();
+    project.writePlan({ next: PLAN_PLACEHOLDER_STEP });
+    project.writePrompt(FIRST_ROW_ID, { SCENARIO_LINE: SCENARIO_PLACEHOLDER });
   },
-  'head-unborn': (c) => c.repo.checkGit(['update-ref', '-d', 'HEAD']),
+  'head-unborn': (project) => project.repository.checkGit(DELETE_HEAD_ARGUMENTS),
   // HEAD's commit object corrupt: rev-parse exits 128, a refusal, never the unborn HEAD's absent answer.
-  'head-unreadable': (c) => {
-    c.writeEpic();
-    const oid = c.repo.checkGit(['rev-parse', 'HEAD']);
-    const object = join(c.repo.directory, '.git/objects', oid.slice(0, 2), oid.slice(2));
-    chmodSync(object, 0o644);
-    writeFileSync(object, 'not a zlib stream');
-  },
+  'head-unreadable': extendS1((project) => {
+    const objectName = project.repository.checkGit([GIT_REVISION_COMMAND, GIT_HEAD]);
+    const objectPath = project.locate(posix.join(OBJECTS_DIRECTORY,
+      objectName.slice(0, OBJECT_DIRECTORY_LENGTH), objectName.slice(OBJECT_DIRECTORY_LENGTH)));
+    chmodSync(objectPath, WRITABLE_FILE);
+    writeFileSync(objectPath, BROKEN_OBJECT);
+  }),
 };
 
-// makeStageRepo(cell, { epic, task, plan, title }) — the values override the rendered epic and prompts, the plan's
-// path and the plan's title.
-export const makeStageRepo = (cell, options = {}) => {
-  const build = BUILDERS[cell];
-  if (!build) throw new Error(`unknown tier-guide cell: ${cell}`);
-  const c = createCell(cell, options);
+// The options { epic, task, plan, title } override the rendered epic's and prompts' values, the plan's path and its title.
+export const makeStageRepository = (cell, options = {}) => {
+  const buildCell = cellBuilders[cell];
+  if (buildCell === undefined) throw new Error(`unknown tier-guide cell: ${cell}`);
+  const project = createProject(cell, options);
   try {
-    build(c);
+    project.write(MODULE, renderLines([MODULE_LINE]));
+    buildCell(project);
   } catch (error) {
-    c.repo.remove();
+    project.repository.remove();
     throw error;
   }
-  return { ...c.repo, paths: c.paths, epic: c.epicPath, plan: c.plan, prompt: promptPath(c.plan, 'M1') };
+  return project.repository;
 };

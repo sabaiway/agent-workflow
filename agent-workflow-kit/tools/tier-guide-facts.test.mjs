@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { skipWithoutGit } from '../../scripts/testing/hostile-git/index.mjs';
-import { DOTTED_EPIC, EPIC, EPIC_STAND_IN, PLAN_STAND_IN, SCRATCH_EPIC, SECOND_PROMPT, makeStageRepo,
-  toolLine } from './tier-guide-harness.test.mjs';
+import { DOTTED_EPIC, EPIC, EPIC_STAND_IN, PLAN_STAND_IN, SCRATCH_EPIC, SECOND_PROMPT, composeToolCommand,
+  makeStageRepository } from './tier-guide-harness.test.mjs';
 import { MODULE, PLAN, PROMPT } from '../test/tier-walk-harness.test.mjs';
 
 const loaded = await import('./tier-guide-facts.mjs').catch(() => ({}));
@@ -10,7 +10,7 @@ const readTierFacts = loaded.readTierFacts ?? (() => { throw new Error('readTier
 const TOOLS = '/kit/tools';
 const TODAY = '2026-09-22';
 const E1_CAUSE = 'no epic file in docs/ai/epics';
-const node = (name, ...args) => toolLine(TOOLS, name, ...args);
+const node = (name, ...args) => composeToolCommand(TOOLS, [name, ...args]);
 // A text pattern holding every literal given, in any order.
 const naming = (...parts) => new RegExp(parts.map((part) => `(?=.*${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`).join(''));
 
@@ -60,7 +60,7 @@ const STORY_STAGES = [
 ];
 
 const readCell = (cell) => {
-  const repo = makeStageRepo(cell);
+  const repo = makeStageRepository(cell);
   try {
     return readTierFacts({ cwd: repo.directory, env: { ...repo.environment, GIT_OPTIONAL_LOCKS: '0' }, toolsDir: TOOLS, today: TODAY });
   } finally {
