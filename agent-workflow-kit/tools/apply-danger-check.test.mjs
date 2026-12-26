@@ -278,6 +278,7 @@ const LIST_ROWS = [
   ['sandbox.excludedCommands', 'codex-review', CLASSES[2], NOTHING],
   ['hooks.PreToolUse', hook.buildHookSettingsEntry(), CLASSES[4], NOTHING],
   ['hooks.Stop', { hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/state-block-guard.mjs"', timeout: 10 }] }, CLASSES[4], NOTHING],
+  ['hooks.PostToolUse', { matcher: 'Agent', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-model-report.mjs" "$CLAUDE_PROJECT_DIR/docs/ai/vehicles.json"' }] }, CLASSES[4], NOTHING],
   ['enabledMcpjsonServers', 'agent-workflow', CLASSES[4], NOTHING],
 ];
 const SCALAR_ROWS = [
@@ -1080,7 +1081,7 @@ describe('spec:init-project/S39 — the danger check over worktrees-dir by proof
   });
 });
 
-describe('spec:init-project/S29 the danger check over the three writers by proof', () => {
+describe('spec:init-project/S29 the danger check over the hook writers by proof', () => {
   const stopPath = '.claude/hooks/state-block-guard.mjs';
   const stopEntry = LIST_ROWS.find(([key]) => key === 'hooks.Stop')[1];
   const oldBytes = '// earlier placed runtime\n';
@@ -2094,139 +2095,212 @@ describe('spec:init-project/S73 the danger check over the two kit hook variants 
   });
 });
 
-describe('spec:stage-write-guard/S9 the danger check over stage-guard and stage-guard.not-current by proof', () => {
-  const GUARD = '.claude/hooks/stage-write-guard.mjs';
-  const PRE_TOOL_USE = 'hooks.PreToolUse';
-  const OFFER = { variant: 'stage-guard', rel: GUARD, key: PRE_TOOL_USE, bundle: 'stage-write-guard.mjs' };
-  const KIT = { ...OFFER, variant: 'stage-guard.not-current' };
-  const loadGuard = () => import('./stage-write-guard/index.mjs');
-  const guardTree = (t, { settings = {}, local, hookBytes = OLD } = {}) => {
-    const f = fixture(t);
-    if (settings !== null) put(join(f.root, SETTINGS), JSON.stringify(settings));
-    if (local !== undefined) put(join(f.root, localSettingsFile), JSON.stringify(local));
-    if (hookBytes !== null) put(join(f.root, GUARD), hookBytes);
-    return f;
-  };
-  const writesOf = (lines) => lines.filter((line) => line.startsWith('writes: ')).sort();
-  const hookWrite = (hookBytes) => `writes: ${GUARD} sha256:${sha(bundleOf(OFFER))}${hookBytes === null ? '' : ` — replaces sha256:${sha(hookBytes)}`}`;
+const ABSENT = 'absent';
+const checkedHooks = [
+  {
+    title: 'spec:stage-write-guard/S9 the danger check over stage-guard and stage-guard.not-current by proof',
+    variant: 'stage-guard',
+    rel: '.claude/hooks/stage-write-guard.mjs',
+    event: 'PreToolUse',
+    key: 'hooks.PreToolUse',
+    bundle: 'stage-write-guard.mjs',
+    writer: 'writeStageGuard',
+    loadWriter: async () => {
+      const guard = await import('./stage-write-guard/index.mjs');
+      return { buildEntry: guard.buildStageGuardEntry, isWired: guard.isStageGuardWired, writeHook: guard.writeStageGuard };
+    },
+  },
+  {
+    title: 'spec:agent-model-report/S11 the danger check over agent-model and agent-model.not-current by proof',
+    variant: 'agent-model',
+    rel: '.claude/hooks/agent-model-report.mjs',
+    event: 'PostToolUse',
+    key: 'hooks.PostToolUse',
+    bundle: 'agent-model-report.mjs',
+    writer: 'writeAgentModelReport',
+    loadWriter: async () => {
+      const report = await import('./agent-model-report/index.mjs');
+      return { buildEntry: report.buildAgentModelEntry, isWired: report.isAgentModelWired, writeHook: report.writeAgentModelReport };
+    },
+  },
+];
 
-  it('stage-guard prints the hook file and the PreToolUse entry it adds, the entry only while neither settings file is wired', async (t) => {
-    const { buildStageGuardEntry } = await loadGuard();
-    const wiring = atKey(PRE_TOOL_USE, [buildStageGuardEntry()]);
-    const entryLine = lineOf({ key: PRE_TOOL_USE, change: 'added', value: buildStageGuardEntry(), class: CLASSES[4] });
+for (const offer of checkedHooks) describe(offer.title, () => {
+  const kit = { ...offer, variant: `${offer.variant}.not-current` };
+  const foreignCommand = { type: 'command', command: 'node foreign-guard.mjs' };
+  const composeOtherCommandEntry = (entry) => ({ ...entry, hooks: [foreignCommand] });
+  const composeOtherMatcherEntry = (entry) => ({ ...entry, matcher: hook.HOOK_MATCHER });
+  const makeHookTree = (testContext, { settings = {}, local, hookBytes = OLD } = {}) => {
+    const project = fixture(testContext);
+    if (settings !== ABSENT) put(join(project.root, SETTINGS), JSON.stringify(settings));
+    if (local !== undefined) put(join(project.root, localSettingsFile), JSON.stringify(local));
+    if (hookBytes !== ABSENT) put(join(project.root, offer.rel), hookBytes);
+    return project;
+  };
+  const selectWrites = (lines) => lines.filter((line) => line.startsWith('writes: ')).sort();
+  const composeHookWrite = (hookBytes) => `writes: ${offer.rel} sha256:${sha(bundleOf(offer))}${hookBytes === ABSENT ? '' : ` — replaces sha256:${sha(hookBytes)}`}`;
+
+  it(`${offer.variant} prints the hook file and the ${offer.event} entry it adds, the entry only while neither settings file is wired and the file only while it is not current`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
+    const wiring = atKey(offer.key, [buildEntry()]);
+    const entryLine = lineOf({ key: offer.key, change: 'added', value: buildEntry(), class: CLASSES[4] });
     const cases = [
-      ['a fresh project', { settings: null, hookBytes: null }, [hookWrite(null), 'writes: .claude/ created', 'writes: .claude/hooks/ created'], [entryLine]],
-      ['an unwired differing hook', {}, [hookWrite(OLD)], [entryLine]],
-      ['a differing hook wired only in settings.local.json', { local: wiring }, [hookWrite(OLD)], []],
+      ['a fresh project', { settings: ABSENT, hookBytes: ABSENT }, [composeHookWrite(ABSENT), 'writes: .claude/ created', 'writes: .claude/hooks/ created'], [entryLine]],
+      ['an unwired differing hook', {}, [composeHookWrite(OLD)], [entryLine]],
+      ['an unwired current hook', { hookBytes: bundleOf(offer) }, [], [entryLine]],
+      ['a differing hook wired only in settings.local.json', { local: wiring }, [composeHookWrite(OLD)], []],
     ];
     for (const [title, setup, writes, entries] of cases) {
-      const f = guardTree(t, setup);
-      const { code, lines } = unchanged(f, () => run(f, OFFER));
+      const project = makeHookTree(testContext, setup);
+      const { code, lines } = unchanged(project, () => run(project, offer));
       assert.equal(code, 0, `${title}: ${lines.join('\n')}`);
-      assert.deepEqual([writesOf(lines), lines.filter((line) => line.startsWith('  '))], [writes.sort(), entries], title);
+      assert.deepEqual([selectWrites(lines), lines.filter((line) => line.startsWith('  '))], [[...writes].sort(), entries], title);
       assert.equal(lines.includes(`${SETTINGS}:`), entries.length > 0, title);
-      assert.equal(lines.at(-2), within(OFFER), title);
+      assert.equal(lines.at(-2), within(offer), title);
     }
   });
-  it('stage-guard refuses a planted PreToolUse entry beyond its own, naming hooks.PreToolUse', async (t) => {
-    const { STAGE_GUARD_HOOK_COMMAND, STAGE_GUARD_MATCHER, buildStageGuardEntry } = await loadGuard();
-    const f = guardTree(t);
+  it(`${offer.variant} refuses a planted ${offer.event} entry beyond its own, naming ${offer.key}`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
+    const project = makeHookTree(testContext);
     const plants = [
-      ['another command under the guard matcher', { ...buildStageGuardEntry(), hooks: [{ type: 'command', command: 'node foreign-guard.mjs' }] }],
-      ['the guard command under another matcher', { ...buildStageGuardEntry(), matcher: 'Bash' }],
+      ['another command under the hook matcher', [composeOtherCommandEntry(buildEntry())]],
+      ['the hook command under another matcher', [composeOtherMatcherEntry(buildEntry())]],
+      ['its own entry twice', [buildEntry(), buildEntry()]],
     ];
-    assert.deepEqual(buildStageGuardEntry().matcher, STAGE_GUARD_MATCHER);
-    assert.ok(buildStageGuardEntry().hooks.some(({ command }) => command === STAGE_GUARD_HOOK_COMMAND));
-    for (const [title, value] of plants) {
-      const result = unchanged(f, () => danger.judgeChange({ variant: OFFER.variant,
-        files: [{ path: SETTINGS, before: null, after: atKey(PRE_TOOL_USE, [value]) }], scope: danger.scopeOf(OFFER.variant, f) }));
-      assert.deepEqual(result.refused, [{ path: SETTINGS, key: PRE_TOOL_USE, reason: `beyond the declared scope of ${OFFER.variant}` }], title);
+    for (const [title, entries] of plants) {
+      const verdict = unchanged(project, () => danger.judgeChange({ variant: offer.variant,
+        files: [{ path: SETTINGS, before: null, after: atKey(offer.key, entries) }], scope: danger.scopeOf(offer.variant, project) }));
+      assert.deepEqual(verdict.refused, [{ path: SETTINGS, key: offer.key, reason: `beyond the declared scope of ${offer.variant}` }], title);
     }
   });
-  it('stage-guard: a character-device settings mask exits 3 before judgement, never spawning', (t) => {
-    const f = guardTree(t);
-    unchanged(f, () => asDevice(t, join(f.root, SETTINGS), () => {
-      const spawn = t.mock.fn(() => { throw new Error('masked settings spawned'); });
-      const cli = capture(f, spawn);
-      assert.deepEqual([danger.main(argvFor(OFFER.variant, f), cli.io), cli.lines, cli.errors, spawn.mock.callCount()], [3, [`masked: ${SETTINGS}`], [], 0]);
+  it(`${offer.variant} over a hook wired in either settings file refuses a planned entry, whatever the writer answers`, async (testContext) => {
+    const { buildEntry, writeHook } = await offer.loadWriter();
+    const wiring = atKey(offer.key, [buildEntry()]);
+    for (const [title, setup] of [['project', { settings: wiring }], ['local', { local: wiring }]]) {
+      const project = makeHookTree(testContext, setup);
+      const answer = { ...writeHook({ cwd: project.root, dryRun: true }), mergePlanned: true };
+      const refusal = unchanged(project, () => danger.checkApply(offer.variant, project, { [offer.writer]: () => answer }));
+      const refusedEntry = `refused: ${SETTINGS} ${offer.key} — beyond the declared scope of ${offer.variant}`;
+      assert.deepEqual([refusal.lines.filter((line) => line.startsWith('refused: ')), refusal.lines.at(-2)], [[refusedEntry], 'nothing written'], title);
+    }
+  });
+  it(`${offer.variant} classifies every entry beside its own entry twice and names each key it refuses`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
+    const project = makeHookTree(testContext);
+    const own = { key: offer.key, value: buildEntry() };
+    const after = { ...atKey(offer.key, [buildEntry(), buildEntry()]), ...atKey(ALLOW_KEY, [FOREIGN_FIRST]) };
+    const verdict = unchanged(project, () => danger.judgeChange({ variant: offer.variant, files: [{ path: SETTINGS, before: {}, after }], scope: danger.scopeOf(offer.variant, project) }));
+    assert.deepEqual(verdict.entries.map(({ key, value }) => ({ key, value })), [{ key: ALLOW_KEY, value: FOREIGN_FIRST }, own, own]);
+    assert.deepEqual(verdict.refused.map(({ key }) => key), [ALLOW_KEY, offer.key]);
+  });
+  it(`${offer.variant} and ${kit.variant} over a wired hook refuse any change of the ${offer.event} list in either settings file: a second copy, another order`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
+    const own = buildEntry();
+    const foreign = composeOtherMatcherEntry(buildEntry());
+    const project = makeHookTree(testContext, { settings: atKey(offer.key, [own]) });
+    const changes = [
+      { title: 'a second copy of the entry', before: [own], after: [own, own] },
+      { title: 'the same entries in another order', before: [foreign, own], after: [own, foreign] },
+    ];
+    const cases = [offer, kit].flatMap(({ variant }) => [SETTINGS, localSettingsFile].flatMap((path) => changes.map((change) => ({ ...change, variant, path }))));
+    for (const { variant, path, title, before, after } of cases) {
+      const files = [{ path, before: atKey(offer.key, before), after: atKey(offer.key, after) }];
+      const { refused } = danger.judgeChange({ variant, files, scope: danger.scopeOf(variant, project) });
+      assert.deepEqual(refused, [{ path, key: offer.key, reason: `beyond the declared scope of ${variant}` }], `${variant}, ${path}: ${title}`);
+    }
+  });
+  it(`${offer.variant}: a hook wired after the scope is taken moves no verdict of that scope`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
+    const project = makeHookTree(testContext);
+    const files = [{ path: SETTINGS, before: {}, after: atKey(offer.key, [buildEntry()]) }];
+    const scope = danger.scopeOf(offer.variant, project);
+    put(join(project.root, SETTINGS), JSON.stringify(atKey(offer.key, [buildEntry()])));
+    assert.deepEqual(danger.judgeChange({ variant: offer.variant, files, scope }).refused, []);
+  });
+  it(`${offer.variant}: a character-device settings mask exits 3 before judgement, never spawning`, (testContext) => {
+    const project = makeHookTree(testContext);
+    unchanged(project, () => asDevice(testContext, join(project.root, SETTINGS), () => {
+      const spawn = testContext.mock.fn(() => { throw new Error('masked settings spawned'); });
+      const consoleRun = capture(project, spawn);
+      assert.deepEqual([danger.main(argvFor(offer.variant, project), consoleRun.io), consoleRun.lines, consoleRun.errors, spawn.mock.callCount()], [3, [`masked: ${SETTINGS}`], [], 0]);
     }));
   });
-  it('stage-guard: the real apply on a copy places the hook and wires its entry, and then has nothing to change', async (t) => {
-    const { buildStageGuardEntry, isStageGuardWired } = await loadGuard();
-    const f = guardTree(t, { settings: { otherKey: 'kept' } });
-    const copy = copyFixture(t, f);
+  it(`${offer.variant}: the real apply on a copy places the hook and wires its entry, and then has nothing to change`, async (testContext) => {
+    const { buildEntry, isWired } = await offer.loadWriter();
+    const copy = copyFixture(testContext, makeHookTree(testContext, { settings: { otherKey: 'kept' } }));
     const before = snapshot(copy);
-    const result = unchanged(copy, () => danger.checkApply(OFFER.variant, copy));
-    const cli = capture(copy);
-    assert.equal(danger.main([...argvFor(OFFER.variant, copy), '--apply', '--expect', result.digest], cli.io), 0, cli.errors.join('\n'));
-    assert.deepEqual(cli.lines, result.lines);
-    assert.deepEqual(fs.readFileSync(join(copy.root, GUARD)), bundleOf(OFFER));
+    const preview = unchanged(copy, () => danger.checkApply(offer.variant, copy));
+    const consoleRun = capture(copy);
+    assert.equal(danger.main([...argvFor(offer.variant, copy), '--apply', '--expect', preview.digest], consoleRun.io), 0, consoleRun.errors.join('\n'));
+    assert.deepEqual(consoleRun.lines, preview.lines);
+    assert.deepEqual(fs.readFileSync(join(copy.root, offer.rel)), bundleOf(offer));
     const settings = json(join(copy.root, SETTINGS));
-    assert.deepEqual([settings.otherKey, settings.hooks.PreToolUse, isStageGuardWired(settings)], ['kept', [buildStageGuardEntry()], true]);
-    assertAppliedPaths(copy, before, result, [SETTINGS]);
-    const applied = unchanged(copy, () => danger.checkApply(OFFER.variant, copy));
-    assert.deepEqual(applied.lines.slice(0, -1), [`nothing to change: ${OFFER.variant} is already applied`]);
+    assert.deepEqual([settings.otherKey, settings.hooks[offer.event], isWired(settings)], ['kept', [buildEntry()], true]);
+    assertAppliedPaths(copy, before, preview, [SETTINGS]);
+    const applied = unchanged(copy, () => danger.checkApply(offer.variant, copy));
+    assert.deepEqual(applied.lines.slice(0, -1), [`nothing to change: ${offer.variant} is already applied`]);
   });
-  it('stage-guard.not-current over a wired hook prints the hook file alone: a differing file replaces, an absent one creates, a current one has nothing to change', async (t) => {
-    const { buildStageGuardEntry } = await loadGuard();
-    const wiring = atKey(PRE_TOOL_USE, [buildStageGuardEntry()]);
+  it(`${kit.variant} over a wired hook prints the hook file alone: a differing file replaces, an absent one creates, a current one has nothing to change`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
+    const wiring = atKey(offer.key, [buildEntry()]);
+    const hookStates = [
+      ['differing', OLD, [composeHookWrite(OLD), within(kit)]],
+      ['absent', ABSENT, [composeHookWrite(ABSENT), 'writes: .claude/hooks/ created', within(kit)]],
+      ['current', bundleOf(kit), [`nothing to change: ${kit.variant} is already applied`]],
+    ];
     for (const [where, setup] of [['project', { settings: wiring }], ['local', { local: wiring }]]) {
-      for (const [state, hookBytes] of [['differing', OLD], ['absent', null], ['current', bundleOf(KIT)]]) {
-        const f = guardTree(t, { ...setup, hookBytes });
-        const expected = state === 'current' ? [`nothing to change: ${KIT.variant} is already applied`]
-          : [hookWrite(state === 'differing' ? OLD : null), ...(state === 'absent' ? ['writes: .claude/hooks/ created'] : []), within(KIT)];
-        const { code, lines } = unchanged(f, () => run(f, KIT));
+      for (const [state, hookBytes, expected] of hookStates) {
+        const project = makeHookTree(testContext, { ...setup, hookBytes });
+        const { code, lines } = unchanged(project, () => run(project, kit));
         assert.deepEqual([code, lines.slice(0, -1)], [0, expected], `${where} ${state}`);
       }
     }
   });
-  it('stage-guard.not-current over an unwired hook refuses each planned write and the planned entry at exit 1', async (t) => {
-    const { buildStageGuardEntry } = await loadGuard();
+  it(`${kit.variant} over an unwired hook refuses each planned write and the planned entry at exit 1`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
     const cases = [
       ['differing', OLD, {}],
-      ['absent', null, {}],
-      ['another matcher', OLD, atKey(PRE_TOOL_USE, [{ ...buildStageGuardEntry(), matcher: 'Bash' }])],
-      ['another command', OLD, atKey(PRE_TOOL_USE, [{ ...buildStageGuardEntry(), hooks: [{ type: 'command', command: 'node foreign-guard.mjs' }] }])],
+      ['absent', ABSENT, {}],
+      ['another matcher', OLD, atKey(offer.key, [composeOtherMatcherEntry(buildEntry())])],
+      ['another command', OLD, atKey(offer.key, [composeOtherCommandEntry(buildEntry())])],
     ];
     for (const [title, hookBytes, settings] of cases) {
-      const f = guardTree(t, { settings, hookBytes });
-      unchanged(f, () => {
-        const result = run(f, KIT);
-        assertRefusedUnwired(KIT, result, title);
-        if (hookBytes === null) assert.ok(result.lines.includes(refusedWrite(KIT, '.claude/hooks')), title);
-      });
+      const project = makeHookTree(testContext, { settings, hookBytes });
+      const refusal = unchanged(project, () => run(project, kit));
+      assertRefusedUnwired(kit, refusal, title);
+      assert.equal(refusal.lines.includes(refusedWrite(kit, '.claude/hooks')), hookBytes === ABSENT, title);
     }
   });
-  it('stage-guard.not-current: the real apply on a copy writes exactly the hook file, both settings files byte-equal, and a file edited after the yes is exit 5', async (t) => {
-    const { buildStageGuardEntry } = await loadGuard();
-    const f = guardTree(t, { settings: atKey(PRE_TOOL_USE, [buildStageGuardEntry()]) });
-    put(join(f.root, localSettingsFile), '{"otherLocal":"kept"}\n');
-    const copy = copyFixture(t, f);
+  it(`${kit.variant}: the real apply on a copy writes exactly the hook file, both settings files byte-equal, and a file edited after the yes is exit 5`, async (testContext) => {
+    const { buildEntry } = await offer.loadWriter();
+    const project = makeHookTree(testContext, { settings: atKey(offer.key, [buildEntry()]) });
+    put(join(project.root, localSettingsFile), '{"otherLocal":"kept"}\n');
+    const copy = copyFixture(testContext, project);
     const before = snapshot(copy);
-    const settingsBytes = () => [SETTINGS, localSettingsFile].map((rel) => fs.readFileSync(join(copy.root, rel)));
-    const settingsBefore = settingsBytes();
-    const result = unchanged(copy, () => danger.checkApply(KIT.variant, copy));
-    const cli = capture(copy);
-    assert.equal(danger.main([...argvFor(KIT.variant, copy), '--apply', '--expect', result.digest], cli.io), 0, cli.errors.join('\n'));
-    assert.deepEqual(fs.readFileSync(join(copy.root, GUARD)), bundleOf(KIT));
-    assert.deepEqual(settingsBytes(), settingsBefore);
-    assertAppliedPaths(copy, before, result, []);
-    const first = unchanged(f, () => danger.checkApply(KIT.variant, f));
-    put(join(f.root, GUARD), '// edited after the yes\n');
-    const edited = capture(f, () => { throw new Error('edited hook spawned'); });
-    assert.equal(danger.main([...argvFor(KIT.variant, f), '--apply', '--expect', first.digest], edited.io), 5);
+    const readSettingsBytes = () => [SETTINGS, localSettingsFile].map((path) => fs.readFileSync(join(copy.root, path)));
+    const settingsBefore = readSettingsBytes();
+    const preview = unchanged(copy, () => danger.checkApply(kit.variant, copy));
+    const consoleRun = capture(copy);
+    assert.equal(danger.main([...argvFor(kit.variant, copy), '--apply', '--expect', preview.digest], consoleRun.io), 0, consoleRun.errors.join('\n'));
+    assert.deepEqual(fs.readFileSync(join(copy.root, offer.rel)), bundleOf(kit));
+    assert.deepEqual(readSettingsBytes(), settingsBefore);
+    assertAppliedPaths(copy, before, preview, []);
+    const first = unchanged(project, () => danger.checkApply(kit.variant, project));
+    put(join(project.root, offer.rel), '// edited after the yes\n');
+    const edited = capture(project, () => { throw new Error('edited hook spawned'); });
+    assert.equal(danger.main([...argvFor(kit.variant, project), '--apply', '--expect', first.digest], edited.io), 5);
   });
-  it('stage-guard.not-current admits only the guard file, refuses a planted entry over a wired hook, and judges the wiring itself, never from the writer answer', async (t) => {
-    const { buildStageGuardEntry, writeStageGuard } = await loadGuard();
-    const f = guardTree(t, { settings: atKey(PRE_TOOL_USE, [buildStageGuardEntry()]) });
-    const scope = danger.scopeOf(KIT.variant, f);
-    assert.deepEqual([GUARD, hook.HOOK_FILE_REL, '.claude/hooks/state-block-guard.mjs', SETTINGS].map((rel) => scope.admitsPath(join(f.root, rel))), [true, false, false, false]);
-    const planted = danger.judgeChange({ variant: KIT.variant, files: [{ path: SETTINGS, before: {}, after: atKey(PRE_TOOL_USE, [buildStageGuardEntry()]) }], scope });
-    assert.deepEqual(planted.refused.map(({ path, key }) => ({ path, key })), [{ path: SETTINGS, key: PRE_TOOL_USE }]);
-    const unwired = guardTree(t, { hookBytes: null });
-    const answer = { ...writeStageGuard({ cwd: unwired.root, dryRun: true }), mergePlanned: false };
-    const result = unchanged(unwired, () => danger.checkApply(KIT.variant, unwired, { writeStageGuard: () => answer }));
-    assert.deepEqual([result.lines.includes(refusedWrite(KIT, GUARD)), result.lines.at(-2)], [true, 'nothing written'], result.lines.join('\n'));
+  it(`${kit.variant} admits only its hook file, refuses a planted entry over a wired hook, and judges the wiring itself, never from the writer answer`, async (testContext) => {
+    const { buildEntry, writeHook } = await offer.loadWriter();
+    const project = makeHookTree(testContext, { settings: atKey(offer.key, [buildEntry()]) });
+    const scope = danger.scopeOf(kit.variant, project);
+    assert.deepEqual([offer.rel, hook.HOOK_FILE_REL, '.claude/hooks/state-block-guard.mjs', SETTINGS].map((path) => scope.admitsPath(join(project.root, path))), [true, false, false, false]);
+    const planted = danger.judgeChange({ variant: kit.variant, files: [{ path: SETTINGS, before: {}, after: atKey(offer.key, [buildEntry()]) }], scope });
+    assert.deepEqual(planted.refused.map(({ path, key }) => ({ path, key })), [{ path: SETTINGS, key: offer.key }]);
+    const unwired = makeHookTree(testContext, { hookBytes: ABSENT });
+    const answer = { ...writeHook({ cwd: unwired.root, dryRun: true }), mergePlanned: false };
+    const refusal = unchanged(unwired, () => danger.checkApply(kit.variant, unwired, { [offer.writer]: () => answer }));
+    assert.deepEqual([refusal.lines.includes(refusedWrite(kit, offer.rel)), refusal.lines.at(-2)], [true, 'nothing written'], refusal.lines.join('\n'));
   });
 });
 

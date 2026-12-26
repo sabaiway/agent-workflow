@@ -16,6 +16,7 @@ import { OK } from './family-registry.mjs';
 // The registration constants + the derived allow rules, read from the leaf the planner itself asks —
 // a fixture spelling its own server path or rule strings would drift off what is being reported.
 import { DEFAULT_SERVER_PATH, MCP_JSON_REL, SERVER_NAME, allowRulesFor } from './mcp-registration.mjs';
+import { STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 
 // ── synthetic family rows (the surveyFamily shape) ─────────────────────────────
 const row = (name, kind, over = {}) => ({
@@ -360,16 +361,62 @@ describe('buildPlan — project deploy axis', () => {
     assert.equal(find(plan.items, 'gate-hook').class, REPORT_ONLY);
   });
 
-  it('stage guard: a wired entry in either settings file is reported with its hand edit, since it keeps refusing writes after the kit is gone', () => {
-    const wired = JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/stage-write-guard.mjs"' }] }] } });
-    for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
-      const plan = buildPlan({ family: [], project, projectDir: dir }, projectFs({ files: { [join(dir, file)]: wired } }));
-      const seam = plan.items.find((i) => i.surface === 'settings' && i.path === join(dir, file));
-      assert.equal(seam?.class, REPORT_ONLY, file);
-      assert.match(seam.reason, /stage write guard \(\.claude\/hooks\/stage-write-guard\.mjs\)/, file);
-      assert.match(seam.reason, /keeps refusing/, file);
-      assert.match(seam.hand, /remove the PreToolUse entry whose command runs \.claude\/hooks\/stage-write-guard\.mjs/, file);
-    }
+  describe('spec:agent-model-report/S12 a settings file that mentions a kit hook is reported with its hand edit and left as it is', () => {
+    const agentModelHook = { type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-model-report.mjs" "$CLAUDE_PROJECT_DIR/docs/ai/vehicles.json"' };
+    const agentModel = {
+      reasons: [/agent model report/, /\.claude\/hooks\/agent-model-report\.mjs/],
+      handEdit: 'if a PostToolUse entry runs .claude/hooks/agent-model-report.mjs, remove that command from the entry, and the entry itself only when its hooks list is then empty',
+    };
+    const composeSettings = (event, entry) => JSON.stringify({ hooks: { [event]: [entry] } });
+    const agentModelSettings = composeSettings('PostToolUse', { matcher: 'Agent', hooks: [agentModelHook] });
+    const mentions = [
+      {
+        title: 'stage guard: a wired entry in either settings file is reported with its hand edit, since it keeps refusing writes after the kit is gone',
+        settings: composeSettings('PreToolUse', { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/stage-write-guard.mjs"' }] }),
+        reasons: [/stage write guard \(\.claude\/hooks\/stage-write-guard\.mjs\)/, /keeps refusing/],
+        handEdit: 'remove the PreToolUse entry whose command runs .claude/hooks/stage-write-guard.mjs',
+      },
+      { ...agentModel, title: 'agent model report: an entry of its own in either settings file', settings: agentModelSettings },
+      { ...agentModel, title: 'agent model report: a file with a comment, which is no JSON and is searched as text', settings: `// my settings\n${agentModelSettings}` },
+      {
+        ...agentModel,
+        title: 'agent model report: a command of the user\'s own form under another matcher beside a foreign command hook, missed by a look for the exact entry',
+        settings: composeSettings('PostToolUse', {
+          matcher: 'Agent|Task', hooks: [{ type: 'command', command: 'node foreign-report.mjs' }, { type: 'command', command: 'node .claude/hooks/agent-model-report.mjs' }],
+        }),
+      },
+      {
+        ...agentModel,
+        title: 'agent model report: an entry that also holds a foreign http hook, which the hand edit keeps',
+        settings: composeSettings('PostToolUse', { matcher: 'Agent', hooks: [{ type: 'http', url: 'http://127.0.0.1/report' }, agentModelHook] }),
+      },
+    ];
+    const recordRemovals = (plan, fileSystem) => {
+      const removed = [];
+      const record = (path) => removed.push(path);
+      executePlan(plan, { yes: true }, { ...fileSystem, rmFile: record, removeTree: record, unlink: record, hideFootprint: () => ({ action: 'unhidden' }) });
+      return removed;
+    };
+    for (const { title, settings, reasons, handEdit } of mentions) it(title, () => {
+      for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
+        const fileSystem = projectFs({ files: { [join(dir, file)]: settings } });
+        const plan = buildPlan({ family: [], project, projectDir: dir }, fileSystem);
+        const seam = plan.items.find((item) => item.surface === 'settings' && item.path === join(dir, file));
+        assert.equal(seam?.class, REPORT_ONLY, file);
+        for (const reason of reasons) assert.match(seam.reason, reason, file);
+        assert.equal(seam.hand, `edit '${join(dir, file)}' → ${handEdit} (keep the rest of your settings)`, file);
+        assert.deepEqual(recordRemovals(plan, fileSystem), [join(dir, '.git/hooks/pre-commit')], file);
+      }
+    });
+
+    it('beside the stage guard and the MCP registration the edit on a condition stands last, so no other step reads as part of it', () => {
+      const file = join(dir, '.claude/settings.json');
+      const settings = JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: `node ${STAGE_GUARD_HOOK}` }] }], PostToolUse: [{ matcher: 'Agent', hooks: [agentModelHook] }] }, enabledMcpjsonServers: ['agent-workflow'] });
+      const plan = buildPlan({ family: [], project, projectDir: dir }, projectFs({ files: { [file]: settings } }));
+      const seam = plan.items.find((item) => item.surface === 'settings' && item.path === file);
+      const mcpEdit = 'remove "agent-workflow" from "enabledMcpjsonServers" and the mcp__agent-workflow__path_inventory / mcp__agent-workflow__repo_search allow rules';
+      assert.equal(seam.hand, `edit '${file}' → remove the PreToolUse entry whose command runs ${STAGE_GUARD_HOOK} and ${mcpEdit} and ${agentModel.handEdit} (keep the rest of your settings)`);
+    });
   });
 
   // ── the MCP registration's two seams (mode: mcp) ────────────────────────────

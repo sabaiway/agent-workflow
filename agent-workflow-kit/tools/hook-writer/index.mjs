@@ -12,6 +12,7 @@ import {
 import {
   GATE_HOOK_DIVERGED,
   HOOKS_DIR,
+  TARGET_CURRENT,
   assertDirSafe,
   assertHooksShape,
   assertSafeModes,
@@ -26,122 +27,176 @@ import {
   writeHookFile,
 } from '../gate-hook.mjs';
 import { fileLine } from '../distribution-files/index.mjs';
+import { isPlainObject } from '../flow-vocabulary.mjs';
 
-const UTF8 = 'utf8';
-const LF = '\n';
+export { runHookWriterCommand } from './command.mjs';
+
+const TEXT_ENCODING = 'utf8';
+const LINE_FEED = '\n';
+const COMMAND_HOOK_TYPE = 'command';
 
 const PLACEMENT_CREATE = 'create';
 const PLACEMENT_KEEP = 'keep';
 const PLACEMENT_REPLACE = 'replace';
-const PLACEMENT_OF = Object.freeze({ place: PLACEMENT_CREATE, 'already-current': PLACEMENT_KEEP, diverged: PLACEMENT_REPLACE });
-const TARGET_CURRENT = 'already-current';
 
 const MERGE_NO_HOOKS = 'no-hooks';
 const MERGE_NO_EVENT = 'no-event';
 const MERGE_APPEND = 'append';
 
-const PLACEMENT_LINES = Object.freeze({ [PLACEMENT_CREATE]: ['would place', 'placed'], [PLACEMENT_KEEP]: ['already current', 'already current'] });
+const HOOK_CURRENT = 'already current';
+const WORDS_BY_PLACEMENT = Object.freeze({
+  [PLACEMENT_CREATE]: Object.freeze({ planned: 'would place', applied: 'placed' }),
+  [PLACEMENT_KEEP]: Object.freeze({ planned: HOOK_CURRENT, applied: HOOK_CURRENT }),
+});
+const MERGE_PLANNED = 'would add';
+const MERGE_APPLIED = 'added';
 const HEADER_DRY_RUN = 'DRY RUN (no changes; re-run with --apply)';
 const HEADER_APPLY = 'APPLY';
 const FILE_STATE_HOOK = 'hook';
 const FILE_WRITTEN = 'written';
+const STAMP_ABSENT = 'none';
 
-const isJsonObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const mergeCaseOf = (data, event) => {
-  if (!isJsonObject(data) || data.hooks === undefined) return MERGE_NO_HOOKS;
-  return data.hooks[event] === undefined ? MERGE_NO_EVENT : MERGE_APPEND;
+const findMergeCase = (settings, event) => {
+  if (!isPlainObject(settings) || settings.hooks === undefined) return MERGE_NO_HOOKS;
+  return settings.hooks[event] === undefined ? MERGE_NO_EVENT : MERGE_APPEND;
 };
 
-export const mergeHookEntryInto = (base, event, entry) => {
-  const root = isJsonObject(base) ? base : {};
-  const hooks = isJsonObject(root.hooks) ? root.hooks : {};
-  const entries = Array.isArray(hooks[event]) ? hooks[event] : [];
-  return { ...root, hooks: { ...hooks, [event]: [...entries, entry] } };
+export const mergeHookEntryInto = (settings, event, entry) => {
+  const settingsBefore = isPlainObject(settings) ? settings : {};
+  const hooksBefore = isPlainObject(settingsBefore.hooks) ? settingsBefore.hooks : {};
+  const entriesBefore = Array.isArray(hooksBefore[event]) ? hooksBefore[event] : [];
+  return { ...settingsBefore, hooks: { ...hooksBefore, [event]: [...entriesBefore, entry] } };
 };
 
-const preflight = (hook, projectDir, deps) => {
-  const fs = fsDeps(deps);
-  const bundleContent = readBundledHook({ ...deps, bundlePath: deps.bundlePath ?? hook.bundlePath });
-  const stamp = readStamp(join(projectDir, WORKFLOW_STAMP), fs);
-  assertDirSafe(join(projectDir, CLAUDE_DIR), CLAUDE_DIR, fs);
-  assertDirSafe(join(projectDir, HOOKS_DIR), HOOKS_DIR, fs);
-  const target = planTarget(join(projectDir, hook.fileRel), hook.fileRel, bundleContent, fs);
-  assertSettingsWritable(join(projectDir, SETTINGS_FILE), fs);
-  const projectSettings = readSettingsFile(join(projectDir, SETTINGS_FILE), { ...deps, cwd: projectDir });
-  const localSettings = readSettingsFile(join(projectDir, SETTINGS_LOCAL_FILE), { ...deps, cwd: projectDir });
+export const describeHookWiring = ({ event, matcher, command }) => {
+  const runsCommand = (hook) => isPlainObject(hook) && hook.type === COMMAND_HOOK_TYPE && hook.command === command;
+  const isWiredEntry = (entry) => isPlainObject(entry)
+    && entry.matcher === matcher
+    && Array.isArray(entry.hooks)
+    && entry.hooks.some(runsCommand);
+  return Object.freeze({
+    entry: Object.freeze({ matcher, hooks: Object.freeze([Object.freeze({ type: COMMAND_HOOK_TYPE, command })]) }),
+    isWired: (settings) => {
+      const entries = isPlainObject(settings) && isPlainObject(settings.hooks) ? settings.hooks[event] : undefined;
+      return Array.isArray(entries) && entries.some(isWiredEntry);
+    },
+    merge: Object.freeze({
+      [MERGE_NO_HOOKS]: `the hooks key with the ${event} entry`,
+      [MERGE_NO_EVENT]: `the ${event} key beside the existing hooks`,
+      [MERGE_APPEND]: `one element to the existing hooks.${event} array`,
+    }),
+  });
+};
+
+// One look decides: planTarget reads the text of a file that stands there and of nothing else, so a file whose text it
+// never read is a create, whose exclusive write refuses one that appears later.
+const choosePlacement = ({ hookPath, hook, bundleContent, filesystem }) => {
+  const standingTexts = [];
+  const readStanding = (path, encoding) => {
+    const text = filesystem.readFile(path, encoding);
+    standingTexts.push(text);
+    return text;
+  };
+  const target = planTarget(hookPath, hook.fileRel, bundleContent, { ...filesystem, readFile: readStanding });
+  if (target.action === TARGET_CURRENT) return PLACEMENT_KEEP;
+  return standingTexts.length > 0 ? PLACEMENT_REPLACE : PLACEMENT_CREATE;
+};
+
+const planHookWrites = ({ hook, projectRoot, dependencies }) => {
+  const filesystem = fsDeps(dependencies);
+  const settingsPath = join(projectRoot, SETTINGS_FILE);
+  const readerSeams = { ...dependencies, cwd: projectRoot };
+  const bundleContent = readBundledHook({ ...dependencies, bundlePath: dependencies.bundlePath ?? hook.bundlePath });
+  const stamp = readStamp(join(projectRoot, WORKFLOW_STAMP), filesystem);
+  assertDirSafe(join(projectRoot, CLAUDE_DIR), CLAUDE_DIR, filesystem);
+  assertDirSafe(join(projectRoot, HOOKS_DIR), HOOKS_DIR, filesystem);
+  const placement = choosePlacement({ hookPath: join(projectRoot, hook.fileRel), hook, bundleContent, filesystem });
+  assertSettingsWritable(settingsPath, filesystem);
+  const projectSettings = readSettingsFile(settingsPath, readerSeams);
+  const localSettings = readSettingsFile(join(projectRoot, SETTINGS_LOCAL_FILE), readerSeams);
   if (hook.refusesUnsafeModes) assertSafeModes(projectSettings.data, localSettings.data, hook.lines.bypassReason);
   assertHooksShape(projectSettings.data, SETTINGS_FILE, hook.event);
+  const wiredInProject = hook.isWired(projectSettings.data);
+  const wiredInLocal = hook.isWired(localSettings.data);
   return {
-    projectDir,
+    placePlanned: placement !== PLACEMENT_KEEP,
+    mergePlanned: !wiredInProject && !wiredInLocal,
+    projectDir: projectRoot,
     bundleContent,
     stamp,
     stampOk: stamp === EXPECTED_WORKFLOW_VERSION,
-    placement: PLACEMENT_OF[target.action],
+    placement,
     projectSettings,
     localSettings,
-    wiredInProject: hook.isWired(projectSettings.data),
-    wiredInLocal: hook.isWired(localSettings.data),
-    mergeCase: mergeCaseOf(projectSettings.data, hook.event),
+    wiredInProject,
+    wiredInLocal,
+    mergeCase: findMergeCase(projectSettings.data, hook.event),
   };
 };
 
-const wireEntry = (hook, plan, fs) => {
-  const hookAbs = join(plan.projectDir, hook.fileRel);
-  const placed = planTarget(hookAbs, hook.fileRel, plan.bundleContent, fs);
-  if (placed.action !== TARGET_CURRENT) {
+const placeHookFile = (hook, { plan, filesystem }) => {
+  const isCreated = plan.placement === PLACEMENT_CREATE;
+  if (isCreated) filesystem.mkdir(join(plan.projectDir, HOOKS_DIR), { recursive: true });
+  writeHookFile(join(plan.projectDir, hook.fileRel), hook.fileRel, plan.bundleContent, isCreated, filesystem);
+};
+
+const wireEntry = (hook, { plan, filesystem }) => {
+  const placedTarget = planTarget(join(plan.projectDir, hook.fileRel), hook.fileRel, plan.bundleContent, filesystem);
+  if (placedTarget.action !== TARGET_CURRENT) {
     throw makeGateHookError(
       GATE_HOOK_DIVERGED,
       `${hook.fileRel} changed after placement — refusing to wire an unknown script as a ${hook.event} hook (no settings change made); re-run`,
     );
   }
-  fs.writeFile(
+  const settingsAfter = mergeHookEntryInto(plan.projectSettings.data, hook.event, hook.entry);
+  filesystem.writeFile(
     join(plan.projectDir, SETTINGS_FILE),
-    formatJson(mergeHookEntryInto(plan.projectSettings.data ?? {}, hook.event, hook.entry), plan.projectSettings.eol ?? LF),
-    UTF8,
+    formatJson(settingsAfter, plan.projectSettings.eol ?? LINE_FEED),
+    TEXT_ENCODING,
   );
 };
 
 export const writeKitHook = (hook, { cwd, dryRun = true } = {}, deps = {}) => {
-  const fs = fsDeps(deps);
-  const plan = preflight(hook, resolve(cwd ?? deps.cwd ?? process.cwd()), deps);
-  const placePlanned = plan.placement !== PLACEMENT_KEEP;
-  const mergePlanned = !plan.wiredInProject && !plan.wiredInLocal;
-  const base = { placePlanned, mergePlanned, ...plan };
-  if (dryRun) return { wrote: false, dryRun: true, ...base };
+  const plan = planHookWrites({ hook, projectRoot: resolve(cwd ?? deps.cwd ?? process.cwd()), dependencies: deps });
+  if (dryRun) return { wrote: false, dryRun: true, ...plan };
 
   assertStampCurrent(plan.stamp);
-  const creates = plan.placement === PLACEMENT_CREATE;
-  if (creates) fs.mkdir(join(plan.projectDir, HOOKS_DIR), { recursive: true });
-  if (placePlanned) writeHookFile(join(plan.projectDir, hook.fileRel), hook.fileRel, plan.bundleContent, creates, fs);
-  if (mergePlanned) wireEntry(hook, plan, fs);
-  return { wrote: placePlanned || mergePlanned, dryRun: false, ...base };
+  const filesystem = fsDeps(deps);
+  if (plan.placePlanned) placeHookFile(hook, { plan, filesystem });
+  if (plan.mergePlanned) wireEntry(hook, { plan, filesystem });
+  return { wrote: plan.placePlanned || plan.mergePlanned, dryRun: false, ...plan };
 };
 
-const placementLine = (hook, { placement, dryRun }) => (placement === PLACEMENT_REPLACE
-  ? fileLine({ rel: hook.fileRel, state: FILE_STATE_HOOK }, dryRun ? undefined : FILE_WRITTEN, dryRun)
-  : `${hook.fileRel}: ${PLACEMENT_LINES[placement][dryRun ? 0 : 1]}`);
-
-const settingsLine = (hook, result) => {
-  if (result.wiredInProject) return `  - ${SETTINGS_FILE}: already wired`;
-  if (result.wiredInLocal) return `  - ${SETTINGS_FILE}: already wired via ${SETTINGS_LOCAL_FILE} — not duplicated`;
-  return `  - ${SETTINGS_FILE}: ${result.dryRun ? 'would add' : 'added'} ${hook.lines.merge[result.mergeCase]}`;
+const composePlacementLine = (hook, { placement, dryRun }) => {
+  if (placement === PLACEMENT_REPLACE) {
+    return fileLine({ rel: hook.fileRel, state: FILE_STATE_HOOK }, dryRun ? undefined : FILE_WRITTEN, dryRun);
+  }
+  const { planned, applied } = WORDS_BY_PLACEMENT[placement];
+  return `${hook.fileRel}: ${dryRun ? planned : applied}`;
 };
 
-export const formatKitHookResult = (hook, result) => {
-  if (!result.placePlanned && !result.mergePlanned) return hook.lines.nothingToChange;
-  const lines = [
-    `agent-workflow ${hook.lines.title} — ${result.dryRun ? HEADER_DRY_RUN : HEADER_APPLY}`,
-    `  - ${placementLine(hook, result)}`,
-    settingsLine(hook, result),
-    ...(hook.lines.commandNote === undefined ? [] : [`  ${hook.lines.commandNote}`]),
+const composeSettingsLine = (hook, outcome) => {
+  if (outcome.wiredInProject) return `${SETTINGS_FILE}: already wired`;
+  if (outcome.wiredInLocal) return `${SETTINGS_FILE}: already wired via ${SETTINGS_LOCAL_FILE} — not duplicated`;
+  return `${SETTINGS_FILE}: ${outcome.dryRun ? MERGE_PLANNED : MERGE_APPLIED} ${hook.lines.merge[outcome.mergeCase]}`;
+};
+
+export const formatKitHookResult = (hook, outcome) => {
+  if (!outcome.placePlanned && !outcome.mergePlanned) return hook.lines.nothingToChange;
+  const commandNoteLines = hook.lines.commandNote === undefined ? [] : [`  ${hook.lines.commandNote}`];
+  const stampLines = outcome.stampOk
+    ? []
+    : [`note: no current deployment stamp found (${outcome.stamp ?? STAMP_ABSENT}) — --apply will refuse until init/upgrade runs.`];
+  const reloadLines = outcome.dryRun || !outcome.mergePlanned
+    ? []
+    : [`settings hot-reload: ${hook.lines.reload} — no session restart needed.`];
+  return [
+    `agent-workflow ${hook.lines.title} — ${outcome.dryRun ? HEADER_DRY_RUN : HEADER_APPLY}`,
+    `  - ${composePlacementLine(hook, outcome)}`,
+    `  - ${composeSettingsLine(hook, outcome)}`,
+    ...commandNoteLines,
     hook.lines.trustPosture,
-  ];
-  if (!result.stampOk) {
-    lines.push(`note: no current deployment stamp found (${result.stamp ?? 'none'}) — --apply will refuse until init/upgrade runs.`);
-  }
-  if (!result.dryRun && result.mergePlanned) {
-    lines.push(`settings hot-reload: ${hook.lines.reload} — no session restart needed.`);
-  }
-  return lines.join(LF);
+    ...stampLines,
+    ...reloadLines,
+  ].join(LINE_FEED);
 };

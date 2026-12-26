@@ -1,5 +1,6 @@
 import { readFileSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
+import { AGENT_MODEL_REPORT_SETTING } from '../references/hooks/agent-model-report.mjs';
 import { VEHICLES, fail } from '../references/scripts/shared/index.mjs';
 import { lstatNoFollowRead } from './fs-read-nofollow.mjs';
 
@@ -21,7 +22,8 @@ const SECTION_DEFAULTS = Object.freeze({
   [CHEAP_KEY]: CHEAP_DEFAULTS,
 });
 const sectionKeys = Object.freeze(Object.keys(SECTION_DEFAULTS));
-const topLevelKeys = Object.freeze([README_KEY, ...sectionKeys]);
+const { key: reportSettingKey, values: reportSettingValues } = AGENT_MODEL_REPORT_SETTING;
+const topLevelKeys = Object.freeze([README_KEY, ...sectionKeys, reportSettingKey]);
 const OBJECT_TYPE = 'object';
 const STRING_TYPE = 'string';
 const EMPTY_STRING = '';
@@ -40,6 +42,7 @@ const OBJECT_REQUIRED = 'must be a plain object';
 const STRING_REQUIRED = 'must be a string';
 const NONEMPTY_REQUIRED = 'must not be empty';
 const TOKEN_REQUIRED = 'must be a bare token';
+const reportValueRequired = `must be ${reportSettingValues.join(' or ')}`;
 const DIRECTORY_KIND = 'directory';
 const SYMLINK_KIND = 'symlink';
 const OTHER_KIND = 'not a regular file';
@@ -84,7 +87,11 @@ export const validateVehicles = (document) => {
     const refusal = findSectionRefusal(document, key);
     if (refusal !== undefined) return refusal;
   }
-  return { ok: true, settings: Object.fromEntries(declaredKeys.map((key) => [key, { ...document[key] }])) };
+  const sections = Object.fromEntries(declaredKeys.map((key) => [key, { ...document[key] }]));
+  if (!Object.hasOwn(document, reportSettingKey)) return { ok: true, settings: sections };
+  const reportSetting = document[reportSettingKey];
+  if (!reportSettingValues.includes(reportSetting)) return refuseKey(reportSettingKey, reportValueRequired);
+  return { ok: true, settings: { ...sections, [reportSettingKey]: reportSetting } };
 };
 
 const composeUnreadable = (reason) => ({ state: UNREADABLE, reason });

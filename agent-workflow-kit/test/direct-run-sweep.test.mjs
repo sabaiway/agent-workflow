@@ -66,7 +66,9 @@ const STANDALONE_MODULES = Object.freeze([
   'agent-workflow-kit/references/hooks/state-block-guard.mjs',
   'agent-workflow-kit/references/hooks/stage-write-guard.mjs',
   'agent-workflow-kit/references/hooks/gate-approve.mjs',
+  'agent-workflow-kit/references/hooks/agent-model-report.mjs',
   'agent-workflow-kit/tools/stage-write-guard/cli.mjs',
+  'agent-workflow-kit/tools/agent-model-report/cli.mjs',
   'agent-workflow-kit/tools/kit-lint-adopt/cli.mjs',
   'agent-workflow-kit/tools/script-gate/cli.mjs',
 ]);
@@ -91,8 +93,8 @@ test('the swept-module list is complete and duplicate-free', () => {
 });
 
 test('the standalone-module list is complete and duplicate-free', async () => {
-  assert.equal(STANDALONE_MODULES.length, 16, 'the frozen W2 site list is 16 files');
-  assert.equal(new Set(STANDALONE_MODULES).size, 16, 'the frozen W2 site list has no duplicate entry');
+  assert.equal(STANDALONE_MODULES.length, 18, 'the frozen W2 site list is 18 files');
+  assert.equal(new Set(STANDALONE_MODULES).size, 18, 'the frozen W2 site list has no duplicate entry');
   for (const pkg of ['agent-workflow-memory', 'agent-workflow-kit']) {
     const { readFamily } = await import(pathToFileURL(join(REPOSITORY_ROOT, pkg, 'references', 'scripts', 'family.mjs')).href);
     const paths = readFamily().map(({ path }) => path);

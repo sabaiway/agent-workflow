@@ -252,6 +252,7 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       // contract doc — the mode ships no writer, so the doc IS the wiring surface
       'references/hooks/state-block-guard.mjs',
       'references/hooks/stage-write-guard.mjs',
+      'references/hooks/agent-model-report.mjs',
       'references/modes/state-block-guard.md',
       // the ONE bundle↔placed comparison walk + the post-failure parity reading the read-only
       // refresh degrade composes its line from. Pinned by NAME: setup-backends imports it, so a
@@ -517,9 +518,10 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     assert.deepEqual(missing, [], 'every bridge mirror must ship service-facts.txt');
   });
 
-  it('ships exactly the plan-approval, stage-render, stage-write-guard and hook-writer modules without tests', () => {
-    assert.deepEqual(packed.filter((path) => ['tools/plan-approval/', 'tools/stage-render/', 'tools/stage-write-guard/', 'tools/hook-writer/'].some((prefix) => path.startsWith(prefix))).sort(), [
-      'tools/hook-writer/index.mjs',
+  it('ships exactly the plan-approval, stage-render, stage-write-guard, agent-model-report and hook-writer modules without tests', () => {
+    assert.deepEqual(packed.filter((path) => ['tools/plan-approval/', 'tools/stage-render/', 'tools/stage-write-guard/', 'tools/agent-model-report/', 'tools/hook-writer/'].some((prefix) => path.startsWith(prefix))).sort(), [
+      'tools/agent-model-report/cli.mjs', 'tools/agent-model-report/index.mjs',
+      'tools/hook-writer/command.mjs', 'tools/hook-writer/index.mjs',
       'tools/plan-approval/cli.mjs', 'tools/plan-approval/entries.mjs', 'tools/plan-approval/index.mjs', 'tools/plan-approval/record.mjs',
       'tools/stage-render/cli.mjs', 'tools/stage-render/index.mjs', 'tools/stage-render/stages.json',
       'tools/stage-write-guard/cli.mjs', 'tools/stage-write-guard/index.mjs',
@@ -969,7 +971,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 544 = 530 - four former kit-lint-adopt files + its sixteen sub-module files + command-line.mjs and prune.mjs; 546 = 544 + run/command.mjs and run/install-check.mjs.
     // 556 = 546 + eleven Codex bridge test suites and support files, including the Jev harness and wrapper vocabulary - the Codex await guard.
     // 557 = 556 + bridges/antigravity-cli-bridge/bin/agy-catalog.sh - row AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM.
-    const EXPECTED_PACKED_COUNT = 557;
+    // 561 = 557 + references/hooks/agent-model-report.mjs, tools/agent-model-report/{cli,index}.mjs and tools/hook-writer/command.mjs - the agent model report.
+    const EXPECTED_PACKED_COUNT = 561;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));

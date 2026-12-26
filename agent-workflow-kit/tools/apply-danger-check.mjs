@@ -15,12 +15,13 @@ import { KIT_GROUNDING_TOOL, bundledSandboxRecipe, usedBridges } from './bridge-
 import { homeRelative, mergeAllowWrite, stateDirsOf } from './bridge-state-dirs.mjs';
 import { nearestExistingDir, worktreesGrantDir, worktreesGrantHoldsHome } from './worktrees.mjs';
 import { loadConfig } from './orchestration-config.mjs';
-import { HOOK_FILE_REL, HOOKS_DIR, TARGET_CURRENT, buildHookSettingsEntry, describeCoreSeedRecovery, fsDeps, isHookWired, mergeHookEntry, planTarget, readBundledHook, readHookWiring, writeGateHook } from './gate-hook.mjs';
+import { HOOK_FILE_REL, HOOKS_DIR, PRE_TOOL_USE_EVENT, TARGET_CURRENT, buildHookSettingsEntry, describeCoreSeedRecovery, fsDeps, isHookWired, mergeHookEntry, planTarget, readBundledHook, readHookWiring, writeGateHook } from './gate-hook.mjs';
 import { planCoreSeeds } from './core-seeds/index.mjs';
 import { STATE_BLOCK_HOOK_FILE_REL, buildStopHookEntry, isStopHookWired, mergeStopEntry, writeStateBlockHook } from './state-block-hook.mjs';
 import { buildStageGuardEntry, isStageGuardWired, writeStageGuard } from './stage-write-guard/index.mjs';
+import { buildAgentModelEntry, isAgentModelWired, writeAgentModelReport } from './agent-model-report/index.mjs';
 import { mergeHookEntryInto } from './hook-writer/index.mjs';
-import { STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENT_MODEL_HOOK, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 import { writeMcp } from './mcp.mjs';
 import { ENABLED_KEY, MCP_JSON_REL, SERVERS_KEY, SERVER_NAME, allowRulesFor, buildServerEntry } from './mcp-registration.mjs';
 import { AGENTS_DIR, agentsAccepted, kitAgentNames, writeCheapAgents } from './cheap-agents.mjs';
@@ -43,10 +44,38 @@ const ALLOW_KEY = 'permissions.allow';
 const PERMISSIONS_KEY = 'permissions';
 const REMOVED = 'removed';
 const [GATE_KIT, STOP, STOP_KIT] = ['gate-hook.not-current', 'state-block', 'state-block.not-current'];
-const [GUARD, GUARD_KIT] = ['stage-guard', 'stage-guard.not-current'];
-const [HOOK_VARIANTS, STOP_VARIANTS, GUARD_VARIANTS, KIT_HOOKS] = [['gate-hook', GATE_KIT], [STOP, STOP_KIT], [GUARD, GUARD_KIT], [GATE_KIT, STOP_KIT, GUARD_KIT]];
-const KIT_HOOK_WIRED = Object.freeze({ [GATE_KIT]: isHookWired, [STOP_KIT]: isStopHookWired, [GUARD_KIT]: isStageGuardWired });
-const PRE_TOOL_USE = 'PreToolUse';
+const POST_TOOL_USE_EVENT = 'PostToolUse';
+const offeredHooks = Object.freeze([
+  Object.freeze({
+    offer: 'stage-guard',
+    kitItem: 'stage-guard.not-current',
+    event: PRE_TOOL_USE_EVENT,
+    hookFile: STAGE_GUARD_HOOK,
+    buildEntry: buildStageGuardEntry,
+    isWired: isStageGuardWired,
+    writerSeam: 'writeStageGuard',
+    writeHook: writeStageGuard,
+  }),
+  Object.freeze({
+    offer: 'agent-model',
+    kitItem: 'agent-model.not-current',
+    event: POST_TOOL_USE_EVENT,
+    hookFile: AGENT_MODEL_HOOK,
+    buildEntry: buildAgentModelEntry,
+    isWired: isAgentModelWired,
+    writerSeam: 'writeAgentModelReport',
+    writeHook: writeAgentModelReport,
+  }),
+]);
+const findOfferedHook = (variant) => offeredHooks.find(({ offer, kitItem }) => variant === offer || variant === kitItem);
+const HOOK_VARIANTS = ['gate-hook', GATE_KIT];
+const STOP_VARIANTS = [STOP, STOP_KIT];
+const kitHookVariants = Object.freeze([GATE_KIT, STOP_KIT, ...offeredHooks.map(({ kitItem }) => kitItem)]);
+const wiringPredicates = Object.freeze({
+  [GATE_KIT]: isHookWired,
+  [STOP_KIT]: isStopHookWired,
+  ...Object.fromEntries(offeredHooks.map(({ kitItem, isWired }) => [kitItem, isWired])),
+});
 const MCP_VARIANTS = ['mcp-channel', 'mcp-channel.differing'];
 const AGENTS_KIT = 'agents.not-current';
 const AGENT_VARIANTS = ['agents', 'executor-vehicle', AGENTS_KIT];
@@ -54,8 +83,9 @@ const GIT_VARIANTS = ['enforcement', 'commit-guard', 'hook-checks'];
 const WORKTREES = 'worktrees-dir';
 const ATTRIBUTION = 'attribution';
 const FOOTPRINT = 'footprint-global';
-const VARIANTS = [...VELOCITY_VARIANTS, 'autonomy-render', ...HOOK_VARIANTS, ...STOP_VARIANTS, ...GUARD_VARIANTS, ...MCP_VARIANTS, ...AGENT_VARIANTS, ...SKILL_VARIANTS, ...GIT_VARIANTS, WORKTREES, ATTRIBUTION, FOOTPRINT, CORE_SEEDS];
-const HOOK_KEYS = ['hooks.PreToolUse', 'hooks.Stop'];
+const variants = [...VELOCITY_VARIANTS, 'autonomy-render', ...HOOK_VARIANTS, ...STOP_VARIANTS, ...offeredHooks.flatMap(({ offer, kitItem }) => [offer, kitItem]), ...MCP_VARIANTS, ...AGENT_VARIANTS, ...SKILL_VARIANTS, ...GIT_VARIANTS, WORKTREES, ATTRIBUTION, FOOTPRINT, CORE_SEEDS];
+const POST_TOOL_USE_KEY = `hooks.${POST_TOOL_USE_EVENT}`;
+const HOOK_KEYS = ['hooks.PreToolUse', 'hooks.Stop', POST_TOOL_USE_KEY];
 const CREDENTIALS = 'sandbox.credentials.envVars';
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const stable = (value) => object(value)
@@ -81,6 +111,7 @@ export const KEY_TABLE = Object.freeze({
   'sandbox.enabled': 3,
   'hooks.PreToolUse': 4,
   'hooks.Stop': 4,
+  [POST_TOOL_USE_KEY]: 4,
   [ENABLED_KEY]: 4,
   [SERVERS_KEY]: 4,
   [CREDENTIALS]: 5,
@@ -169,6 +200,9 @@ export const judgeChange = ({ variant, files, scope }) => {
           : !scope.admits(entry) ? `beyond the declared scope of ${variant}` : null;
       if (reason) refused.push({ path, key, reason });
     }
+    const listKey = scope.refuseList?.({ path, before, after });
+    const isNamed = refused.some((refusal) => refusal.path === path && refusal.key === listKey);
+    if (listKey !== undefined && !isNamed) refused.push({ path, key: listKey, reason: `beyond the declared scope of ${variant}` });
   }
   return { entries, refused };
 };
@@ -184,12 +218,15 @@ const writerFacts = (facts, deps) => ({
 const SETTINGS_FILES = [SETTINGS_FILE, SETTINGS_LOCAL_FILE];
 const unmaskedLstat = (facts) => (path, ...args) => {
   const stat = lstatSync(path, ...args);
-  if (stat?.isCharacterDevice() && SETTINGS_FILES.some((rel) => path === join(facts.root, rel))) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
+  if (stat?.isCharacterDevice() && SETTINGS_FILES.some((settingsFile) => path === join(facts.root, settingsFile))) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' });
   return stat;
 };
-const kitHookWired = (variant, facts) => SETTINGS_FILES.some((rel) => KIT_HOOK_WIRED[variant](readSettingsFile(join(facts.root, rel), { lstat: unmaskedLstat(facts), cwd: facts.root }).data));
-const hookFileOf = (variant) => HOOK_VARIANTS.includes(variant) ? HOOK_FILE_REL
-  : STOP_VARIANTS.includes(variant) ? STATE_BLOCK_HOOK_FILE_REL : GUARD_VARIANTS.includes(variant) ? STAGE_GUARD_HOOK : null;
+const isWiredInSettings = (isWired, facts) => SETTINGS_FILES.some((settingsFile) => isWired(readSettingsFile(join(facts.root, settingsFile), { lstat: unmaskedLstat(facts), cwd: facts.root }).data));
+const findHookFile = (variant) => {
+  if (HOOK_VARIANTS.includes(variant)) return HOOK_FILE_REL;
+  if (STOP_VARIANTS.includes(variant)) return STATE_BLOCK_HOOK_FILE_REL;
+  return findOfferedHook(variant)?.hookFile;
+};
 const skillIo = (deps) => ({ lstat: deps.lstat ?? lstatSync, readdir: deps.readdir ?? readdirSync, readFile: deps.readFile ?? readFileSync, pins: deps.pins });
 
 const removeCoreEntries = (settings, entries) => ({ ...settings, permissions: { ...settings.permissions,
@@ -223,6 +260,12 @@ const scopeCoreSeeds = (facts) => ({
   admitsPath: (path, directory = false) => admitCoreHookPath({ path, directory }, facts),
 });
 
+// Key by key an equal second entry adds nothing, so an offered hook's list is judged whole in each file, against the check's own.
+const composeHookListRefusal = ({ event, buildEntry }, { isEntryDue }) => ({ path, before, after }) => {
+  const expected = isEntryDue && path === SETTINGS_FILE ? mergeHookEntryInto(before, event, buildEntry()) : before;
+  return equal(expected?.hooks?.[event], after?.hooks?.[event]) ? undefined : `hooks.${event}`;
+};
+
 export const scopeOf = (variant, facts, deps = {}) => {
   if (variant === CORE_SEEDS) return scopeCoreSeeds(facts);
   const allowed = {};
@@ -255,9 +298,10 @@ export const scopeOf = (variant, facts, deps = {}) => {
   if (grantDir !== null && !worktreesGrantHoldsHome(grantDir, facts.home, facts)) {
     set('sandbox.filesystem.allowWrite', [homeRelative(grantDir, facts.home)]);
   }
+  const offeredHook = findOfferedHook(variant);
   if (variant === 'gate-hook') set('hooks.PreToolUse', [buildHookSettingsEntry()]);
   else if (variant === STOP) set('hooks.Stop', [buildStopHookEntry()]);
-  else if (variant === GUARD) set(`hooks.${PRE_TOOL_USE}`, [buildStageGuardEntry()]);
+  else if (variant === offeredHook?.offer) set(`hooks.${offeredHook.event}`, [offeredHook.buildEntry()]);
   else if (MCP_VARIANTS.includes(variant)) {
     set(`${SERVERS_KEY}.${SERVER_NAME}`, [buildServerEntry(join(facts.toolsDir, 'mcp-server.mjs'))]);
     set(ENABLED_KEY, [SERVER_NAME]);
@@ -267,13 +311,13 @@ export const scopeOf = (variant, facts, deps = {}) => {
     claudeDir: facts.claudeDir ?? claudeDirOf(facts.env, facts.home, facts.platform).dir }) : [];
   // The kit skill variant's scope holds only while the check's own judgement accepts the component, never read from the plan.
   const targets = variant !== SKILL_KIT || skillAccepted(judged.map((target) => ({ ...target, ...skillState(target, skillIo(deps)) }))) ? judged : [];
-  const accepted = !KIT_HOOKS.includes(variant) || kitHookWired(variant, facts);
-  const hookFile = accepted ? hookFileOf(variant) : null;
-  const filePaths = hookFile === null ? [] : [join(facts.root, hookFile)];
+  const accepted = !kitHookVariants.includes(variant) || isWiredInSettings(wiringPredicates[variant], facts);
+  const hookFile = accepted ? findHookFile(variant) : undefined;
+  const filePaths = hookFile === undefined ? [] : [join(facts.root, hookFile)];
   const directories = !accepted || SKILL_VARIANTS.includes(variant) || variant === FOOTPRINT ? [] : [join(facts.root, CLAUDE_DIR)];
   const globalFile = variant === FOOTPRINT ? footprintPlan(facts, deps)?.source : undefined;
   if (globalFile) filePaths.push(globalFile);
-  if (hookFile !== null) directories.push(join(facts.root, HOOKS_DIR));
+  if (hookFile !== undefined) directories.push(join(facts.root, HOOKS_DIR));
   if (AGENT_VARIANTS.includes(variant)) directories.push(join(facts.root, AGENTS_DIR));
   const kitNames = variant === AGENTS_KIT ? kitAgentNames(facts.root) : [];
   if (kitNames.length && agentsAccepted(facts.root, { names: kitNames })) filePaths.push(...kitNames.map((name) => join(facts.root, AGENTS_DIR, name)));
@@ -299,6 +343,9 @@ export const scopeOf = (variant, facts, deps = {}) => {
     : variant === 'commit-guard' ? [['--commit-guard', join(facts.toolsDir, 'commit-guard.mjs')]] : [[]];
   const runs = GIT_VARIANTS.includes(variant) ? flagSets.map((flags) => ['node', INSTALLER_REL, ...flags]) : [];
   return {
+    refuseList: offeredHook && composeHookListRefusal(offeredHook, {
+      isEntryDue: variant === offeredHook.offer && !isWiredInSettings(offeredHook.isWired, facts),
+    }),
     admitsRun: (argv) => runs.some((run) => equal(argv, run)),
     admits: ({ path, key, change, value }) => {
       const correctFile = key.startsWith(`${SERVERS_KEY}.`) ? path === MCP_JSON_REL
@@ -325,24 +372,37 @@ const planCoreSeedChange = (facts, { deps, writerDeps }) => {
     writes: plan.hookChange ? [{ path: plan.hookChange.path, bytes: plan.hookChange.content }] : [],
   };
 };
-const maskedFiles = (variant, facts) => {
-  const paths = VELOCITY_VARIANTS.includes(variant) || variant === 'autonomy-render' || variant === 'gate-hook'
-    || variant === STOP || variant === GUARD || variant === WORKTREES || variant === ATTRIBUTION || variant === CORE_SEEDS ? [SETTINGS_FILE, SETTINGS_LOCAL_FILE] : MCP_VARIANTS.includes(variant) ? [MCP_JSON_REL, SETTINGS_FILE] : [];
-  return paths.flatMap((path) => lstatSync(join(facts.root, path), { throwIfNoEntry: false })?.isCharacterDevice()
-    ? [`masked: ${path}`] : []);
+const planOfferedHookChange = ({ event, hookFile, buildEntry, writerSeam, writeHook }, { root, dependencies, writerDependencies }) => {
+  const plan = (dependencies[writerSeam] ?? writeHook)({ cwd: root, dryRun: true }, writerDependencies);
+  const settingsBefore = plan.projectSettings.data;
+  return {
+    files: plan.mergePlanned ? [{ path: SETTINGS_FILE, before: settingsBefore, after: mergeHookEntryInto(settingsBefore, event, buildEntry()) }] : [],
+    writes: plan.placePlanned ? [{ path: join(root, hookFile), bytes: plan.bundleContent }] : [],
+  };
 };
+const settingsVariants = Object.freeze([
+  ...VELOCITY_VARIANTS, 'autonomy-render', 'gate-hook', STOP, ...offeredHooks.map(({ offer }) => offer), WORKTREES, ATTRIBUTION, CORE_SEEDS,
+]);
+const listMaskablePaths = (variant) => {
+  if (settingsVariants.includes(variant)) return SETTINGS_FILES;
+  return MCP_VARIANTS.includes(variant) ? [MCP_JSON_REL, SETTINGS_FILE] : [];
+};
+const listMaskedFiles = (variant, facts) => listMaskablePaths(variant)
+  .filter((path) => lstatSync(join(facts.root, path), { throwIfNoEntry: false })?.isCharacterDevice())
+  .map((path) => `masked: ${path}`);
 export const plannedChange = (variant, facts, deps = {}) => {
   const files = [];
   const writes = [];
   const temporaries = [];
   const created = [];
   let runs = null;
-  const writerDeps = { ...writerFacts(facts, deps), ...(KIT_HOOKS.includes(variant) ? { lstat: unmaskedLstat(facts) } : {}) };
+  const offeredHook = findOfferedHook(variant);
+  const writerDeps = { ...writerFacts(facts, deps), ...(kitHookVariants.includes(variant) ? { lstat: unmaskedLstat(facts) } : {}) };
   const addFile = (path, before, after) => {
     files.push({ path, before: before ?? null, after });
   };
   try {
-    const masks = maskedFiles(variant, facts);
+    const masks = listMaskedFiles(variant, facts);
     if (masks.length) throw halted(masks);
     if (VELOCITY_VARIANTS.includes(variant)) {
       const plan = writeVelocityProfile({ cwd: facts.root, dryRun: true,
@@ -372,10 +432,10 @@ export const plannedChange = (variant, facts, deps = {}) => {
       const plan = (deps.writeStateBlockHook ?? writeStateBlockHook)({ cwd: facts.root, dryRun: true }, writerDeps);
       if (plan.mergePlanned) addFile(SETTINGS_FILE, plan.projectSettings.data, mergeStopEntry(plan.projectSettings.data));
       if (['create', 'replace'].includes(plan.placement)) writes.push({ path: join(facts.root, STATE_BLOCK_HOOK_FILE_REL), bytes: plan.bundleContent });
-    } else if (GUARD_VARIANTS.includes(variant)) {
-      const plan = (deps.writeStageGuard ?? writeStageGuard)({ cwd: facts.root, dryRun: true }, writerDeps);
-      if (plan.mergePlanned) addFile(SETTINGS_FILE, plan.projectSettings.data, mergeHookEntryInto(plan.projectSettings.data, PRE_TOOL_USE, buildStageGuardEntry()));
-      if (plan.placePlanned) writes.push({ path: join(facts.root, STAGE_GUARD_HOOK), bytes: plan.bundleContent });
+    } else if (offeredHook) {
+      const hookChange = planOfferedHookChange(offeredHook, { root: facts.root, dependencies: deps, writerDependencies: writerDeps });
+      files.push(...hookChange.files);
+      writes.push(...hookChange.writes);
     } else if (variant === CORE_SEEDS) {
       const coreChange = planCoreSeedChange(facts, { deps, writerDeps });
       files.push(...coreChange.files);
@@ -490,7 +550,7 @@ const parse = (argv, platform) => {
       index += 1;
     } else throw new Error(`unknown argument: ${flag}`);
   }
-  if (!VARIANTS.includes(args.variant) || !args.cwd) throw new Error('--variant and --cwd are required for a harness variant');
+  if (!variants.includes(args.variant) || !args.cwd) throw new Error('--variant and --cwd are required for a harness variant');
   if (args['claude-dir'] && (!SKILL_VARIANTS.includes(args.variant)
     || !(platform === 'win32' ? win32.isAbsolute : isAbsolute)(args['claude-dir']))) throw new Error('--claude-dir requires a skill variant and an absolute path');
   if (Boolean(args.apply) !== Boolean(args.expect) || (args.expect && !/^[0-9a-f]{64}$/.test(args.expect))) {

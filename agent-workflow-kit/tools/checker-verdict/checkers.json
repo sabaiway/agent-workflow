@@ -13,6 +13,10 @@
       "word": "installer"
     },
     {
+      "path": "agent-workflow-kit/references/hooks/agent-model-report.mjs",
+      "word": "hook"
+    },
+    {
       "path": "agent-workflow-kit/references/hooks/gate-approve.mjs",
       "word": "hook"
     },
@@ -27,6 +31,10 @@
     {
       "path": "agent-workflow-kit/tools/ack-write.mjs",
       "word": "writer"
+    },
+    {
+      "path": "agent-workflow-kit/tools/agent-model-report/cli.mjs",
+      "word": "hook"
     },
     {
       "path": "agent-workflow-kit/tools/apply-danger-check.mjs",

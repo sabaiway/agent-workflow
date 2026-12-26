@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path';
-import { DOCS_TREE, GATE_HOOK, GIT_DIR, GITIGNORE, KIT_FOLDER, NODE_MODULES, PLANS, STAGE_GUARD_HOOK, STOP_HOOK } from '../shared/index.mjs';
+import { AGENT_MODEL_HOOK, DOCS_TREE, GATE_HOOK, GIT_DIR, GITIGNORE, KIT_FOLDER, NODE_MODULES, PLANS, STAGE_GUARD_HOOK, STOP_HOOK } from '../shared/index.mjs';
 import { EXTENSIONS } from './rules-table.mjs';
 
 const KIT_DIRECTORIES = [KIT_FOLDER, DOCS_TREE, PLANS];
-const KIT_FILES = [GATE_HOOK, STOP_HOOK, STAGE_GUARD_HOOK];
+const KIT_FILES = [GATE_HOOK, STOP_HOOK, STAGE_GUARD_HOOK, AGENT_MODEL_HOOK];
 const DEFAULT_DIRECTORIES = new Set([GIT_DIR, NODE_MODULES]);
 const GITLINK_MODE = '160000';
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;

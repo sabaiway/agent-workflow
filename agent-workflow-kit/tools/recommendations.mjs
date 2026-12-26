@@ -34,7 +34,7 @@ import { readFileSync, readdirSync, lstatSync, existsSync, statSync } from 'node
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DOCS_TREE, GATES, LANES, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENT_MODEL_HOOK, DOCS_TREE, GATES, LANES, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 import {
   preflightVelocityProfile,
   planVelocityProfile,
@@ -52,6 +52,7 @@ import { STATE_BLOCK_HOOK_COMMAND, STATE_BLOCK_HOOK_FILE_REL, STATE_BLOCK_HOOK_R
 import { HOOK_FILE_REL, HOOKS_DIR, writeGateHook, describeCoreSeedRecovery, findBlockingRecovery } from './gate-hook.mjs';
 import { planCoreSeeds } from './core-seeds/index.mjs';
 import { isStageGuardWired, writeStageGuard } from './stage-write-guard/index.mjs';
+import { isAgentModelWired, writeAgentModelReport } from './agent-model-report/index.mjs';
 import { detectBackends } from './detect-backends.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { ACTIVITIES, resolveActivityRecipe, composeReadiness, safeLine } from './recipes.mjs';
@@ -221,6 +222,8 @@ export const SEVERITIES = Object.freeze({
   'state-block.not-current': SEVERITY_OPTIONAL,
   'stage-guard': SEVERITY_OPTIONAL,
   'stage-guard.not-current': SEVERITY_OPTIONAL,
+  'agent-model': SEVERITY_OPTIONAL,
+  'agent-model.not-current': SEVERITY_OPTIONAL,
   'mcp-channel': SEVERITY_OPTIONAL,
   'mcp-channel.differing': SEVERITY_ATTENTION,
   agents: SEVERITY_OPTIONAL,
@@ -285,6 +288,7 @@ export const composeVerdict = ({ attention, optional, skipped, kit = 0 }) => {
 // content is fully dynamic (capped at composition by truncation-with-count) — except `profile-gap`, whose
 // WHAT is never truncated: the leaf's suite pins every composed WHAT under the cap.
 const GATES_INERT_WHAT = 'the declared coverage checker ({id}): no gate before it is a producer this kit reads';
+const NOT_CURRENT_WORDS = 'is absent or differs from the body the kit writes for it — written with that body, with no question';
 export const WHATS = Object.freeze({
   'velocity-core': 'auto mode refuses a harness apply, so work cannot stay in auto mode — the apply ask rule is not seeded',
   'kit-tools-tier': "the kit's own read-only tools still prompt — {n} kit-tools tier entr(ies) not seeded",
@@ -311,15 +315,17 @@ export const WHATS = Object.freeze({
   ...SCRIPT_GATE_WHATS,
   'gate-hook': '{n} declared gate(s) prompt per run — the gate-approval hook is not wired',
   'core-seeds': `{n} read-only core entries an earlier kit seeded stand in ${SETTINGS_FILE} — they go with this item`,
-  'gate-hook.not-current': `${HOOK_FILE_REL} is absent or differs from the body the kit writes for it — written with that body, with no question`,
+  'gate-hook.not-current': `${HOOK_FILE_REL} ${NOT_CURRENT_WORDS}`,
   'commit-guard': 'the gate matrix is final-run-capable but no commit-guard arms the pre-commit hook — a commit needs no green receipt yet',
   'hook-checks': 'the pre-commit hook lacks this kit\'s {checks} — the kit arms each line',
   enforcement: ENFORCEMENT_WHAT,
   'read-lane': 'the gate hook is wired but its opt-in read-only lane is off — the hook approves no pipe or chain of reads through it',
   'state-block': 'nothing checks the closing state block — a turn that ends on «nothing needed from you», or on a promise it never started, passes unseen',
-  'state-block.not-current': `${STATE_BLOCK_HOOK_FILE_REL} is absent or differs from the body the kit writes for it — written with that body, with no question`,
+  'state-block.not-current': `${STATE_BLOCK_HOOK_FILE_REL} ${NOT_CURRENT_WORDS}`,
   'stage-guard': 'refuse a code or test write through the edit tools while the recorded stage writes no code',
-  'stage-guard.not-current': `${STAGE_GUARD_HOOK} is absent or differs from the body the kit writes for it — written with that body, with no question`,
+  'stage-guard.not-current': `${STAGE_GUARD_HOOK} ${NOT_CURRENT_WORDS}`,
+  'agent-model': 'show the model Claude Code reports for each agent run, and warn when an exact version was asked and it reports another or none',
+  'agent-model.not-current': `${AGENT_MODEL_HOOK} ${NOT_CURRENT_WORDS}`,
   'mcp-channel': "the kit's read-only MCP server is not registered here — path questions and literal searches stay shell strings",
   'mcp-channel.differing': 'an "{server}" MCP entry is already declared here and DIFFERS from the registration this kit copy would write',
   agents: '{n} bundled subagent vehicle(s) not current (Claude Code) — {ro} read-only, {au} author, {ex} full-tool executor; the apply PREVIEWS first',
@@ -394,6 +400,7 @@ export const BENEFITS = Object.freeze({
   'read-lane': 'velocity — pipes/chains of read-only commands are approved by the hook (opt-in, conservatively classified)',
   'state-block': 'no silent stalls — a turn ending on «you are not needed», or on work it never started, warns at once instead of waiting to be spotted',
   'stage-guard': 'prevention — a stage that writes no code cannot write it through the edit tools',
+  'agent-model': 'visibility — a family name no longer hides the version an agent started on',
   'mcp-channel': 'velocity — path facts and literal searches arrive as typed tool calls whose arguments are JSON fields, never a shell string',
   agents: 'cost and quiet — cheap-model mechanical work, no shell on a read-only vehicle or the author; the executor carries slices you verify',
   'executor-vehicle': 'carrier readiness — a slot you configured subagent dispatches the subagent it names instead of silently running solo',
@@ -414,6 +421,7 @@ export const VARIANT_BENEFITS = Object.freeze({
   'gate-hook.not-current': HOOK_CURRENCY_BENEFIT,
   'state-block.not-current': HOOK_CURRENCY_BENEFIT,
   'stage-guard.not-current': HOOK_CURRENCY_BENEFIT,
+  'agent-model.not-current': HOOK_CURRENCY_BENEFIT,
   'jev-skill.not-current': "currency — every agent skill root the kit fills holds the vendor skill at the kit's pin once a copy is placed",
   'source-size.layout': 'layout — justified piles past the layout limits become recorded exceptions with their reasons, so the commit hook can judge new ones once its layout line is armed',
   'source-size.piles': 'layout — each recorded pile gets a queue row that plans its cleanup, so the debt is ordered work in the queue, not only a record',
@@ -463,6 +471,7 @@ export const OPT_IN_CAPABILITIES = Object.freeze([
   { id: 'footprint-global', mode: 'bootstrap', advisorKey: 'footprint-global' },
   { id: 'state-block', mode: 'state-block-guard', advisorKey: 'state-block' },
   { id: 'stage-guard', mode: 'hook', advisorKey: 'stage-guard' },
+  { id: 'agent-model', mode: 'hook', advisorKey: 'agent-model' },
   { id: 'sandbox-masks', mode: 'sandbox-masks', advisorKey: 'sandbox-masks' },
   { id: 'mcp-channel', mode: 'mcp', advisorKey: 'mcp-channel' },
   { id: 'worktrees-dir', mode: 'worktrees', advisorKey: 'worktrees-dir' },
@@ -1174,22 +1183,37 @@ const probeStateBlockHook = ({ root, deps, add, skip }) => {
   } catch (err) {
     skip('state-block', err);
   }
-  offerStageGuard({ root, deps, add, skip });
 };
 
-const offerStageGuard = ({ root, deps, add, skip }) => {
+const offerKitHook = ({ root, deps: dependencies, add, skip }, { key, write, isWired, hookFile, addOffer }) => {
   try {
-    const project = readSettingsFile(join(root, SETTINGS_FILE), { ...deps, cwd: root });
-    const local = readSettingsFile(join(root, SETTINGS_LOCAL_FILE), { ...deps, cwd: root });
-    if (isStageGuardWired(project.data) || isStageGuardWired(local.data)) {
-      probeKitHook({ key: 'stage-guard', write: writeStageGuard, rel: STAGE_GUARD_HOOK, root, deps, add });
+    const settingsFiles = [SETTINGS_FILE, SETTINGS_LOCAL_FILE]
+      .map((settingsFile) => readSettingsFile(join(root, settingsFile), { ...dependencies, cwd: root }));
+    if (settingsFiles.some(({ data: settings }) => isWired(settings))) {
+      probeKitHook({ key, write, rel: hookFile, root, deps: dependencies, add });
       return;
     }
-    add('stage-guard', fillTemplate(WHATS['stage-guard'], {}), formsApply('stage-guard', root));
-  } catch (err) {
-    skip('stage-guard', err);
+    addOffer(WHATS[key], formsApply(key, root));
+  } catch (error) {
+    skip(key, error);
   }
 };
+
+const probeStageGuard = (probeContext) => offerKitHook(probeContext, {
+  key: 'stage-guard',
+  write: writeStageGuard,
+  isWired: isStageGuardWired,
+  hookFile: STAGE_GUARD_HOOK,
+  addOffer: (what, apply) => probeContext.add('stage-guard', what, apply),
+});
+
+const probeAgentModel = (probeContext) => offerKitHook(probeContext, {
+  key: 'agent-model',
+  write: writeAgentModelReport,
+  isWired: isAgentModelWired,
+  hookFile: AGENT_MODEL_HOOK,
+  addOffer: (what, apply) => probeContext.add('agent-model', what, apply),
+});
 
 // The cheap-agents offer (OPT-IN-SHIPS-INVISIBLE). This item exists because the coverage registry
 // surfaced its absence: `agents` is the family's SECOND `.claude/` writer, the `help` Tune tail
@@ -1421,7 +1445,7 @@ const readReadLaneToggle = (root, deps) => {
 // D3: the risk-marked keys — every key here has a per-item posture note in the mode doc, surfaced
 // at the consent moment; the static contract test asserts EXACT bidirectional coverage
 // (risk-marked keys == mode-doc note keys — a dropped note goes red, not silent).
-export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'kit-lint', 'gate-hook', 'core-seeds', 'stage-guard', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
+export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'kit-lint', 'gate-hook', 'core-seeds', 'stage-guard', 'agent-model', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
 
 // The feature-spec layer's adoption state (contract: kit/spec-adoption). The canon lets a plan cite
 // zero governing specs while a project adopts the layer, and nothing ever said whether adoption had
@@ -1704,6 +1728,8 @@ const PROBES = Object.freeze([
   probeEnforcement,
   probeReadLane,
   probeStateBlockHook,
+  probeStageGuard,
+  probeAgentModel,
   probeCheapAgents,
   probeExecutorVehicle,
   probeFamilyFreshness,

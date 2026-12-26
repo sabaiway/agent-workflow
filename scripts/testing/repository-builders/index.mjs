@@ -11,3 +11,6 @@ export {
   GIT_WORKING_DIRECTORY_OPTION, GIT_LOCAL_OPTION, gitIdentityOptions, GIT_IGNORE_FILE,
 } from './git-repositories.mjs';
 export { makeRepositoryTemplate, copyRepositoryTemplate } from './repository-template.mjs';
+export {
+  makeHookProject, plantFileLink, plantDirectoryLink, readProjectTree,
+} from './hook-projects.mjs';

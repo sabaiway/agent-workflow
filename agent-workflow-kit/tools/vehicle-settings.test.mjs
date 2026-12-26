@@ -34,6 +34,10 @@ const LENS_KEY = 'review-lens';
 const AUTHOR_KEY = 'author';
 const CHEAP_KEY = 'cheap';
 const FALLBACK_KEY = 'fallback';
+const REPORT_KEY = 'agent-model-report';
+const DIFFERENCES = 'differences';
+const EVERY_RUN = 'every-run';
+const REPORT_VALUES = Object.freeze([DIFFERENCES, EVERY_RUN]);
 const UNKNOWN_KEY = 'surprise';
 const EXACT_MODEL = 'claude-opus-5-6';
 const EXECUTOR = Object.freeze({ model: 'primary.v2', effort: 'medium', fallback: 'backup-model_1' });
@@ -61,11 +65,12 @@ const NOTE_PIECES = Object.freeze([
   "A change takes effect after the agents step writes the agent's file: Claude Code picks the file up within seconds, and a session that does not watch the folder picks it up at its next start.",
   'fallback is any model, a family name or an exact id: the agents step writes it into executor-fallback.md, the executor for the one retry after a quota limit.',
   'Any one run can take another model as a parameter of its call, which takes a family name; an exact id is set in this file.',
+  'agent-model-report, an optional key, says when you see the line on which model an agent ran: differences, the default, or every-run; it acts from the next agent run, with no agents step, once the agent model report hook is wired.',
 ]);
 
 const EQUAL_FALLBACK_SETTINGS = Object.freeze({ executor: Object.freeze({ model: EXACT_MODEL, effort: 'high', fallback: EXACT_MODEL }) });
 const CHEAP_SETTINGS = Object.freeze({ executor: EXECUTOR, cheap: CHEAP });
-const WELL_FORMED_ROWS = Object.freeze([
+const wellFormedRows = Object.freeze([
   Object.freeze({ wrongReader: 'hands the note out as a setting', body: Object.freeze({ [README_KEY]: README, executor: EXECUTOR }), settings: Object.freeze({ executor: EXECUTOR }) }),
   Object.freeze({ wrongReader: 'refuses an exact id as the fallback, or a fallback equal to the model', body: EQUAL_FALLBACK_SETTINGS, settings: EQUAL_FALLBACK_SETTINGS }),
   Object.freeze({ wrongReader: 'drops an optional section', body: Object.freeze({ [README_KEY]: README, ...FULL_SETTINGS }), settings: FULL_SETTINGS }),
@@ -73,11 +78,22 @@ const WELL_FORMED_ROWS = Object.freeze([
     wrongReader: 'stops at the first optional section the file lacks',
     body: CHEAP_SETTINGS, settings: CHEAP_SETTINGS,
   }),
+  ...REPORT_VALUES.map((reportValue) => Object.freeze({
+    wrongReader: `refuses ${REPORT_KEY} set to ${reportValue}, leaves it out or hands it out as a section`,
+    body: Object.freeze({ [README_KEY]: README, ...FULL_SETTINGS, [REPORT_KEY]: reportValue }),
+    settings: Object.freeze({ ...FULL_SETTINGS, [REPORT_KEY]: reportValue }),
+  })),
 ]);
 
 const INVALID_JSON = '{"executor":';
 const NON_OBJECTS = Object.freeze([Object.freeze([]), null, 'scalar', 42]);
 const BAD_TOKENS = Object.freeze([false, '', 'two words', '-leading', 'bad/token', 'opus\ntools: Bash']);
+const WRONG_REPORT_VALUES = Object.freeze([
+  Object.freeze({ wrongReader: 'takes any bare token, or a value in another letter case,', reportValue: 'Every-Run' }),
+  Object.freeze({ wrongReader: 'takes an empty text for no value', reportValue: '' }),
+  Object.freeze({ wrongReader: 'takes null for no value', reportValue: null }),
+  Object.freeze({ wrongReader: 'turns a list into its text', reportValue: Object.freeze([EVERY_RUN]) }),
+]);
 const PARSE_REASON = /\b(?:JSON|parse|Unexpected|unexpected|Expected|expected)\b/;
 const NON_OBJECT_REASON = /\b(?:object|array|null|string|number|scalar|42)\b/;
 const DIRECTORY_REASON = /\bdirectory\b/;
@@ -94,6 +110,7 @@ const UNKNOWN_STATE_REASON = /\bunexpected\b/;
 
 const omitKey = (record, omittedKey) => Object.fromEntries(Object.entries(record).filter(([key]) => key !== omittedKey));
 const matchWords = (words) => new RegExp(`\\b${words.replace(REGEX_SPECIAL, REGEX_ESCAPE)}\\b`);
+const matchEveryWord = (everyWord) => new RegExp(`^${everyWord.map((words) => `(?=.*${matchWords(words).source})`).join('')}`);
 const composeSectionRows = ({ section, sectionSettings, foreignKeys }) => {
   const composeRow = (wrongReader, { sectionValue, reason }) => Object.freeze({
     wrongReader, body: Object.freeze({ executor: EXECUTOR, [section]: sectionValue }), reason: matchWords(reason),
@@ -117,6 +134,12 @@ const malformedRows = Object.freeze([
     Object.freeze({ wrongReader: `does without the executor beside ${section}`, body: Object.freeze({ [section]: sectionSettings }), reason: matchWords(EXECUTOR_KEY) }),
     ...composeSectionRows({ section, sectionSettings, foreignKeys: [UNKNOWN_KEY, FALLBACK_KEY] }),
   ]),
+  Object.freeze({ wrongReader: `does without the executor beside ${REPORT_KEY}`, body: Object.freeze({ [REPORT_KEY]: EVERY_RUN }), reason: matchWords(EXECUTOR_KEY) }),
+  ...WRONG_REPORT_VALUES.map(({ wrongReader, reportValue }) => Object.freeze({
+    wrongReader: `${wrongReader} under ${REPORT_KEY}`,
+    body: Object.freeze({ executor: EXECUTOR, [REPORT_KEY]: reportValue }),
+    reason: matchEveryWord([REPORT_KEY, ...REPORT_VALUES]),
+  })),
 ]);
 
 const LSTAT_CALL = 'lstat';
@@ -185,7 +208,7 @@ const composeResolutionRows = ({ section, sectionSettings, defaults }) => {
 const assertRefusal = (load, reason) => assert.throws(load, { name: ERROR_NAME, exitCode: REFUSED_EXIT, message: reason });
 
 describe('a well-formed settings file (spec:vehicle-settings/S1)', () => {
-  for (const { wrongReader, body, settings } of WELL_FORMED_ROWS) {
+  for (const { wrongReader, body, settings } of wellFormedRows) {
     it(`never a reader that ${wrongReader}`, (context) => {
       const root = makeProject(context);
       writeSettings(root, body);

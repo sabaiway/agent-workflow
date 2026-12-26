@@ -30,6 +30,7 @@ import {
   LANES_FILE,
   RISK_NOTED_KEYS,
   OPT_IN_CAPABILITIES,
+  VARIANT_BENEFITS,
 } from './recommendations.mjs';
 import { shellQuoteArg } from './review-state.mjs';
 import { quoteArg } from './jev-facts.mjs';
@@ -969,7 +970,7 @@ describe('recommendations — honest probe degradation', () => {
 });
 
 const APPLY_ASK_RULE_WHAT = 'auto mode refuses a harness apply, so work cannot stay in auto mode \u2014 the apply ask rule is not seeded';
-const HARNESS_VARIANT_COUNT = 19;
+const HARNESS_VARIANT_COUNT = 20;
 
 describe('recommendations — item probes over fixtures', () => {
   it('an absent apply ask rule fires velocity-core with its registry benefit', () => {
@@ -1133,7 +1134,7 @@ describe('spec:init-project/S25 — velocity-core names the apply ask rule while
       assert.ok(item.what.length <= ITEM_LINE_CAP);
     });
   }
-  it('one benefit naming the purpose (all work stays in auto mode); no retired variant or core offer; nineteen harness variants', () => {
+  it('one benefit naming the purpose (all work stays in auto mode); no retired variant or core offer; twenty harness variants', () => {
     need(velocityModule, 'APPLY_ASK_RULE');
     assert.equal(BENEFITS['velocity-core'], 'velocity \u2014 all work stays in auto mode while the maintainer is away');
     for (const retired of ['velocity-core.rule', 'velocity-core.both']) {
@@ -1253,54 +1254,92 @@ describe('spec:init-project/S31 the three render as harness items', () => {
     }
   });
 
-  it('VARIANT_LANES contains nineteen harness variants', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
+  it('VARIANT_LANES contains twenty harness variants', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
 });
 
-describe('spec:stage-write-guard/S8 the stage-guard key: the offer while unwired, stage-guard.not-current while wired and not current, nothing when current', () => {
-  const GUARD = '.claude/hooks/stage-write-guard.mjs';
-  const LOCAL = '.claude/settings.local.json';
-  const OLD = '// an earlier stage guard body\n';
-  const OFFER_WHAT = 'refuse a code or test write through the edit tools while the recorded stage writes no code';
-  const OFFER_BENEFIT = 'prevention — a stage that writes no code cannot write it through the edit tools';
-  const KIT_WHAT = `${GUARD} is absent or differs from the body the kit writes for it — written with that body, with no question`;
-  const KIT_BENEFIT = 'currency — a hook you wired runs the body the kit writes for it today';
-  const readBundle = () => readFileSync(join(HERE, '..', 'references', 'hooks', 'stage-write-guard.mjs'));
-  const project = (t, { wired, entry, file }) => {
-    const root = makeProject();
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    mkdirSync(join(root, '.claude', 'hooks'), { recursive: true });
-    const settings = { hooks: { PreToolUse: [entry] } };
-    writeFileSync(join(root, '.claude', 'settings.json'), JSON.stringify(wired === 'project' ? settings : {}));
-    if (wired === 'local') writeFileSync(join(root, LOCAL), JSON.stringify(settings));
-    if (file !== undefined) writeFileSync(join(root, GUARD), file);
+const projectSettingsFile = velocityModule.SETTINGS_FILE;
+const localSettingsFile = velocityModule.SETTINGS_LOCAL_FILE;
+const EARLIER_HOOK_BODY = '// an earlier kit hook body, not the bundled one\n';
+const STALE_STAMP = '2.9.0';
+const FILE_EARLIER = 'earlier';
+const FILE_CURRENT = 'current';
+const FILE_LINK = 'link';
+const offeredHooks = [
+  {
+    title: 'spec:stage-write-guard/S8 the stage-guard key: the offer while unwired, stage-guard.not-current while wired and not current, nothing when current',
+    key: 'stage-guard',
+    event: 'PreToolUse',
+    hookFile: '.claude/hooks/stage-write-guard.mjs',
+    bundle: 'stage-write-guard.mjs',
+    loadEntry: async () => (await import('./stage-write-guard/index.mjs')).buildStageGuardEntry(),
+  },
+  {
+    title: 'spec:agent-model-report/S10 the agent-model key: the offer while unwired, agent-model.not-current while wired and not current, the upgrade first over a stale stamp, nothing when current',
+    key: 'agent-model',
+    event: 'PostToolUse',
+    hookFile: '.claude/hooks/agent-model-report.mjs',
+    bundle: 'agent-model-report.mjs',
+    loadEntry: async () => (await import('./agent-model-report/index.mjs')).buildAgentModelEntry(),
+  },
+];
+const hookStates = [
+  { label: 'unwired, no file', outcome: 'offer' },
+  { label: 'unwired, a differing file', file: FILE_EARLIER, outcome: 'offer' },
+  { label: 'unwired under a stale stamp, which only a planned write over a wired hook asks about', stamp: STALE_STAMP, outcome: 'offer' },
+  { label: 'the hook command under another matcher', wiredIn: projectSettingsFile, matcher: 'Bash', file: FILE_EARLIER, outcome: 'offer' },
+  { label: 'wired, an absent file', wiredIn: projectSettingsFile, outcome: 'kit' },
+  { label: 'wired, a differing file', wiredIn: projectSettingsFile, file: FILE_EARLIER, outcome: 'kit' },
+  { label: 'wired only in settings.local.json, a differing file', wiredIn: localSettingsFile, file: FILE_EARLIER, outcome: 'kit' },
+  { label: 'wired, a differing file under a stale stamp', wiredIn: projectSettingsFile, file: FILE_EARLIER, stamp: STALE_STAMP, outcome: 'upgradeFirst' },
+  { label: 'wired, a current file', wiredIn: projectSettingsFile, file: FILE_CURRENT, outcome: 'nothing' },
+  { label: 'wired, a current file under a stale stamp', wiredIn: projectSettingsFile, file: FILE_CURRENT, stamp: STALE_STAMP, outcome: 'nothing' },
+  { label: 'wired, a link at the hook path', wiredIn: projectSettingsFile, file: FILE_LINK, outcome: 'linkRefusal' },
+  { label: 'a settings file the reader refuses, a list', settingsText: '[]', outcome: 'settingsRefusal' },
+];
+const OFFER_FIELDS = ['variant', 'lane', 'what', 'benefit', 'check', 'apply'];
+const KIT_FIELDS = [...OFFER_FIELDS, 'severity', 'detail'];
+const selectFields = (item, fields) => Object.fromEntries(fields.map((field) => [field, item[field]]));
+const readSlot = (variant, root) => need(lanes, 'applySlot')(variant, { toolsDir: HERE, root, env: {}, home: root, platform: 'linux' });
+const composeHookOutcome = {
+  offer: ({ key }, root) => ({
+    fields: OFFER_FIELDS, skips: [], items: [{ variant: key, lane: 'harness', what: WHATS[key], benefit: BENEFITS[key], ...readSlot(key, root) }],
+  }),
+  kit: ({ key, hookFile }, root) => {
+    const variant = `${key}.not-current`;
+    return { fields: KIT_FIELDS, skips: [], items: [{
+      variant, lane: 'kit', what: WHATS[variant], benefit: VARIANT_BENEFITS[variant], ...readSlot(variant, root), severity: SEVERITY_OPTIONAL, detail: `writes: ${hookFile}`,
+    }] };
+  },
+  upgradeFirst: ({ key }) => ({
+    fields: [], items: [], skips: [{ key, reason: `run /agent-workflow-kit upgrade first (deployment stamp ${STALE_STAMP}, expected ${EXPECTED_WORKFLOW_VERSION})` }],
+  }),
+  linkRefusal: ({ key, hookFile }) => ({
+    fields: [], items: [], skips: [{ key, reason: `[agent-workflow-kit] ${hookFile} exists but is not a regular file — refusing to touch it` }],
+  }),
+  settingsRefusal: ({ key }) => ({ fields: [], items: [], skips: [{ key, reason: '[agent-workflow-kit] .claude/settings.json: root must be a JSON object' }] }),
+  nothing: () => ({ fields: [], items: [], skips: [] }),
+};
+const buildHookState = (testContext, { hook, state, entry }) => {
+  const root = makeProject();
+  testContext.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.claude', 'hooks'), { recursive: true });
+  writeFileSync(join(root, projectSettingsFile), state.settingsText ?? '{}');
+  if (state.wiredIn) writeFileSync(join(root, state.wiredIn), JSON.stringify({ hooks: { [hook.event]: [{ ...entry, matcher: state.matcher ?? entry.matcher }] } }));
+  if (state.file === FILE_EARLIER) writeFileSync(join(root, hook.hookFile), EARLIER_HOOK_BODY);
+  if (state.file === FILE_CURRENT) cpSync(join(HERE, '..', 'references', 'hooks', hook.bundle), join(root, hook.hookFile));
+  if (state.file === FILE_LINK) symlinkSync(join(root, projectSettingsFile), join(root, hook.hookFile));
+  if (state.stamp) writeFileSync(join(root, velocityModule.WORKFLOW_STAMP), `${state.stamp}\n`);
+  return root;
+};
+
+for (const hook of offeredHooks) describe(hook.title, () => {
+  for (const state of hookStates) it(`${hook.key}: ${state.label}`, async (testContext) => {
+    const root = buildHookState(testContext, { hook, state, entry: await hook.loadEntry() });
     const built = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
-    return { root, items: built.items.filter((item) => item.key === 'stage-guard'), skips: built.skips.filter((skip) => skip.key === 'stage-guard') };
-  };
-  const rows = [
-    ['unwired, no file', { wired: null }, 'offer'],
-    ['unwired, a differing file', { wired: null, file: OLD }, 'offer'],
-    ['the guard command under another matcher', { wired: 'project', matcher: 'Bash', file: OLD }, 'offer'],
-    ['wired, an absent file', { wired: 'project' }, 'kit'],
-    ['wired, a differing file', { wired: 'project', file: OLD }, 'kit'],
-    ['wired only in settings.local.json, a differing file', { wired: 'local', file: OLD }, 'kit'],
-    ['wired, a current file', { wired: 'project', file: 'current' }, 'nothing'],
-  ];
-  for (const [label, setup, expected] of rows) it(`stage-guard: ${label}`, async (t) => {
-    const { buildStageGuardEntry } = await import('./stage-write-guard/index.mjs');
-    const entry = setup.matcher ? { ...buildStageGuardEntry(), matcher: setup.matcher } : buildStageGuardEntry();
-    const { root, items, skips } = project(t, { wired: setup.wired, entry, file: setup.file === 'current' ? readBundle() : setup.file });
-    const variant = expected === 'kit' ? 'stage-guard.not-current' : 'stage-guard';
-    assert.deepEqual([items.map((item) => item.variant), skips], [expected === 'nothing' ? [] : [variant], []], JSON.stringify(skips));
-    if (expected === 'nothing') return;
-    const [item] = items;
-    const slot = need(lanes, 'applySlot')(variant, { toolsDir: HERE, root, env: {}, home: root, platform: 'linux' });
-    assert.deepEqual([item.lane, item.check, item.apply], [expected === 'kit' ? 'kit' : 'harness', slot.check, slot.apply]);
-    if (expected === 'offer') {
-      assert.deepEqual([item.what, item.benefit], [OFFER_WHAT, OFFER_BENEFIT]);
-      return;
-    }
-    assert.deepEqual([item.severity, item.what, item.benefit, item.detail], [SEVERITY_OPTIONAL, KIT_WHAT, KIT_BENEFIT, `writes: ${GUARD}`]);
-    assert.ok(KIT_WHAT.length <= ITEM_LINE_CAP);
+    const { fields, items, skips } = composeHookOutcome[state.outcome](hook, root);
+    const keyItems = built.items.filter((item) => item.key === hook.key);
+    assert.deepEqual(built.skips.filter((skip) => skip.key === hook.key), skips);
+    assert.deepEqual(keyItems.map((item) => selectFields(item, fields)), items);
   });
 });
 
@@ -1479,8 +1518,6 @@ describe('recommendations — the read-lane offer (AD-055 Part II, Help-through-
 const CORE_SEED_KEY = 'core-seeds';
 const GATE_HOOK_KEY = 'gate-hook';
 const READ_LANE_KEY = 'read-lane';
-const projectSettingsFile = velocityModule.SETTINGS_FILE;
-const localSettingsFile = velocityModule.SETTINGS_LOCAL_FILE;
 const OLD_GATE_HOOK = '// an earlier kit hook body\n';
 const currentGateHook = readFileSync(BUNDLED_HOOK_PATH);
 const projectCoreEntries = UNIVERSAL_READONLY_ALLOWLIST.slice(0, 2);
@@ -3279,7 +3316,7 @@ describe('recommendations — the worktrees-dir arming item', () => {
 });
 
 describe('spec:init-project/S40 — the worktrees-dir item by the table', () => {
-  it('the harness variant count is nineteen', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
+  it('the harness variant count is twenty', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
   const makeHarnessProject = () => {
     const root = makeProject();
     const dir = join(root, 'farm');
@@ -3979,7 +4016,7 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
       assert.doesNotMatch(formatRecommendations(built), /HAND-APPLY/u);
     });
   }
-  it('the harness variant count is nineteen', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
+  it('the harness variant count is twenty', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
 });
 
 describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES carries gates-inert.unfillable as attention and WHATS its row; over a declaration whose checker is not last, whose offered producer collides on its id, or with no offerable producer the item is gates-inert.unfillable, lane user, its apply the slot's step and its recipe line the blocked sentence of the part alone, while the " +

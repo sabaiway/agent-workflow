@@ -4,6 +4,40 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.12.0 — after each agent run you can see which model it started on (AD-266)
+
+You name a model for an agent, but nothing told you which one the run got. A family name such as `opus` leaves the version open,
+and Claude Code's own settings can replace an exact version without a word. Now a small hook for Claude Code reports it
+after each agent run, for your own agents, a plugin's and the built-in ones alike.
+
+- **The main agent gets one line after every run:** the model that was asked for and the model Claude Code reports.
+- **You get a warning when it matters:** an exact version was asked, such as `claude-opus-5-6`, and Claude Code reports another
+  model, for the start or for a later part of the run, or no model for the start. A family name is never compared, so no warning
+  comes even when another family ran; `every-run` below shows you that run.
+- **To see every run yourself,** set `"agent-model-report": "every-run"` in `docs/ai/vehicles.json`; `differences` is the default. It
+  acts from the next agent run. Update the kit on every host first: an older kit refuses the file with this key.
+- **How it is installed:** `/agent-workflow-kit upgrade` offers it as `agent-model` and writes it on your yes in the chat; `init`, run in
+  a terminal from the folder of a project whose deployment is current, lists it with its other offers and writes them on one yes; a
+  project of an earlier deployment it sends to the upgrade. Either way it writes the hook file
+  `.claude/hooks/agent-model-report.mjs` where it is absent or differs, and one entry in `.claude/settings.json`. The hook reads the payload of the run, that agent's
+  file and `docs/ai/vehicles.json`. It blocks nothing, writes nothing and makes no network call.
+- **`agent-model-report.mjs` is now a kit file name** in `.claude/hooks/`: once the hook is wired, an upgrade writes its file over.
+- **`/agent-workflow-kit uninstall`** names the hook in each settings file that mentions it, with the edit to make by hand.
+- **The stage write guard's own command** now refuses an empty `--cwd`; before, it took the current folder.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade`. No project migration. If your project
+uses the kit's lint and it can be refreshed, the upgrade offers that refresh until you take it, because the shared list of ignored
+files changed. On your yes it records the old violations of each changed check again, those in uncommitted files too, so read the
+files the preview names before you say yes. Works together with memory 12.4.0.
+
+What it does not do: it repeats what Claude Code reports and checks nothing itself, and it neither chooses nor corrects a model. A
+background run is reported at its start, so a later change of model is not seen, and a resumed agent gets no line. The
+asked model is unknown when the call names none and the project's `.claude/agents/` has no `<name>.md` or `<name>.local.md` of
+that agent. If a managed agent definition, or one given with `--agents`, wins over the project's file, the hook does not see it:
+when the call names no model, the asked model it reports, and so a warning, can be wrong. On another model provider the reported
+name can have another form, and the warning then appears though the model is right. Where the line of a run started inside a
+subagent arrives, and how the VS Code panel shows your line, were not measured. Codex, Antigravity and other programs are not covered.
+
 ## 28.11.0 — the final run no longer starts your tests after a check has already failed (AD-265)
 
 When a check failed in `run-gates --final`, the run was already lost, but the kit still ran the whole test suite after it. On a

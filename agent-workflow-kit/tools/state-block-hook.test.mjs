@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EXPECTED_WORKFLOW_VERSION } from './velocity-profile.mjs';
 import { fileLine } from './distribution-files/index.mjs';
+import { SETTINGS, SETTINGS_LOCAL, WORKFLOW_STAMP } from '../references/scripts/shared/index.mjs';
+import { writeFixtureText } from '../references/scripts/test-support/index.mjs';
 import {
-  LOCAL, SETTINGS, STAMP, makeHookProject, plantLink, put, snapshot,
-} from './hook-writer/hook-harness.test.mjs';
+  makeHookProject, plantDirectoryLink, plantFileLink, readProjectTree,
+} from '../../scripts/testing/repository-builders/index.mjs';
 
 const leaf = await import('./state-block-hook.mjs').catch(() => ({}));
 const need = (name) => {
@@ -26,7 +28,7 @@ const FOREIGN_STOP = { matcher: 'foreign', hooks: [{ type: 'command', command: '
 const PERMISSIONS = { allow: ['Read'], defaultMode: 'default' };
 const BEFORE = { hooks: { PreToolUse: [FOREIGN_PRE], Stop: [FOREIGN_STOP] }, permissions: PERMISSIONS };
 
-const makeProject = (t, options = {}) => makeHookProject(t, { prefix: 'state-block-writer-', hookRel: HOOK, ...options });
+const makeProject = (context, options) => makeHookProject(context, { hookLocation: HOOK, ...options });
 const invoke = (main, argv, deps = {}) => {
   const stdout = [];
   const stderr = [];
@@ -58,7 +60,7 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
       root: makeProject(t, { hook: placement.hook, settings: merge.settings }),
     })));
     for (const row of projects) {
-      const before = snapshot(row.root);
+      const before = readProjectTree(row.root);
       const result = need('writeStateBlockHook')({ cwd: row.root }, { bundlePath: BUNDLE_PATH });
       assert.equal(result.placement, row.placement);
       assert.equal(result.placePlanned, row.placement !== 'keep');
@@ -73,7 +75,7 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
       assert.equal(lines[0], 'agent-workflow state-block hook — DRY RUN (no changes; re-run with --apply)');
       assert.ok(lines.includes(`  - ${HOOK}: ${row.line}`));
       assert.ok(lines.includes(`  - ${SETTINGS}: would add ${row.merge.line}`));
-      assert.deepEqual(snapshot(row.root), before);
+      assert.deepEqual(readProjectTree(row.root), before);
     }
   });
 
@@ -93,10 +95,10 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
     assert.deepEqual(written.permissions, PERMISSIONS);
     assert.equal(statSync(settingsPath).ino, inode);
     assert.ok(output.out.split('\n').includes(SESSION_NOTE));
-    assert.equal(existsSync(join(root, LOCAL)), false);
-    const before = snapshot(root);
+    assert.equal(existsSync(join(root, SETTINGS_LOCAL)), false);
+    const before = readProjectTree(root);
     assert.deepEqual(invoke(need('main'), ['--apply', '--cwd', root]), { code: 0, out: CURRENT, err: '' });
-    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(readProjectTree(root), before);
   });
 
   it('--apply replaces a differing wired runtime in place without changing settings bytes', (t) => {
@@ -135,20 +137,20 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
 
   it('each malformed, linked, unsafe or stale refusal writes nothing and main returns 1', (t) => {
     const refusals = [
-      { setup: (root) => put(root, SETTINGS, '{"hooks":{"Stop":{}}}'), message: '.claude/settings.json: "hooks.Stop" must be an array' },
-      { setup: (root) => plantLink(root, '.claude', true), message: '.claude is a symlink — refusing to write through it' },
-      { setup: (root) => plantLink(root, '.claude/hooks', true), message: '.claude/hooks is a symlink — refusing to write through it' },
-      { setup: (root) => plantLink(root, HOOK), message: `${HOOK} exists but is not a regular file — refusing to touch it` },
-      { setup: (root) => plantLink(root, SETTINGS), message: `${SETTINGS} exists but is not a regular file — refusing to clobber it` },
-      { setup: (root) => put(root, SETTINGS, '{bad json'), message: `${SETTINGS}: malformed JSON` },
-      { setup: (root) => put(root, SETTINGS, '{"permissions":{"defaultMode":"bypassPermissions"}}'), message: 'bypassPermissions appears in Claude settings' },
-      { setup: (root) => put(root, LOCAL, '{"permissions":{"defaultMode":"unknownMode"}}'), message: 'an unsafe or unknown permissions.defaultMode is present in Claude settings' },
-      { setup: (root) => put(root, STAMP, '0.0.0\n'), message: `not a deployed agent-workflow project at lineage ${EXPECTED_WORKFLOW_VERSION}`, stale: true },
+      { setup: (root) => writeFixtureText(root, { relativePath: SETTINGS, text: '{"hooks":{"Stop":{}}}' }), message: '.claude/settings.json: "hooks.Stop" must be an array' },
+      { setup: (root) => plantDirectoryLink(root, '.claude'), message: '.claude is a symlink — refusing to write through it' },
+      { setup: (root) => plantDirectoryLink(root, '.claude/hooks'), message: '.claude/hooks is a symlink — refusing to write through it' },
+      { setup: (root) => plantFileLink(root, HOOK), message: `${HOOK} exists but is not a regular file — refusing to touch it` },
+      { setup: (root) => plantFileLink(root, SETTINGS), message: `${SETTINGS} exists but is not a regular file — refusing to clobber it` },
+      { setup: (root) => writeFixtureText(root, { relativePath: SETTINGS, text: '{bad json' }), message: `${SETTINGS}: malformed JSON` },
+      { setup: (root) => writeFixtureText(root, { relativePath: SETTINGS, text: '{"permissions":{"defaultMode":"bypassPermissions"}}' }), message: 'bypassPermissions appears in Claude settings' },
+      { setup: (root) => writeFixtureText(root, { relativePath: SETTINGS_LOCAL, text: '{"permissions":{"defaultMode":"unknownMode"}}' }), message: 'an unsafe or unknown permissions.defaultMode is present in Claude settings' },
+      { setup: (root) => writeFixtureText(root, { relativePath: WORKFLOW_STAMP, text: '0.0.0\n' }), message: `not a deployed agent-workflow project at lineage ${EXPECTED_WORKFLOW_VERSION}`, stale: true },
     ];
     const projects = refusals.map((row) => {
       const root = makeProject(t);
       row.setup(root);
-      return { ...row, root, before: snapshot(root) };
+      return { ...row, root, before: readProjectTree(root) };
     });
     const main = need('main');
     for (const row of projects) {
@@ -163,7 +165,7 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
           assert.equal(output.out, '');
           assert.ok(output.err.includes(row.message), output.err);
         }
-        assert.deepEqual(snapshot(row.root), row.before);
+        assert.deepEqual(readProjectTree(row.root), row.before);
       }
     }
   });
@@ -227,7 +229,7 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
     ];
     for (const row of projects) {
       const settingsPath = join(row.root, SETTINGS);
-      const localPath = join(row.root, LOCAL);
+      const localPath = join(row.root, SETTINGS_LOCAL);
       const settings = existsSync(settingsPath) ? readFileSync(settingsPath) : null;
       const local = existsSync(localPath) ? readFileSync(localPath) : null;
       const result = need('writeStateBlockHook')({ cwd: row.root }, { bundlePath: BUNDLE_PATH });
@@ -319,7 +321,7 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
 
   it('main returns help and usage exit codes without calling process.exit', (t) => {
     const root = makeProject(t);
-    const before = snapshot(root);
+    const before = readProjectTree(root);
     const main = need('main');
     const exits = [];
     t.mock.method(process, 'exit', (code) => exits.push(code));
@@ -340,6 +342,6 @@ describe('spec:init-project/S28 the state-block writer by proof on a temp projec
     }
     assert.equal(invoke(main, ['--cwd', root]).code, 0);
     assert.deepEqual(exits, []);
-    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(readProjectTree(root), before);
   });
 });

@@ -4,6 +4,14 @@ All notable changes to the memory substrate. Versions are this **package's** npm
 they are distinct from the **deployment-lineage** stamp written into a project's
 `docs/ai/.memory-version` (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 12.4.0 — the kit's lint leaves out the agent model report hook (AD-266)
+
+**`shared/locations.mjs`** names `AGENT_MODEL_HOOK` (`.claude/hooks/agent-model-report.mjs`, the hook the kit places to report the model
+of each agent run), which the shared door re-exports, and **`kit-lint/ignores.mjs`** leaves that file out of the lint's run beside the
+three other kit hooks. MINOR: one new name. A project whose adopted lint can be refreshed is offered the refresh until it takes it,
+because the shared ignore list changed. On a yes it records the old violations of each changed check again, those in uncommitted
+files too, so read the files the preview names first.
+
 ## 12.3.0 — each lint pin holds the versions the kit's lint runs on (AD-258)
 
 **The lint scripts say which versions they need, apart from the one they were tested with.** Before,

@@ -25,7 +25,7 @@
 import { existsSync, statSync, lstatSync, readlinkSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve, dirname, basename, isAbsolute } from 'node:path';
 import os from 'node:os';
-import { AGENTS_FILE, CLAUDE_FILE, DOCS_TREE, GIT_EXCLUDE, PLANS, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENTS_FILE, AGENT_MODEL_HOOK, CLAUDE_FILE, DOCS_TREE, GIT_EXCLUDE, PLANS, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { surveyFamily, surveyProject, FAMILY_MEMBERS, classifyMember, OK } from './family-registry.mjs';
 import { assertContainedRealPath, removeTreeManaged, unlinkManaged, MANAGED_LINK_CONFLICT } from './fs-safe.mjs';
@@ -65,6 +65,20 @@ const DEFAULT_BINDIR_REL = '.local/bin';
 const HOOK_MARKER_SUFFIX = ':install-git-hooks.mjs';
 // User-authored / kit-deployed-but-now-owned-by-the-user surfaces — REPORTED, never deleted.
 const REPORT_PATHS = [DOCS_TREE, AGENTS_FILE, CLAUDE_FILE, PLANS];
+const REPORTED_HOOKS = Object.freeze([
+  Object.freeze({
+    hookFile: STAGE_GUARD_HOOK,
+    reason: `this settings file mentions the kit-placed stage write guard (${STAGE_GUARD_HOOK}) — if a PreToolUse entry runs it, the guard keeps refusing code writes in a stage recorded as writing no code, kit or no kit; verify and remove that entry by hand (the tool never edits settings)`,
+    handEdit: `remove the PreToolUse entry whose command runs ${STAGE_GUARD_HOOK}`,
+    isConditional: false,
+  }),
+  Object.freeze({
+    hookFile: AGENT_MODEL_HOOK,
+    reason: `this settings file mentions the kit-placed agent model report hook (${AGENT_MODEL_HOOK}) — if a PostToolUse entry runs it, the report keeps running after each agent run, kit or no kit; verify and remove that command by hand (the tool never edits settings)`,
+    handEdit: `if a PostToolUse entry runs ${AGENT_MODEL_HOOK}, remove that command from the entry, and the entry itself only when its hooks list is then empty`,
+    isConditional: true,
+  }),
+]);
 
 // ── injectable fs ────────────────────────────────────────────────────────────────
 const fsOf = (deps = {}) => ({
@@ -272,7 +286,7 @@ export const buildPlan = ({ family, project = null, projectDir = null, member = 
     }
     const settings = claudeDirForeign || !reachable(settingsPath) || settingsUnread ? null : readRaw(settingsPath);
     const settingsSeams = detectSettingsSeams(settings);
-    if (settingsSeams.attribution || settingsSeams.permissions || settingsSeams.gateHook || settingsSeams.stageGuard || settingsSeams.mcp) {
+    if (settingsSeams.attribution || settingsSeams.permissions || settingsSeams.gateHook || settingsSeams.mentionedHooks.length > 0 || settingsSeams.mcp) {
       items.push({
         surface: 'settings',
         path: settingsPath,
@@ -304,12 +318,10 @@ export const buildPlan = ({ family, project = null, projectDir = null, member = 
         hand: `edit ${shq(localSettingsPath)} → remove the PreToolUse entry whose command runs ${GATE_HOOK_FILE_REL} (keep the rest of your settings)`,
       });
     }
-    if (localSeams.stageGuard) {
-      items.push({
-        surface: 'settings', path: localSettingsPath, class: REPORT_ONLY,
-        reason: STAGE_GUARD_SEAM_REASON, hand: `edit ${shq(localSettingsPath)} → ${STAGE_GUARD_SEAM_HAND} (keep the rest of your settings)`,
-      });
-    }
+    items.push(...localSeams.mentionedHooks.map(({ reason, handEdit }) => ({
+      surface: 'settings', path: localSettingsPath, class: REPORT_ONLY,
+      reason, hand: `edit ${shq(localSettingsPath)} → ${handEdit} (keep the rest of your settings)`,
+    })));
     const gateHookPath = join(dir, GATE_HOOK_FILE_REL);
     // The placed hook lives INSIDE `.claude` too, so a foreign container blinds this probe as well —
     // its own no-follow lstat guards the leaf, never the path that reaches it.
@@ -765,9 +777,9 @@ const settingsMentionsMcp = (settings, parsed) => {
 };
 
 const detectSettingsSeams = (settings) => {
-  if (settings == null) return { attribution: false, permissions: false, gateHook: false, stageGuard: false, mcp: false, parsed: true };
+  if (settings == null) return { attribution: false, permissions: false, gateHook: false, mentionedHooks: [], mcp: false, parsed: true };
   const gateHook = settingsMentionsGateHook(settings);
-  const stageGuard = settingsMentionsPath(settings, STAGE_GUARD_HOOK);
+  const mentionedHooks = REPORTED_HOOKS.filter(({ hookFile }) => settingsMentionsPath(settings, hookFile));
   const parsed = (() => { try { return JSON.parse(settings); } catch { return null; } })();
   const mcp = settingsMentionsMcp(settings, parsed);
   if (parsed == null || typeof parsed !== 'object') {
@@ -777,7 +789,7 @@ const detectSettingsSeams = (settings) => {
       attribution: settings.includes('includeCoAuthoredBy'),
       permissions: settings.includes('"permissions"') && (settings.includes('"defaultMode"') || settings.includes('"allow"')),
       gateHook,
-      stageGuard,
+      mentionedHooks,
       mcp,
       parsed: false,
     };
@@ -785,14 +797,12 @@ const detectSettingsSeams = (settings) => {
   const perms = parsed.permissions;
   const permissions = perms != null && typeof perms === 'object'
     && (Object.prototype.hasOwnProperty.call(perms, 'defaultMode') || Object.prototype.hasOwnProperty.call(perms, 'allow'));
-  return { attribution: Object.prototype.hasOwnProperty.call(parsed, 'includeCoAuthoredBy'), permissions, gateHook, stageGuard, mcp, parsed: true };
+  return { attribution: Object.prototype.hasOwnProperty.call(parsed, 'includeCoAuthoredBy'), permissions, gateHook, mentionedHooks, mcp, parsed: true };
 };
 
 const ATTRIBUTION_REASON = 'we set "includeCoAuthoredBy": false here — review/remove that key by hand (the file may hold your own settings)';
 const PERMISSIONS_REASON = 'a "permissions.defaultMode" and/or "permissions.allow" key is present in this file — if the velocity profile seeded them, review/remove by hand (no ownership marker is stored); otherwise leave them';
 const GATE_HOOK_SEAM_REASON = `a PreToolUse entry wiring the kit-placed gate-approval hook (${GATE_HOOK_FILE_REL}) is present — remove that entry by hand to unwire it (the tool never edits settings)`;
-const STAGE_GUARD_SEAM_REASON = `this settings file mentions the kit-placed stage write guard (${STAGE_GUARD_HOOK}) — if a PreToolUse entry runs it, the guard keeps refusing code writes in a stage recorded as writing no code, kit or no kit; verify and remove that entry by hand (the tool never edits settings)`;
-const STAGE_GUARD_SEAM_HAND = `remove the PreToolUse entry whose command runs ${STAGE_GUARD_HOOK}`;
 
 const MCP_SEAM_REASON = `the MCP registration keys for "${MCP_SERVER_NAME}" are present in this file ("${MCP_ENABLED_KEY}" and/or the ${MCP_ALLOW_RULES.join(' / ')} allow rules) — remove them by hand to unregister the typed channel (the tool never edits settings)`;
 // Over a file that could not be PARSED, the same seams are probed by substring — so any string or
@@ -806,10 +816,12 @@ const settingsSeamReason = (seams) =>
     ...(seams.attribution ? [ATTRIBUTION_REASON] : []),
     ...(seams.permissions ? [PERMISSIONS_REASON] : []),
     ...(seams.gateHook ? [GATE_HOOK_SEAM_REASON] : []),
-    ...(seams.stageGuard ? [STAGE_GUARD_SEAM_REASON] : []),
+    ...seams.mentionedHooks.map(({ reason }) => reason),
     ...(seams.mcp ? [MCP_SEAM_REASON] : []),
   ].join('. Also: ');
 
+// A clause that opens with a condition stands last, or the next step would read as part of it.
+const listHandEdits = (hooks, { isConditional }) => hooks.filter((hook) => hook.isConditional === isConditional).map(({ handEdit }) => handEdit);
 const settingsSeamHand = (seams, p) => {
   const clauses = [
     ...(seams.attribution ? ['remove the "includeCoAuthoredBy" entry'] : []),
@@ -819,8 +831,9 @@ const settingsSeamHand = (seams, p) => {
           : 'if the velocity profile seeded "permissions.defaultMode"/"permissions.allow", review/remove them by hand']
       : []),
     ...(seams.gateHook ? [`remove the PreToolUse entry whose command runs ${GATE_HOOK_FILE_REL}`] : []),
-    ...(seams.stageGuard ? [STAGE_GUARD_SEAM_HAND] : []),
+    ...listHandEdits(seams.mentionedHooks, { isConditional: false }),
     ...(seams.mcp ? [`remove "${MCP_SERVER_NAME}" from "${MCP_ENABLED_KEY}" and the ${MCP_ALLOW_RULES.join(" / ")} allow rules`] : []),
+    ...listHandEdits(seams.mentionedHooks, { isConditional: true }),
   ];
   return `edit ${shq(p)} → ${clauses.join(' and ')} (keep the rest of your settings)`;
 };

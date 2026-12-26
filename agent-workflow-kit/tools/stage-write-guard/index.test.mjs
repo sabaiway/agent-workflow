@@ -5,13 +5,12 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from '../../../scripts/testing/process-text/index.mjs';
-import { STAGE_GUARD_HOOK as HOOK } from '../../references/scripts/shared/index.mjs';
-import { LOCAL, SETTINGS, makeHookProject, plantLink, snapshot } from '../hook-writer/hook-harness.test.mjs';
+import { makeHookProject, plantFileLink, readProjectTree } from '../../../scripts/testing/repository-builders/index.mjs';
+import { SETTINGS, SETTINGS_LOCAL, STAGE_GUARD_HOOK as HOOK } from '../../references/scripts/shared/index.mjs';
 import * as door from './index.mjs';
 
 const { buildStageGuardEntry, isStageGuardWired, writeStageGuard } = door;
 
-const PROJECT_PREFIX = 'stage-guard-writer-';
 const CLAUDE_DIRECTORY = '.claude';
 const HOOKS_DIRECTORY = '.claude/hooks';
 const COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/stage-write-guard.mjs"';
@@ -54,16 +53,12 @@ const LINK_REFUSAL = '[agent-workflow-kit] .claude/hooks/stage-write-guard.mjs e
 const USAGE = 'usage: stage-write-guard [--apply] --cwd <root>';
 const APPLY_FLAG = '--apply';
 const DIRECTORY_FLAG = '--cwd';
+const UNKNOWN_FLAG = '--unknown';
+const UNKNOWN_ARGUMENT = 'unknown argument: --unknown';
 const REFUSED_EXIT = 1;
 const USAGE_EXIT = 2;
 const LINK_CODE = 'GATE_HOOK_SYMLINK';
 const DIVERGED_CODE = 'GATE_HOOK_DIVERGED';
-
-const USAGE_ROWS = Object.freeze([
-  Object.freeze({ name: 'no --cwd', argumentsList: Object.freeze([]), line: '--cwd <root> is required' }),
-  Object.freeze({ name: '--cwd with no directory', argumentsList: Object.freeze([DIRECTORY_FLAG]), line: '--cwd needs a directory argument' }),
-  Object.freeze({ name: 'an unknown argument', argumentsList: Object.freeze(['--unknown']), line: 'unknown argument: --unknown' }),
-]);
 
 const commandPath = fileURLToPath(new URL('./cli.mjs', import.meta.url));
 const bundleText = readFileSync(new URL('../../references/hooks/stage-write-guard.mjs', import.meta.url), TEXT_ENCODING);
@@ -74,7 +69,7 @@ const composeForeignSettings = (...entries) => ({
 const composeWiredSettings = (...entries) => ({ hooks: { PreToolUse: entries } });
 const joinLines = (...lines) => lines.join(LINE_FEED);
 
-const makeProject = (context, options) => makeHookProject(context, { prefix: PROJECT_PREFIX, hookRel: HOOK, ...options });
+const makeProject = (context, options) => makeHookProject(context, { hookLocation: HOOK, ...options });
 
 const readClaudeTree = (root) => Object.fromEntries(readdirSync(join(root, CLAUDE_DIRECTORY), { recursive: true }).map((name) => {
   const path = join(CLAUDE_DIRECTORY, name);
@@ -82,7 +77,7 @@ const readClaudeTree = (root) => Object.fromEntries(readdirSync(join(root, CLAUD
   return [path, isDirectory ? undefined : readFileSync(join(root, path), TEXT_ENCODING)];
 }));
 const composeClaudeTree = ({ settings, local }) => {
-  const documents = [[SETTINGS, settings], [LOCAL, local]].filter(([, document]) => document !== undefined);
+  const documents = [[SETTINGS, settings], [SETTINGS_LOCAL, local]].filter(([, document]) => document !== undefined);
   const texts = documents.map(([path, document]) => [path, `${JSON.stringify(document, undefined, JSON_INDENT)}${LINE_FEED}`]);
   return { [HOOKS_DIRECTORY]: undefined, [HOOK]: bundleText, ...Object.fromEntries(texts) };
 };
@@ -178,14 +173,14 @@ describe('spec:stage-write-guard/S7 the writer places the bundled hook and wires
 
   it('the command prints the dry run and writes nothing, then applies it, and a second apply changes nothing', (context) => {
     const root = makeProject(context, { settings: composeForeignSettings() });
-    const before = snapshot(root);
+    const before = readProjectTree(root);
     assert.deepEqual(runCommand([DIRECTORY_FLAG, root]), { status: SUCCESS_EXIT, stdout: `${dryAppendReport}\n`, stderr: EMPTY_TEXT });
-    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(readProjectTree(root), before);
     assert.deepEqual(runCommand([APPLY_FLAG, DIRECTORY_FLAG, root]), { status: SUCCESS_EXIT, stdout: `${appliedAppendReport}\n`, stderr: EMPTY_TEXT });
     assert.deepEqual(readClaudeTree(root), composeClaudeTree({ settings: composeForeignSettings(ENTRY) }));
-    const applied = snapshot(root);
+    const applied = readProjectTree(root);
     assert.equal(writeStageGuard({ cwd: root, dryRun: false }).report, NOTHING_TO_CHANGE);
-    assert.deepEqual(snapshot(root), applied);
+    assert.deepEqual(readProjectTree(root), applied);
   });
 
   it('the apply writes the hook file before the settings file', (context) => {
@@ -198,11 +193,11 @@ describe('spec:stage-write-guard/S7 the writer places the bundled hook and wires
   for (const { state, before, dryReport, report, writes, after } of projectStates) {
     it(`in a project ${state} the apply makes exactly the writes the dry run plans`, (context) => {
       const root = makeProject(context, before);
-      const unchanged = snapshot(root);
+      const unchanged = readProjectTree(root);
       const writeFile = context.mock.fn(writeFileSync);
       assert.equal(writeStageGuard({ cwd: root, dryRun: true }, { writeFile }).report, dryReport);
       assert.deepEqual(readWrittenPaths(writeFile), []);
-      assert.deepEqual(snapshot(root), unchanged);
+      assert.deepEqual(readProjectTree(root), unchanged);
       assert.equal(writeStageGuard({ cwd: root, dryRun: false }, { writeFile }).report, report);
       assert.deepEqual(readWrittenPaths(writeFile), writes.map((path) => join(root, path)));
       assert.deepEqual(readClaudeTree(root), composeClaudeTree(after));
@@ -223,19 +218,17 @@ describe('spec:stage-write-guard/S7 the writer places the bundled hook and wires
 
   it('a link at the hook path refuses the dry run and the apply, whose command prints the reason on stderr and exits 1', (context) => {
     const root = makeProject(context, { settings: composeForeignSettings() });
-    plantLink(root, HOOK);
-    const before = snapshot(root);
+    plantFileLink(root, HOOK);
+    const before = readProjectTree(root);
     assert.throws(() => writeStageGuard({ cwd: root, dryRun: true }), { code: LINK_CODE, message: LINK_REFUSAL });
-    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(readProjectTree(root), before);
     assert.deepEqual(runCommand([APPLY_FLAG, DIRECTORY_FLAG, root]), { status: REFUSED_EXIT, stdout: EMPTY_TEXT, stderr: `${LINK_REFUSAL}\n` });
-    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(readProjectTree(root), before);
   });
 
-  for (const { name, argumentsList, line } of USAGE_ROWS) {
-    it(`a usage error exits 2 and names itself on stderr: ${name}`, () => {
-      assert.deepEqual(runCommand(argumentsList), { status: USAGE_EXIT, stdout: EMPTY_TEXT, stderr: `${line}\n${USAGE}\n` });
-    });
-  }
+  it('a usage error exits 2 and names itself on stderr: an unknown argument', () => {
+    assert.deepEqual(runCommand([UNKNOWN_FLAG]), { status: USAGE_EXIT, stdout: EMPTY_TEXT, stderr: `${UNKNOWN_ARGUMENT}\n${USAGE}\n` });
+  });
 
   for (const { name, code, swap, isLink } of swapRows) {
     it(`a placed hook swapped for ${name} after its write leaves the settings untouched`, (context) => {

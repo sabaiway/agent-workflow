@@ -237,21 +237,42 @@ describe('spec:init-project/S24 danger check beside each harness and each kit pr
   });
 });
 
-describe('spec:init-project/S30 init over the three writers with real writers', () => {
+describe('spec:init-project/S30 init over the hook writers with real writers', () => {
   const placeStaleHook = (f) => {
     put(join(f.root, HOOK_FILE_REL), 'process.exit(0);\n');
     put(join(f.root, SETTINGS_FILE), JSON.stringify({ hooks: { PreToolUse: [buildHookSettingsEntry()] } }));
   };
-  const STAGE_GUARD_REL = '.claude/hooks/stage-write-guard.mjs';
-  const STAGE_GUARD_WRITER = join(TOOLS, 'stage-write-guard', 'cli.mjs');
-  const STAGE_GUARD_BUNDLE = join(TOOLS, '../references/hooks/stage-write-guard.mjs');
-  const respondWithStageGuardWriter = (f) => {
-    const respond = f.respond;
-    f.respond = (argv, opts) => {
-      if (argv[1] !== STAGE_GUARD_WRITER) return respond(argv, opts);
-      assert.equal(argv[0], 'node');
-      const result = spawnSync(process.execPath, argv.slice(1), { cwd: opts.cwd, env: opts.env, encoding: 'utf8' });
-      return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  const offeredHooks = [
+    {
+      variant: 'stage-guard',
+      event: 'PreToolUse',
+      hookFile: '.claude/hooks/stage-write-guard.mjs',
+      bundle: join(TOOLS, '../references/hooks/stage-write-guard.mjs'),
+      writer: join(TOOLS, 'stage-write-guard', 'cli.mjs'),
+      loadWiring: async () => {
+        const { buildStageGuardEntry, isStageGuardWired } = await import('../stage-write-guard/index.mjs');
+        return { buildEntry: buildStageGuardEntry, isWired: isStageGuardWired };
+      },
+    },
+    {
+      variant: 'agent-model',
+      event: 'PostToolUse',
+      hookFile: '.claude/hooks/agent-model-report.mjs',
+      bundle: join(TOOLS, '../references/hooks/agent-model-report.mjs'),
+      writer: join(TOOLS, 'agent-model-report', 'cli.mjs'),
+      loadWiring: async () => {
+        const { buildAgentModelEntry, isAgentModelWired } = await import('../agent-model-report/index.mjs');
+        return { buildEntry: buildAgentModelEntry, isWired: isAgentModelWired };
+      },
+    },
+  ];
+  const respondWithWriter = (project, writer) => {
+    const { respond } = project;
+    project.respond = (argumentsList, options) => {
+      if (argumentsList[1] !== writer) return respond(argumentsList, options);
+      assert.equal(argumentsList[0], 'node');
+      const { status, stdout, stderr } = spawnSync(process.execPath, argumentsList.slice(1), { cwd: options.cwd, env: options.env, encoding: 'utf8' });
+      return { status, stdout, stderr };
     };
   };
   const assertCheckAfterPreview = (f, variant) => {
@@ -376,43 +397,46 @@ describe('spec:init-project/S30 init over the three writers with real writers', 
     assert.deepEqual(pending(f), []);
   });
 
-  it('stage-guard applies on one y: the hook placed, its PreToolUse entry in .claude/settings.json, the check after its preview, and no pending item', async (t) => {
-    const { buildStageGuardEntry, isStageGuardWired } = await import('../stage-write-guard/index.mjs');
-    const f = realFixture(t, new Set(['stage-guard']));
-    assert.deepEqual(pending(f), ['stage-guard']);
-    respondWithStageGuardWriter(f);
-    assert.deepEqual(await need(init, 'runInitProject')(f.deps), { code: 0 });
-    assert.deepEqual(f.questions, [APPLY]);
-    assert.deepEqual(applies(f).map(({ argv }) => argv), [['node', STAGE_GUARD_WRITER, '--apply', '--cwd', f.root]]);
-    assertCheckAfterPreview(f, 'stage-guard');
-    assert.deepEqual(pending(f), []);
-    assert.equal(readFileSync(join(f.root, STAGE_GUARD_REL), 'utf8'), readFileSync(STAGE_GUARD_BUNDLE, 'utf8'));
-    const settings = JSON.parse(readFileSync(join(f.root, SETTINGS_FILE), 'utf8'));
-    assert.equal(isStageGuardWired(settings), true);
-    assert.deepEqual(settings.hooks.PreToolUse, [buildStageGuardEntry()]);
-  });
+  for (const { variant, event, hookFile, bundle, writer, loadWiring } of offeredHooks) {
+    it(`${variant} applies on one y: the hook placed, its ${event} entry in .claude/settings.json, the check after its preview, and no pending item`, async (testContext) => {
+      const { buildEntry, isWired } = await loadWiring();
+      const project = realFixture(testContext, new Set([variant]));
+      assert.deepEqual(pending(project), [variant]);
+      respondWithWriter(project, writer);
+      assert.deepEqual(await need(init, 'runInitProject')(project.deps), { code: 0 });
+      assert.deepEqual(project.questions, [APPLY]);
+      assert.deepEqual(applies(project).map(({ argv }) => argv), [['node', writer, '--apply', '--cwd', project.root]]);
+      assertCheckAfterPreview(project, variant);
+      assert.deepEqual(pending(project), []);
+      assert.equal(readFileSync(join(project.root, hookFile), 'utf8'), readFileSync(bundle, 'utf8'));
+      const settings = JSON.parse(readFileSync(join(project.root, SETTINGS_FILE), 'utf8'));
+      assert.equal(isWired(settings), true);
+      assert.deepEqual(settings.hooks[event], [buildEntry()]);
+    });
 
-  it('stage-guard.not-current refreshes a wired hook whose file differs on one y, both settings files byte-identical, and is listed no more', async (t) => {
-    const { buildStageGuardEntry } = await import('../stage-write-guard/index.mjs');
-    const f = realFixture(t, new Set(['stage-guard.not-current']));
-    put(join(f.root, STAGE_GUARD_REL), 'process.exit(0);\n');
-    put(join(f.root, SETTINGS_FILE), JSON.stringify({ hooks: { PreToolUse: [buildStageGuardEntry()] } }));
-    put(join(f.root, SETTINGS_LOCAL_FILE), '{"otherLocal":"kept"}\n');
-    const settingsBytes = () => [SETTINGS_FILE, SETTINGS_LOCAL_FILE].map((rel) => readFileSync(join(f.root, rel)));
-    const before = settingsBytes();
-    assert.deepEqual(pending(f), ['stage-guard.not-current']);
-    respondWithStageGuardWriter(f);
-    assert.deepEqual(await need(init, 'runInitProject')(f.deps), { code: 0 });
-    assert.deepEqual(f.questions, [APPLY]);
-    assert.deepEqual(f.calls.map(({ argv }) => argv), [
-      ['node', STAGE_GUARD_WRITER, '--cwd', f.root],
-      ['node', STAGE_GUARD_WRITER, '--apply', '--cwd', f.root],
-    ]);
-    assertCheckAfterPreview(f, 'stage-guard.not-current');
-    assert.deepEqual(pending(f), []);
-    assert.equal(readFileSync(join(f.root, STAGE_GUARD_REL), 'utf8'), readFileSync(STAGE_GUARD_BUNDLE, 'utf8'));
-    assert.deepEqual(settingsBytes(), before);
-  });
+    it(`${variant}.not-current refreshes a wired hook whose file differs on one y, both settings files byte-identical, and is listed no more`, async (testContext) => {
+      const { buildEntry } = await loadWiring();
+      const kitVariant = `${variant}.not-current`;
+      const project = realFixture(testContext, new Set([kitVariant]));
+      put(join(project.root, hookFile), OLD_HOOK);
+      put(join(project.root, SETTINGS_FILE), JSON.stringify({ hooks: { [event]: [buildEntry()] } }));
+      put(join(project.root, SETTINGS_LOCAL_FILE), LOCAL_BYTES);
+      const readSettingsBytes = () => [SETTINGS_FILE, SETTINGS_LOCAL_FILE].map((path) => readFileSync(join(project.root, path)));
+      const before = readSettingsBytes();
+      assert.deepEqual(pending(project), [kitVariant]);
+      respondWithWriter(project, writer);
+      assert.deepEqual(await need(init, 'runInitProject')(project.deps), { code: 0 });
+      assert.deepEqual(project.questions, [APPLY]);
+      assert.deepEqual(project.calls.map(({ argv }) => argv), [
+        ['node', writer, '--cwd', project.root],
+        ['node', writer, '--apply', '--cwd', project.root],
+      ]);
+      assertCheckAfterPreview(project, kitVariant);
+      assert.deepEqual(pending(project), []);
+      assert.equal(readFileSync(join(project.root, hookFile), 'utf8'), readFileSync(bundle, 'utf8'));
+      assert.deepEqual(readSettingsBytes(), before);
+    });
+  }
 });
 
 describe('spec:init-project/S43 — init over the worktrees grant', () => {

@@ -7,6 +7,19 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-26 — AD-266: every agent run on Claude Code says which model was asked for and which one the CLI reports (kit 28.12.0 MINOR, memory 12.4.0 MINOR; the engine and the bridges unchanged)
+
+The kit's new **`references/hooks/agent-model-report.mjs`** is a `PostToolUse` hook on the `Agent` tool; **`tools/agent-model-report/`** is
+its writer and command. **`tools/hook-writer/index.mjs`** exports `describeHookWiring` and, from the new **`command.mjs`**,
+`runHookWriterCommand`, which the stage write guard takes too; its command refuses an empty `--cwd`. **`tools/recommendations.mjs`**,
+**`write-lanes.mjs`** and **`apply-danger-check.mjs`** carry the items `agent-model` and `agent-model.not-current`, the last judging
+`hooks.PostToolUse` and admitting, for this hook and the stage guard, exactly one new entry and none over a wired hook; **`uninstall.mjs`**
+names the hook; **`vehicle-settings.mjs`** takes the optional key `agent-model-report`. Memory's **`shared/locations.mjs`** names
+`AGENT_MODEL_HOOK` and **`kit-lint/ignores.mjs`** leaves it out; the kit mirrors both, and **`tools/script-priors/kit-folder-catalog.mjs`**
+gains the three shipped bodies. The hook suites' project builder moved to **`scripts/testing/repository-builders/hook-projects.mjs`**. Specs
+`kit/agent-model-report` 1 (new), `kit/hook-writer` 2, `kit/vehicle-settings` 9, `kit/install/init-project` 46,
+`kit/install/distribution-files` 38, `memory/kit-lint` 6, `memory/locations` 8, `testing/repository-builders` 2.
+
 ## 2026-12-25 — AD-265: the final run does not start the tests after a red check (kit 28.11.0 MINOR; every other package unchanged)
 
 The kit's **`tools/run-gates.mjs`** holds a coverage producer back under `--final` once a gate before it was attempted and failed: `runGates`
