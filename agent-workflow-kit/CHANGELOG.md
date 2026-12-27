@@ -4,6 +4,23 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.14.1 — the commit guard no longer accepts a final run made on another commit (AD-270)
+
+The commit guard promises that what you commit is exactly what the final gate run checked. It did not hold in one case. The run was green,
+then your branch moved to another commit (a pull, a rebase, a commit of something else), and the same changes were still staged. The guard
+let them through, although nobody had checked them together with the new commit.
+
+- **The final run now records the commit it ran on.** If your branch is on another commit when you commit, the guard refuses, names both
+  commits and gives the command for a new final run.
+- **A damaged repository is not taken for an empty one.** Where git cannot say which commit you are on, the final run stops before its
+  first gate and records nothing, and the guard refuses.
+- **`core-evidence summary` and `/agent-workflow-kit now` show a final run only for the commit you are on.** The summary says why it shows none.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`. A final run recorded by an earlier kit does not name its commit, so the first commit
+after the update needs one new final run. No project file changes and there is no migration.
+
+What it does not do: a move to a commit with exactly the same files is refused too, and one more final run settles it.
+
 ## 28.14.0 — you start a story twice, not four times: after your yes one session goes all the way to the release (AD-269)
 
 A story used to take four sessions, and you started each by hand: spec and plan, tests, code, then the diff review with the release.

@@ -18,8 +18,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { computeTreeFingerprint, readEvidence, canonicalKindSerialization, isTreeClean, computeWorkingState } from './core-evidence.mjs';
-import { quoteReportName } from './review-state.mjs';
+import { computeTreeFingerprint, readEvidence, canonicalKindSerialization, isTreeClean, computeWorkingState, resolveBase as baseOf } from './core-evidence.mjs';
+import * as evidence from './core-evidence.mjs';
+import { quoteReportName, shellQuoteArg } from './review-state.mjs';
+import * as fixtures from './core-evidence-harness.test.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 
 const guard = await import('./commit-guard.mjs').catch(() => null);
@@ -95,6 +97,7 @@ const seedFinal = (root, fingerprint, over = {}) => {
     },
     lcovSha256: null,
     integrityFailure: null,
+    base: baseOf(root),
     timestamp: '2026-07-17T00:00:00Z',
     ...over,
   };
@@ -366,6 +369,88 @@ describe('commit-guard — the review arm lists docs/plans — spec:checker-verd
     assert.equal(locked.code, 1, locked.stdout + locked.stderr);
     assert.match(locked.stdout + locked.stderr, /docs\/plans/);
     assert.match(locked.stdout + locked.stderr, /EACCES/);
+  });
+});
+
+const RED_REFUSAL_LINE = 'commit-guard: REFUSED — the LATEST completed final attempt at this fingerprint is RED (a dead green never revives); fix the failing gates and re-run run-gates.mjs --final';
+const composeUnreadableHeadLine = (cause) => `commit-guard: REFUSED — HEAD could not be read (${cause}), so the final record cannot be matched to a commit — nothing is guarded`;
+const SHORT_HASH_LENGTH = 12;
+const composePassLine = (fingerprint) => `commit-guard: PASS — a green final receipt binds this exact tree (${fingerprint.slice(0, SHORT_HASH_LENGTH)}…), the declaration and evidence hashes match, and the review obligations are satisfied`;
+const finalRunTool = shellQuoteArg(fileURLToPath(new URL('./run-gates.mjs', import.meta.url)));
+const unrecordedBaseLine = `commit-guard: REFUSED — the final record does not name the commit it ran on (an earlier kit wrote it), so it cannot be matched to HEAD; re-run node ${finalRunTool} --final once`;
+const composeMovedLine = (checkedPlace, headCommit) => `commit-guard: REFUSED — the final run checked these changes on ${checkedPlace}, and HEAD is now commit ${headCommit.slice(0, SHORT_HASH_LENGTH)}…, so that run does not stand for the tree about to be committed; re-run node ${finalRunTool} --final`;
+
+describe('commit-guard — a green final run stands only for the commit it was made on', () => {
+  it('HEAD moved to a commit that changes another file, the fingerprint unmoved → refused naming both commits, where a guard that compares the fingerprint alone passes — spec:core-evidence/S12', (context) => {
+    const { root, g: runRepoGit } = makeRepo();
+    context.after(() => rmSync(root, { recursive: true, force: true }));
+    const checkedCommit = baseOf(root);
+    const checkedFingerprint = computeTreeFingerprint(root);
+    seedFinal(root, checkedFingerprint, { base: checkedCommit });
+    writeFileSync(join(root, 'base.txt'), 'changed by the other commit\n');
+    const moved = runRepoGit('commit', '-qm', 'another file', '--only', 'base.txt');
+    assert.equal(moved.status, 0, moved.stderr);
+    const headCommit = baseOf(root);
+    assert.notEqual(headCommit, checkedCommit, 'HEAD must have moved');
+    assert.equal(computeTreeFingerprint(root), checkedFingerprint, 'the fingerprint must not tell the two commits apart');
+    const verdict = main(['--check', '--cwd', root], { env: fixtureEnv() });
+    assert.deepEqual(verdict, {
+      code: 1,
+      stdout: composeMovedLine(`commit ${checkedCommit.slice(0, SHORT_HASH_LENGTH)}…`, headCommit),
+      stderr: '',
+    }, `the guard must refuse the moved HEAD; it answered exit ${verdict.code}: ${verdict.stdout}${verdict.stderr}`);
+  });
+
+  describe('a final record that names no commit — spec:core-evidence/S13', () => {
+    const baseCases = [
+      {
+        name: 'a green record with no base is refused asking for one new final run (catches a guard that lets a record of an earlier kit stand)',
+        over: { base: undefined },
+        code: 1,
+        composeLine: () => unrecordedBaseLine,
+      },
+      {
+        name: 'a null base on a branch with no commit passes (catches a guard that refuses every null)',
+        arrangeHead: fixtures.makeBranchUnborn,
+        over: { base: null },
+        code: 0,
+        composeLine: composePassLine,
+      },
+      {
+        name: 'a null base over a commit is refused as moved, the branch with no commit named in words, though the tree also moved under the run (catches a guard that shortens a null sha, and one that judges the base after a later check)',
+        over: { base: null, fingerprintAfter: 'b'.repeat(64) },
+        code: 1,
+        composeLine: (fingerprint, root) => composeMovedLine('a branch with no commit yet', baseOf(root)),
+      },
+      {
+        name: 'a null base over a damaged HEAD is refused as unreadable (catches a guard that takes any null for equal)',
+        arrangeHead: fixtures.damageHead,
+        over: { base: null },
+        code: 1,
+        composeLine: (fingerprint, root) => composeUnreadableHeadLine(evidence.readHeadCommit(root, { env: fixtureEnv() }).cause),
+      },
+      {
+        name: 'a red record with no base is refused as RED (catches a guard that judges the base before the status)',
+        over: { base: undefined, status: 'red', results: [{ id: 'noop', ok: false, code: 1 }] },
+        code: 1,
+        composeLine: () => RED_REFUSAL_LINE,
+      },
+    ];
+    for (const { name, arrangeHead, over, code, composeLine } of baseCases) {
+      it(name, (context) => {
+        const { root } = makeRepo();
+        context.after(() => rmSync(root, { recursive: true, force: true }));
+        arrangeHead?.(root);
+        const fingerprint = computeTreeFingerprint(root);
+        seedFinal(root, fingerprint, over);
+        const verdict = main(['--check', '--cwd', root], { env: fixtureEnv() });
+        assert.deepEqual(
+          verdict,
+          { code, stdout: composeLine(fingerprint, root), stderr: '' },
+          `the guard answered exit ${verdict.code}: ${verdict.stdout}${verdict.stderr}`,
+        );
+      });
+    }
   });
 });
 
@@ -1181,11 +1266,10 @@ describe('resolveGitHooksPath — the ONE hooks-path answer consumers read', () 
 // suite — and its template-removing after() hook — before this block even registers.
 import { resolveFlowStorePath as flowPathOf, readFlowStore } from './flow-store.mjs';
 import { FLOW_SCHEMA_VERSION as FLOW_SCHEMA, canonicalFlowDigest as flowDigest, flowProjectionHash as projectionHashOf } from './flow-record.mjs';
-import { resolveBase as baseOf } from './core-evidence.mjs';
 
 describe('commit-guard — flow arm (two-tier activation, #43/P3)', () => {
   const FLOW_TS = '2026-07-30T00:00:00.000Z';
-  const passLineOf = (fp) => `commit-guard: PASS — a green final receipt binds this exact tree (${fp.slice(0, 12)}…), the declaration and evidence hashes match, and the review obligations are satisfied`;
+  const passLineOf = composePassLine;
   const writeFlow = (root, records) =>
     writeFileSync(flowPathOf(root, {}), records.map((r) => `${JSON.stringify(r)}\n`).join(''));
   const chainRecords = (root, owner) => {

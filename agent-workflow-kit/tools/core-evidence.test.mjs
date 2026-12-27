@@ -14,10 +14,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { computeTreeFingerprint } from './review-state.mjs';
-import { makeRepo, fixtureEnv, storeOf } from './core-evidence-harness.test.mjs';
+import { makeRepo, fixtureEnv, headOf, storeOf, damageHead, makeBranchUnborn } from './core-evidence-harness.test.mjs';
+
+const NO_RECORD_LINE = '  final gate run: (none recorded for the current tree)';
 
 const core = await import('./core-evidence.mjs').catch(() => null);
-const { runRedProof, runDegrade, main } = core ?? {};
+const { runRedProof, runDegrade, buildSummaryState, main } = core ?? {};
 
 describe('evidence store path (D7: the ONE writer owns ONE git-dir JSONL file)', () => {
   it('module exists (authored red-first: this spec predates the implementation)', () => {
@@ -109,24 +111,6 @@ describe('summary — stateless D6 render (verdicts, red-proofs, degrades; loud 
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('summary renders the final gate line from the latest completed attempt at the current tree', () => {
-    const { root } = makeRepo();
-    const fp = computeTreeFingerprint(root);
-    const done = {
-      schema: 1, kind: 'final', status: 'green', attempt: 'a1',
-      fingerprintBefore: fp, fingerprintAfter: fp,
-      declared: [{ id: 'noop', cmd: 'true' }],
-      results: [{ id: 'noop', ok: true, code: 0 }],
-      evidenceHashes: { redProof: 'a'.repeat(64), degrade: 'b'.repeat(64) },
-      lcovSha256: null, integrityFailure: null, timestamp: 't-final',
-    };
-    writeFileSync(storeOf(root), `${JSON.stringify(done)}\n`);
-    const r = main(['summary'], { cwd: root, env: fixtureEnv() });
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /final gate run: GREEN/);
-    rmSync(root, { recursive: true, force: true });
-  });
-
   // The withheld coverage verdict travels to the stateless render too (Decision 7): a final record
   // whose lcovSha256 is null certified NOTHING, so an unqualified GREEN here is the same false
   // reassurance the checker's own attested=no exists to close — DETAIL beside the status word,
@@ -142,7 +126,7 @@ describe('summary — stateless D6 render (verdicts, red-proofs, degrades; loud 
 
   it('a final record that consumed NO lcov renders a qualified green line', () => {
     const { root } = makeRepo();
-    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(computeTreeFingerprint(root)))}\n`);
+    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(computeTreeFingerprint(root), { base: headOf(root) }))}\n`);
     const r = main(['summary'], { cwd: root, env: fixtureEnv() });
     rmSync(root, { recursive: true, force: true });
     assert.equal(r.code, 0, r.stderr);
@@ -151,7 +135,7 @@ describe('summary — stateless D6 render (verdicts, red-proofs, degrades; loud 
 
   it('a final record that DID consume an lcov renders the plain green line', () => {
     const { root } = makeRepo();
-    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(computeTreeFingerprint(root), { lcovSha256: 'c'.repeat(64) }))}\n`);
+    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(computeTreeFingerprint(root), { base: headOf(root), lcovSha256: 'c'.repeat(64) }))}\n`);
     const r = main(['summary'], { cwd: root, env: fixtureEnv() });
     rmSync(root, { recursive: true, force: true });
     assert.equal(r.code, 0, r.stderr);
@@ -165,18 +149,120 @@ describe('summary — stateless D6 render (verdicts, red-proofs, degrades; loud 
   it('the recorded coverage token drives the qualifier, not the lcov digest', () => {
     const { root } = makeRepo();
     const fp = computeTreeFingerprint(root);
-    const withDigestNoVerdict = finalRecordAt(fp, { coverage: 'not-run', lcovSha256: 'c'.repeat(64) });
+    const withDigestNoVerdict = finalRecordAt(fp, { base: headOf(root), coverage: 'not-run', lcovSha256: 'c'.repeat(64) });
     writeFileSync(storeOf(root), `${JSON.stringify(withDigestNoVerdict)}\n`);
     const notRun = main(['summary'], { cwd: root, env: fixtureEnv() });
-    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(fp, { coverage: 'certified', lcovSha256: 'c'.repeat(64) }))}\n`);
+    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(fp, { base: headOf(root), coverage: 'certified', lcovSha256: 'c'.repeat(64) }))}\n`);
     const certified = main(['summary'], { cwd: root, env: fixtureEnv() });
-    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(fp, { coverage: 'unknown' }))}\n`);
+    writeFileSync(storeOf(root), `${JSON.stringify(finalRecordAt(fp, { base: headOf(root), coverage: 'unknown' }))}\n`);
     const unknown = main(['summary'], { cwd: root, env: fixtureEnv() });
     rmSync(root, { recursive: true, force: true });
     assert.match(notRun.stdout, /final gate run: GREEN — coverage=not-run: the recorded run issued no coverage verdict \(1\/1 gates, t-final\)/);
     assert.match(certified.stdout, /final gate run: GREEN \(1\/1 gates, t-final\)/);
     assert.doesNotMatch(certified.stdout, /coverage=/, 'a certified run is never qualified');
     assert.match(unknown.stdout, /final gate run: GREEN — coverage=unknown: the recorded run produced no readable coverage signal \(1\/1 gates, t-final\)/);
+  });
+
+  describe('spec:core-evidence/S14 a final run is shown only for the commit HEAD names', () => {
+    const otherCommit = 'd'.repeat(40);
+    const openCommit = () => {
+      const { root } = makeRepo();
+      const base = headOf(root);
+      return { root, base, baseLine: `  base: ${base}` };
+    };
+    const openUnbornBranch = () => {
+      const { root } = makeRepo();
+      return { root, base: makeBranchUnborn(root), baseLine: '  base: (unborn branch)' };
+    };
+    const openDamagedHead = () => {
+      const { root } = makeRepo();
+      damageHead(root);
+      return { root, base: null, baseLine: '  base: (HEAD could not be read)' };
+    };
+    const buildSeededRecord = (root, fields) => finalRecordAt(computeTreeFingerprint(root), { lcovSha256: 'c'.repeat(64), ...fields });
+
+    for (const { name, open, buildFields, isShown = false, buildFinalBase = () => null, finalLine } of [
+      {
+        name: 'a red record of the current commit is shown as RED, where code that lets only a green one through drops it',
+        open: openCommit, isShown: true,
+        buildFields: (base) => ({ base, status: 'red', results: [{ id: 'noop', ok: false, code: 1 }] }),
+        buildFinalBase: (base) => ({ state: 'current', base }),
+        finalLine: '  final gate run: RED (0/1 gates, t-final)',
+      },
+      {
+        name: 'a null record on a branch with no commit is shown, where code that takes null for no commit named drops it',
+        open: openUnbornBranch, buildFields: () => ({ base: null }), isShown: true,
+        buildFinalBase: () => ({ state: 'current', base: null }),
+        finalLine: '  final gate run: GREEN (1/1 gates, t-final)',
+      },
+      {
+        name: 'a record of another commit is named as moved, where the released summary shows GREEN',
+        open: openCommit, buildFields: () => ({ base: otherCommit }),
+        buildFinalBase: () => ({ state: 'moved', base: otherCommit }),
+        finalLine: '  final gate run: (none recorded for the current commit: these changes were last checked on commit dddddddddddd…)',
+      },
+      {
+        name: 'a record of a branch with no commit is named as moved in words, where code that prints the base raw says null',
+        open: openCommit, buildFields: () => ({ base: null }),
+        buildFinalBase: () => ({ state: 'moved', base: null }),
+        finalLine: '  final gate run: (none recorded for the current commit: these changes were last checked on a branch with no commit yet)',
+      },
+      {
+        name: 'a record that names no commit is said to name none, where the released summary shows GREEN',
+        open: openCommit, buildFields: () => ({}),
+        buildFinalBase: () => ({ state: 'unrecorded' }),
+        finalLine: '  final gate run: (none recorded for the current commit: the last record does not name its commit)',
+      },
+      {
+        name: 'a null record over a damaged HEAD is unreadable, where code that takes the damage for a branch with no commit shows GREEN',
+        open: openDamagedHead, buildFields: () => ({ base: null }),
+        buildFinalBase: () => ({ state: 'unreadable', base: null }),
+        finalLine: '  final gate run: (none recorded for the current commit: HEAD could not be read)',
+      },
+      {
+        name: 'no record keeps its line, where code that judges a missing record names a commit',
+        open: openCommit, finalLine: NO_RECORD_LINE,
+      },
+      {
+        name: 'no record over a damaged HEAD says so on the base line alone, where the released summary says unborn',
+        open: openDamagedHead, finalLine: NO_RECORD_LINE,
+      },
+    ]) {
+      it(name, (context) => {
+        const { root, base, baseLine } = open();
+        context.after(() => rmSync(root, { recursive: true, force: true }));
+        const records = buildFields ? [buildSeededRecord(root, buildFields(base))] : [];
+        writeFileSync(storeOf(root), records.map((record) => `${JSON.stringify(record)}\n`).join(''));
+        const env = fixtureEnv();
+        const state = buildSummaryState({ cwd: root, env });
+        const { code, stdout } = main(['summary'], { cwd: root, env });
+        const findLines = (start) => stdout.split('\n').filter((line) => line.startsWith(start));
+        assert.deepEqual(
+          {
+            code, base: state.base, finalRun: state.finalRun, finalBase: state.finalBase,
+            finalLines: findLines('  final gate run:'), baseLines: findLines('  base:'),
+          },
+          {
+            code: 0, base, finalRun: isShown ? records[0] : null, finalBase: buildFinalBase(base),
+            finalLines: [finalLine], baseLines: [baseLine],
+          },
+        );
+      });
+    }
+
+    it("the summary reads the commit of the folder it reads the fingerprint of, where code that hands the caller's GIT_DIR to the HEAD query alone names another repository's commit", (context) => {
+      const { root, base } = openCommit();
+      const { root: otherRoot, runGit: runOtherGit } = makeRepo();
+      context.after(() => [root, otherRoot].forEach((folder) => rmSync(folder, { recursive: true, force: true })));
+      runOtherGit('commit', '-q', '--allow-empty', '-m', 'one more commit');
+      assert.notEqual(headOf(otherRoot), base, 'the two repositories must stand on different commits');
+      writeFileSync(storeOf(root), `${JSON.stringify(buildSeededRecord(root, { base }))}\n`);
+      const summary = buildSummaryState({ cwd: root, env: fixtureEnv({ GIT_DIR: join(otherRoot, '.git') }) });
+      assert.deepEqual(
+        { base: summary.base, finalBase: summary.finalBase },
+        { base, finalBase: { state: 'current', base } },
+      );
+    });
   });
 
   it('an empty world renders gracefully (no store, no receipts) and stays exit 0', () => {

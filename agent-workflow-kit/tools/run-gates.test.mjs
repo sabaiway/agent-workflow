@@ -6,7 +6,8 @@ import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { resolveBase } from './core-evidence.mjs';
+import { EVIDENCE_BASENAME, readHeadCommit, resolveBase } from './core-evidence.mjs';
+import { damageHead, headOf, makeBranchUnborn } from './core-evidence-harness.test.mjs';
 import {
   GATES_REL,
   EXIT,
@@ -425,6 +426,11 @@ const NOT_RUN_LINE_PART = 'NOT RUN (';
 const TABLE_HEADER = /^gate +result$/;
 const TABLE_COLUMN_GAP = / {2,}/;
 const composeLcov = (root, hits) => `SF:${root}/pending.mjs\nDA:1,${hits}\nend_of_record\n`;
+const EVIDENCE_STORE = `.git/${EVIDENCE_BASENAME}`;
+const MOVE_HEAD_GATE = { id: 'move-head', title: 'commits while the run goes on', cmd: 'git commit -q --allow-empty -m moved' };
+const UNREADABLE_HEAD_PART = 'HEAD could not be read';
+const composeUnreadableHeadLine = (cause) => `[run-gates] --final: ${UNREADABLE_HEAD_PART} (${cause}), so the final record could not name the commit it checked; nothing was recorded`;
+const NO_GATE_FAILURE_LINE = '[run-gates] status=fail gates=0 passed=0 failed=0 failed_ids=- coverage=unknown';
 
 describe('runGates — a gate held back after a red one', () => {
   it('returns every whole result, where code that drops the outcome of an attempt or gives a held-back gate an output differs', () => {
@@ -480,8 +486,9 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
     { id: 'review-state', title: 'rs', cmd: `node "${join(TOOLS, 'review-state.mjs')}" --check` },
     { id: 'coverage-check', title: 'cc', cmd: `node "${join(TOOLS, 'coverage-check.mjs')}" --check` },
   ];
+  const readStoreBytes = (root) => readFileSync(join(root, EVIDENCE_STORE), 'utf8');
   const finalRecords = (root) => {
-    const raw = readFileSync(join(root, '.git', 'agent-workflow-core-evidence.jsonl'), 'utf8');
+    const raw = readStoreBytes(root);
     return raw.split('\n').filter(Boolean).map((l) => JSON.parse(l));
   };
   const runFinal = (root, argv = ['--final'], extraEnv = {}) => {
@@ -798,7 +805,7 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
     rmSync(dir, { recursive: true, force: true });
     assert.equal(code, EXIT.fail);
     assert.match(err.join('\n'), /git work tree/);
-    assert.equal(out[out.length - 1], '[run-gates] status=fail gates=0 passed=0 failed=0 failed_ids=- coverage=unknown');
+    assert.equal(out[out.length - 1], NO_GATE_FAILURE_LINE);
   });
 
   it('an evidence-store append DURING the final run is integrity drift: a red receipt, exit finalFailed', () => {
@@ -1022,6 +1029,20 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
 
   // One in-process run over a real repository. A gate is answered by its scripted outcome, or by what
   // that outcome returns when it is a function of the directory and the environment the gate was handed.
+  const runScriptedAt = (root, { gates, outcomes, argv = [FINAL_FLAG] }) => {
+    const outcomeById = { 'coverage-check': checkerWithoutLcov, ...outcomes };
+    const calls = [];
+    const answer = scriptedSpawn(Object.fromEntries(gates.map(({ id, cmd }) => [cmd, outcomeById[id] ?? GREEN])), calls);
+    const spawnScripted = (cmd, ...context) => {
+      const outcome = answer(cmd, ...context);
+      return typeof outcome === 'function' ? outcome(...context) : outcome;
+    };
+    const printed = [];
+    const print = (text) => printed.push(...String(text).split('\n'));
+    const code = runCli([...argv, '--cwd', root], { env: fixtureEnv(), spawn: spawnScripted, now: () => 0, log: print, logError: print });
+    return { code, commands: calls.map(({ cmd }) => cmd), printed, lastLine: printed.at(-1) };
+  };
+
   const runScripted = ({ gates, outcomes, argv = [FINAL_FLAG] }) => {
     const root = makeRepo(gates);
     try {
@@ -1029,20 +1050,11 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
         mkdirSync(join(root, CHECKER_COPY_FOLDER));
         cpSync(join(TOOLS, CHECKER_FILE), join(root, CHECKER_COPY));
       }
-      const outcomeById = { 'coverage-check': checkerWithoutLcov, ...outcomes };
-      const calls = [];
-      const answer = scriptedSpawn(Object.fromEntries(gates.map(({ id, cmd }) => [cmd, outcomeById[id] ?? GREEN])), calls);
-      const spawnScripted = (cmd, ...context) => {
-        const outcome = answer(cmd, ...context);
-        return typeof outcome === 'function' ? outcome(...context) : outcome;
-      };
-      const printed = [];
-      const print = (text) => printed.push(...String(text).split('\n'));
-      const code = runCli([...argv, '--cwd', root], { env: fixtureEnv(), spawn: spawnScripted, now: () => 0, log: print, logError: print });
+      const run = runScriptedAt(root, { gates, outcomes, argv });
       const record = argv.includes(FINAL_FLAG) ? readCompletionRecord(root) : undefined;
-      const tableStart = printed.findIndex((line) => TABLE_HEADER.test(line)) + 1;
-      const table = Object.fromEntries(printed.slice(tableStart, tableStart + gates.length).map((row) => row.split(TABLE_COLUMN_GAP)));
-      return { root, code, commands: calls.map(({ cmd }) => cmd), printed, lastLine: printed.at(-1), table, record };
+      const tableStart = run.printed.findIndex((line) => TABLE_HEADER.test(line)) + 1;
+      const table = Object.fromEntries(run.printed.slice(tableStart, tableStart + gates.length).map((row) => row.split(TABLE_COLUMN_GAP)));
+      return { root, ...run, table, record };
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1197,6 +1209,62 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
         lastLine: '[run-gates] status=fail gates=5 passed=3 failed=1 failed_ids=red-check coverage=certified',
         lcovSha256: createHash('sha256').update(composeLcov(root, 1)).digest('hex'),
       },
+    );
+  });
+
+  describe('a final run records the commit HEAD named when it started (spec:core-evidence/S10)', () => {
+    const recordedBaseRows = [
+      {
+        name: 'the sha HEAD named at the start in the red record of a run that moved it, where a runner that writes no base differs and one that reads HEAD after its gates names the later commit',
+        gates: [CANONICAL[0], MOVE_HEAD_GATE, CANONICAL[1]],
+        prepareExpectedBase: headOf,
+        code: 1,
+        status: 'red',
+        isHeadMoved: true,
+      },
+      {
+        name: "null for a branch with no commit, where a runner that writes '' or no base differs",
+        gates: CANONICAL,
+        prepareExpectedBase: makeBranchUnborn,
+        code: 0,
+        status: 'green',
+        isHeadMoved: false,
+      },
+    ];
+    for (const { name, gates, prepareExpectedBase, ...expected } of recordedBaseRows) {
+      it(name, (context) => {
+        const root = makeRepo(gates);
+        context.after(() => rmSync(root, { recursive: true, force: true }));
+        const base = prepareExpectedBase(root);
+        const { code, out } = runFinal(root);
+        const record = readCompletionRecord(root);
+        assert.deepEqual(
+          { code, status: record.status, base: record.base, isHeadMoved: resolveBase(root) !== base },
+          { ...expected, base },
+          out,
+        );
+      });
+    }
+  });
+
+  it('spec:core-evidence/S11 over a damaged HEAD no gate runs and a store that stood keeps its bytes, where a runner that takes the damage for a branch with no commit runs the gates and records null, and one that records the start before it reads HEAD appends to it', (context) => {
+    const root = makeRepo(CANONICAL);
+    context.after(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, EVIDENCE_STORE), `${JSON.stringify(greenBoundProof(root, 'pinned.test.mjs'))}\n`);
+    const storeBefore = readStoreBytes(root);
+    damageHead(root);
+    const { cause } = readHeadCommit(root, { env: fixtureEnv() });
+    const { code, commands, printed, lastLine } = runScriptedAt(root, { gates: CANONICAL });
+    assert.deepEqual(
+      {
+        code,
+        attempted: commands.filter((command) => command !== BASH_PROBE_CMD),
+        store: readStoreBytes(root),
+        refusalLines: printed.filter((line) => line.includes(UNREADABLE_HEAD_PART)),
+        lastLine,
+      },
+      { code: 8, attempted: [], store: storeBefore, refusalLines: [composeUnreadableHeadLine(cause)], lastLine: NO_GATE_FAILURE_LINE },
+      printed.join('\n'),
     );
   });
 });
@@ -2093,7 +2161,7 @@ describe('run-gates — the coverage= summary field (Decision 8)', () => {
       byCmd: {},
     });
     assert.equal(r.code, EXIT.fail);
-    assert.equal(lastLine(r), '[run-gates] status=fail gates=0 passed=0 failed=0 failed_ids=- coverage=unknown');
+    assert.equal(lastLine(r), NO_GATE_FAILURE_LINE);
   });
 
   it('a checker that could not SPAWN reports coverage=unknown — a dead gate never carries a claim', () => {

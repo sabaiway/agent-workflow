@@ -1,10 +1,17 @@
-// core-evidence-tree.mjs — the git runners, the base, the tree fingerprint and the working state; the contract is the header of core-evidence.mjs.
+// core-evidence-tree.mjs — the git runners, the base, the commit HEAD names, the tree fingerprint and the working state; the contract is the header of core-evidence.mjs, for the commit HEAD names the spec core-evidence.
 
 import { readFileSync, lstatSync, readlinkSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { GIT_MAX_BUFFER, resolveGitLocation, withGitPath } from './git-env.mjs';
+
+const HEAD_COMMIT_QUERY = Object.freeze(['rev-parse', '--verify', '--quiet', 'HEAD']);
+const HEAD_BRANCH_QUERY = Object.freeze(['symbolic-ref', '--quiet', 'HEAD']);
+const GIT_VERIFY_MISS_STATUS = 1;
+const COMMIT_SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+export const isCommitSha = (candidateHash) => typeof candidateHash === 'string' && COMMIT_SHA_PATTERN.test(candidateHash);
 
 const gitRaw = (args, cwd) => spawnSync('git', args, { cwd, maxBuffer: GIT_MAX_BUFFER, windowsHide: true });
 
@@ -16,13 +23,15 @@ export const gitBuf = (args, cwd) => {
   return r.stdout;
 };
 
+const stripLineEnd = (output) => String(output).replace(/\r?\n$/, '');
+
 export const gitLine = (args, cwd) => {
   const buf = gitBuf(args, cwd);
-  return buf == null ? null : buf.toString('utf8').replace(/\r?\n$/, '');
+  return buf == null ? null : stripLineEnd(buf);
 };
 
 // resolveBase(cwd) → the current HEAD commit sha, or null on an unborn branch / outside a git tree.
-export const resolveBase = (cwd) => gitLine(['rev-parse', '--verify', '--quiet', 'HEAD'], cwd);
+export const resolveBase = (cwd) => gitLine(HEAD_COMMIT_QUERY, cwd);
 
 // First 8 KiB contain a NUL byte → binary (git's own heuristic; mirrors the wrappers' is_binary
 // bash twin). An unreadable path reads as text (the fail-safe arm — the payload walk then surfaces
@@ -55,6 +64,28 @@ const guardedRunner = (runGit, env) => (args, dir, input, override) => {
   try { return runGit(args, dir, input, override ?? env); } catch (err) { return { error: err, status: null, signal: null, stdout: Buffer.alloc(0), stderr: '' }; }
 };
 const stdoutOf = (r) => (r.error || r.status !== 0 ? null : r.stdout);
+
+const hasExitStatus = (outcome, status) => !outcome.error && outcome.status === status;
+const describeEnding = ({ error, signal, status }) => {
+  if (error) return `failed: ${error.code ?? error.message}`;
+  if (signal) return `was ended by ${signal}`;
+  return `ended with exit ${status}`;
+};
+const composeUnreadableHead = ([query], ending) => ({ state: 'unreadable', cause: `git ${query} ${ending}` });
+
+export const readHeadCommit = (cwd, { runGit, env }) => {
+  const run = guardedRunner(runGit ?? defaultRunGit, env);
+  const commitOutcome = run(HEAD_COMMIT_QUERY, cwd);
+  if (hasExitStatus(commitOutcome, 0)) {
+    const base = stripLineEnd(commitOutcome.stdout);
+    return isCommitSha(base) ? { state: 'commit', base } : composeUnreadableHead(HEAD_COMMIT_QUERY, 'answered no commit sha');
+  }
+  if (!hasExitStatus(commitOutcome, GIT_VERIFY_MISS_STATUS)) return composeUnreadableHead(HEAD_COMMIT_QUERY, describeEnding(commitOutcome));
+  const branchOutcome = run(HEAD_BRANCH_QUERY, cwd);
+  if (!hasExitStatus(branchOutcome, 0)) return composeUnreadableHead(HEAD_BRANCH_QUERY, describeEnding(branchOutcome));
+  return { state: 'unborn', base: null };
+};
+
 // Only a work-tree location is computed over (git-env's table under the runner's own env) — a redirecting GIT_DIR never hashes another repository in silence.
 const locateWorkTree = (cwd, run, env) => {
   const location = resolveGitLocation(cwd, { spawn: (cmd, args, opts) => run(args, opts.cwd, undefined, opts.env), env });

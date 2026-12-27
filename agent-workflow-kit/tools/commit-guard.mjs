@@ -23,7 +23,8 @@
 //   2. reads the LATEST completed final-run record from the core-evidence store (only the latest
 //      attempt at a fingerprint is authoritative — a green receipt is DEAD once a later attempt at
 //      the same fingerprint went red) and refuses on: no record for the current fingerprint · a
-//      red record · fingerprintBefore ≠ fingerprintAfter · a LATER final-start with no completion
+//      red record · a record made on another commit than HEAD names, one that names no commit, or a
+//      HEAD that cannot be read · fingerprintBefore ≠ fingerprintAfter · a LATER final-start with no completion
 //      (an attempt of unknown outcome) · a DECLARATION whose current {id, cmd} content differs
 //      from the recorded one · evidence hashes that no longer match the store's canonical
 //      red-proof/degrade serializations · an lcov file whose sha moved · a declared coverage list
@@ -49,7 +50,7 @@ import { isDirectRun } from './direct-run.mjs';
 import { computeTreeFingerprint, buildState, decideCheck, quoteReportName, shellQuoteArg } from './review-state.mjs';
 import {
   resolveEvidencePath, readEvidence, authoritativeOfKind, canonicalKindSerialization,
-  computeWorkingState, CONTENT_FREE_FINGERPRINT,
+  computeWorkingState, CONTENT_FREE_FINGERPRINT, readHeadCommit, judgeFinalBase, describeBase,
 } from './core-evidence.mjs';
 import { resolveLcovPath } from './coverage-check/index.mjs';
 import { checkDeclaredBinding, COVERAGE_DECLARED_REL } from './coverage-declared/index.mjs';
@@ -191,6 +192,14 @@ const flowAdvisoryLines = (flow) => (flow.present && flow.armed
   ? flow.advisories.map((a) => `commit-guard: flow advisory — ${a}`)
   : []);
 
+const composeBaseRefusal = (record, head) => {
+  const state = judgeFinalBase(record, head);
+  if (state === 'current') return undefined;
+  if (state === 'unreadable') return `commit-guard: REFUSED — HEAD could not be read (${escapeForDisplay(head.cause)}), so the final record cannot be matched to a commit — nothing is guarded`;
+  if (state === 'unrecorded') return `commit-guard: REFUSED — the final record does not name the commit it ran on (an earlier kit wrote it), so it cannot be matched to HEAD; re-run node ${FINAL_RUN_TOOL} --final once`;
+  return `commit-guard: REFUSED — the final run checked these changes on ${describeBase(record.base)}, and HEAD is now ${describeBase(head.base)}, so that run does not stand for the tree about to be committed; re-run node ${FINAL_RUN_TOOL} --final`;
+};
+
 export const runGuard = ({ cwd = process.cwd(), env = process.env } = {}) => {
   // FIRST of all: WHICH repository. The location is a closed six-state table judged by realpath
   // agreement (the git-env leaf); every state but work-tree refuses by its own name — a redirecting
@@ -263,6 +272,8 @@ export const runGuard = ({ cwd = process.cwd(), env = process.env } = {}) => {
   if (current.status !== 'green') {
     return { code: 1, lines: ['commit-guard: REFUSED — the LATEST completed final attempt at this fingerprint is RED (a dead green never revives); fix the failing gates and re-run run-gates.mjs --final'] };
   }
+  const baseRefusal = composeBaseRefusal(current, readHeadCommit(cwd, { env }));
+  if (baseRefusal !== undefined) return { code: 1, lines: [baseRefusal] };
   if (current.fingerprintAfter !== current.fingerprintBefore) {
     return { code: 1, lines: ['commit-guard: REFUSED — the tree moved UNDER the final run (fingerprint before ≠ after); re-run run-gates.mjs --final on a quiescent tree'] };
   }
@@ -355,7 +366,8 @@ bytes: \`--allow-empty\`, a message-only \`--amend\`, an empty merge).
 
 Otherwise it binds
 the LATEST completed run-gates --final receipt — refusing on { no receipt for this tree · a red
-latest attempt · before≠after · declaration content drift · evidence-hash drift · lcov drift ·
+latest attempt · a receipt made on another commit than HEAD names, or naming none, or a HEAD that
+cannot be read · before≠after · declaration content drift · evidence-hash drift · lcov drift ·
 a declared coverage list (${COVERAGE_DECLARED_REL}) the receipt did not bind ·
 a flow-store refusal (a PRESENT store's open own chain / base motion / coverage — verbatim; no
 store file = byte-exact pre-flow behavior) · unsatisfied review obligations (the review-state

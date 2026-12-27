@@ -44,7 +44,7 @@ import { buildSummaryState, renderSummary } from './core-evidence-summary.mjs';
 // red-proof leaf, so the two can never drift); re-exported here so every historical consumer keeps its import site.
 export { lexicalRepoRelative } from './repo-lex.mjs';
 export {
-  gitBuf, resolveBase, isBinaryFile, isNeverCommittableStat, FINGERPRINT_CACHED_DIFF_ARGV, FINGERPRINT_UNSTAGED_DIFF_ARGV,
+  gitBuf, resolveBase, readHeadCommit, isBinaryFile, isNeverCommittableStat, FINGERPRINT_CACHED_DIFF_ARGV, FINGERPRINT_UNSTAGED_DIFF_ARGV,
   computeFingerprintPayload, computeTreeFingerprint, CONTENT_FREE_FINGERPRINT, computeWorkingState, isTreeClean,
 } from './core-evidence-tree.mjs';
 export {
@@ -54,6 +54,7 @@ export {
 export {
   isWellFormedTestId, splitTestId, EVIDENCE_BASENAME, EVIDENCE_SCHEMA_VERSION, resolveEvidencePath, validateEvidenceRecord,
   parseEvidenceText, readEvidence, evidenceKey, authoritativeEvidence, authoritativeOfKind, canonicalKindSerialization,
+  judgeFinalBase, describeBase,
 } from './core-evidence-store-read.mjs';
 export { childTestEnv, parseProbeOutput, defaultBoundArgv, containsPath, resolveTestFile, hashFileBytes } from './core-evidence-red-proof.mjs';
 export { CORE_EVIDENCE_STOP, appendEvidenceRecord, probeKnobsFromEnv, runRedProof, runDegrade } from './core-evidence-store.mjs';

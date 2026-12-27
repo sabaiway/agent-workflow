@@ -1,4 +1,4 @@
-// core-evidence-store-read.mjs — the read half of the evidence store: testId format, path, schema, reader and keys; the contract is the header of core-evidence.mjs.
+// core-evidence-store-read.mjs — the read half of the evidence store: testId format, path, schema, reader, keys and the final record's base; the contract is the header of core-evidence.mjs, for the final record's base the spec core-evidence.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import { lexicalRepoRelative } from './repo-lex.mjs';
 // The coverage vocabulary leaf: run-gates RECORDS the token this validator checks, and run-gates
 // imports core-evidence (the sole-writer boundary), so their shared home sits below both.
 import { COVERAGE, FINAL_COVERAGE_STATES } from './coverage-state.mjs';
-import { gitLine } from './core-evidence-tree.mjs';
+import { gitLine, isCommitSha } from './core-evidence-tree.mjs';
 
 // testId FORMAT: "<repo-relative test file>#<test-name-pattern>" — a "#" separator with BOTH halves
 // non-empty. Format-only (no suffix rule); resolvability is the probe's job.
@@ -39,8 +39,9 @@ export const resolveEvidencePath = (cwd, env = process.env) => {
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;
 const HEX64_RE = /^[0-9a-f]{64}$/;
-const HEX40_RE = /^[0-9a-f]{40}$/;
+const isRecordedBase = (base) => base === null || isCommitSha(base);
 const COVERAGE_DECLARED_HASH_REASON = 'final: evidenceHashes.coverageDeclared, when present, must be a 64-hex sha256 of the declared coverage list';
+const FINAL_BASE_REASON = 'final: base, when present, must be the 40- or 64-hex sha HEAD named when the run started, or null for a branch with no commit';
 
 export const validateEvidenceRecord = (record) => {
   if (!isPlainObject(record)) return { ok: false, reason: 'record is not an object' };
@@ -56,7 +57,7 @@ export const validateEvidenceRecord = (record) => {
     if (typeof record.fileHash !== 'string' || !HEX64_RE.test(record.fileHash)) return { ok: false, reason: 'red-proof: fileHash must be a 64-hex sha256 of the test-file bytes' };
     if (!Number.isInteger(record.runs) || record.runs < 1) return { ok: false, reason: 'red-proof: runs must be a positive integer' };
     if (record.reds !== record.runs) return { ok: false, reason: 'red-proof: reds must equal runs — an observed-red declaration is N/N by construction' };
-    if (record.base !== null && (typeof record.base !== 'string' || !(HEX40_RE.test(record.base) || HEX64_RE.test(record.base)))) return { ok: false, reason: 'red-proof: base must be the 40- or 64-hex HEAD sha (git sha1/sha256 object formats), or null on an unborn branch' };
+    if (!isRecordedBase(record.base)) return { ok: false, reason: 'red-proof: base must be the 40- or 64-hex HEAD sha (git sha1/sha256 object formats), or null on an unborn branch' };
     if (typeof record.fingerprint !== 'string' || !HEX64_RE.test(record.fingerprint)) return { ok: false, reason: 'red-proof: fingerprint must be the 64-hex PRE-FIX tree fingerprint' };
     if (!isNonEmptyString(record.timestamp)) return { ok: false, reason: 'red-proof: timestamp must be a non-empty string' };
     return { ok: true };
@@ -123,6 +124,7 @@ export const validateEvidenceRecord = (record) => {
         return { ok: false, reason: 'final: coverage "certified" requires a bound lcovSha256 — a certified verdict was issued over lcov bytes that were read' };
       }
     }
+    if ('base' in record && !isRecordedBase(record.base)) return { ok: false, reason: FINAL_BASE_REASON };
     if (!isNonEmptyString(record.timestamp)) return { ok: false, reason: 'final: timestamp must be a non-empty string' };
     return { ok: true };
   }
@@ -192,6 +194,15 @@ export const authoritativeEvidence = (records) => {
 };
 
 export const authoritativeOfKind = (records, kind) => authoritativeEvidence(records).filter((r) => r.kind === kind);
+
+export const judgeFinalBase = (record, head) => {
+  if (head.state === 'unreadable') return 'unreadable';
+  if (!('base' in record)) return 'unrecorded';
+  return record.base === head.base ? 'current' : 'moved';
+};
+
+const SHORT_SHA_LENGTH = 12;
+export const describeBase = (base) => (base === null ? 'a branch with no commit yet' : `commit ${base.slice(0, SHORT_SHA_LENGTH)}…`);
 
 // Canonical bytes: key-sorted JSON per record, one line each, newline-terminated ('' when empty) —
 // independent of the byte layout the record was originally written with. The D3(a) receipt hashes

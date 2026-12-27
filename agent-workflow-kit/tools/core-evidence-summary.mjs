@@ -1,8 +1,8 @@
-// core-evidence-summary.mjs — the summary verb: red-proof currency, the summary state and its render; the contract is the header of core-evidence.mjs.
+// core-evidence-summary.mjs — the summary verb: red-proof currency, the summary state and its render; the contract is the header of core-evidence.mjs, for the final record's base the spec core-evidence.
 
 import { COVERAGE } from './coverage-state.mjs';
-import { computeTreeFingerprint, gitLine, resolveBase } from './core-evidence-tree.mjs';
-import { authoritativeOfKind, readEvidence, resolveEvidencePath } from './core-evidence-store-read.mjs';
+import { computeTreeFingerprint, gitLine, readHeadCommit } from './core-evidence-tree.mjs';
+import { authoritativeOfKind, describeBase, judgeFinalBase, readEvidence, resolveEvidencePath } from './core-evidence-store-read.mjs';
 import { readReceipts, resolveReceiptsPath, summarizeReviewReceiptsForTree } from './core-evidence-receipts.mjs';
 import { hashFileBytes, resolveTestFile } from './core-evidence-red-proof.mjs';
 
@@ -28,9 +28,19 @@ export const redProofCurrency = (rootTop, record) => {
     : { state: 'stale', detail: 'the bound test file changed after the mint' };
 };
 
+const matchFinalRecord = (record, head) => {
+  if (!record) return { finalRun: null, finalBase: null };
+  const state = judgeFinalBase(record, head);
+  return {
+    finalRun: state === 'current' ? record : null,
+    finalBase: 'base' in record ? { state, base: record.base } : { state },
+  };
+};
+
 export const buildSummaryState = ({ cwd = process.cwd(), env = process.env } = {}) => {
   const fingerprint = computeTreeFingerprint(cwd);
-  const base = resolveBase(cwd);
+  const head = readHeadCommit(cwd, {});
+  const base = head.base ?? null;
   const storePath = resolveEvidencePath(cwd, env);
   const store = storePath ? readEvidence(storePath) : { records: [], malformed: 0, malformedReasons: [] };
   const receiptsPath = resolveReceiptsPath(cwd, env);
@@ -47,7 +57,8 @@ export const buildSummaryState = ({ cwd = process.cwd(), env = process.env } = {
     .filter((r) => r.base === base)
     .map((r) => ({ ...r, currency: redProofCurrency(rootTop, r) }));
   const degrades = authoritativeOfKind(store.records, 'degrade').filter((r) => r.fingerprint === fingerprint);
-  const finalRun = authoritativeOfKind(store.records, 'final').find((r) => r.fingerprintBefore === fingerprint) ?? null;
+  const finalRecord = authoritativeOfKind(store.records, 'final').find((record) => record.fingerprintBefore === fingerprint);
+  const { finalRun, finalBase } = matchFinalRecord(finalRecord, head);
   // A malformed/unreadable store makes the AUTHORITATIVE selection untrustworthy (a dropped later
   // line could resurrect a superseded record — or hide a newer verdict) — the summary WITHHOLDS
   // the affected sections and exits non-zero instead of rendering a lie. Both stores get the same
@@ -55,10 +66,10 @@ export const buildSummaryState = ({ cwd = process.cwd(), env = process.env } = {
   const evidenceUnavailable = store.malformed > 0 || store.readError != null;
   const receiptsUnavailable = receiptsMalformed > 0 || receiptsReadError != null;
   return {
-    fingerprint, base, storePath,
+    fingerprint, base, headState: head.state, storePath,
     storeRecords: store.records.length, storeMalformed: store.malformed, storeReadError: store.readError ?? null,
     evidenceUnavailable, receiptsUnavailable, receiptsReadError,
-    receiptsPath, receiptsMalformed, verdicts, redProofs, degrades, finalRun,
+    receiptsPath, receiptsMalformed, verdicts, redProofs, degrades, finalRun, finalBase,
   };
 };
 
@@ -89,6 +100,23 @@ export const coverageQualifierFor = (finalRun) => {
   return finalRun.lcovSha256 == null ? ` — ${LEGACY_COVERAGE_QUALIFIER}` : '';
 };
 
+const UNREADABLE_HEAD = 'HEAD could not be read';
+
+const explainFinalBase = ({ state, base }) => {
+  if (state === 'unreadable') return UNREADABLE_HEAD;
+  if (state === 'unrecorded') return 'the last record does not name its commit';
+  return `these changes were last checked on ${describeBase(base)}`;
+};
+
+const composeFinalLine = ({ finalRun, finalBase }) => {
+  if (finalRun) {
+    const passed = finalRun.results.filter((gate) => gate.ok).length;
+    return `  final gate run: ${finalRun.status === 'green' ? 'GREEN' : 'RED'}${coverageQualifierFor(finalRun)} (${passed}/${finalRun.results.length} gates, ${finalRun.timestamp})`;
+  }
+  if (finalBase) return `  final gate run: (none recorded for the current commit: ${explainFinalBase(finalBase)})`;
+  return '  final gate run: (none recorded for the current tree)';
+};
+
 export const renderSummary = (s) => {
   const short = (hex) => (typeof hex === 'string' ? `${hex.slice(0, 12)}…` : String(hex));
   const evidenceSections = s.evidenceUnavailable
@@ -114,22 +142,12 @@ export const renderSummary = (s) => {
         '  review verdicts (current tree):',
         ...(s.verdicts.length ? s.verdicts.map((v) => `    ${verdictLine(v)}`) : ['    (no receipts)']),
       ];
-  // The withheld coverage verdict travels here too: an unqualified GREEN repeats, one surface
-  // further on, the false reassurance the checker's own attested=no exists to close. It is read
-  // from the token the RUN recorded — `lcovSha256` says what the receipt binds, never whether a
-  // verdict was issued — and it rides RED as well: an absent verdict is a property of the run, not
-  // of its colour. A LEGACY receipt (no token) is named as exactly that, never as a claim about
-  // what it read. DETAIL beside an unchanged status word.
-  const coverageQualifier = coverageQualifierFor(s.finalRun);
-  const finalLine = s.evidenceUnavailable
-    ? null
-    : s.finalRun
-      ? `  final gate run: ${s.finalRun.status === 'green' ? 'GREEN' : 'RED'}${coverageQualifier} (${s.finalRun.results.filter((r) => r.ok).length}/${s.finalRun.results.length} gates, ${s.finalRun.timestamp})`
-      : '  final gate run: (none recorded for the current tree)';
+  const finalLine = s.evidenceUnavailable ? undefined : composeFinalLine(s);
+  const missingBase = s.headState === 'unreadable' ? `(${UNREADABLE_HEAD})` : '(unborn branch)';
   const lines = [
     'core-evidence summary — stateless render (review receipts + evidence store; no ledger, no rounds)',
     `  tree fingerprint: ${s.fingerprint ?? '(not a git work tree)'}`,
-    `  base: ${s.base ?? '(unborn branch)'}`,
+    `  base: ${s.base ?? missingBase}`,
     ...(finalLine ? [finalLine] : []),
     ...verdictsSection,
     ...evidenceSections,

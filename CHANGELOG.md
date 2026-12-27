@@ -7,6 +7,15 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-27 — AD-270: a final run stands only for the commit it was made on (kit 28.14.1 PATCH; memory, engine and the bridges unchanged)
+
+The released guard matched a final run to the tree by the fingerprint alone, a hash of the diff against HEAD, so the same diff over a moved HEAD passed.
+**`tools/core-evidence-tree.mjs`** gains `readHeadCommit`, which answers a commit, a branch with no commit or an unreadable HEAD, and **`tools/flow-delta-proof.mjs`**
+takes it in place of its own copy. The final record of **`tools/run-gates.mjs`** gains the optional `base`; the schema stays 1 and older records are still read.
+**`tools/core-evidence-store-read.mjs`** checks the field and holds `judgeFinalBase`, the one predicate **`tools/commit-guard.mjs`** and
+**`tools/core-evidence-summary.mjs`** take. The mode texts `commit-guard`, `core-evidence`, `gates` and `coverage-check` follow.
+Specs `kit/review-domain/core-evidence` 3 and `kit/coverage-declared` 5.
+
 ## 2026-12-27 — AD-269: a story runs in two sessions, and the second carries it from the yes to the release (kit 28.14.0 MINOR, engine 8.7.0 MINOR; memory and the bridges unchanged)
 
 The engine's **`references/planning.md`** states the two sessions over the four unchanged stages, the two conditions on which two stages share one, what

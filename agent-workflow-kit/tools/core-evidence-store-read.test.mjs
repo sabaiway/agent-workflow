@@ -9,6 +9,15 @@ import {
 } from './core-evidence-store-read.mjs';
 import { makeRepo, storeOf, validRedProof, validDegrade } from './core-evidence-harness.test.mjs';
 
+const finalRecord = {
+  schema: 1, kind: 'final', status: 'green', attempt: 'a1',
+  fingerprintBefore: 'c'.repeat(64), fingerprintAfter: 'c'.repeat(64),
+  declared: [{ id: 'unit-tests', cmd: 'node --test x' }],
+  results: [{ id: 'unit-tests', ok: true, code: 0 }],
+  evidenceHashes: { redProof: 'a'.repeat(64), degrade: 'b'.repeat(64) },
+  lcovSha256: null, integrityFailure: null, timestamp: 't',
+};
+
 // ── the store: path constant + resolver ──────────────────────────────────────────────────────────
 
 // spec:core-evidence/S3
@@ -51,15 +60,8 @@ describe('validateEvidenceRecord — versioned schema, closed kinds, per-kind fi
   it('the final-run kinds validate: final-start and a completed final (green/red)', () => {
     const start = { schema: 1, kind: 'final-start', fingerprint: 'c'.repeat(64), attempt: 'a1', timestamp: 't' };
     assert.equal(validateEvidenceRecord(start).ok, true);
-    const done = {
-      schema: 1, kind: 'final', status: 'green', attempt: 'a1',
-      fingerprintBefore: 'c'.repeat(64), fingerprintAfter: 'c'.repeat(64),
-      declared: [{ id: 'unit-tests', cmd: 'node --test x' }],
-      results: [{ id: 'unit-tests', ok: true, code: 0 }],
-      evidenceHashes: { redProof: 'a'.repeat(64), degrade: 'b'.repeat(64) },
-      lcovSha256: null, integrityFailure: null, timestamp: 't',
-    };
-    assert.equal(validateEvidenceRecord(done).ok, true);
+    const done = finalRecord;
+    assert.deepEqual(validateEvidenceRecord(done), { ok: true }, 'a final record without base remains readable');
     assert.equal(validateEvidenceRecord({ ...done, status: 'maybe' }).ok, false, 'status is a closed enum');
     assert.equal(validateEvidenceRecord({ ...done, declared: [] }).ok, false, 'an empty declaration never attests');
     assert.equal(validateEvidenceRecord({ ...done, evidenceHashes: { redProof: 'zz' } }).ok, false);
@@ -75,14 +77,7 @@ describe('validateEvidenceRecord — versioned schema, closed kinds, per-kind fi
   // CLOSED — `none` can never ride a final receipt (--final refuses a declaration without the
   // canonical checker last), and `certified` is cross-checked against the bound digest.
   it('the final coverage token is ADDITIVE and closed: none is refused, certified needs a bound digest', () => {
-    const done = {
-      schema: 1, kind: 'final', status: 'green', attempt: 'a1',
-      fingerprintBefore: 'c'.repeat(64), fingerprintAfter: 'c'.repeat(64),
-      declared: [{ id: 'unit-tests', cmd: 'node --test x' }],
-      results: [{ id: 'unit-tests', ok: true, code: 0 }],
-      evidenceHashes: { redProof: 'a'.repeat(64), degrade: 'b'.repeat(64) },
-      lcovSha256: null, integrityFailure: null, timestamp: 't',
-    };
+    const done = finalRecord;
     assert.equal(validateEvidenceRecord(done).ok, true, 'a pre-token final stays valid to the new reader');
     for (const token of ['not-run', 'unknown']) {
       assert.equal(validateEvidenceRecord({ ...done, coverage: token }).ok, true, `${token} rides a digest-less receipt`);
@@ -99,14 +94,7 @@ describe('validateEvidenceRecord — versioned schema, closed kinds, per-kind fi
     assert.equal(validateEvidenceRecord({ ...done, coverage: 'certified', lcovSha256: 'a'.repeat(64) }).ok, true);
   });
   it('evidenceHashes.flow is ADDITIVE (Plan 4 D10): absent valid, 64-hex valid, anything else malformed', () => {
-    const done = {
-      schema: 1, kind: 'final', status: 'green', attempt: 'a1',
-      fingerprintBefore: 'c'.repeat(64), fingerprintAfter: 'c'.repeat(64),
-      declared: [{ id: 'unit-tests', cmd: 'node --test x' }],
-      results: [{ id: 'unit-tests', ok: true, code: 0 }],
-      evidenceHashes: { redProof: 'a'.repeat(64), degrade: 'b'.repeat(64) },
-      lcovSha256: null, integrityFailure: null, timestamp: 't',
-    };
+    const done = finalRecord;
     assert.equal(validateEvidenceRecord(done).ok, true, 'a pre-upgrade final (no flow field) stays valid to the new reader');
     const bound = { ...done, evidenceHashes: { ...done.evidenceHashes, flow: 'd'.repeat(64) } };
     assert.equal(validateEvidenceRecord(bound).ok, true, 'a flow-bearing final validates (the additive cross-version claim)');
@@ -117,13 +105,7 @@ describe('validateEvidenceRecord — versioned schema, closed kinds, per-kind fi
     }
   });
   it('spec:core-evidence/S7 evidenceHashes.coverageDeclared: absent valid, 64-hex valid, anything else malformed', () => {
-    const done = {
-      schema: 1, kind: 'final', status: 'green', attempt: 'a1',
-      fingerprintBefore: 'c'.repeat(64), fingerprintAfter: 'c'.repeat(64),
-      declared: [{ id: 'unit-tests', cmd: 'node --test x' }],
-      results: [{ id: 'unit-tests', ok: true, code: 0 }],
-      evidenceHashes: { redProof: 'a'.repeat(64), degrade: 'b'.repeat(64) },
-      lcovSha256: null, integrityFailure: null, timestamp: 't' };
+    const done = finalRecord;
     assert.equal(validateEvidenceRecord(done).ok, true);
     assert.equal(validateEvidenceRecord({ ...done, evidenceHashes: { ...done.evidenceHashes, coverageDeclared: 'd'.repeat(64) } }).ok, true);
     for (const coverageDeclared of [42, null, '', 'd'.repeat(63), 'z'.repeat(64)]) {
@@ -292,4 +274,70 @@ describe('authoritative selection + canonical serialization (D6a: LATEST per key
     assert.doesNotMatch(s, /degrade/, 'serialization never mixes kinds (receipts/other kinds are outside the hashed domain)');
     assert.equal(canonicalKindSerialization([], 'red-proof'), '', 'an empty authoritative set serializes empty');
   });
+});
+
+// ── the commit a final record ran on ──────────────────────────────────────────────────────────────
+
+const recordedCommit = 'b'.repeat(40);
+const otherCommit = 'd'.repeat(40);
+
+describe('spec:core-evidence/S9 the final record may name the commit it ran on', () => {
+  for (const { name, fields } of [
+    { name: 'a 40-hex base is read, where a validator that knows only sha256 refuses it', fields: { base: recordedCommit } },
+    { name: 'a 64-hex base is read, where a validator that knows only sha1 refuses it', fields: { base: 'b'.repeat(64) } },
+    { name: 'a null base is read, where a validator that wants a string refuses a branch with no commit', fields: { base: null } },
+  ]) {
+    it(name, () => {
+      assert.deepEqual(validateEvidenceRecord({ ...finalRecord, ...fields }), { ok: true });
+    });
+  }
+
+  for (const { name, base } of [
+    { name: 'an empty string is malformed, where a validator that skips an empty base reads it', base: '' },
+    { name: 'a non-hex string is malformed, where a validator that checks only the length reads it', base: 'z'.repeat(40) },
+    { name: 'a 39-hex string is malformed, where a validator that checks only the alphabet reads it', base: 'b'.repeat(39) },
+    { name: 'a 41-hex string is malformed, where a validator that takes any length from 40 to 64 reads it', base: 'b'.repeat(41) },
+    { name: 'an uppercase sha is malformed, where a validator that ignores case reads it', base: 'B'.repeat(40) },
+    { name: 'a number is malformed, where a validator that checks only strings reads it', base: 42 },
+    { name: 'a boolean is malformed, where a validator that skips a false base reads it', base: false },
+    { name: 'an object is malformed, where a validator that takes any object for null reads it', base: {} },
+    { name: 'an array holding a sha is malformed, where a validator that turns it into a string reads it', base: [recordedCommit] },
+  ]) {
+    it(name, () => {
+      const { ok, reason } = validateEvidenceRecord({ ...finalRecord, base });
+      assert.equal(ok, false);
+      assert.match(reason, /\bbase\b/);
+    });
+  }
+});
+
+describe('judgeFinalBase matches the commit of a final record to the one HEAD names', () => {
+  const commitHead = { state: 'commit', base: recordedCommit };
+  const unbornHead = { state: 'unborn', base: null };
+  for (const { name, fields, head, expected } of [
+    {
+      name: 'no base over an unreadable HEAD is unreadable, where code that looks at the record first says unrecorded',
+      fields: {}, head: { state: 'unreadable', cause: 'git rev-parse could not start: ENOENT' }, expected: 'unreadable',
+    },
+    {
+      name: 'a null base over an unreadable HEAD is unreadable, where code that takes a missing HEAD sha for null says current',
+      fields: { base: null }, head: { state: 'unreadable', cause: 'git symbolic-ref ended with exit 128' }, expected: 'unreadable',
+    },
+    {
+      name: 'a sha over an unreadable HEAD is unreadable, where code that only compares says moved',
+      fields: { base: recordedCommit }, head: { state: 'unreadable', cause: 'git rev-parse was ended by SIGKILL' }, expected: 'unreadable',
+    },
+    { name: 'no base over a commit is unrecorded, where code that only compares says moved', fields: {}, head: commitHead, expected: 'unrecorded' },
+    { name: 'no base over an unborn HEAD is unrecorded, where code that takes a missing base for null says current', fields: {}, head: unbornHead, expected: 'unrecorded' },
+    { name: 'the sha HEAD names is current, where code that never matches says moved', fields: { base: recordedCommit }, head: commitHead, expected: 'current' },
+    { name: 'a null base over an unborn HEAD is current, where code that takes null for no base says unrecorded', fields: { base: null }, head: unbornHead, expected: 'current' },
+    { name: 'another sha is moved, where code that asks only for a commit says current', fields: { base: otherCommit }, head: commitHead, expected: 'moved' },
+    { name: 'a null base over a commit is moved, where code that takes null for no base says unrecorded', fields: { base: null }, head: commitHead, expected: 'moved' },
+    { name: 'a sha over an unborn HEAD is moved, where code that takes an unborn HEAD for unreadable says so', fields: { base: recordedCommit }, head: unbornHead, expected: 'moved' },
+  ]) {
+    it(name, async () => {
+      const { judgeFinalBase } = await import('./core-evidence-store-read.mjs');
+      assert.equal(judgeFinalBase({ ...finalRecord, ...fields }, head), expected);
+    });
+  }
 });

@@ -13,7 +13,7 @@ import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { main, runGuard } from './commit-guard.mjs';
-import { computeTreeFingerprint, computeWorkingState } from './core-evidence.mjs';
+import { computeTreeFingerprint, computeWorkingState, resolveBase } from './core-evidence.mjs';
 import { makeFixtureRepo, addFixtureSubmodule } from '../../scripts/testing/fixture-repo.mjs';
 
 // The literal clean-tree value, spelled out here rather than imported: a named import of the
@@ -131,7 +131,7 @@ describe('commit-guard — the CONTENT-FREE lanes', () => {
     const absent = check(root);
     assert.equal(absent.code, 1);
     assert.match(absent.stdout, /no completed final-run record/);
-    seedFinal(root, fingerprint, 'green');
+    seedFinal(root, fingerprint, 'green', { base: resolveBase(root) });
     const attested = check(root);
     assert.equal(attested.code, 0, attested.stdout + attested.stderr);
     assert.match(attested.stdout, /green final receipt binds this exact tree/);

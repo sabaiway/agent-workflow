@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { GIT_MAX_BUFFER } from './git-env.mjs';
 import { lstatNoFollow } from './atomic-write.mjs';
 import { FLOW_SCHEMA_VERSION, canonicalFlowDigest } from './flow-record.mjs';
-import { FINGERPRINT_CACHED_DIFF_ARGV, FINGERPRINT_UNSTAGED_DIFF_ARGV, isNeverCommittableStat, isBinaryFile, lexicalRepoRelative, resolveBase } from './core-evidence.mjs';
+import { FINGERPRINT_CACHED_DIFF_ARGV, FINGERPRINT_UNSTAGED_DIFF_ARGV, isNeverCommittableStat, isBinaryFile, lexicalRepoRelative, readHeadCommit, resolveBase } from './core-evidence.mjs';
 import { flowStoreStop, gitLine, describeNonRegular } from './flow-store-read.mjs';
 import { appendFlowRecord } from './flow-append.mjs';
 
@@ -80,21 +80,15 @@ const readIndexEntry = (top, rel, runGit) => {
   return { mode: entry.meta[1], sha: entry.meta[2] };
 };
 
-// An absent HEAD layer is PROVEN unborn, never assumed: rev-parse must answer with EXACTLY the
-// clean verify-miss status (1) AND HEAD must still resolve as a symbolic ref; any operational
-// fault fails closed. "No entry" is ONLY an empty ls-tree stdout — a non-empty answer must parse
+// An absent HEAD layer is PROVEN unborn by readHeadCommit, never assumed; any operational fault
+// fails closed. "No entry" is ONLY an empty ls-tree stdout — a non-empty answer must parse
 // as exactly one entry line, else the repository is at fault (a false custody proof otherwise).
-const GIT_VERIFY_MISS_STATUS = 1;
 const readHeadEntry = (top, rel, runGit) => {
-  const probe = runGit(['rev-parse', '--verify', '--quiet', 'HEAD'], top);
-  if (probe.error || probe.status !== 0) {
-    const verifyMiss = !probe.error && probe.status === GIT_VERIFY_MISS_STATUS;
-    const sym = verifyMiss ? runGit(['symbolic-ref', '--quiet', 'HEAD'], top) : null;
-    if (sym == null || sym.error || sym.status !== 0) {
-      throw stop('cannot decide the HEAD state (git rev-parse --verify HEAD did not answer with a clean verify miss, or symbolic-ref HEAD failed) — refusing to mint (fail closed)');
-    }
-    return null;
+  const head = readHeadCommit(top, { runGit: (commandArguments, directory) => runGit(commandArguments, directory) });
+  if (head.state === 'unreadable') {
+    throw stop('cannot decide the HEAD state (git rev-parse --verify HEAD did not answer with a clean verify miss, or symbolic-ref HEAD failed) — refusing to mint (fail closed)');
   }
+  if (head.state === 'unborn') return null;
   const out = runGit(['ls-tree', '-z', 'HEAD', '--', `:(literal)${rel}`], top);
   if (out.error || out.status !== 0) throw stop(`cannot read the HEAD entry of ${rel} (git ls-tree failed with an existing HEAD) — refusing to mint (fail closed)`);
   const recordsZ = parseZRecords(out.stdout);

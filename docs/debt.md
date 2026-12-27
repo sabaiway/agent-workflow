@@ -328,7 +328,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   only the coverage arm's copy. Narrow fix: the coverage arm reads a missing bound file by its lstat code, an
   unreadable one as unreadable, and names a timed-out, unstarted or failed run for what it is, a file that fails
   before any test included (its suite
-  `coverage-check/red-proof.test.mjs`). Direction: revision 3 of core-evidence exports one probe loop answering tagged
+  `coverage-check/red-proof.test.mjs`). Direction: revision 4 of core-evidence exports one probe loop answering tagged
   outcomes, a resolver that tells a missing file by its code (the leaf reads every lstat failure as "does not exist",
   :69-70), a spawn failure kept with its cause (:116 parses it as test output) and a selected test's failure told
   apart from a non-zero exit after it passed (`parseProbeOutput`, :30-47, answers only `baselineGreen`, so both read
@@ -3819,3 +3819,142 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   the tunnel (bridge spec revision 2). Narrow fix: the counts and the importer list corrected or dropped, the exit-8
   row names the refused tunnel. Proof: a read of each line. Residual exposure, NOT live: comments and an example list;
   no reader acts on them.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE-TREE** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/core-evidence-tree.mjs`, edited 2026-12-27 by the repair of the commit guard's moved
+  parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted
+  by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (3), a name in
+  the wrong case (1), `let` (8), a block nested past two (7), more than two parameters (5); judged by a read: short
+  names (`r`, `b`, `n`, `fd`), comments that tell history or restate code. Narrow fix: none, the repair may hold only
+  what keeps its promise. Direction: the next story that edits this file for its own work brings the whole file to the
+  rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE-STORE-READ** — invariant: a file meets every code rule and layout rule whole.
+  Origin: `agent-workflow-kit/tools/core-evidence-store-read.mjs`, edited 2026-12-27 by the repair of the commit
+  guard's moved parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they
+  are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file
+  (1), a name in the wrong case (1), `let` (3), a block nested past two (3), a nested conditional (3); judged by a
+  read: short names (`r`, `v`, `k`, `i`), comments that tell history. Narrow fix: none, the repair may hold only what
+  keeps its promise. Direction: the next story that edits this file for its own work brings the whole file to the
+  rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/core-evidence.mjs`, edited 2026-12-27 by the repair of the commit guard's moved parent
+  (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the
+  kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (1), a block nested
+  past two (4); judged by a read: a header comment that holds a contract the spec now states. Narrow fix: none, the
+  repair may hold only what keeps its promise. Direction: the next story that edits this file for its own work brings
+  the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE-SUMMARY** — invariant: a file meets every code rule and layout rule whole.
+  Origin: `agent-workflow-kit/tools/core-evidence-summary.mjs`, edited 2026-12-27 by the repair of the commit guard's
+  moved parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are;
+  counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (1), a
+  name in the wrong case (2); judged by a read: short names (`s`, `r`, `b`, `d`), comments
+  that tell history. Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that
+  edits this file for its own work brings the whole file to the rules. Residual exposure, NOT live: form, not
+  behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-FLOW-DELTA-PROOF** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/flow-delta-proof.mjs`, edited 2026-12-27 by the repair of the commit guard's moved parent
+  (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the
+  kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (1), a name in the
+  wrong case (3), `let` (5), more than two parameters (5); judged by a read: short names (`out`, `rel`, `st`, `ig`), a file
+  that holds more than one concern. Narrow fix: none, the repair may hold only what keeps its promise. Direction: the
+  next story that edits this file for its own work brings the whole file to the rules. Residual exposure, NOT live:
+  form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-RUN-GATES** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/run-gates.mjs`, edited 2026-12-27 by the repair of the commit guard's moved parent (kit
+  28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's
+  lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (2), a name in the wrong
+  case (2), `let` (16), a block nested past two (66), more than two parameters (2); judged by a read: a file far past
+  one concern, short names, comments that tell history. Narrow fix: none, the repair may hold only what keeps its
+  promise. Direction: the next story that edits this file for its own work brings the whole file to the rules.
+  Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-COMMIT-GUARD** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/commit-guard.mjs`, edited 2026-12-27 by the repair of the commit guard's moved parent (kit
+  28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's
+  lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (2), a name in the wrong
+  case (1), `let` (4), a block nested past two (2); judged by a read: a file past one concern, short names (`r`, `a`, `i`),
+  comments that tell history. Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next
+  story that edits this file for its own work brings the whole file to the rules. Residual exposure, NOT live: form,
+  not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE-TREE-TEST** — invariant: a file meets every code rule and layout rule whole.
+  Origin: `agent-workflow-kit/tools/core-evidence-tree.test.mjs`, edited 2026-12-27 by the repair of the commit
+  guard's moved parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they
+  are; the lint counts none; judged by a read: short names (`dir`, `p`), patterns where the whole value is known,
+  folders left behind by a failed case. Narrow fix: none, the repair may hold only what keeps its promise. Direction:
+  the next story that edits this file for its own work brings the whole file to the rules. Residual exposure, NOT
+  live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE-STORE-READ-TEST** — invariant: a file meets every code rule and layout rule
+  whole. Origin: `agent-workflow-kit/tools/core-evidence-store-read.test.mjs`, edited 2026-12-27 by the repair of the
+  commit guard's moved parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout
+  as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (1); judged
+  by a read: short names (`r`, `v`, `rp`, `dg`), many checks in one case. Narrow fix: none, the repair may hold only
+  what keeps its promise. Direction: the next story that edits this file for its own work brings the whole file to the
+  rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/core-evidence.test.mjs`, edited 2026-12-27 by the repair of the commit guard's moved
+  parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted
+  by the kit's lint in `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (1); judged by a read: short
+  names (`fp`, `r`), patterns where the whole line is known, folders left behind by a failed case. Narrow fix: none,
+  the repair may hold only what keeps its promise. Direction: the next story that edits this file for its own work
+  brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher
+  count.
+- **OLD-RULE-BREAKS-IN-CORE-EVIDENCE-HARNESS-TEST** — invariant: a file meets every code rule and layout rule whole.
+  Origin: `agent-workflow-kit/tools/core-evidence-harness.test.mjs`, edited 2026-12-27 by the repair of the commit
+  guard's moved parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they
+  are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file
+  (1), a name in the wrong case (1); judged by a read: short names (`g`, `dir`, `over`), the store path written
+  out, comments that tell history. Narrow fix: none, the repair may hold only what keeps its promise. Direction: the
+  next story that edits this file for its own work brings the whole file to the rules. Residual exposure, NOT live:
+  form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-RUN-GATES-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/run-gates.test.mjs`, edited 2026-12-27 by the repair of the commit guard's moved parent
+  (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the
+  kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (22), a name in the
+  wrong case (26), `let` (8), more than two parameters (10); judged by a read: a file far past one concern, short
+  names, patterns where the whole value is known. Narrow fix: none, the repair may hold only what keeps its promise.
+  Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual
+  exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-COMMIT-GUARD-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/commit-guard.test.mjs`, edited 2026-12-27 by the repair of the commit guard's moved parent
+  (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the
+  kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (1), a name in the
+  wrong case (4), `let` (4), more than two parameters (2), a name used before its definition (3); judged by a read: a
+  file past one concern, short names (`g`, `fp`), imports in the middle of the file, patterns where the whole line is
+  known. Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that edits this
+  file for its own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint
+  gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-COMMIT-GUARD-CONTENT-FREE-TEST** — invariant: a file meets every code rule and layout rule
+  whole. Origin: `agent-workflow-kit/tools/commit-guard-content-free.test.mjs`, edited 2026-12-27 by the repair of the
+  commit guard's moved parent (kit 28.14.1), whose approved plan leaves the old breaks of its unmoved text and layout
+  as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an
+  entry file (2), a name in the wrong case (2), `let` (2), more than two parameters (1); judged by a read: short names
+  (`g`, `gs`, `gv`), a copy of the guard suite's fixture builders. Narrow fix: none, the repair may hold only what
+  keeps its promise. Direction: the next story that edits this file for its own work brings the whole file to the
+  rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **READ-HEAD-INSTANT-TAKES-A-DAMAGED-HEAD-FOR-A-BRANCH-WITH-NO-COMMIT** — invariant: a branch with no commit is
+  proven, never read out of a failure. Origin: `readHeadInstant`
+  (`agent-workflow-kit/tools/dispatch-store-read.mjs:86-100`) answers `unborn` when `git status --porcelain=v2
+  --branch` says `# branch.oid (initial)`; measured 2026-12-27 on git 2.53.0, git says the same for a branch file that
+  holds garbage, is empty or cannot be read. Found while the commit guard's moved parent was repaired (kit 28.14.1);
+  an independent defect, so not in that repair. Narrow fix: after the failed `log` query it takes the proof
+  `readHeadCommit` of `core-evidence-tree.mjs` gives (`rev-parse` exits 1 and `symbolic-ref` exits 0), red first with
+  a damaged HEAD. Proof: one row of its suite's HEAD table. Residual exposure, NOT live: only a repository whose HEAD
+  is already damaged reaches it, and there git itself refuses a commit.
+- **THE-SUMMARY-SHOWS-A-RED-PROOF-OF-NO-COMMIT-OVER-AN-UNREADABLE-HEAD** — invariant: a record that names no commit
+  matches only a branch proven to have none. Origin: `agent-workflow-kit/tools/core-evidence-summary.mjs:57` compares a
+  red-proof's `base` with the state's `base`, which is null both on a branch with no commit and over a HEAD git cannot
+  read, so over a damaged HEAD a red-proof recorded before the first commit is listed under "current base". Found in the
+  diff review of the commit guard's moved parent (kit 28.14.1); the released version already does it, so it is not in
+  that repair. Narrow fix: the filter also asks that HEAD was read, red first with a damaged HEAD. Proof: one row of the
+  S14 table in `agent-workflow-kit/tools/core-evidence.test.mjs`. Residual exposure, NOT live: only a repository whose
+  HEAD is already damaged reaches it, and there the final run and the guard refuse.
+- **GUARD-AND-RUNNER-SUITES-TAKE-THE-HOST-GIT-ENVIRONMENT** — invariant: a test's git commands reach only the repository
+  the test made. Origin: the older fixtures of the four suites the repair met under `agent-workflow-kit/tools/` run git
+  with the host's environment: `commit-guard.test.mjs` (lines 42-63, 126, 137, 180, 222, 492, 1211-1246, 1524),
+  `run-gates.test.mjs` (lines 460-480, 1505, 1980), `commit-guard-content-free.test.mjs` (lines 34-38, 117) and the
+  sha256 case of `core-evidence-store.test.mjs` (lines 282-296), so under an ambient `GIT_DIR` they would write to that
+  repository; measured 2026-12-27 on the shared harness of the core-evidence suites, which the repair of the commit
+  guard's moved parent (kit 28.14.1) closed for itself. Old text of the released suites, so not in that repair. Other
+  suites of that folder do the same (`changed-surface.test.mjs:27`, `review-state-harness.test.mjs:44,58`,
+  `set-flow.test.mjs:16`, `flow-store.test.mjs:26` among them), so a search for a git spawn with no `env` comes first.
+  Narrow fix: each fixture runs git through `makeFixtureGit` of `scripts/testing/fixture-git.mjs`. Proof: under
+  `GIT_DIR` of a throwaway repository neither its branch nor its config moves. Residual exposure, NOT live: it needs a
+  `GIT_DIR` set around a suite run, and the commit hook, where git may set one, runs the guard and never a suite.

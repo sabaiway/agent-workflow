@@ -41,7 +41,7 @@ import { computeTreeFingerprint } from './review-state.mjs';
 import { CONFIG_REL, loadConfig } from './orchestration-config.mjs';
 // The D3(a) final receipt rides the core-evidence SOLE WRITER (the sole-writer boundary — this
 // runner never opens the store itself) + the canonical per-kind serialization its hashes bind.
-import { appendEvidenceRecord, resolveEvidencePath, readEvidence, canonicalKindSerialization, EVIDENCE_SCHEMA_VERSION, resolveBase } from './core-evidence.mjs';
+import { appendEvidenceRecord, resolveEvidencePath, readEvidence, canonicalKindSerialization, EVIDENCE_SCHEMA_VERSION, readHeadCommit, resolveBase } from './core-evidence.mjs';
 // The Decision-7/8 recording lane (--pre-review under an ARMED flow) and the D10 flow→final
 // binding (Plan 4): the subset attempt rides the flow store's locked append factory; the final
 // receipt hashes the owner-scoped projection through the ONE shared pure helper.
@@ -132,10 +132,12 @@ const USAGE = [
   'declaration lacking the canonical core checks (the review-state + coverage-check gates),',
   'deletes the stale git-dir lcov first, exports AW_GIT_DIR to every gate cmd, records EVERY',
   'attempt (start + completed green/red) in the core-evidence store, and binds the receipt to',
-  '{ fingerprint before/after, the declared ids and cmds, per-gate results, the canonical red-proof +',
+  '{ fingerprint before/after, base (the commit HEAD named when the run started, null for a branch',
+  'with no commit), the declared ids and cmds, per-gate results, the canonical red-proof +',
   'degrade evidence hashes, the lcov sha, the run\'s own coverage token, and — when a flow store',
   'exists — evidenceHashes.flow, the owner-scoped flow projection hash (D10; projection movement',
   'under the run is a red integrityFailure) }. --final refuses --only (a subset never attests).',
+  'A HEAD that cannot be read refuses before any gate (exit 8): nothing is recorded.',
   'A gate that reads as a coverage producer, the pinned coverage checker aside, is not started once a',
   'gate before it failed: its table row says NOT RUN, the summary counts it neither passed nor failed,',
   'and the receipt is red.',
@@ -681,7 +683,13 @@ export const runCli = (argv, deps = {}) => {
     }
     // --final needs the pre-run fingerprint (the receipt binds before == after == current).
     const finalFingerprintBefore = opts.final ? fingerprint(projectDir) : null;
-    const finalBase = opts.final ? resolveBase(projectDir) ?? '' : null;
+    const finalHead = opts.final ? readHeadCommit(projectDir, { env }) : undefined;
+    if (finalHead?.state === 'unreadable') {
+      logError(`[run-gates] --final: HEAD could not be read (${escapeForDisplay(finalHead.cause)}), so the final record could not name the commit it checked; nothing was recorded`);
+      log(composeSummaryLine({ status: 'fail' }));
+      return EXIT.finalFailed;
+    }
+    const attestedBase = finalHead?.base ?? '';
     const declaredStart = opts.final ? readDeclaredList(resolveDeclaredListPath(finalLocation.top)) : null;
     if (declaredStart?.state === 'unreadable') {
       logError(declaredStartRefusal(declaredStart));
@@ -692,10 +700,10 @@ export const runCli = (argv, deps = {}) => {
     // environment, and the attempt id this run records is the one-way COMMITMENT over it plus the
     // identity. Persisting only the commitment is what makes the context unreproducible from the
     // repository afterwards — a plain recorded id is public, and attesting from one let an ordinary
-    // interrupted run certify a later run's lcov. The commitment is also the only place the BASE is
-    // bound, since no record stores it.
+    // interrupted run certify a later run's lcov. The commitment binds the BASE too: the start record
+    // stores none, and the final record that names it is written only after the gates.
     const finalNonce = opts.final ? randomUUID() : null;
-    const finalAttempt = opts.final ? composeCommitment({ nonce: finalNonce, fingerprint: finalFingerprintBefore ?? '', base: finalBase }) : null;
+    const finalAttempt = opts.final ? composeCommitment({ nonce: finalNonce, fingerprint: finalFingerprintBefore ?? '', base: attestedBase }) : null;
     if (opts.final) {
       // ONLY the canonical checker receives the capability — the same predicate the --final preflight
       // uses to recognise it. Every other gate gets the producer variables and nothing else.
@@ -706,7 +714,7 @@ export const runCli = (argv, deps = {}) => {
           ...producers,
           [ATTESTATION_NONCE_VARIABLE]: finalNonce,
           [ATTESTATION_FINGERPRINT_VARIABLE]: finalFingerprintBefore ?? '',
-          [ATTESTATION_BASE_VARIABLE]: finalBase,
+          [ATTESTATION_BASE_VARIABLE]: attestedBase,
           [ATTESTATION_DECLARED_VARIABLE]: declaredAttestValue(declaredStart),
         });
       };
@@ -947,6 +955,7 @@ export const runCli = (argv, deps = {}) => {
             attempt: finalAttempt,
             fingerprintBefore: finalFingerprintBefore,
             fingerprintAfter: fingerprint(projectDir),
+            base: finalHead.base,
             declared: declaration.gates.map(({ id, cmd }) => ({ id, cmd })),
             results: results.map(({ id, ok, code }) => ({ id, ok, code })),
             evidenceHashes: {
