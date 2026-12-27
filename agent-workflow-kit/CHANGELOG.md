@@ -4,6 +4,33 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.14.0 — you start a story twice, not four times: after your yes one session goes all the way to the release (AD-269)
+
+A story used to take four sessions, and you started each by hand: spec and plan, tests, code, then the diff review with the release.
+Now there are two. The first ends when you say yes to the plan. The second writes the tests, then the code, has the change reviewed, and
+finishes with the release and the cleanup.
+
+- **Tests are still written apart from the code.** Tests and code share a session only where different writers write them, and no code is
+  written before the tests are done. A code writer that finds a test wrong sends it back and does not edit it.
+- **Where that cannot hold, you keep the extra session.** The same goes for the diff review: it follows the code in one session only where
+  someone besides the main agent reads the change. A Solo project, or a program with no subagents and no review bridge, still starts these
+  stages by hand.
+- **A broken-off session picks up where it stopped.** The agent keeps one record file beside the plan and writes each fact there as it
+  happens: what was handed out, which tests failed before the code existed, what each reviewer said. After a restart or a compacted
+  conversation it reads that file and checks it against your files before it goes on.
+- **Fewer repeated reads and runs.** The kit's own reviewer reads the change first, its findings are settled, and only then do the review
+  bridges read it. A test suite that was green gets no extra run when the record shows that nothing it reads
+  has changed; the gate runs each stage requires, a writer's own runs and the repeat after a rollback stay.
+- **`/agent-workflow-kit tier`** explains the two sessions, and the executor agent's instructions say what to do with a wrong test.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade`. The upgrade replaces the kit's rule on
+story sessions in your project with no question, an edit you made in that kit file included. Where you keep your own rule in
+`docs/ai/rules/local/story-sessions.md`, the agent merges the two and shows you what changed. Where the kit's agents are in use, it also writes
+the executor's two files anew, with no question. No project migration. Works together with engine 8.7.0, which `init` installs.
+
+What it does not do: it does not promise lower usage, only fewer starts by hand. No code checks that the writers were different or
+that the record was kept: the agent follows the rule, and the diff review reads the result.
+
 ## 28.13.0 — what your agent learns about the project is saved in the project, not in its private memory (AD-268)
 
 Claude Code keeps notes of its own for each project in a folder outside it. Your decisions and the project's rules landed there,

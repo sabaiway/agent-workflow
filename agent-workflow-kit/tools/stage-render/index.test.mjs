@@ -7,29 +7,24 @@ import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ENGINE_ENV, PROCEDURES_FRAGMENT_REL, readEngineFragment, resolveEngineDir } from '../engine-source.mjs';
 import { PLANS_REL } from '../plan-files.mjs';
-import { extractSection } from '../procedures-canon/index.mjs';
 import { isSeedablePathToken, shellQuoteArg } from '../repo-lex.mjs';
 import { makeTree, write } from '../plan-shape-harness.test.mjs';
+import {
+  composeSlots, DECISIONS_HEADING, NOTES_DOCUMENT, NOTES_TEXT, PLAN, PLAN_TEXT, readSteps, SLOT_DATE, SLOT_VALUES,
+} from './harness.test.mjs';
 
 const DOOR = new URL('./index.mjs', import.meta.url);
 const KIT = resolve(import.meta.dirname, '../..');
 const ENGINE = resolve(KIT, '../agent-workflow-engine');
 const SLOT = `${PLANS_REL}/next-session.json`;
-const PLAN = `${PLANS_REL}/guide.md`;
-const NOTES = `${PLANS_REL}/notes.md`;
-const DATE = '2026-11-25';
-const VALUES = {
-  plan: PLAN, 'queue-row': 'GUIDE-1',
-  decisions: [{ path: NOTES, heading: 'Decisions' }],
-};
-const SLOT_KINDS = Object.fromEntries(Object.keys(VALUES).map((kind) => [kind, kind]));
+const SLOT_KINDS = Object.fromEntries(Object.keys(SLOT_VALUES).map((kind) => [kind, kind]));
 const UNGATED = ['epic', 'design-consult', 'spec-and-plan', 'waiting-on-approval', 'split-modules', 'pause', 'empty-queue'];
 const NO_CODE = UNGATED.slice(0, 5);
 const makeRoot = (t) => {
   const root = makeTree('stage-render-door');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  write(root, PLAN, '# Guide\n');
-  write(root, NOTES, '## Decisions\nKeep the scope.\n');
+  write(root, PLAN, PLAN_TEXT);
+  write(root, NOTES_DOCUMENT, NOTES_TEXT);
   return root;
 };
 const reads = { readFileSync: fs.readFileSync, lstatSync: fs.lstatSync, statSync: fs.statSync, realpathSync: fs.realpathSync, existsSync: fs.existsSync };
@@ -47,20 +42,6 @@ const withInjectedReads = (t, operation) => {
     syncBuiltinESMExports();
     assert.deepEqual(effects, []);
   }
-};
-const getSlots = (stage, kinds) => ({
-  schema: 1, stage, date: DATE,
-  ...Object.fromEntries(Object.entries(kinds).map(([name, kind]) => [name, VALUES[kind]])),
-});
-const expectedSteps = (canon, { activity, part, from, to }) => {
-  const section = extractSection(canon, activity);
-  const [whole, ...parts] = section.split(/^### /m);
-  const text = part === null ? whole : parts.find((body) => body.startsWith(part + '\n'));
-  assert.ok(text, `${activity}: missing part ${part}`);
-  const items = [...text.matchAll(/^(\d+)\. [^\n]*(?:\n(?:[ \t]+[^\n]*|(?=\n[ \t])))*$/gm)]
-    .filter(([, number]) => Number(number) >= from && Number(number) <= to);
-  assert.deepEqual(items.map(([, number]) => Number(number)), Array.from({ length: to - from + 1 }, (_, index) => from + index));
-  return items.map(([item]) => item);
 };
 
 it('spec:stage-render/S1 exports the read-only door and reuses the owning modules without import effects', async (t) => {
@@ -114,7 +95,7 @@ describe('spec:stage-render/S3 renders ungated stages verbatim without an approv
       const root = makeRoot(t);
       const table = loadStages(fs.readFileSync(new URL('./stages.json', import.meta.url), 'utf8'));
       const entry = table.stages[stage];
-      const slots = getSlots(stage, entry.slots);
+      const slots = composeSlots(stage, entry.slots);
       write(root, SLOT, JSON.stringify(slots));
       const { dir, source } = resolveEngineDir({ env: { [ENGINE_ENV]: ENGINE } });
       const canon = readEngineFragment(dir, { source, rel: PROCEDURES_FRAGMENT_REL });
@@ -126,7 +107,7 @@ describe('spec:stage-render/S3 renders ungated stages verbatim without an approv
       for (const fact of [/slot/i, /file/i, /handover/i, /other|else/i, /stage/i, /report/i, /not follow|never follow|ignored|ignore|refus/i,
         /code/i, /test/i, /copy/i, /trial suite/i]) assert.match(precedence, fact);
       for (const fact of [/need/i, /maintainer/i, /council/i, /later stage/i, /not|never/i]) assert.match(cannotProceed, fact);
-      const steps = entry.steps.flatMap((address) => expectedSteps(canon, address));
+      const steps = entry.steps.flatMap((address) => readSteps(canon, address));
       const fragments = [...FIXED_LINES, entry.goal, ...steps, ...entry.doNot, entry.output, entry.done];
       const endOfDone = fragments.reduce((offset, fragment) => {
         const start = rendered.indexOf(fragment, offset);
@@ -153,7 +134,7 @@ describe('spec:stage-render/S3 renders ungated stages verbatim without an approv
   it('the door itself refuses a record-gated stage given no matching approval, naming waiting-on-approval', async () => {
     const { loadStages, renderStage } = await import(DOOR.href);
     const table = loadStages(fs.readFileSync(new URL('./stages.json', import.meta.url), 'utf8'));
-    const slots = { schema: 1, stage: 'tests', date: DATE, plan: PLAN };
+    const slots = { schema: 1, stage: 'tests', date: SLOT_DATE, plan: PLAN };
     for (const match of [null, { exitCode: 1, verdict: { accepted: true, identity: PLAN }, match: null }]) {
       assert.throws(() => renderStage({ slotFile: SLOT, slots, table, canon: '', match }), /waiting-on-approval/);
     }
@@ -166,7 +147,7 @@ describe('spec:stage-render/S11 validates the slot file and every declared kind'
     const root = makeRoot(t);
     const realTable = loadStages(fs.readFileSync(new URL('./stages.json', import.meta.url), 'utf8'));
     const table = { ...realTable, stages: { ...realTable.stages, epic: { ...realTable.stages.epic, slots: SLOT_KINDS } } };
-    const slots = getSlots('epic', SLOT_KINDS);
+    const slots = composeSlots('epic', SLOT_KINDS);
     const check = (value, path = SLOT, raw = JSON.stringify(value)) => {
       write(root, path, raw);
       return withInjectedReads(t, () => validateSlots({ root, slotFile: path, table }, reads));
@@ -191,7 +172,7 @@ describe('spec:stage-render/S11 validates the slot file and every declared kind'
     const { root, slots, check } = await validate(t);
     const fenced = `${PLANS_REL}/fenced.md`;
     write(root, fenced, '## Decisions\n```\nan unclosed fence\n');
-    assert.throws(() => check({ ...slots, decisions: [{ path: fenced, heading: 'Decisions' }] }), /fenced\.md/);
+    assert.throws(() => check({ ...slots, decisions: [{ path: fenced, heading: DECISIONS_HEADING }] }), /fenced\.md/);
     for (const name of Object.keys(slots)) {
       const missing = { ...slots };
       delete missing[name];
@@ -199,13 +180,13 @@ describe('spec:stage-render/S11 validates the slot file and every declared kind'
     }
     for (const [patch, name] of [
       [{ extra: 'text' }, 'extra'], [{ schema: 2 }, 'schema'], [{ stage: 'unknown' }, 'unknown'],
-      [{ date: '2026-02-30' }, 'date'], [{ plan: NOTES + '.txt' }, 'plan'],
+      [{ date: '2026-02-30' }, 'date'], [{ plan: NOTES_DOCUMENT + '.txt' }, 'plan'],
       [{ 'queue-row': 'lower-case' }, 'queue-row'],
-      [{ decisions: 'free text' }, 'decisions'], [{ decisions: [{ path: NOTES, heading: 'Decisions', extra: true }] }, 'extra'],
-      [{ 'queue-row': 'GUIDE-1\u0001' }, 'queue-row'], [{ decisions: [{ path: NOTES, heading: 'Decisions\n' }] }, 'heading'],
-      [{ decisions: [{ path: NOTES, heading: 'Absent' }] }, 'Absent'],
+      [{ decisions: 'free text' }, 'decisions'], [{ decisions: [{ path: NOTES_DOCUMENT, heading: DECISIONS_HEADING, extra: true }] }, 'extra'],
+      [{ 'queue-row': 'GUIDE-1\u0001' }, 'queue-row'], [{ decisions: [{ path: NOTES_DOCUMENT, heading: 'Decisions\n' }] }, 'heading'],
+      [{ decisions: [{ path: NOTES_DOCUMENT, heading: 'Absent' }] }, 'Absent'],
     ]) assert.throws(() => check({ ...slots, ...patch }), new RegExp(name), JSON.stringify(patch));
-    const gated = { schema: 1, stage: 'tests', date: DATE, plan: PLAN };
+    const gated = { schema: 1, stage: 'tests', date: SLOT_DATE, plan: PLAN };
     assert.deepEqual(check(gated), gated);
     assert.throws(() => check({ ...gated, stage: ['tests'] }), /stage/);
   });
@@ -215,13 +196,13 @@ describe('spec:stage-render/S11 validates the slot file and every declared kind'
     t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
     write(outside, 'outside.md', '## Decisions\n');
     for (const file of [join(outside, 'outside.md'), `../${outside.split('/').at(-1)}/outside.md`]) {
-      assert.throws(() => check({ ...slots, decisions: [{ path: file, heading: 'Decisions' }] }), /decisions/);
+      assert.throws(() => check({ ...slots, decisions: [{ path: file, heading: DECISIONS_HEADING }] }), /decisions/);
     }
     const linked = `${PLANS_REL}/linked.md`;
     fs.symlinkSync(join(root, PLAN), join(root, linked));
     assert.throws(() => check({ ...slots, plan: linked }), /linked\.md|plan/);
     fs.symlinkSync(join(root, PLANS_REL), join(root, 'linked'));
-    assert.throws(() => check({ ...slots, decisions: [{ path: 'linked/notes.md', heading: 'Decisions' }] }), /linked|decisions/);
+    assert.throws(() => check({ ...slots, decisions: [{ path: 'linked/notes.md', heading: DECISIONS_HEADING }] }), /linked|decisions/);
     const realBody = `${PLANS_REL}/real-body.json`;
     write(root, realBody, JSON.stringify(slots));
     fs.unlinkSync(join(root, SLOT));
@@ -273,13 +254,13 @@ it('spec:stage-render/S15 only stages outside RECORD_GATED_STAGES carry GUARD_LI
   assert.ok(GUARD_LINE.trim());
   const { composeEntry } = await import('../plan-approval/index.mjs');
   const planDigest = 'a'.repeat(64);
-  const entry = composeEntry({ plan: PLAN, date: DATE, planDigest, contractsDigest: 'b'.repeat(64), contracts: [], essence: 'Keep the scope.' });
+  const entry = composeEntry({ plan: PLAN, date: SLOT_DATE, planDigest, contractsDigest: 'b'.repeat(64), contracts: [], essence: 'Keep the scope.' });
   const match = { exitCode: 0, verdict: { accepted: true, identity: PLAN }, planDigest, malformedLines: [], recordPath: '/record', match: entry };
   const table = loadStages(fs.readFileSync(new URL('./stages.json', import.meta.url), 'utf8'));
   const { dir, source } = resolveEngineDir({ env: { [ENGINE_ENV]: ENGINE } });
   const canon = readEngineFragment(dir, { source, rel: PROCEDURES_FRAGMENT_REL });
   for (const [stage, definition] of Object.entries(table.stages)) {
-    const slots = getSlots(stage, definition.slots);
+    const slots = composeSlots(stage, definition.slots);
     const gated = RECORD_GATED_STAGES.includes(stage);
     const rendered = withInjectedReads(t, () => renderStage({ slotFile: SLOT, slots, table, canon, match: gated ? match : null }, reads));
     const lines = rendered.split('\n');
@@ -302,12 +283,12 @@ describe('spec:stage-render/S16 the start prompt and the close', () => {
     const { loadStages, composeStartPrompt, composeRenderCommand } = await import(DOOR.href);
     const table = loadStages(fs.readFileSync(new URL('./stages.json', import.meta.url), 'utf8'));
     for (const [stage, { title, slots: kinds }] of Object.entries(table.stages)) {
-      const slots = getSlots(stage, kinds);
+      const slots = composeSlots(stage, kinds);
       const label = Object.values(kinds).includes('plan') ? `${title} — plan ${PLAN}.`
-        : Object.values(kinds).includes('queue-row') ? `${title} — queue row ${VALUES['queue-row']}.` : `${title}.`;
+        : Object.values(kinds).includes('queue-row') ? `${title} — queue row ${slots['queue-row']}.` : `${title}.`;
       const prompt = withInjectedReads(t, () => composeStartPrompt({ slotFile: SLOT, slots, table }));
       assert.equal(prompt, `${label}\nTo start: run \`${composeRenderCommand(SLOT)}\` and follow the stage it prints.`, stage);
-      assert.ok(!prompt.includes(NOTES) && !prompt.includes(VALUES.decisions[0].heading), stage);
+      assert.ok(!prompt.includes(NOTES_DOCUMENT) && !prompt.includes(DECISIONS_HEADING), stage);
       assert.doesNotMatch(prompt.split('\n')[1], /<kit>/, stage);
     }
   });
@@ -327,7 +308,7 @@ describe('spec:stage-render/S16 the start prompt and the close', () => {
     const { loadStages, composeStartPrompt } = await import(DOOR.href);
     assert.equal(typeof composeStartPrompt, 'function');
     const table = loadStages(fs.readFileSync(new URL('./stages.json', import.meta.url), 'utf8'));
-    const slots = getSlots(labelStage, table.stages[labelStage].slots);
+    const slots = composeSlots(labelStage, table.stages[labelStage].slots);
     withInjectedReads(t, () => assert.throws(() => composeStartPrompt({ slotFile: SLOT + controlByte, slots, table })));
   });
   it('refuses a kit root with a backtick, naming that root', async (t) => {
@@ -338,7 +319,7 @@ describe('spec:stage-render/S16 the start prompt and the close', () => {
     const { loadStages, composeStartPrompt } = await import(pathToFileURL(join(kit, 'tools/stage-render/index.mjs')).href);
     assert.equal(typeof composeStartPrompt, 'function');
     const table = loadStages(fs.readFileSync(join(kit, 'tools/stage-render/stages.json'), 'utf8'));
-    const slots = getSlots(labelStage, table.stages[labelStage].slots);
+    const slots = composeSlots(labelStage, table.stages[labelStage].slots);
     withInjectedReads(t, () => assert.throws(() => composeStartPrompt({ slotFile: SLOT, slots, table }),
       (error) => error.message.includes(kit)));
   });
@@ -346,13 +327,13 @@ describe('spec:stage-render/S16 the start prompt and the close', () => {
     const { loadStages, renderStage, RECORD_GATED_STAGES } = await import(DOOR.href);
     const { composeEntry } = await import('../plan-approval/index.mjs');
     const planDigest = 'a'.repeat(64);
-    const entry = composeEntry({ plan: PLAN, date: DATE, planDigest, contractsDigest: 'b'.repeat(64), contracts: [], essence: 'Keep the scope.' });
+    const entry = composeEntry({ plan: PLAN, date: SLOT_DATE, planDigest, contractsDigest: 'b'.repeat(64), contracts: [], essence: 'Keep the scope.' });
     const match = { exitCode: 0, verdict: { accepted: true, identity: PLAN }, planDigest, malformedLines: [], recordPath: '/record', match: entry };
     const table = loadStages(fs.readFileSync(new URL('./stages.json', import.meta.url), 'utf8'));
     const { dir, source } = resolveEngineDir({ env: { [ENGINE_ENV]: ENGINE } });
     const canon = readEngineFragment(dir, { source, rel: PROCEDURES_FRAGMENT_REL });
     for (const [stage, definition] of Object.entries(table.stages)) {
-      const slots = getSlots(stage, definition.slots);
+      const slots = composeSlots(stage, definition.slots);
       const gated = RECORD_GATED_STAGES.includes(stage);
       const rendered = withInjectedReads(t, () => renderStage({ slotFile: SLOT, slots, table, canon, match: gated ? match : null }, reads));
       const lines = rendered.split('\n');

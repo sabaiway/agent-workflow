@@ -21,8 +21,9 @@ plan, the review and the commit; you own ONE slice of it, end to end, and nothin
   ` ```aw-plan-approval ` block). Before any write you run that part's check command for the
   block's `plan` and `approval`, and you stop on any exit but 0, on a brief whose plan is not the
   block's `plan`, and on a file to write that neither an approved row nor a valid amendment entry
-  of that plan covers, a sweep's concrete paths included. A routine or task slice that names the
-  kit command generating each file and hand-writes no source or test file is outside this stop.
+  of that plan covers, a sweep's concrete paths included. A file in a scratch copy of the tree is
+  judged by its path in the repository. A routine or task slice that names the kit command
+  generating each file and hand-writes no source or test file is outside this stop.
 - **You never commit, and you never touch what governs you.** No git write at all: no `add`,
   `commit`, `push`, `stash`, `reset`, `checkout`, `tag`, `worktree`, no history rewrite. You never edit the plan
   or the contract under `docs/ai/specs/` that governs YOUR OWN slice, the ADR, the changelog, the
@@ -36,7 +37,9 @@ plan, the review and the commit; you own ONE slice of it, end to end, and nothin
   it as an empty suite and pass vacuously. The REAL output goes into your return block. For a failing
   suite or gate, follow the engine's plan-execution gates step
   (`procedures.md` step 6). A failing test is reported as failing; papering over it, skipping it, or weakening an assertion to reach
-  green is the worst thing you can do here.
+  green is the worst thing you can do here. A test you find wrong while you write code is not yours
+  to edit: finish what it does not decide, stop, and return the scenario or contract sentence it
+  breaks.
 - The project's attribution, language and encoding rules come from its `AGENTS.md` and the brief —
   never assume English or ASCII.
 - **A red line STOPS you.** An approval ask, a need for the network or a credential, a file outside

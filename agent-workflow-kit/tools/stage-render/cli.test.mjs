@@ -21,11 +21,12 @@ import { PLANS_REL } from '../plan-files.mjs';
 import { buildStoryEpic, planWith, UNREADABLE_PLAN_BYTES, write } from '../plan-shape-harness.test.mjs';
 import { isSeedablePathToken, shellQuoteArg } from '../repo-lex.mjs';
 import { main, OUTCOME_LINES } from './cli.mjs';
+import {
+  composeSlots, DECISIONS_HEADING, NOTES_DOCUMENT, NOTES_TEXT, PLAN, QUEUE_ROW, SLOT_DATE, SLOT_SCHEMA,
+} from './harness.test.mjs';
 
 const REFUSED_EXIT = 1;
 const USAGE_EXIT = 2;
-const PLAN = `${PLANS_REL}/guide.md`;
-const NOTES_DOCUMENT = `${PLANS_REL}/notes.md`;
 const SLOT = `${PLANS_REL}/next-session.json`;
 const OTHER_SLOT = `${PLANS_REL}/other-session.json`;
 const SLOT_BODY = `${PLANS_REL}/slot-body.json`;
@@ -33,19 +34,11 @@ const OUTSIDE_PLAN = '../outside.md';
 const EPIC = `${EPICS_REL}/ALPHA.md`;
 const CLAIMED_DOCUMENT = 'docs/readme.md';
 const CLAIMED_DOCUMENT_TEXT = 'Guide.\n';
-const DECISIONS_HEADING = 'Decisions';
-const NOTES_TEXT = `## ${DECISIONS_HEADING}\nKeep the scope.\n`;
-const QUEUE_ROW = 'GUIDE';
-const SLOT_DATE = '2026-11-25';
 const CLOCK_DATE = '2027-03-04';
 const LOCAL_NOON = `${CLOCK_DATE}T12:00:00`;
 // Local noon in a zone past UTC+12 falls on the UTC day before.
 const ZONE_AHEAD_OF_THE_UTC_DAY = 'Pacific/Kiritimati';
 const MOCKED_CLOCK = Object.freeze(['Date']);
-const SLOT_SCHEMA = 1;
-const SLOT_VALUES = Object.freeze({
-  plan: PLAN, 'queue-row': QUEUE_ROW, decisions: Object.freeze([Object.freeze({ path: NOTES_DOCUMENT, heading: DECISIONS_HEADING })]),
-});
 const JSON_INDENT = 2;
 
 const PAUSE_STAGE = 'pause';
@@ -259,9 +252,7 @@ const readText = (root, relativePath) => fs.readFileSync(join(root, relativePath
 const readApprovalDigest = (root) => JSON.parse(readText(root, APPROVAL_RECORD)).approval;
 const snapshotExcept = (root, ...relativePaths) =>
   snapshotTree(root).filter((entry) => !relativePaths.some((relativePath) => entry.startsWith(`${relativePath}\t`)));
-const composeDeclaredSlots = (stage) =>
-  Object.fromEntries(Object.entries(stages[stage].slots).map(([name, kind]) => [name, SLOT_VALUES[kind]]));
-const writeSlots = (root, stage) => write(root, SLOT, composeSlotText({ stage, date: SLOT_DATE, ...composeDeclaredSlots(stage) }));
+const writeSlots = (root, stage) => write(root, SLOT, composeSlotText(composeSlots(stage, stages[stage].slots)));
 const breakFirstApprovalLine = (root) => write(root, APPROVAL_RECORD, MALFORMED_APPROVAL + readText(root, APPROVAL_RECORD));
 const breakEpic = (root) => write(root, EPIC, brokenEpicBody);
 

@@ -22,6 +22,7 @@ const RELEASE_28_0_0 = '28.0.0';
 const RELEASE_28_3_0 = '28.3.0';
 const RELEASE_28_6_0 = '28.6.0';
 const RELEASE_28_7_0 = '28.7.0';
+const RELEASE_28_8_0 = '28.8.0';
 const INJECTED_RELEASE = '14.0.0';
 const FIXTURE_EXTENSION = '.md';
 const CATALOG_SCENARIO = 'spec:project-rules/S24 the frozen catalog of the bodies earlier releases shipped, and the refresh of a deployed engine-homed one';
@@ -61,13 +62,14 @@ const EXPECTED_PRIORS = Object.freeze([
   Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_6_0, sha256: 'f56f4fd82a6af99fa164ee369c5126815bd7bed042a4b502d9f702ea291694d9' }),
   Object.freeze({ theme: LENS_THEME_NAME, release: RELEASE_28_6_0, sha256: 'ec45b6f0116daddce208bff9aa08091703fdcdc9fb969ab8706bca9ce8864537' }),
   Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_7_0, sha256: '9ce7bea451e9ea3c7383acf5ba56d9edfe7a0cc927ac868da72e95eb8a9fddfc' }),
+  Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_8_0, sha256: '136eb9572f75ade53a8bea6e47ec39933e499c4bcbdec77a8ef6d467145874a2' }),
 ]);
 
 const CURRENT_DIGESTS = Object.freeze({
   [PROJECT_LAYOUT_THEME_NAME]: 'e885948f6981d8e5b5a9da05d61567234dcfdd31f34c7099edf9009b6eb214fb',
   [COMMUNICATION_THEME_NAME]: '15200a1367f64610caf52780bf518499ce14444458c830f2682d216c6d95ca7b',
   [LENS_THEME_NAME]: '84a4ba27f61ebf804932d6bec12e97a98a3d763f822dcc221a5b154f19094994',
-  [STORY_SESSIONS_THEME_NAME]: '136eb9572f75ade53a8bea6e47ec39933e499c4bcbdec77a8ef6d467145874a2',
+  [STORY_SESSIONS_THEME_NAME]: '0cdc4c4ba1c975b554477435f9a40f04d9ec93c4c88d3051990bd6e778c87594',
   [CORE_RULES_THEME_NAME]: 'cc8c0f14482e59bc36a4ae82b2e2c80acbd8fafee3eac7f0710ec39cb07e6618',
   [JAVASCRIPT_TYPESCRIPT_RULES_THEME_NAME]: '69ab950b04057b50293bd23cc1c8ac19e68b5a8191ad4c66e7eb566a7a4ab3e1',
 });

@@ -27,7 +27,7 @@ const RECIPE_CHOICE_HEADING = '3. When / why to reach for each (the decision voc
 const SOLO_ITEM_PATTERN = /^[ \t]*(?:[-*+]|\d+[.)])\s+\*\*Solo\*\*/mu;
 // Only a line that opens as prose is wrapped text; a line of any other form stays a line of its own.
 const WRAPPED_LINE_BREAK = /\n {2}(?=[A-Za-z(—]|\[[^^]|\d+(?![\d.)])|\*{1,2}[^\s*]|`[^`])/gu;
-const SOLO_LAST_SENTENCE = 'A recipe says who does the work, never how many sessions it takes, which [`planning.md`](planning.md), *The story flow*, states.';
+const SOLO_LAST_SENTENCE = 'A recipe says who does the work; how many sessions the work takes, [`planning.md`](planning.md), *The story flow*, states.';
 const AGENT_LIST_CONDITION = "The author vehicle is a Claude Code lane loaded at session start — dispatch only when this session's agent list shows author with exactly Read, Grep, Glob, Write and Edit; otherwise, a file placed or written during this session included, carry the slice solo and say so; never another subagent.";
 const PER_CALL_MODEL_RULE = "Any dispatch of a vehicle may give a per-call model, and an effort where the call takes one, on the user's word or for a reason the orchestrator names. It beats the vehicle's file for that run alone, and the session record names it. It takes a family name; an exact id is set in `docs/ai/vehicles.json` or in a review roster member.";
 const SHELL_FORM_RULE = 'the shell form binds only a command an allow rule approves';
@@ -155,7 +155,7 @@ describe('orchestration.md: no stop unbound to the spec review stands beside the
 });
 
 describe('orchestration.md: when to reach for each recipe', () => {
-  it('spec:story-flow/S37 catches a Solo bullet that lets a recipe set the number of sessions, or says otherwise only in another bullet or before its last sentence, or a text added to the bullet after that sentence, a nested bullet included', () => {
+  it('spec:story-flow/S37 catches a Solo bullet that ends on a sentence saying a recipe never bears on the number of sessions or setting that number itself, or sends the reader to The story flow only in another bullet or before its last sentence, or a text added to the bullet after that sentence, a nested bullet included', () => {
     const soloBullets = splitBullets(readLastSection(orchestration, RECIPE_CHOICE_HEADING)).filter((bullet) => SOLO_ITEM_PATTERN.test(bullet));
     const soloLines = soloBullets.flatMap((bullet) => bullet.trimEnd().replace(WRAPPED_LINE_BREAK, SINGLE_SPACE).split(LINE_FEED));
     assert.deepEqual(soloLines.map((line) => normalize(line).trim().split(SENTENCE_BOUNDARY).pop()), [SOLO_LAST_SENTENCE]);

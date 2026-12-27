@@ -207,48 +207,74 @@ staged diff, so no row commits before the diff review.
 4. **Self-review** — the change against its [`planning.md`](planning.md) ledger row and the plan's
    Verification, under the project's reuse and clean-code rules; fold by code (cite the
    `file:line`); **characterize-first** and **test-as-spec** follow the order the code rules' Tests
-   section sets; atomic, reversible edits. At the end of the tests and code sessions, the self-review
-   brief carries the procedures tool's rules brief; the read is per module directory, in parallel
-   where restricted-tool vehicles exist. Run the test files the session's rows touch, with the
-   whole suite running in the gates. A red gate goes to step 6.
+   section sets; atomic, reversible edits. At the end of the `tests` and `code` stages, the self-review
+   brief carries the procedures tool's rules brief; the read is per module directory, in parallel where
+   restricted-tool vehicles exist, the one exception being the read of `code` that step 5's opening read
+   stands for. Where that opening read is made and `diff-review` follows in the same session, the whole
+   read of `code`'s self-review is made once, as the opening read, in `diff-review`; `code`'s `done` is
+   then met by the orchestrator's own judgement of the change against the ledger and Verification, with
+   no rule break it knows of in a first-level file standing neither fixed nor reasoned. Run the test
+   files the session's rows touch; for when they run and for a red gate, see step 6.
 5. **review {recipe}** — the **heavy review at the diff** (*The plan must read cold*), once, on the
    story's staged diff (from the tree the previous story's diff review judged when stories of one
    release are staged together, else from HEAD), every committable output staged before it: real code
-   + full suite. A round is one set of the members' reads of one tree. **One set of bytes** — at every
-   round every reviewable output is staged first, the work tree equals the staged tree, and neither
-   they nor the rules and plan amendments the reads are judged by move until every read of the round
-   has a complete answer or a recorded failure. Where one moves all the same, the round's verdicts
-   count for nothing and no base moves: the findings its reads support are kept and checked against
-   the new inputs before a fold, and the reads are made again on one fixed set.
+   + full suite. A round is one set of the members' reads of one tree. **One set of bytes** — at the
+   lens's opening read and at every round, every reviewable output is staged first, the work tree equals
+   the staged tree, and neither they nor the rules and plan amendments the reads are judged by move
+   until every read of the round has a complete answer or a recorded failure. Where one moves all the
+   same, the round's verdicts count for nothing and no base moves: the findings its reads support are
+   kept and checked against the new inputs before a fold, and the reads are made again on one fixed set.
+   The opening read is held to the same: where one moves under it, the verdicts of all its parts count
+   for nothing, and it is made again before a bridge is sent.
 
    **The first read** — every member the recipe names reads the whole staged diff once, with every
-   first-level file whole, a bridge in one run and never a portion. Beside the bridges stands one
-   read by each lens the roster names, or by the review lens where no roster names one, the
-   orchestrator making it and saying so where that lens cannot run; each such read is split by module
-   directory, the parts in parallel, plus one part that reads what joins the modules. The parts of one
-   lens give that lens's one verdict, after every part has completed and over all their findings, and
-   the orchestrator completes a failed part on the same bytes and says so. A member that opens no files
-   gets, at its first read, the bytes of every first-level file it must read whole and, at a later
-   read, the move and the callers or contracts the move touches; a required read whose bytes could not
-   be given is stated. For agy those bytes are the `--facts` of a fresh code-mode run, with the
-   grounding.
+   first-level file whole, a bridge in one run and never a portion. One read is made by each lens the
+   roster names, or by the review lens where no roster names one, the orchestrator making it and saying
+   so where that lens cannot run; each such read is split by module directory, the parts in parallel,
+   plus one part that reads what joins the modules. The parts of one lens give that lens's one verdict,
+   after every part has completed and over all their findings, and the orchestrator completes a failed
+   part on the same bytes and says so.
+
+   **The opening read** — the lens, every lens of a roster together, makes its whole read before round 1
+   and before any bridge is sent, with `run-gates --pre-review` green and the plan's rows and
+   Verification in its brief. The opening read is no round: its findings take the routes of this step,
+   with one fold ask of their own or its one skip, all of them are settled before any fold, its outcome
+   is reported as a round's is, and every committable output a fold makes untrue is refreshed and
+   staged. Round 1 then runs on one fixed tree: each bridge makes its one whole read, and the lens reads
+   the move from its recorded base, its opening verdict standing for round 1 where nothing moved. Each
+   bridge gets the plan, the contracts and the complete decided register, the lens's dispositions
+   included. A Solo with no roster has no opening read. No lens is sent there for the first read either:
+   the orchestrator's own reads are its review.
+
+   A member that opens no files gets, at its first read, the bytes of every first-level file it must
+   read whole and, at a later read, the move and the callers or contracts the move touches; a required
+   read whose bytes could not be given is stated. For agy those bytes are the `--facts` of a fresh
+   code-mode run, with the grounding.
 
    Every brief asks for all breaks, not the worst. Every brief also states what counts as a finding and
-   when a verdict is ship-class, as below. Every member's brief, for every recipe, carries the
+   when a verdict is ship-class, as below. The brief of a first read also asks for the exact replacement
+   text of each finding, so that the one skip of the fold ask below can apply; a finding given without
+   one is a finding all the same and takes the ask. Every member's brief, for every recipe, carries the
    procedures tool's rules brief. It also carries the walk-around lens (plan-authoring step 4) and the
    decided register: every finding this story has settled, the spec review's included, each with its
    disposition. The session record takes the account of every affected old assertion before its test is
    edited or deleted, and the proof once it is obtained. From that record the brief lists, for every
-   test path shown by `git diff --cached --name-only <base>` (the tree the tests session recorded, or
-   for a split the base of the diff) and for every test a fold touched, its text before and after, its
-   scenario line and the proof the code rules' Tests section sets for its kind, and it lists the
-   old-assertion accounts of every test changed or deleted since the story's base, the tests session's
-   own included. Each re-check's brief carries the same evidence for its own changes. The diff-review
-   and re-check briefs cite the pre-fix run that failed for the stated reason for every fix they judge
-   that changes checked behaviour, including when the test is unchanged. Before each diff-review or
-   re-check brief is sent, `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief
-   lists every amendment entry it prints; when that list changes after a brief was sent, the brief is
-   refreshed and the members read the change before their verdicts are relied on.
+   test path shown by `git diff --cached --no-renames --name-only <base>` (the tree the tests session
+   recorded, or for a split the base of the diff), a renamed one under both its names, and for every
+   test a fold touched, its text before and after, its scenario line and the proof the code rules' Tests
+   section sets for its kind, and it lists the old-assertion accounts of every test changed or deleted
+   since the story's base, the tests session's own included. The two texts are one
+   `git diff --cached --no-renames <base> -- <those paths>` from that base or, in a re-check, from the
+   member's own, written to a git-ignored file whose name holds the plan's stem and which the brief
+   names. A member that opens no files also gets that file's contents in its brief. Where a test path
+   differs from that base and the file cannot be written or is empty, the brief is not sent; a fold's
+   test with no net change is given by its recorded proof and disposition alone.
+   Each re-check's brief carries the same evidence for its own changes. The diff-review and re-check
+   briefs cite the pre-fix run that failed for the stated reason for every fix they judge that changes
+   checked behaviour, including when the test is unchanged. Before each diff-review or re-check brief is
+   sent, `node <kit>/tools/plan-structure/cli.mjs <plan>` exits 0 and the brief lists every amendment
+   entry it prints; when that list changes after a brief was sent, the brief is refreshed and the
+   members read the change before their verdicts are relied on.
 
    What counts as a finding is the first bar of **Finding scope** below; where a member's answer form
    wants a line, a finding by input and outcome names the line of the code that gives the outcome. A
@@ -302,7 +328,8 @@ staged diff, so no row commits before the diff review.
    sentence that is itself wrong takes the route for a contract change that
    [`planning.md`](planning.md) states. A test a fold adds or changes is found or made in the order the
    code rules' Tests section sets and shows its kind's proof. A fix that changes checked behaviour is
-   folded red first, its test run failing before the fix, the run named in the session record.
+   folded red first, its test run failing on the staged tree before the fix is handed out or laid, the
+   run named in the session record. Who writes that test and who its fix, *The task* states.
 
    **A second finding on one fix**, its patches included and whichever member raises it, never takes
    one more patch: settle the missing decision, state the whole broken invariant rather than the found
@@ -346,15 +373,16 @@ staged diff, so no row commits before the diff review.
    though the tree is the same, and the moves made before one re-check share it. At each read the
    session record names the judged tree (`git write-tree` of the index) and the rules and amendments it
    was judged by, together the base of that member's next read; a base moves only with a complete
-   answer, whatever its verdict. An unchanged tree never shows that a member read a changed rule. The
-   re-check's brief names the git-ignored file that holds that diff and carries the procedures tool's
-   rules brief. A file is read whole again, once each time, only where that member's earlier whole read
-   does not cover it: a fold makes it first-level, a fold rewrites it whole, or a rule that applies to
-   it changed. A member with no judged tree, one that has given no complete answer in this review,
-   reads the whole change as its first read; one that returns after a degrade reads from the tree it
-   last judged. A break noticed outside the move is a finding like any other, and its fix is read as a
-   move. A move confined to paths no review reads needs no re-check, unless it changes a rule that
-   applies to the reviewed files. Those paths are the ignored and the excluded ones.
+   answer, whatever its verdict. The lens's re-check goes to a fresh run of its vehicle over the move
+   from its recorded base, never to a resumed reader. An unchanged tree never shows that a member read a
+   changed rule. The re-check's brief names the git-ignored file that holds that diff and carries the
+   procedures tool's rules brief. A file is read whole again, once each time, only where that member's
+   earlier whole read does not cover it: a fold makes it first-level, a fold rewrites it whole, or a
+   rule that applies to it changed. A member with no judged tree, one that has given no complete answer
+   in this review, reads the whole change as its first read; one that returns after a degrade reads from
+   the tree it last judged. A break noticed outside the move is a finding like any other, and its fix is
+   read as a move. A move confined to paths no review reads needs no re-check, unless it changes a rule
+   that applies to the reviewed files. Those paths are the ignored and the excluded ones.
 
    Its instruments:
    when `execute` resolved to Delegated, a fold of a review finding in code a bridge wrote is handed
@@ -381,8 +409,15 @@ staged diff, so no row commits before the diff review.
 6. **Gates** — run the ledger check in *Verification* before the story's final gates, then the final
    run to green before step 7's commit. Every run a
    stage mandates stays with its receipt: the code session's `run-gates --pre-review`, the diff
-   review's `run-gates --final`, and every returned slice verified by its suites. A repeat that meets
-   no duty of its own does not run.
+   review's `run-gates --final`, and every returned slice verified by its suites. A repeat that meets no
+   duty of its own does not run.
+   Every suite the change touches has a green run on the tree round 1 reads and on the tree that is
+   committed, the session record naming the run and the tree it judged; a suite with no such run on one
+   of the two is run there, before round 1 or before the commit. No suite is repeated where nothing it
+   reads, in git or out of it, has moved since a green run of it, an acceptance run or a gate's
+   included. A green run counts only where the record shows that every input it read, in git or out of
+   it, is the one of the tree it is counted for; else the suite runs again. The gate runs a stage
+   mandates are no such repeat, and a writer's own runs and the repeat after a rollback stay.
    A red gate is never re-run with nothing changed: its cause is fixed, in the tree or outside it,
    and the fix is proven by that gate alone (`--only <id>`, which never attests and never stands in
    for the final run's coverage check). A red only the final run judges is proven by the next final

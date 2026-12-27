@@ -42,6 +42,7 @@ const FILE_READ_WHOLE_AGAIN_SENTENCE = "A file is read whole again, once each ti
 const NO_JUDGED_TREE_SENTENCE = 'A member with no judged tree, one that has given no complete answer in this review, reads the whole change as its first read; one that returns after a degrade reads from the tree it last judged.';
 const REVIEW_END_SENTENCE = '**The end** — the review ends when every member the recipe names has shipped the current tree by these reads or carries a degrade record the gate admits for it, and no finding is open, with no limit of rounds and no finding sent to the maintainer.';
 const LAST_ROUND_SETTLED_SENTENCE = 'After the last round nothing is folded unread: a new real minor goes to the debt queue, never a break of a project rule in a first-level file, and every open blocker and major, a new one included, is settled by the orchestrator, none going to the maintainer.';
+const SELF_REVIEW_RUNS_SENTENCE = "Run the test files the session's rows touch; for when they run and for a red gate, see step 6.";
 const EPIC_DEGRADE_SENTENCE = 'Where no lens gives any answer over the brief, the review closes with a stated degrade the maintainer weighs at the go.';
 const EPIC_ROUNDS_SENTENCE = "At most two rounds: what is open after the last is settled as plan-authoring step 5 states, never taken to the maintainer, each fold of it kept at altitude and re-read by the lens over the brief rendered again; the lens is the one member here, whatever `epic.review` resolves to; once it has given any answer over the brief, a read it can no longer make or complete is the orchestrator's, never a bridge's, and stands as the lens's, and step 4's degrade does not apply; a cut is named when the go is asked; a surviving finding at altitude becomes a story or a non-goal, never a mechanism.";
 const OPEN_FORK_SENTENCE = "**Record** — the design record the waiting work reads; a fork left open goes to the maintainer.";
@@ -73,6 +74,7 @@ const RETIRED_FLOW_WORDS = [
   /--walk\b/u, /owes a walk/u, /custody-lost/u, /cap reached/u, /core-evidence red-proof/u, /red-proofs/u, /`queued`/u, /`escalated`/u, /`rejected`/u,
 ];
 const RETIRED_ENDING_WORDS = [/Authoring loop applies/u, /\bCLEAN\b/u, /0 blockers/u, /never folded and re-checked/u, /crossover|divergence/iu];
+const RETIRED_LENS_PLACE = [/\bbeside the bridges\b/iu];
 const RESTATED_ROUTE_PATTERN = /whole broken invariant|disproving fact|simpler form|text of the rule or contract decides/iu;
 const RETIRED_HELD_SESSION_WORDS = [/held id/iu, /substitution/iu, /<fold-brief>/u, /held until the row's commit/u];
 const RETIRED_TASK_WORDS = [/checkpoint/iu, /task-brief/u, /\bstamp\b/u, /dispatch open/u, /--dispatch\b/u, /held[- ]session/iu, /chain/u];
@@ -80,6 +82,7 @@ const RETIRED_ROW_COMMIT_WORDS = [/commits per ledger row/iu, /Each ledger row i
 
 const PROJECT_PATH_PATTERN = /docs\/|agent-workflow-kit\/|agent-workflow-engine\//u;
 const WHOLE_READ_PATTERN = /\bwhole\b/iu;
+const RUN_PATTERN = /\b(?:runs?|running|suites?|gates?)\b/iu;
 const SCENARIO_LINES_PATTERN = /\bscenario lines\b/iu;
 const COMMIT_PATTERN = /\bcommit\b/iu;
 const BUDGET_PATTERN = /\bbudgets?\b|\bbackstops?\b/iu;
@@ -138,7 +141,7 @@ const executionDispatch = readStepPlace({ activity: ACTIVITY.execution, number: 
 const executionImplement = readStepPlace({ activity: ACTIVITY.execution, number: EXECUTION_STEP.implement });
 const executionSelfReview = readStepPlace({ activity: ACTIVITY.execution, number: EXECUTION_STEP.selfReview });
 const executionReview = readStepPlace({ activity: ACTIVITY.execution, number: EXECUTION_STEP.review });
-const executionGates = readStepPlace({ activity: ACTIVITY.execution, number: EXECUTION_STEP.gates });
+const executionGatesStep = readStepPlace({ activity: ACTIVITY.execution, number: EXECUTION_STEP.gates });
 const executionCommit = readStepPlace({ activity: ACTIVITY.execution, number: EXECUTION_STEP.commit });
 const executionClosing = readStepPlace({ activity: ACTIVITY.execution, number: EXECUTION_STEP.closing });
 const [reviewBeforeReCheckText] = executionReview.text.split(RE_CHECK_MARK);
@@ -297,6 +300,7 @@ describe('spec:plan-structure/S9 the order from coverage to brief, and the amend
   declareSentenceCases(moduleLedger, [
     { catches: 'an entry that waits for a new yes, or that no review is told of', sentence: "An entry takes no new approval and the diff review's brief lists it." },
     { catches: 'a changed contract or a foreign path taken in as an entry', sentence: "A path another story owns, a change of an approved contract, a new Module and a new file under an approved sweep's glob return to the spec review." },
+    { catches: 'a new test for a missed reader written in the code stage, or sent to a session of tests alone', sentence: 'A missed reader that needs a new test returns to the `tests` stage.' },
     { catches: 'entries nothing judges', sentence: "Mid-flow, `node <kit>/tools/plan-structure/cli.mjs <plan>` judges the plan's structure and prints every entry." },
   ]);
 
@@ -415,11 +419,15 @@ describe('spec:story-flow/S12 plan-execution step 5 reviews the staged diff, its
     { catches: 'an ask skipped with an armed chain, on one raiser alone or on a changed text', sentence: 'Outside an armed flow chain the ask is skipped where every raiser of the findings a fold touches has already given or accepted that exact text; a yes to one text does not cover a changed one.' },
     { catches: "a rule break counted by its member's own scale, or fixed under the old receipts", sentence: 'A break of a project rule in a first-level file counts as a major whatever severity, section, verdict or receipt its member gave it; its fix moves the staged tree and makes the old receipts stale.' },
     { catches: 'an account written after its test is edited or deleted, or a proof never recorded', sentence: 'The session record takes the account of every affected old assertion before its test is edited or deleted, and the proof once it is obtained.' },
-    { catches: 'a brief that drops a changed or deleted test, its two texts, its scenario line, its proof or an old-assertion account', sentence: "From that record the brief lists, for every test path shown by `git diff --cached --name-only <base>` (the tree the tests session recorded, or for a split the base of the diff) and for every test a fold touched, its text before and after, its scenario line and the proof the code rules' Tests section sets for its kind, and it lists the old-assertion accounts of every test changed or deleted since the story's base, the tests session's own included." },
+    { catches: 'a brief that drops a changed, renamed or deleted test, its two texts, its scenario line, its proof or an old-assertion account', sentence: "From that record the brief lists, for every test path shown by `git diff --cached --no-renames --name-only <base>` (the tree the tests session recorded, or for a split the base of the diff), a renamed one under both its names, and for every test a fold touched, its text before and after, its scenario line and the proof the code rules' Tests section sets for its kind, and it lists the old-assertion accounts of every test changed or deleted since the story's base, the tests session's own included." },
+    { catches: "the two texts told in no one file, or a re-check's taken from another base than the member's", sentence: "The two texts are one `git diff --cached --no-renames <base> -- <those paths>` from that base or, in a re-check, from the member's own, written to a git-ignored file whose name holds the plan's stem and which the brief names." },
+    { catches: 'a member that opens no files left with the name of that file alone', sentence: "A member that opens no files also gets that file's contents in its brief." },
+    { catches: "a brief sent with no texts for a changed test, or one held back for a fold's test with no net change", sentence: "Where a test path differs from that base and the file cannot be written or is empty, the brief is not sent; a fold's test with no net change is given by its recorded proof and disposition alone." },
     { catches: 'a re-check brief with no evidence for its own changes', sentence: "Each re-check's brief carries the same evidence for its own changes." },
     { catches: 'a behaviour fix judged with no failing run cited because its test is unchanged', sentence: 'The diff-review and re-check briefs cite the pre-fix run that failed for the stated reason for every fix they judge that changes checked behaviour, including when the test is unchanged.' },
     { catches: 'a fold test made outside the order or without the proof of its kind', sentence: "A test a fold adds or changes is found or made in the order the code rules' Tests section sets and shows its kind's proof." },
-    { catches: 'a behaviour fix folded before its test ran failing', sentence: 'A fix that changes checked behaviour is folded red first, its test run failing before the fix, the run named in the session record.' },
+    { catches: 'a behaviour fix handed out or laid before its test ran failing on the staged tree', sentence: 'A fix that changes checked behaviour is folded red first, its test run failing on the staged tree before the fix is handed out or laid, the run named in the session record.' },
+    { catches: 'a fold that leaves open who writes its test and who its fix', sentence: 'Who writes that test and who its fix, *The task* states.' },
   ]);
   declareSentenceCases(executionReCheck, [
     { catches: 'a move the lens never reads, a read from another base, or a move read without what it breaks elsewhere', sentence: '**The re-check** — whatever moves the staged tree (a fold, a tracked record, a version) makes the old receipts stale, and every member, the lens included, reads the diff from the tree it last judged to the staged tree and what that diff breaks elsewhere, with the decided register, one fresh grounded code-mode run per bridge.' },
@@ -432,10 +440,10 @@ describe('spec:story-flow/S12 plan-execution step 5 reviews the staged diff, its
 
 describe('spec:story-flow/S29 each member reads the whole change once, a finding carries its proof, and every read has one next step', () => {
   declareSentenceCases(reviewBeforeReCheck, [
-    { catches: 'a tree, a rule or an amendment moved under a running read', sentence: '**One set of bytes** — at every round every reviewable output is staged first, the work tree equals the staged tree, and neither they nor the rules and plan amendments the reads are judged by move until every read of the round has a complete answer or a recorded failure.' },
+    { catches: 'a tree, a rule or an amendment moved under a running read, the opening one included', sentence: "**One set of bytes** — at the lens's opening read and at every round, every reviewable output is staged first, the work tree equals the staged tree, and neither they nor the rules and plan amendments the reads are judged by move until every read of the round has a complete answer or a recorded failure." },
     { catches: 'verdicts of an interrupted round counted, or its findings thrown away', sentence: "Where one moves all the same, the round's verdicts count for nothing and no base moves: the findings its reads support are kept and checked against the new inputs before a fold, and the reads are made again on one fixed set." },
     { catches: 'a bridge handed a portion, or a first-level file read in part', sentence: '**The first read** — every member the recipe names reads the whole staged diff once, with every first-level file whole, a bridge in one run and never a portion.' },
-    { catches: 'a lens of the roster with no read, one lens over the whole change, or parts with nobody on what joins them', sentence: 'Beside the bridges stands one read by each lens the roster names, or by the review lens where no roster names one, the orchestrator making it and saying so where that lens cannot run; each such read is split by module directory, the parts in parallel, plus one part that reads what joins the modules.' },
+    { catches: 'a lens of the roster with no read, one lens over the whole change, or parts with nobody on what joins them', sentence: 'One read is made by each lens the roster names, or by the review lens where no roster names one, the orchestrator making it and saying so where that lens cannot run; each such read is split by module directory, the parts in parallel, plus one part that reads what joins the modules.' },
     { catches: 'the verdict of the last part taken for the lens, or one verdict for two lenses', sentence: "The parts of one lens give that lens's one verdict, after every part has completed and over all their findings, and the orchestrator completes a failed part on the same bytes and says so." },
     { catches: 'a brief that asks for the worst break', sentence: 'Every brief asks for all breaks, not the worst.' },
     { catches: 'a member left to its own bar of a finding or of a verdict', sentence: 'Every brief also states what counts as a finding and when a verdict is ship-class, as below.' },
@@ -450,6 +458,39 @@ describe('spec:story-flow/S29 each member reads the whole change once, a finding
     assert.notEqual(start, NOT_FOUND, `missing: ${firstRow.sentence}`);
     assert.deepEqual(NEXT_STEP_ROWS.map(({ catches }, index) => ({ catches, sentence: reviewBeforeReCheck.sentences[start + index] })), NEXT_STEP_ROWS);
   });
+});
+
+describe('spec:story-flow/S43 the lens opens before round 1, the bridges then read one fixed tree, and the opening read stands for the self-review of code', () => {
+  declareSentenceCases(reviewBeforeReCheck, [
+    { catches: 'an opening read whose verdict counts on a tree that moved under a part of it', sentence: 'The opening read is held to the same: where one moves under it, the verdicts of all its parts count for nothing, and it is made again before a bridge is sent.' },
+    { catches: 'a lens that reads beside or after a bridge, one lens of a roster left for later, or an opening read over red gates', sentence: "**The opening read** — the lens, every lens of a roster together, makes its whole read before round 1 and before any bridge is sent, with `run-gates --pre-review` green and the plan's rows and Verification in its brief." },
+    { catches: 'an opening read counted as a round, its findings folded with no ask or before all are settled, or an output its folds made untrue left as it was', sentence: "The opening read is no round: its findings take the routes of this step, with one fold ask of their own or its one skip, all of them are settled before any fold, its outcome is reported as a round's is, and every committable output a fold makes untrue is refreshed and staged." },
+    { catches: 'bridges sent over a tree the folds still move, a second whole read by the lens, or a lens asked again where nothing moved', sentence: 'Round 1 then runs on one fixed tree: each bridge makes its one whole read, and the lens reads the move from its recorded base, its opening verdict standing for round 1 where nothing moved.' },
+    { catches: "a bridge that raises again what the lens's findings settled, or judges with no plan or contracts", sentence: "Each bridge gets the plan, the contracts and the complete decided register, the lens's dispositions included." },
+    { catches: 'an opening read asked of a Solo that has no lens', sentence: 'A Solo with no roster has no opening read.' },
+    { catches: 'a lens sent into the first read of a Solo with no roster', sentence: "No lens is sent there for the first read either: the orchestrator's own reads are its review." },
+  ]);
+  declareSentenceCases(executionSelfReview, [
+    { catches: 'the same bytes read whole twice in one session, that read dropped where the diff review has a session of its own, or a code stage ended with no judgement', sentence: "Where that opening read is made and `diff-review` follows in the same session, the whole read of `code`'s self-review is made once, as the opening read, in `diff-review`; `code`'s `done` is then met by the orchestrator's own judgement of the change against the ledger and Verification, with no rule break it knows of in a first-level file standing neither fixed nor reasoned." },
+  ]);
+});
+
+describe('spec:story-flow/S44 a first read asks for exact texts, and the lens is re-checked by a fresh run', () => {
+  declareSentenceCases(reviewBeforeReCheck, [
+    { catches: 'findings that give no text to accept, so every fold takes an ask, or a finding dropped because it gives none', sentence: 'The brief of a first read also asks for the exact replacement text of each finding, so that the one skip of the fold ask below can apply; a finding given without one is a finding all the same and takes the ask.' },
+  ]);
+  declareSentenceCases(executionReCheck, [
+    { catches: 'the reader of the first read resumed for the re-check, or a fresh lens handed the change from another base', sentence: "The lens's re-check goes to a fresh run of its vehicle over the move from its recorded base, never to a resumed reader." },
+  ]);
+});
+
+describe('spec:story-flow/S45 every suite the change touches is green on the two trees that count, and none is repeated on an unmoved one', () => {
+  declareSentenceCases(executionGatesStep, [
+    { catches: 'a suite green on neither tree, or on one of the two alone, or a green run nobody can place', sentence: 'Every suite the change touches has a green run on the tree round 1 reads and on the tree that is committed, the session record naming the run and the tree it judged; a suite with no such run on one of the two is run there, before round 1 or before the commit.' },
+    { catches: 'a suite run again over inputs that did not move, or an acceptance run or a gate not counted as its green run', sentence: "No suite is repeated where nothing it reads, in git or out of it, has moved since a green run of it, an acceptance run or a gate's included." },
+    { catches: 'a green run counted for a tree whose inputs the record does not show', sentence: 'A green run counts only where the record shows that every input it read, in git or out of it, is the one of the tree it is counted for; else the suite runs again.' },
+    { catches: "a mandated gate run, a writer's own run or the repeat after a rollback dropped as a repeat", sentence: "The gate runs a stage mandates are no such repeat, and a writer's own runs and the repeat after a rollback stay." },
+  ]);
 });
 
 describe('spec:story-flow/S30 a second finding replaces the fix, a finding held to be wrong is decided, and the review ends by itself', () => {
@@ -480,7 +521,7 @@ describe('the finding scope of plan-execution step 5, the rule tools/fold-scope.
   ]);
 });
 
-describe('the Split part (spec story-flow, the four sessions bullet)', () => {
+describe('the Split part (spec story-flow, the bullet on two sessions per story over four stages)', () => {
   declareSentenceCases(readStepPlace({ activity: ACTIVITY.execution, part: PART.split, number: SPLIT_STEP.moduleList }), [
     { catches: "a moved file's violations left out, or put in its ledger row", sentence: "**Module list** — a plan under the plans directory accepted by plan-shape's structure check (`node <kit>/tools/plan-structure/cli.mjs <plan>`): its Goal and boundary names the governing spec or adoption state and, per moved file, its recorded violations and the read-only lens's rule breaks; one ledger row per moved file names where it lands with its tests beside it, and the plan carries Verification." },
   ]);
@@ -535,20 +576,16 @@ describe('spec:story-flow/S22 Draft decides layout before implementation code an
   ]);
 });
 
-const RESTATED_RUN_RULE_PATTERN = /--only <id>|no known red|red gate[^.]*re-run|red final run[^.]*same tree|repeat[^.]*no duty|every declared gate[^.]*green|never attests|red[^.]*next final run/iu;
+const RESTATED_RUN_RULE_PATTERN = /--only <id>|no known red|red gate[^.]*re-run|red final run[^.]*same tree|repeat[^.]*no duty|every declared gate[^.]*green|never attests|red[^.]*next final run|suite[^.]*repeated where|green run counts only|green run on the tree/iu;
 
 describe('spec:story-flow/S24 plan-execution step 6 holds the runs and every other step points to it', () => {
-  declareSentenceCases(executionGates, [
+  declareSentenceCases(executionGatesStep, [
     { catches: 'a mandated run dropped, or kept with no receipt', sentence: "Every run a stage mandates stays with its receipt: the code session's `run-gates --pre-review`, the diff review's `run-gates --final`, and every returned slice verified by its suites." },
     { catches: 'a run repeated for no duty', sentence: 'A repeat that meets no duty of its own does not run.' },
     { catches: 'a red gate run again unchanged, or one gate taken for the final run', sentence: "A red gate is never re-run with nothing changed: its cause is fixed, in the tree or outside it, and the fix is proven by that gate alone (`--only <id>`, which never attests and never stands in for the final run's coverage check)." },
     { catches: 'a red only the final run judges proven by another run', sentence: 'A red only the final run judges is proven by the next final run once its cause is fixed.' },
     { catches: 'a final run started over a known red, or over gates a later fix voided', sentence: "The final run starts only when no known red stands: the review's folds and evidence records done, and every declared gate but the suite and the checks only the final run judges green on that tree, so a fix that moves the tree runs them there again." },
     { catches: 'a moved tree passed on an old final run, or a moved tree, rule or amendment that no member reads', sentence: "A red final run whose cause was fixed and proven runs once more on the same tree; a fix that moves the reviewed tree, or a rule or plan amendment it was judged by, goes back to step 5's re-check first, and a moved tree needs its own final run." },
-  ]);
-  declareSentenceCases(executionSelfReview, [
-    { catches: 'the whole suite run by hand in a session', sentence: "Run the test files the session's rows touch, with the whole suite running in the gates." },
-    { catches: 'a red gate answered in step 4', sentence: 'A red gate goes to step 6.' },
   ]);
   declareSentenceCases(routineVerify, [
     { catches: "a chore's slice taken on its word", sentence: '**Verify** — every returned slice, by running its suites yourself.' },
@@ -580,7 +617,7 @@ describe('spec:story-flow/S25 the review steps carry the rules brief by pointer,
   ]);
   declareSentenceCases(executionSelfReview, [
     { catches: 'code pinned or tested outside the order of the code rules', sentence: "**Self-review** — the change against its [`planning.md`](planning.md) ledger row and the plan's Verification, under the project's reuse and clean-code rules; fold by code (cite the `file:line`); **characterize-first** and **test-as-spec** follow the order the code rules' Tests section sets; atomic, reversible edits." },
-    { catches: 'a session closed with no self-review read, or one read over every module', sentence: "At the end of the tests and code sessions, the self-review brief carries the procedures tool's rules brief; the read is per module directory, in parallel where restricted-tool vehicles exist." },
+    { catches: 'a stage closed with no self-review read, one read over every module, or the read of code made beside the opening read that stands for it', sentence: "At the end of the `tests` and `code` stages, the self-review brief carries the procedures tool's rules brief; the read is per module directory, in parallel where restricted-tool vehicles exist, the one exception being the read of `code` that step 5's opening read stands for." },
   ]);
 });
 
@@ -656,6 +693,7 @@ const forbiddenParts = [
   { place: authoringFold, wrongText: 'the cap-triage vocabulary (S11)', patterns: RETIRED_TRIAGE_WORDS },
   { place: authoringFold, wrongText: 'the routes of plan-execution step 5 told again (S11)', patterns: [RESTATED_ROUTE_PATTERN] },
   { place: executionReview, wrongText: 'a walk, a flow disposition and a red-proof record (S12)', patterns: RETIRED_FLOW_WORDS },
+  { place: executionReview, wrongText: 'the lens left reading beside the bridges (S43)', patterns: RETIRED_LENS_PLACE },
   { place: executionReview, wrongText: 'the proof of a kind of test told again (S12)', patterns: [NO_PROOF_RESTATEMENT] },
   { place: executionReview, wrongText: "the spec review's ending left beside the new one (S30)", patterns: RETIRED_ENDING_WORDS },
   { place: authoringActivity, wrongText: 'the finding scope, which judges shipped behaviour alone', patterns: EXECUTION_ONLY_WORDS },
@@ -676,6 +714,7 @@ describe('procedures.md: what a scenario keeps out of a place', () => {
 
 const sentenceLimits = [
   { place: executionReCheck, wrongText: 'a file read whole at every move or never again, a member with no judged tree handed the move alone, one back from a degrade handed the whole change, or any other whole read (S12)', pattern: WHOLE_READ_PATTERN, allowedSentences: [FILE_READ_WHOLE_AGAIN_SENTENCE, NO_JUDGED_TREE_SENTENCE] },
+  { place: executionSelfReview, wrongText: 'the whole suite run by hand or left to the gates, a red gate answered there, or any other word on runs beside the pointer to step 6 (S24)', pattern: RUN_PATTERN, allowedSentences: [SELF_REVIEW_RUNS_SENTENCE] },
   { place: executionReview, wrongText: 'a limit of rounds worded as at most, within, no more than, ≤, two rounds, or round two, the last round or a third round (S30)', pattern: ROUND_LIMIT_PATTERN, allowedSentences: [] },
   { place: executionReview, wrongText: 'a review ended by a count of rounds, by one member or by the maintainer, and a finding sent to the maintainer or the user (S30)', pattern: MAINTAINER_OR_USER_PATTERN, allowedSentences: [REVIEW_END_SENTENCE] },
   { place: authoringFold, wrongText: 'a rule break or an unread fold let through after the last round, a finding of the spec review sent to the maintainer or the user, or either named by any other sentence (S11)', pattern: MAINTAINER_OR_USER_PATTERN, allowedSentences: [LAST_ROUND_SETTLED_SENTENCE] },

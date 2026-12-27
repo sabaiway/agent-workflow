@@ -4,6 +4,26 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.7.0 — a story runs in two sessions, and the second goes from your yes to the release (AD-269)
+
+After the yes on a plan, one session now carries the tests, the code, the diff review and the release, where three did. MINOR: no
+activity, step, slot or stage is added or removed. Update the kit with it: run `npx @sabaiway/agent-workflow-kit@latest init`, then
+`/agent-workflow-kit upgrade`, which brings the same rule into the project.
+
+- `references/planning.md`, The story flow: the two sessions, and the two conditions on which stages share one. Tests and code do so only where
+  different writers write them, code and the diff review only where a member besides the orchestrator reads the diff. A boundary where that
+  fails stays a session boundary, as in a Solo project or on a host with no subagent and no bridge.
+- `references/planning.md`, The task: a code writer that finds a test wrong returns it and never edits it. Its finished work is copied before
+  the restore and laid back for the next hand-out. The test is corrected on a scratch copy of the tree the tests stage recorded, which holds no
+  code of the story. The copies of a hand-out lie beside the session record, not in a scratch directory.
+- `references/procedures.md`, plan-execution step 5: the lens makes its whole read before the bridges are sent, and they then read one fixed
+  tree. The first brief asks every member for the exact replacement text of each finding. The text of the changed tests, before and after, is one diff in a
+  file the brief names. A re-check by the lens goes to a fresh run, never to a resumed reader.
+- `references/procedures.md`, plan-execution steps 4 and 6: where the code and the diff review share a session, the self-review's whole read is
+  that same opening read. Every suite the change touches is green on the tree round 1 reads and on the tree that is committed, and no suite is
+  repeated where the record shows that nothing it reads has moved, a mandated gate run, a writer's own runs and the repeat after a rollback staying.
+- `references/orchestration.md`: the Solo recipe leaves the number of sessions to The story flow.
+
 ## 8.6.0 — the quota retry has its own vehicle, and any dispatch may take a per-call model (AD-264)
 
 The canon follows kit 28.10.0, where every kit agent takes a model family or an exact id from the project's settings. MINOR: no

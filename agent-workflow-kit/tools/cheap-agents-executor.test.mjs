@@ -21,11 +21,14 @@ import {
 const EXECUTOR_LEAD = `${ITEM_LEAD}${EXECUTOR_ENTRY}: `;
 const DERIVED_LINE = `${ITEM_LEAD}${EXECUTOR_ENTRY}:${DERIVED_TAIL}`;
 const DERIVED_DRY_LINE = `${ITEM_LEAD}${EXECUTOR_ENTRY}:${DERIVED_DRY_TAIL}`;
+const WOULD_PLACE_LINE = `${EXECUTOR_LEAD}would place`;
+const NO_THROW_MESSAGE = 'the call was expected to throw';
 const APPLY_LEAD = 'to apply, run exactly: node ';
 const ATTRIBUTION_PATTERN = /hand edit|\b(?:you|user) edited\b/iu;
 const DRY_RUN_HEADING = 'agent-workflow subagent vehicles — DRY RUN (no changes)';
 const SETTINGS_CODE = 'CHEAP_AGENTS_VEHICLES';
 const EXECUTOR_FLAG = '--executor';
+const UNKNOWN_FLAG_LINE = 'unknown argument: --executor';
 const { executor: configuredPosture } = EXECUTOR_SETTINGS;
 const LSTAT_EVENT = 'lstat';
 const READ_EVENT = 'read';
@@ -65,7 +68,7 @@ const captureError = (run) => {
   } catch (error) {
     return error;
   }
-  throw new Error('the call was expected to throw');
+  throw new Error(NO_THROW_MESSAGE);
 };
 const { message: parseMessage } = captureError(() => JSON.parse(MALFORMED_DOCUMENT));
 
@@ -154,9 +157,11 @@ const blockAncestor = (root, { ancestor, isLink }) => {
 };
 
 const DENIED_SETTINGS_REASON = 'docs/ai/vehicles.json: unreadable (EACCES)';
+const NO_EXECUTOR = Object.freeze({ neighbour: 'no placed executor', placedFiles: Object.freeze([]) });
+const PLACED_EXECUTOR = Object.freeze({ neighbour: 'a placed executor', placedFiles: Object.freeze([EXECUTOR_FILE]) });
 const settingsFailureRows = Object.freeze([
   {
-    failure: 'malformed settings', reason: `docs/ai/vehicles.json: unreadable (${parseMessage})`,
+    ...PLACED_EXECUTOR, failure: 'malformed settings', reason: `docs/ai/vehicles.json: unreadable (${parseMessage})`,
     expectedEvents: READ_EVENTS,
     breakSettings: (root) => {
       writeFixtureText(root, { relativePath: VEHICLES, text: MALFORMED_DOCUMENT });
@@ -164,21 +169,16 @@ const settingsFailureRows = Object.freeze([
     },
   },
   {
-    failure: 'settings whose read is denied', reason: DENIED_SETTINGS_REASON,
+    ...NO_EXECUTOR, failure: 'settings whose read is denied', reason: DENIED_SETTINGS_REASON,
     expectedEvents: READ_EVENTS,
     breakSettings: (root) => makeStopDependencies({ target: join(root, VEHICLES), kind: UNREADABLE_KIND }),
   },
   {
-    failure: 'settings whose probe is denied', reason: DENIED_SETTINGS_REASON,
+    ...PLACED_EXECUTOR, failure: 'settings whose probe is denied', reason: DENIED_SETTINGS_REASON,
     expectedEvents: PROBED_EVENTS,
     breakSettings: (root) => makeStopDependencies({ target: join(root, VEHICLES), kind: UNPROBED_KIND }),
   },
 ].map(Object.freeze));
-
-const PLACED_FILES_ROWS = Object.freeze([
-  Object.freeze({ neighbour: 'no placed executor', placedFiles: Object.freeze([]) }),
-  Object.freeze({ neighbour: 'a placed executor', placedFiles: Object.freeze([EXECUTOR_FILE]) }),
-]);
 
 describe('the executor survey (spec:executor-vehicle/S2)', () => {
   for (const { situation, vehicles, posture, settingsReads } of postureRows) {
@@ -215,16 +215,14 @@ describe('the executor survey (spec:executor-vehicle/S2)', () => {
     });
   }
 
-  for (const { failure, reason, expectedEvents, breakSettings } of settingsFailureRows) {
-    for (const { neighbour, placedFiles } of PLACED_FILES_ROWS) {
-      it(`${failure} beside ${neighbour} are unusable by the reader's own reason, never missing, customized or a default`, (context) => {
-        const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
-        for (const file of placedFiles) writeAgentFile(root, { file, body: OWN_EXECUTOR_BODY });
-        const { events, tracedDependencies } = makeReadTrace(breakSettings(root));
-        assert.deepEqual(surveyExecutorVehicle(root, tracedDependencies), { state: UNUSABLE, reason, rel: VEHICLES });
-        assert.deepEqual(nameEvents(root, events), expectedEvents);
-      });
-    }
+  for (const { failure, neighbour, placedFiles, reason, expectedEvents, breakSettings } of settingsFailureRows) {
+    it(`${failure} beside ${neighbour} are unusable by the reader's own reason, never missing, customized or a default`, (context) => {
+      const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
+      for (const file of placedFiles) writeAgentFile(root, { file, body: OWN_EXECUTOR_BODY });
+      const { events, tracedDependencies } = makeReadTrace(breakSettings(root));
+      assert.deepEqual(surveyExecutorVehicle(root, tracedDependencies), { state: UNUSABLE, reason, rel: VEHICLES });
+      assert.deepEqual(nameEvents(root, events), expectedEvents);
+    });
   }
 });
 
@@ -302,7 +300,7 @@ describe('the executor beside every other kit agent file (spec:executor-vehicle/
     const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
     const { events, tracedDependencies } = makeReadTrace();
     const { exit, output, errors: [firstError] } = runMain([EXECUTOR_FLAG, WORKING_DIRECTORY_FLAG, root], tracedDependencies);
-    assert.deepEqual([exit, output, firstError, events], [USAGE_EXIT, [], 'unknown argument: --executor', []]);
+    assert.deepEqual([exit, output, firstError, events], [USAGE_EXIT, [], UNKNOWN_FLAG_LINE, []]);
     assert.equal(runMain([HELP_FLAG]).output.join(LINE_FEED).includes(EXECUTOR_FLAG), false);
   });
 });
@@ -388,13 +386,14 @@ describe('a symlinked project root (spec:executor-vehicle/S8)', () => {
 });
 
 const FILE_ROOT = 'file';
+const ABSENT_ROOT = 'absent';
 const FILE_ROOT_ROWS = Object.freeze([
   Object.freeze({ place: 'a regular file as the project root', relativePath: FILE_ROOT }),
   Object.freeze({ place: 'a project root under a regular file', relativePath: 'file/project' }),
 ]);
 const UNREACHABLE_SETTINGS_REASON = 'docs/ai/vehicles.json: unreadable (ENOTDIR)';
 const previewRows = Object.freeze([
-  { place: 'an absent project root', composeRoot: (context) => join(makeTemporaryDirectory(context), 'absent') },
+  { place: 'an absent project root', composeRoot: (context) => join(makeTemporaryDirectory(context), ABSENT_ROOT) },
   {
     place: 'a project root under a symlinked parent',
     composeRoot: (context) => {
@@ -419,17 +418,18 @@ describe('a project root that is no symlink', () => {
       const { exit, output, errors } = runMain([WORKING_DIRECTORY_FLAG, composeRoot(context)]);
       const [heading, ...lines] = output.join(LINE_FEED).split(LINE_FEED);
       assert.deepEqual([exit, errors, heading], [SUCCESS_EXIT, [], DRY_RUN_HEADING]);
-      assert.deepEqual(lines.filter((line) => line.startsWith(EXECUTOR_LEAD)), [`${EXECUTOR_LEAD}would place`]);
+      assert.deepEqual(lines.filter((line) => line.startsWith(EXECUTOR_LEAD)), [WOULD_PLACE_LINE]);
     });
   }
 });
 
+const APPROVAL_BULLET = /^- \*\*A code or test slice runs only on an approved plan[^\n]*(?:\n {2}[^\n]*)*/mu;
 const SUITES_BULLET = /^- \*\*You run the suites[^\n]*(?:\n {2}[^\n]*)*/mu;
 const RETURN_BULLET = /^- \*\*Your final message[^\n]*(?:\n {2}[^\n]*)*/mu;
 const VERIFY_PATTERN = /orchestrator verifies every returned slice by running its suites/i;
 const RUN_RULE_PATTERN = /\b(?:re-run|rerun|run again|final run|no known red)\b/i;
 const GATES_STEP_POINTER_PATTERN = /failing (?:suite or gate|gate or suite).*plan-execution.*(?:step 6|gates step)|plan-execution.*(?:step 6|gates step).*failing (?:suite or gate|gate or suite)/i;
-const SENTENCE_BREAK = /(?<=\.) /u;
+const SENTENCE_BREAK = /(?<=\.)(?:\*\*)? /u;
 const PROJECT_RULES_PATTERN = /\bproject's rules\b(?! (?:that )?the brief names)/i;
 const RULES_DUTY_SENTENCES = Object.freeze([
   Object.freeze(['everything the slice writes keeps the project\'s rules', Object.freeze([/\b(?:everything|all)\b.*\bwrites?\b.*\b(?:keeps?|follows?|obeys?)\b/i, PROJECT_RULES_PATTERN])]),
@@ -441,6 +441,16 @@ const SUITES_DUTY_SENTENCES = Object.freeze([
   Object.freeze(['an implementation file is never handed to node --test', Object.freeze([/\bnever\b.*\bimplementation file\b.*`node --test`/i])]),
 ]);
 const PAIRED_SUITE_CHOICE_PATTERN = /(?<!\bnever )\b(?:run|pick|choose|take) (?:the|its|a) paired\b/i;
+const EXACT_SENTENCE_ROWS = Object.freeze([
+  Object.freeze({
+    duty: 'the approval-record stop judges a scratch copy by the path in the repository, never by the path of the copy', bullet: APPROVAL_BULLET,
+    sentence: 'A file in a scratch copy of the tree is judged by its path in the repository.',
+  }),
+  Object.freeze({
+    duty: 'the suites bullet has a test found wrong returned with the sentence it breaks, never edited by the run', bullet: SUITES_BULLET,
+    sentence: 'A test you find wrong while you write code is not yours to edit: finish what it does not decide, stop, and return the scenario or contract sentence it breaks.',
+  }),
+]);
 const readFlattenedBullet = (body, pattern) => {
   const match = body.match(pattern);
   assert.ok(match, `missing bundled executor bullet: ${pattern}`);
@@ -468,4 +478,14 @@ it('spec:executor-vehicle/S10 the slice keeps the project rules, not only the on
   assert.doesNotMatch(suitesBullet, PAIRED_SUITE_CHOICE_PATTERN);
   assertSentences(suitesBullet, SUITES_DUTY_SENTENCES);
   assertSentences(normalizeWhitespace(body), RULES_DUTY_SENTENCES);
+});
+
+describe('the bundled body on a scratch copy and on a test found wrong (spec:executor-vehicle/S12)', () => {
+  for (const { duty, bullet, sentence } of EXACT_SENTENCE_ROWS) {
+    it(`${duty}, said once and in no other bullet`, () => {
+      const body = readBundledBody(EXECUTOR_FILE);
+      const selectSentence = (text) => text.split(SENTENCE_BREAK).filter((candidate) => candidate === sentence);
+      assert.deepEqual([readFlattenedBullet(body, bullet), normalizeWhitespace(body)].map(selectSentence), [[sentence], [sentence]]);
+    });
+  }
 });

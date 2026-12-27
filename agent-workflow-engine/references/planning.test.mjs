@@ -14,11 +14,12 @@ const HAND_OUT_READ = 'only then does the orchestrator run';
 const HAND_OUT_REFUSAL = 'A run whose tests answer otherwise';
 const CHECK_FIELD = ' Check: ';
 const COST_FIELD = ' Cost: ';
+const COST_BREAK = ';';
 const DIFF_REVIEW_CHECK = 'the diff review has ended as plan-execution step 5 states, the review obligations for the current tree satisfied.';
-const DIFF_REVIEW_COST = 'session 4; one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5 requires.';
+const DIFF_REVIEW_COST = 'one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5 requires.';
 const COUNT_QUESTION = 'When a plan exceeds a count, ask whether every part is needed, whether the work belongs in one plan and whether the plan is logical and optimal.';
 const CUT_OR_SPLIT = 'Otherwise, cut what is not needed or split by task along independently verifiable boundaries, never to fit the count.';
-const EXCLUDED_COPY = "The orchestrator also copies, into its scratch directory, every git-excluded path a run could write that the flow keeps there (in a hidden deployment `docs/ai`, the governing contracts included): the excluded paths' pre-run tree.";
+const EXCLUDED_COPY = "The orchestrator also copies, beside the session record, every git-excluded path a run could write that the flow keeps there (in a hidden deployment `docs/ai`, the governing contracts included): the excluded paths' pre-run tree. A copy that cannot be made whole stops the hand-out before its first dispatch.";
 const EXCLUDED_RESTORE = "each copied path is restored wholesale from its pre-run copy, entries the copy lacks deleted, and only then does the orchestrator run each row's tests on that tree";
 const SPLIT_DEFINITION = 'A split (code and its existing cases moved into modules, no new logic, no new case)';
 const BUDGET_PATTERN = /\bbudgets?\b/iu;
@@ -33,18 +34,43 @@ const SKELETON_LINES = [
 const QUEUE_OPT_IN = 'The opening sentence has a rung too: append `--require-names` and a row whose name is not a sentence' + LINE_FEED
   + 'refuses. It is an OPT-IN a project adds once its rows are named \u2014 without the flag a nameless row is' + LINE_FEED
   + 'only a note, so the gate line a project wrote before this rule keeps its verdict byte for byte.' + LINE_FEED;
+const FIRST_SESSION = 'session 1';
+const SECOND_SESSION = 'session 2';
+const STEP_SESSIONS = {
+  spec: FIRST_SESSION, plan: FIRST_SESSION, tests: SECOND_SESSION, code: SECOND_SESSION, diffReview: SECOND_SESSION, release: SECOND_SESSION,
+};
+const SESSION_SENTENCES = [
+  "After the epic a story runs in two sessions: the first is spec and plan and ends on the recorded yes; the second runs the stages `tests`, `code` and `diff-review` in turn, the last of them being the diff review, release and record with the plan's Phase: Cleanup.",
+  "Each stage of the second is written through the slot writer and rendered, its approval check repeated, and between two stages of one session only the slot file is written for the next stage's start, with no handover and no start prompt.",
+  'Where the slot writer or the renderer refuses, the repeated approval check included, the refusal is settled before the next stage starts.',
+  'No code is written before the `tests` stage has ended.',
+  'A text that says the tests, the code or the diff review session means that stage, whichever session runs it.',
+  'A storyless plan runs the same two sessions.',
+];
+
+const stageConditionParagraph = [
+  'Two stages follow each other in one session only on two conditions. ',
+  "`tests` and `code` do so only where different writers write them: each stage by fresh writer runs, none a resume of the other stage's, or one of the two, never both, by the orchestrator, its retries and its folds in that stage included. ",
+  '`code` and `diff-review` do so only where a member besides the orchestrator reads the diff. ',
+  "Laying down a writer's or a member's exact text is no writing in this sense, and the text of a fix that changes checked behaviour is laid only after its test has shown red. ",
+  'The orchestrator judges the conditions after the one retry on the fallback model, where there is one, and no tool judges them. ',
+  'Each boundary is judged by itself: one that fails adds one session and leaves the next pair to its own condition. ',
+  'Where a condition fails, as in a Solo project, on a host with no subagent and no bridge, or where only the orchestrator could still write a retry, the stage it concerns starts, or goes on, in a session of its own, by the render command the close names for that checkout. ',
+  'A second quota refusal still stops the story, as *The task* states.',
+].join(EMPTY);
 
 const repairParagraphs = [
   [
     'A repair makes a released version, the published version or the deployed commit its users run, keep a promise that version already makes: a sentence of its contract, its help text or a document it shipped. ',
     'The promise does not change; a value the contract quotes may be corrected so that the same promise holds. ',
-    'A repair is one session in place of four, over the same stages: `spec-and-plan`, `waiting-on-approval`, `tests`, `code` and `diff-review`, each written through the slot writer and rendered in turn, so a repair broken off resumes at its stage. ',
+    'A repair is one session from its report to its release, over the same stages: `spec-and-plan`, `waiting-on-approval`, `tests`, `code` and `diff-review`, each written through the slot writer and rendered in turn, so a repair broken off resumes at its stage. ',
     'It starts from a tree that holds no other uncommitted change and with no held plan claiming a file it edits. ',
     "Where that is not so, the user is asked which work goes first, before the repair's first slot file is written or, where a claim shows later, at once. ",
     'Where it is the other work, the repair stays a queue row, and one already begun is given up, to start anew in its turn. ',
     'Where it is the repair, all that the other work changed or wrote, in git or out of it, what is staged told apart, is first copied to a folder under the plans directory, checked against its source and taken out. ',
     'The report becomes one queue row, which the first slot file names; a slot file in place that names other work is copied before it. ',
-    'When the repair has ended or is given up, the work taken out is put back, as a change to the tree as it then stands, never as old files laid over it, and that slot file after it.',
+    'When the repair has ended or is given up, the work taken out is put back, as a change to the tree as it then stands, never as old files laid over it, and that slot file after it. ',
+    'No condition on stages of one session, above or in *The task*, binds it: its test stands red on the released version before the fix.',
   ].join(EMPTY),
   [
     "A repair's plan is short and, its contract rows included, takes no spec review: steps 4 and 5 of plan-authoring are skipped. ",
@@ -85,7 +111,20 @@ const sections = {
   readCold: readSection(PLANNING_HEADING.readCold),
   storyFlow: readSection(PLANNING_HEADING.storyFlow),
 };
-const flowSteps = { plan: readFlowStep('Plan'), tests: readFlowStep('Tests'), code: readFlowStep('Code'), diffReview: readFlowStep('Diff review') };
+const flowSteps = {
+  spec: readFlowStep('Spec'), plan: readFlowStep('Plan'), tests: readFlowStep('Tests'), code: readFlowStep('Code'),
+  diffReview: readFlowStep('Diff review'), release: readFlowStep('Release and record'),
+};
+const readStepCost = (step) => {
+  const [, cost = EMPTY] = step.split(COST_FIELD);
+  return cost;
+};
+const readStepSession = (step) => {
+  const [session] = readStepCost(step).split(COST_BREAK);
+  return session;
+};
+const flowParagraphs = readLastSection(planning, PLANNING_HEADING.storyFlow).trim().split(PARAGRAPH_BREAK).map(normalize);
+const splitParagraph = flowParagraphs.find((paragraph) => paragraph.includes(SPLIT_DEFINITION)) ?? EMPTY;
 const handOutRead = readBetween(sections.task, { start: HAND_OUT_READ, end: HAND_OUT_REFUSAL });
 const amendment = readParagraph(AMENDMENT_LEAD);
 const diffLimit = readParagraph(DIFF_LIMIT_LEAD);
@@ -175,6 +214,7 @@ const clauseGroups = [
       { wrongText: 'a bridge reviews an epic, or more than two rounds do', text: sections.epic, clause: 'an epic is reviewed by the lens alone, whatever `epic.review` resolves to: one review-lens read per round, at most two rounds, of the brief the kit renders, `node <kit>/tools/epic-shape-cli.mjs --review-brief docs/ai/epics/<ID>.md`, whose guard holds the round at concept altitude, so no bridge run is spent on an epic.' },
       { wrongText: 'what is open after the last round of an epic review has no route, or one of its own', text: sections.epic, clause: "what is open after the last round is settled as the epic's step 5 of [`procedures.md`](procedures.md) states" },
       { wrongText: 'a changed test runs on the moved tree or shows no proof of its kind', text: flowSteps.code, clause: "A test found wrong is changed only back to what its scenario states and, run on a scratch copy of the tree the tests session recorded, shows the proof the code rules' Tests section sets for its kind." },
+      { wrongText: 'the Code step leaves open who corrects a wrong test, so its writer does', text: flowSteps.code, clause: '*The task* states who corrects it.' },
       { wrongText: 'the code session ends on a red suite, a red gate or a rule break left with no reason', text: flowSteps.code, clause: 'Check: the suites and `run-gates --pre-review` pass, and the self-review leaves no rule break in a first-level file neither fixed nor reasoned.' },
     ],
   },
@@ -189,8 +229,36 @@ const clauseGroups = [
   {
     name: 'spec:story-flow/S20 The task copies the git-excluded paths before a hand-out and restores them wholesale in the read',
     rows: [
-      { wrongText: 'an excluded path a run could write has no copy', text: sections.task, clause: EXCLUDED_COPY },
+      { wrongText: 'an excluded path a run could write has no copy, one kept apart from the session record (S40), or one that fails and stops nothing', text: sections.task, clause: EXCLUDED_COPY },
       { wrongText: 'a copied path keeps an entry the run added, or is restored after the tests', text: sections.task, clause: EXCLUDED_RESTORE },
+    ],
+  },
+  {
+    name: 'spec:story-flow/S40 The task records a hand-out before its dispatch and sends the test rows out before the code rows',
+    rows: [
+      { wrongText: 'a hand-out leaves no record, one made after the dispatch, or one with no pointer to the rule that owns its facts', text: sections.task, clause: "Nothing is drafted around it, and its only record is the facts the orchestrator writes into the session record before the dispatch, as the Story sessions rule states: the orchestrator's prompt is the brief, the index is the tree its run starts from, and the row's tests are its one check." },
+      { wrongText: 'a code row goes out beside a test row, or independent test rows wait for each other', text: sections.task, clause: 'Where one session carries both stages, the test rows go out first, side by side as far as they are independent, then the code rows; no code is written while a test of the story is being written.' },
+    ],
+  },
+  {
+    name: 'spec:story-flow/S41 The task has a test the writer of code finds wrong returned, settled and corrected by another writer, and a test for a review finding shown red before its fix',
+    rows: [
+      { wrongText: 'the writer of code edits a test it finds wrong, drops the rest of the row, or returns no ground', text: sections.task, clause: 'A writer of code that finds a test wrong never edits it: it finishes what that test does not decide, stops and returns the scenario or contract sentence the test breaks.' },
+      { wrongText: 'a code prompt leaves that rule out, or lets writers message each other', text: sections.task, clause: 'Every code prompt says so, and says that writers send each other no message.' },
+      { wrongText: 'the work of such a run is restored away before a copy of it stands', text: sections.task, clause: 'A run that returns such a test is not accepted, but its work is kept: before any restore the orchestrator copies the Files of every such run beside the session record, and where a copy cannot be made, nothing is restored.' },
+      { wrongText: 'the kept Files are laid back before the start tree is recorded, or staged, or judged without the part laid back', text: sections.task, clause: "Once the start of that row's next code hand-out is recorded, the orchestrator lays the copied Files back into the work tree, unstaged, for that row alone, and the row's whole change against that start tree is what is judged and, on acceptance alone, staged; a row whose copy was lost is written anew." },
+      { wrongText: 'the writer of code or the code settles the dispute, or a contract that is silent has no route', text: sections.task, clause: 'The orchestrator settles the dispute by the contract or, where the contract does not decide it, by the route for a contract change; a test found right stays, and the next code prompt carries that decision.' },
+      { wrongText: 'a wrong test is corrected on a tree that holds code, or by the writer of that code', text: sections.task, clause: 'A test found wrong is corrected on a scratch copy of the tree the `tests` stage recorded, by a fresh writer in the test role where one session carries both stages, else by whoever carries the row.' },
+      { wrongText: 'the prompt of that run names the path in the copy as its File, or no root to write in', text: sections.task, clause: "Its prompt names the test's path in the repository as its one File and the copy as the root it writes in; the approval check runs at the repository's root, and every edit and run is made in the copy." },
+      { wrongText: 'the read after a hand-out judges that run and restores it, or a corrected test is accepted with no proof', text: sections.task, clause: "The read after a hand-out does not judge that run: the orchestrator runs the test's proof in the copy and accepts the run where it changed that one File alone and the test shows the proof the code rules' Tests section sets for its kind, else it is retried like any run not accepted." },
+      { wrongText: 'the corrected test is laid in with other files, unstaged, recorded with no blob or run, or the recorded tests tree is replaced', text: sections.task, clause: 'The orchestrator then lays that one test into the tree, stages it, names its path, its blob and the run in the session record, and the recorded tests tree never moves.' },
+      { wrongText: 'each dispute of a hand-out is settled in a run of its own', text: sections.task, clause: 'The disputes of one hand-out are settled together, and a test file several of them name is corrected once, in one run.' },
+      { wrongText: 'a fix for a review finding goes out before its test is red, or on a test that passes', text: sections.task, clause: 'A test for a review finding whose fix changes checked behaviour is shown red on the staged tree before the fix is handed out or an exact text of it is laid; one that passes there does not catch the finding, and no fix goes out on it.' },
+      { wrongText: 'one writer writes a test for a review finding and its fix in a session that carries both stages, where the fix changes no checked behaviour too', text: sections.task, clause: 'Where one session carries both stages, a test for any review finding and its fix have different writers; laying down an exact text is no writing.' },
+      { wrongText: 'a test a review finding asks for is sent to a tree on which its proof cannot show', text: sections.task, clause: "Any other test written or corrected after the `tests` stage recorded its tree is proven on the tree that can show its kind's proof. That is the staged tree for any test a review finding or its fold asks for. Every other one, one that `code` returns to that stage for included, is made and proven as a test found wrong is." },
+      { wrongText: 'a scratch copy lacks the excluded paths or an earlier corrected test', text: sections.task, clause: 'Each scratch copy holds the tree the `tests` stage recorded, with the saved copy of the excluded paths and every test added or corrected so far laid in.' },
+      { wrongText: 'a run in the copy that reads the work tree counts, or a missing excluded input is passed over', text: sections.task, clause: 'In that copy a run that reads the enclosing work tree, by path or through git, is no proof, and where a proof needs an excluded input the copy lacks and its contents from before the code cannot be shown, the work stops with that input named.' },
+      { wrongText: 'the scratch copy stays while a suite or gate runs, or a code hand-out starts before the test is laid', text: sections.task, clause: 'The scratch copy is removed before any suite or gate of the work tree runs, and no code hand-out runs until the test is laid.' },
     ],
   },
   {
@@ -216,6 +284,7 @@ const clauseGroups = [
     rows: [
       { wrongText: 'a scenario has no test, a test another order, or a kind the plan does not name', text: flowSteps.tests, clause: "Result: a test per scenario the story binds (or per acceptance bullet of a plan that governs no spec), made in the order the code rules' Tests section sets, the plan naming per scenario which kind it is," },
       { wrongText: 'a bound test shows no proof of its kind', text: flowSteps.tests, clause: 'Check: running them; each test the session makes or binds shows the proof that section sets for its kind, and the other tests pass.' },
+      { wrongText: 'the tests stage records no tree or keeps no copy of its excluded inputs, or a return to it replaces them (S41)', text: flowSteps.tests, clause: 'The session records the staged tree its run judged and copies, beside the session record, the git-excluded paths its tests read and those a hand-out copies; the tree and the copies are recorded once, before any code of the story stands, and no return to the stage replaces them.' },
       { wrongText: 'a file that gains only a marker is not read whole', text: flowSteps.tests, clause: "A file that gains only a scenario's marker is first-level, read whole." },
       { wrongText: 'un-run syntax triggers a test in another order or session', text: sections.unrunSyntax, clause: "A finding that wants one is the trigger for a test found or made in the order the code rules' Tests section sets, in the tests session instead." },
       { wrongText: 'a returned test, a marker-only binding included, is accepted with no proof', text: handOutRead, clause: "in the tests session each new or rewritten test, a marker-only binding included, shows the proof the code rules' Tests section sets for its kind, each of the kind the plan names for its scenario; in the code session they pass." },
@@ -231,6 +300,8 @@ const forbiddenWords = [
   { wrongText: 'The task holds a fence that cuts its section (S10 of checkpoint)', text: sections.task, pattern: new RegExp(CODE_FENCE) },
   { wrongText: "the quota retry starts from the task's checkpoint (S7)", text: sections.task, pattern: /from the task's checkpoint/ },
   { wrongText: 'the quota retry is a recorded dispatch (S7)', text: sections.task, pattern: /as a recorded dispatch/ },
+  { wrongText: 'The task still copies the excluded paths into a scratch directory, beside the new place (S40)', text: sections.task, pattern: /\bscratch directory\b/iu },
+  { wrongText: 'The task lists the facts of the record of a hand-out beside its pointer to the Story sessions rule (S40)', text: sections.task, pattern: /\bstatus listing\b|\bwriters\b[^.]*\bstart tree\b/iu },
   { wrongText: 'the deleted whole-file byte cap is back (S13)', text: normalizedPlanning, pattern: /8000 bytes/ },
   { wrongText: 'an old file that grew takes a debt row and a raise naming it (S47)', text: diffLimit, pattern: OLD_FILE_RAISE_PATTERN },
   { wrongText: 'the Module ledger holds a budget or a total line (S21)', text: sections.ledger, pattern: LEDGER_BUDGET_OR_TOTAL_PATTERN },
@@ -274,8 +345,23 @@ describe('planning.md: the check and the cost of the Diff review step (S34)', ()
   });
 
   it('catches a cost that has every member read the whole change each round', () => {
-    const [, cost] = flowSteps.diffReview.split(COST_FIELD);
-    assert.equal(cost, DIFF_REVIEW_COST);
+    const [, ...costParts] = readStepCost(flowSteps.diffReview).split(COST_BREAK);
+    assert.equal(costParts.join(COST_BREAK).trim(), DIFF_REVIEW_COST);
+  });
+});
+
+describe('spec:story-flow/S39 planning.md: a story runs in two sessions over four stages', () => {
+  it('catches a step whose cost names another session than the first for spec and plan and the second for the four steps after them', () => {
+    assert.deepEqual(Object.fromEntries(Object.entries(flowSteps).map(([name, step]) => [name, readStepSession(step)])), STEP_SESSIONS);
+  });
+
+  it('catches a story of four sessions, a stage started over a refused write or render, a file besides the slot file between two stages, code before the tests have ended, or the retired ban kept beside the new text', () => {
+    const [sessionText] = splitParagraph.split(SPLIT_DEFINITION);
+    assert.deepEqual(sessionText.trim().split(SENTENCE_BOUNDARY), SESSION_SENTENCES);
+  });
+
+  it("spec:story-flow/S35 catches the conditions on two stages in one session lost, changed or moved, a story flow that ends with no repair route, or with a sentence of the route added, dropped, changed or moved, or either put before the split's paragraph or apart from it", () => {
+    assert.deepEqual(flowParagraphs.slice(flowParagraphs.indexOf(splitParagraph) + 1), [stageConditionParagraph, ...repairParagraphs]);
   });
 });
 
@@ -287,12 +373,6 @@ const orderCases = [
 describe('planning.md: places and order', () => {
   it('spec:checkpoint/S10 catches The task away from its place between The epic and The queue', () => {
     assert.deepEqual(listHeadings(planning).filter((heading) => tierHeadings.includes(heading)), tierHeadings);
-  });
-
-  it("spec:story-flow/S35 catches a story flow that ends with no repair route, or with a sentence of the route added, dropped, changed or moved, or the route put before the split's paragraph or apart from it", () => {
-    const flowParagraphs = readLastSection(planning, PLANNING_HEADING.storyFlow).trim().split(PARAGRAPH_BREAK).map(normalize);
-    const [, ...paragraphsAfterSplit] = flowParagraphs.slice(flowParagraphs.findIndex((paragraph) => paragraph.includes(SPLIT_DEFINITION)));
-    assert.deepEqual(paragraphsAfterSplit, repairParagraphs);
   });
 
   it('catches a skeleton heading that is renamed, moved, added or dropped', () => {

@@ -19,7 +19,8 @@ council), so a council round costs two bridge runs.
   out-of-scope list and a Module. Maker: the orchestrator, by the `plan-authoring.author` carrier.
   Check: the spec gate, then one review that reads them and the plan's ledger in the same rounds, at
   most two, by the `plan-authoring.review` members. Cost: session 1; at most two rounds of bridge runs,
-  plus the second ask of a read left incomplete, the fold asks and the last-round re-reads.
+  plus one same-round retry of each bridge read left incomplete, the fold asks and the last-round
+  re-reads.
 - **Plan** — Result: the ledger, with files, order and the Verification commands. Maker: the
   orchestrator, drafting beside the spec after the readers sweep, before the review's first round, and
   folding it with the spec. Check: the plan-shape gate, the spec review's reading of its ledger and the
@@ -28,44 +29,69 @@ council), so a council round costs two bridge runs.
 - **Tests** — Result: a test per scenario the story binds (or per acceptance bullet of a plan that
   governs no spec), made in the order the code rules' Tests section sets, the plan naming per scenario
   which kind it is, and every test that asserts what the story retires rewritten.
-  Maker: the orchestrator, or a bridge executor for a row whose tests are new, in one prompt per row.
-  Check: running them; each test the session makes or binds shows the proof that section sets for its
-  kind, and the other tests pass. A file that gains only a scenario's marker is first-level, read whole.
-  The session records the staged tree its run judged and copies the git-excluded paths its tests read.
-  Cost: session 2; one bridge run per row handed out, plus every repair run that reaches a CLI.
+  Maker: the orchestrator, or the carrier `task.execute` resolves to, in one prompt per row, a bridge
+  only for a row whose tests are new. Check: running them; each test the session makes or binds shows
+  the proof that section sets for its kind, and the other tests pass. A file that gains only a
+  scenario's marker is first-level, read whole. The session records the staged tree its run judged and
+  copies, beside the session record, the git-excluded paths its tests read and those a hand-out copies;
+  the tree and the copies are recorded once, before any code of the story stands, and no return to the
+  stage replaces them. Cost: session 2; one bridge run per row handed to a bridge, plus every repair
+  run that reaches a CLI.
 - **Code** — Result: code that passes the new tests, the existing suites and the pre-review gates.
-  Maker: the orchestrator, or a bridge executor for a row whose code is new, in one prompt per row.
-  Check: the suites and `run-gates --pre-review` pass, and the self-review leaves no rule break in a
-  first-level file neither fixed nor reasoned. A test found wrong is changed only back to what its
-  scenario states and, run on a scratch copy of the tree the tests session recorded, shows the proof
-  the code rules' Tests section sets for its kind. The diff review's brief lists it. Cost: session 3;
-  one bridge run per row handed out, plus every repair run that reaches a CLI.
+  Maker: the orchestrator, or the carrier `task.execute` resolves to, in one prompt per row, a bridge
+  only for a row whose code is new. Check: the suites and `run-gates --pre-review` pass, and the
+  self-review leaves no rule break in a first-level file neither fixed nor reasoned. A test found wrong
+  is changed only back to what its scenario states and, run on a scratch copy of the tree the tests
+  session recorded, shows the proof the code rules' Tests section sets for its kind. *The task* states
+  who corrects it. The diff review's brief lists it. Cost: session 2; one bridge run per row handed to a
+  bridge, plus every repair run that reaches a CLI.
 - **Diff review** — Result: the review of the staged diff ended as plan-execution step 5 states, every
   committable output of the story (package changelogs, version bumps, release notes, tracked records)
   staged before it; a member the recipe names but cannot run takes the routes step 5 states, never a
   quiet drop. Maker: the `plan-execution.review` members. Check: the diff review has ended as
-  plan-execution step 5 states, the review obligations for the current tree satisfied. Cost: session 4;
+  plan-execution step 5 states, the review obligations for the current tree satisfied. Cost: session 2;
   one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5
   requires.
 - **Release and record** — Result: the one commit of the reviewed staged diff, the release where the
   story ships one, the machine-local records (the
   session changelog and the handover where they are not tracked) and the plan's Phase: Cleanup, none of
   them changing what the review judged. Maker: the orchestrator. Check: the final gate matrix, the docs
-  caps and, where the story ships a release, the release run's own stages. Cost: session 4; no bridge run.
+  caps and, where the story ships a release, the release run's own stages. Cost: session 2; no bridge
+  run.
 
-The steps run as four sessions per story, after the epic: spec and plan, tests, code, then diff review,
-release and record. Tests and code never share a session, and a storyless plan runs the same four. A
-split (code and its existing cases moved into modules, no new logic, no new case) is one session in
-two parts: its Module list is a plan approved and recorded before the first edit, naming per moved
-file its recorded violations and the rule breaks a read-only review finds, with no code and no test;
-then the split, which carries the fixes of its moved files that change no contract, case or printed
-text (any other break makes the work a story; a fix in code no test covers needs a characterizing case
-first, which makes the work a story), the diff review, the release, Cleanup. One yes covers both parts.
+After the epic a story runs in two sessions: the first is spec and plan and ends on the recorded yes;
+the second runs the stages `tests`, `code` and `diff-review` in turn, the last of them being the diff
+review, release and record with the plan's Phase: Cleanup. Each stage of the second is written through
+the slot writer and rendered, its approval check repeated, and between two stages of one session only
+the slot file is written for the next stage's start, with no handover and no start prompt. Where the
+slot writer or the renderer refuses, the repeated approval check included, the refusal is settled before
+the next stage starts. No code is written before the `tests` stage has ended. A text that says the
+tests, the code or the diff review session means that stage, whichever session runs it. A storyless plan
+runs the same two sessions. A split (code and its existing cases moved into modules, no new logic, no
+new case) is one session in two parts: its Module list is a plan approved and recorded before the first
+edit, naming per moved file its recorded violations and the rule breaks a read-only review finds, with
+no code and no test; then the split, which carries the fixes of its moved files that change no contract,
+case or printed text (any other break makes the work a story; a fix in code no test covers needs a
+characterizing case first, which makes the work a story), the diff review, the release, Cleanup. One yes
+covers both parts.
+
+Two stages follow each other in one session only on two conditions. `tests` and `code` do so only where
+different writers write them: each stage by fresh writer runs, none a resume of the other stage's, or
+one of the two, never both, by the orchestrator, its retries and its folds in that stage included.
+`code` and `diff-review` do so only where a member besides the orchestrator reads the diff. Laying down
+a writer's or a member's exact text is no writing in this sense, and the text of a fix that changes
+checked behaviour is laid only after its test has shown red. The orchestrator judges the conditions
+after the one retry on the fallback model, where there is one, and no tool judges them. Each boundary is
+judged by itself: one that fails adds one session and leaves the next pair to its own condition. Where a
+condition fails, as in a Solo project, on a host with no subagent and no bridge, or where only the
+orchestrator could still write a retry, the stage it concerns starts, or goes on, in a session of its
+own, by the render command the close names for that checkout. A second quota refusal still stops the
+story, as *The task* states.
 
 A repair makes a released version, the published version or the deployed commit its users run, keep a
 promise that version already makes: a sentence of its contract, its help text or a document it shipped.
 The promise does not change; a value the contract quotes may be corrected so that the same promise
-holds. A repair is one session in place of four, over the same stages: `spec-and-plan`,
+holds. A repair is one session from its report to its release, over the same stages: `spec-and-plan`,
 `waiting-on-approval`, `tests`, `code` and `diff-review`, each written through the slot writer and
 rendered in turn, so a repair broken off resumes at its stage. It starts from a tree that holds no other
 uncommitted change and with no held plan claiming a file it edits. Where that is not so, the user is
@@ -76,7 +102,8 @@ or out of it, what is staged told apart, is first copied to a folder under the p
 against its source and taken out. The report becomes one queue row, which the first slot file names; a
 slot file in place that names other work is copied before it. When the repair has ended or is given up,
 the work taken out is put back, as a change to the tree as it then stands, never as old files laid over
-it, and that slot file after it.
+it, and that slot file after it. No condition on stages of one session, above or in *The task*, binds
+it: its test stands red on the released version before the fix.
 
 A repair's plan is short and, its contract rows included, takes no spec review: steps 4 and 5 of
 plan-authoring are skipped. Its Goal and boundary quotes the promise and names the released version, the
@@ -202,12 +229,12 @@ code, the code session writes there a reader the sweep missed or a missed file, 
 approved contract unchanged. An entry takes no new approval and the diff review's brief lists it.
 The 45 rows, the 60-line ledger and the 100-line plan measure the approved part only. An entry
 repeats no path, including a path in an approved sweep's expansion. A missed reader's existing test
-is rewritten to the value the approved contract states and shown red first. A missed reader that
-needs a new test returns to a tests-only session. A path no claim of the story covers takes the epic
-row's claim first. An entry that takes the epic row's claim first changes the approved claims, so the
-plan is recorded again from its essence file, with no new ask before any work under the amendment;
-that record meets the start rule. A path another story owns, a change of an approved contract, a new
-Module and a new file under an approved sweep's glob return to the spec review. Mid-flow,
+is rewritten to the value the approved contract states and shown red first. A missed reader that needs a
+new test returns to the `tests` stage. A path no claim of the story covers takes the epic row's claim
+first. An entry that takes the epic row's claim first changes the approved claims, so the plan is
+recorded again from its essence file, with no new ask before any work under the amendment; that record
+meets the start rule. A path another story owns, a change of an approved contract, a new Module and a
+new file under an approved sweep's glob return to the spec review. Mid-flow,
 `node <kit>/tools/plan-structure/cli.mjs <plan>` judges the plan's structure and prints every entry.
 
 ## Verification
@@ -318,17 +345,18 @@ story's claims, with the same next steps.
 ## The task
 
 A task is one ledger row handed, in the tests or the code session, to the carrier `task.execute`
-resolves to (a bridge executor, the executor vehicle, or the orchestrator itself). Nothing is drafted or
-recorded around it: the orchestrator's prompt is the brief, the index is the tree its run starts from, and
-the row's tests are its one check. The orchestrator writes one prompt file from one ledger row, whatever
-`task.author` resolves to, as scratch under the plans directory (`EXECUTE-PROMPT-<plan stem>-<row id>.md`,
-deleted with the plan at Cleanup): what every writer has, stated below, the paths listed there being the
-prompt's Reads; its Files, the paths the carrier may write, none ignored or excluded by git; the other
-commands the carrier must run and those it must not; and, for a row tagged `robust:`, the generated
-robustness-literals block. A bridge prompt also carries one `aw-dispatch-contract` block holding a fresh
-nonce for every bridge invocation, a retry and a fold included (`codex-exec --nonce <n> <prompt file>`),
-beside the `aw-plan-approval` block the stage renderer prints, and the run leaves its exec receipt;
-the executor vehicle gets the same file.
+resolves to (a bridge executor, the executor vehicle, or the orchestrator itself). Nothing is drafted
+around it, and its only record is the facts the orchestrator writes into the session record before the
+dispatch, as the Story sessions rule states: the orchestrator's prompt is the brief, the index is the
+tree its run starts from, and the row's tests are its one check. The orchestrator writes one prompt file
+from one ledger row, whatever `task.author` resolves to, as scratch under the plans directory
+(`EXECUTE-PROMPT-<plan stem>-<row id>.md`, deleted with the plan at Cleanup): what every writer has,
+stated below, the paths listed there being the prompt's Reads; its Files, the paths the carrier may
+write, none ignored or excluded by git; the other commands the carrier must run and those it must not;
+and, for a row tagged `robust:`, the generated robustness-literals block. A bridge prompt also carries
+one `aw-dispatch-contract` block holding a fresh nonce for every bridge invocation, a retry and a fold
+included (`codex-exec --nonce <n> <prompt file>`), beside the `aw-plan-approval` block the stage
+renderer prints, and the run leaves its exec receipt; the executor vehicle gets the same file.
 
 **What every writer has before the first edit.** Every Delegated or Subagent execution brief and every
 new or resumed task prompt quotes its ledger rows verbatim, their overflow declarations (the declared
@@ -342,14 +370,16 @@ declarations, lines and files.
 A hand-out starts with the story's changes staged: the orchestrator stages its own changes in the story's
 scope and keeps the listing `git status --porcelain --untracked-files=all` prints; a path that listing
 shows unstaged or untracked is not the story's, is never staged, sits in no row's Files, and the read
-leaves it as it is. The orchestrator also copies, into its scratch directory, every git-excluded path a
+leaves it as it is. The orchestrator also copies, beside the session record, every git-excluded path a
 run could write that the flow keeps there (in a hidden deployment `docs/ai`, the governing contracts
-included): the excluded paths' pre-run tree. From the hand-out until its read no other session or person
-writes a path git lists or the copy holds, and the orchestrator writes only the Files of a row it carries
-itself and its records outside the copied paths — the orchestrator's precondition, stated so the choice
-is owned. The rows of one hand-out have pairwise disjoint Files and no row's Reads
-names another out row's Files; hand-outs never overlap, so a row that reads what an out row writes, and a
-retry, go out in the next one.
+included): the excluded paths' pre-run tree. A copy that cannot be made whole stops the hand-out before
+its first dispatch. From the hand-out until its read no other session or person writes a path git lists
+or the copy holds, and the orchestrator writes only the Files of a row it carries itself and its records
+outside the copied paths — the orchestrator's precondition, stated so the choice is owned. The rows of
+one hand-out have pairwise disjoint Files and no row's Reads names another out row's Files; hand-outs
+never overlap, so a row that reads what an out row writes, and a retry, go out in the next one. Where
+one session carries both stages, the test rows go out first, side by side as far as they are
+independent, then the code rows; no code is written while a test of the story is being written.
 
 When every run has stopped, each path the listing shows outside the union of the out rows' Files, other
 than one it showed unstaged or untracked before the hand-out, is restored from the index (deleted when the
@@ -368,8 +398,46 @@ model unless the user names another, and the session record names the model aske
 second refusal stops the story. Where the agents writer's preview does not show
 `.claude/agents/executor-fallback.md` already current, or this session's agent list shows no
 `executor-fallback`, there is no such retry: the run is handled as any run not accepted, and the session
-record names the reason. A fold of code a bridge wrote is a hand-out of one row resumed on that run's session (`codex-exec --resume <session id> --nonce <n> <prompt file>`), the
-session id read from the `sessionId` of the run's exec receipt.
+record names the reason. A fold of code a bridge wrote is a hand-out of one row resumed on that run's
+session (`codex-exec --resume <session id> --nonce <n> <prompt file>`), the session id read from the
+`sessionId` of the run's exec receipt.
+
+A writer of code that finds a test wrong never edits it: it finishes what that test does not decide,
+stops and returns the scenario or contract sentence the test breaks. Every code prompt says so, and says
+that writers send each other no message. A run that returns such a test is not accepted, but its work is
+kept: before any restore the orchestrator copies the Files of every such run beside the session record,
+and where a copy cannot be made, nothing is restored. Once the start of that row's next code hand-out is
+recorded, the orchestrator lays the copied Files back into the work tree, unstaged, for that row alone,
+and the row's whole change against that start tree is what is judged and, on acceptance alone, staged; a
+row whose copy was lost is written anew.
+
+The orchestrator settles the dispute by the contract or, where the contract does not decide it, by the
+route for a contract change; a test found right stays, and the next code prompt carries that decision.
+A test found wrong is corrected on a scratch copy of the tree the `tests` stage recorded, by a fresh
+writer in the test role where one session carries both stages, else by whoever carries the row. Its
+prompt names the test's path in the repository as its one File and the copy as the root it writes in;
+the approval check runs at the repository's root, and every edit and run is made in the copy. The read
+after a hand-out does not judge that run: the orchestrator runs the test's proof in the copy and
+accepts the run where it changed that one File alone and the test shows the proof the code rules' Tests
+section sets for its kind, else it is retried like any run not accepted. The orchestrator then lays
+that one test into the tree, stages it, names its path, its blob and the run in the session record, and
+the recorded tests tree never moves. The disputes of one hand-out are settled together, and a test file
+several of them name is corrected once, in one run.
+
+Any other test written or corrected after the `tests` stage recorded its tree is proven on the tree
+that can show its kind's proof. That is the staged tree for any test a review finding or its fold asks
+for. Every other one, one that `code` returns to that stage for included, is made and proven as a test
+found wrong is. Each scratch copy holds the tree the `tests` stage recorded, with the saved copy of the
+excluded paths and every test added or corrected so far laid in. In that copy a run that reads the
+enclosing work tree, by path or through git, is no proof, and where a proof needs an excluded input the
+copy lacks and its contents from before the code cannot be shown, the work stops with that input named.
+The scratch copy is removed before any suite or gate of the work tree runs, and no code hand-out runs
+until the test is laid.
+
+A test for a review finding whose fix changes checked behaviour is shown red on the staged tree before
+the fix is handed out or an exact text of it is laid; one that passes there does not catch the finding,
+and no fix goes out on it. Where one session carries both stages, a test for any review
+finding and its fix have different writers; laying down an exact text is no writing.
 
 ## The queue
 

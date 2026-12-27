@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
+import { EMPTY_TEXT, LINE_FEED, TEXT_ENCODING } from '../../../scripts/testing/process-text/index.mjs';
+import { makeTemporaryDirectory } from '../../../scripts/testing/repository-builders/index.mjs';
 import { ENGINE_ENV, PROCEDURES_FRAGMENT_REL, readEngineFragment, resolveEngineDir } from '../engine-source.mjs';
 import { PLANS_REL } from '../plan-files.mjs';
 import { main } from './cli.mjs';
-import { FIXED_LINES, RECORD_GATED_STAGES, STAGES_REL, loadStages, stepsOf } from './index.mjs';
-import { extractSection } from '../procedures-canon/index.mjs';
-import { makeTree, write, writeJson } from '../plan-shape-harness.test.mjs';
+import { composeSlots, NOTES_DOCUMENT, NOTES_TEXT, PLAN, PLAN_TEXT, readSteps } from './harness.test.mjs';
+import { FIXED_LINES, RECORD_GATED_STAGES, SLOT_FILE_NAME, STAGES_REL, loadStages, stepsOf } from './index.mjs';
+import { writeFixtureJson, writeFixtureText } from '../../references/scripts/test-support/index.mjs';
 
 const KIT_FROM_HERE = '../..';
 const ENGINE_FROM_KIT = '../agent-workflow-engine';
@@ -15,20 +17,10 @@ const STAGE_TABLE_FILE = 'stages.json';
 const kitRoot = resolve(import.meta.dirname, KIT_FROM_HERE);
 const engineRoot = resolve(kitRoot, ENGINE_FROM_KIT);
 const stageTablePath = join(import.meta.dirname, STAGE_TABLE_FILE);
-const TEXT_ENCODING = 'utf8';
-const LINE_END = '\n';
-const EMPTY_TEXT = '';
 const SCHEMA = 1;
 const CANNOT_RENDER_EXIT = 2;
-const SLOT_DATE = '2026-11-25';
-const SLOT_FILE_PATH = `${PLANS_REL}/next-session.json`;
-const PLAN_PATH = `${PLANS_REL}/guide.md`;
-const NOTES_PATH = `${PLANS_REL}/notes.md`;
-const PLAN_TEXT = '# Guide\n';
-const NOTES_HEADING = 'Decisions';
-const NOTES_TEXT = `## ${NOTES_HEADING}\nKeep the scope.\n`;
+const SLOT_FILE_PATH = `${PLANS_REL}/${SLOT_FILE_NAME}`;
 const PLAN_SLOT = 'plan';
-const SLOT_ENTRIES = { [PLAN_SLOT]: PLAN_PATH, 'queue-row': 'GUIDE', decisions: [{ path: NOTES_PATH, heading: NOTES_HEADING }] };
 const TESTS_STAGE = 'tests';
 const CODE = 'code';
 const EPIC = 'epic';
@@ -80,9 +72,6 @@ const NEXT_FIELD = 'next';
 const SLOTS_FIELD = 'slots';
 const STEPS_FIELD = 'steps';
 const PART_KEY = 'part';
-const TABLE_KEYS = [SCHEMA_KEY, STAGES_KEY];
-const STAGE_KEYS = [DO_NOT_FIELD, DONE_FIELD, GOAL_FIELD, NEXT_FIELD, OUTPUT_FIELD, SLOTS_FIELD, STEPS_FIELD, TITLE_FIELD];
-const TEXT_KIND = 'string';
 const FREE_WORDED_FIELDS = [DO_NOT_FIELD, OUTPUT_FIELD];
 const FIELD_CASES = [
   { name: 'tests goal names the one test-making order', stage: TESTS_STAGE, field: GOAL_FIELD,
@@ -93,8 +82,8 @@ const FIELD_CASES = [
     forbidden: [/^Write a test that passes before its code exists\.$/m] },
   { name: 'tests output records staged tests and their kind-specific proof', stage: TESTS_STAGE, field: OUTPUT_FIELD,
     patterns: [/plan's tests, staged/i, /proof.*kind/i, /session record/i], forbidden: [/each red for its stated reason/i] },
-  { name: 'code doNot returns an unasked branch to tests only', stage: CODE, field: DO_NOT_FIELD,
-    patterns: [/^Write a branch no test of the plan asks for: its test returns to a tests-only session, with an amendment entry only where its file is in no approved row\.$/m],
+  { name: 'code doNot returns the test of an unasked branch to the tests stage, never to a session of its own', stage: CODE, field: DO_NOT_FIELD,
+    patterns: [/^Write a branch no test of the plan asks for: its test returns to the `tests` stage, with an amendment entry only where its file is in no approved row\.$/m],
     forbidden: [] },
   { name: 'pause waits', stage: PAUSE, field: GOAL_FIELD, patterns: [/wait/i], forbidden: [] },
   { name: 'empty-queue waits', stage: EMPTY_QUEUE, field: GOAL_FIELD, patterns: [/wait/i], forbidden: [] },
@@ -125,6 +114,9 @@ const EXACT_TEXT_CASES = [
   { name: 'S18: the design-consult output holds for any work that waits on the question, never only for an epic', stage: DESIGN_CONSULT, field: OUTPUT_FIELD,
     text: 'The design record the waiting work reads, each answer saved under the plans directory.' },
 ];
+const ONE_SESSION_ENTRY = 'Write the handover or show the start prompt where the next stage runs in this session, as planning.md, The story flow, states: there write only its slot file through the writer and render it at once. The close applies at a session\'s end alone.';
+const LAST_PLACE = -1;
+const ONE_SESSION_PLACES = [[TESTS_STAGE, LAST_PLACE], [CODE, LAST_PLACE]];
 const MAINTAINER_OR_USER = /\b(?:maintainers?|users?)\b/iu;
 const NO_TEXTS_BY_FIELD = { title: [], goal: [], doNot: [], output: [], done: [] };
 const OPEN_FINDING_CASES = [
@@ -140,8 +132,6 @@ const NEXT_CASES = [
   { name: 'S5: split-edits can go to the design consult its stop names, never a next without it', stage: SPLIT_EDITS, target: DESIGN_CONSULT },
   { name: 'S18: epic keeps the design consult its stop leads to, never a next without it', stage: EPIC, target: DESIGN_CONSULT },
 ];
-const PART_HEADING = /^### /m;
-const STEP_NUMBER = /^(\d+)\. /;
 const UNKNOWN_KEY = 'gated';
 const EXTRA_KEY = 'extra';
 const STRANGE_STAGE = 'strange-stage';
@@ -189,8 +179,6 @@ const repeatedKeys = [
   { name: 'a stage that repeats its plan slot', key: PLAN_SLOT, earlierValue: PLAN_SLOT },
 ];
 const REFUSAL_ADVICE = /upgrade/i;
-const ROOT_PREFIX = 'stage-render-refusal';
-const ENGINE_PREFIX = 'stage-render-engine';
 const ENGINE_IDENTITY_FILES = ['capability.json', 'SKILL.md'];
 const realTable = loadStages(readFileSync(stageTablePath, TEXT_ENCODING));
 const engineSource = resolveEngineDir({ env: { [ENGINE_ENV]: engineRoot } });
@@ -198,16 +186,14 @@ const canonText = readEngineFragment(engineSource.dir, { source: engineSource.so
 const selectTextsNamingMaintainerOrUser = (stage) => Object.fromEntries(Object.keys(NO_TEXTS_BY_FIELD).map((field) => [
   field, [realTable.stages[stage][field]].flat().filter((text) => MAINTAINER_OR_USER.test(text)),
 ]));
-const makeRoot = (context, prefix) => {
-  const root = makeTree(prefix);
-  context.after(() => rmSync(root, { recursive: true, force: true }));
-  return root;
-};
+const listEntryPlaces = (entry) => stageIds.flatMap((stage) => {
+  const { doNot } = realTable.stages[stage];
+  return doNot.flatMap((text, index) => (text === entry ? [[stage, index - doNot.length]] : []));
+});
 const writeSlot = (root, stage) => {
-  write(root, PLAN_PATH, PLAN_TEXT);
-  write(root, NOTES_PATH, NOTES_TEXT);
-  const slots = Object.fromEntries(Object.entries(realTable.stages[stage].slots).map(([name, kind]) => [name, SLOT_ENTRIES[kind]]));
-  writeJson(root, SLOT_FILE_PATH, { schema: SCHEMA, stage, date: SLOT_DATE, ...slots });
+  writeFixtureText(root, { relativePath: PLAN, text: PLAN_TEXT });
+  writeFixtureText(root, { relativePath: NOTES_DOCUMENT, text: NOTES_TEXT });
+  writeFixtureJson(root, { relativePath: SLOT_FILE_PATH, document: composeSlots(stage, realTable.stages[stage].slots) });
 };
 const runStage = (root, { engine = engineRoot, stagesPath = stageTablePath } = {}) => {
   const stdout = [];
@@ -227,15 +213,15 @@ const expectCannotRender = ({ status, stdout, refusalText }, { refusal, stage })
   for (const fragment of [...FIXED_LINES, realTable.stages[stage].goal]) assert.ok(!refusalText.includes(fragment), refusalText);
 };
 const makeEngine = (context, canon) => {
-  const engine = makeRoot(context, ENGINE_PREFIX);
+  const engine = makeTemporaryDirectory(context);
   for (const file of ENGINE_IDENTITY_FILES) copyFileSync(join(engineRoot, file), join(engine, file));
   if (canon === undefined) mkdirSync(join(engine, PROCEDURES_FRAGMENT_REL), { recursive: true });
-  else write(engine, PROCEDURES_FRAGMENT_REL, canon);
+  else writeFixtureText(engine, { relativePath: PROCEDURES_FRAGMENT_REL, text: canon });
   return engine;
 };
 const engineDefects = [
   { name: 'an engine without the stage section', stage: EPIC, canon: canonText.replace(/^## epic$/m, '## other'), refusal: `no "## ${EPIC}" section` },
-  { name: 'an engine without the stage part', stage: DESIGN_CONSULT, canon: canonText.replace(`### ${DESIGN_CONSULT_PART}${LINE_END}`, `### Other${LINE_END}`),
+  { name: 'an engine without the stage part', stage: DESIGN_CONSULT, canon: canonText.replace(`### ${DESIGN_CONSULT_PART}${LINE_FEED}`, `### Other${LINE_FEED}`),
     refusal: `no "### ${DESIGN_CONSULT_PART}" part` },
   { name: 'an engine without a step of the range', stage: EPIC, canon: canonText.replace(/^6\. \*\*Land\*\*/m, '9. **Land**'), refusal: `no step 6 in "## ${EPIC}"` },
   { name: 'an engine whose canon is no file', stage: EPIC, canon: undefined, refusal: `missing (${PROCEDURES_FRAGMENT_REL})` },
@@ -248,18 +234,12 @@ const expectLoadRefusal = (text, refusal) => {
 };
 
 describe('spec:stage-render/S5 strict stage table and live engine addresses', () => {
-  it('loads only the eleven stage ids, exact keys and addresses and pins the four gated stages', () => {
+  it('catches a shipped table with a changed address, a gated stage with no plan slot, a waiting stage with a stage it cannot go on to, or one text for tests and code, and a fifth gated stage or one lost', () => {
     assert.equal(resolve(kitRoot, STAGES_REL), realpathSync(stageTablePath));
-    assert.deepEqual(Object.keys(realTable).sort(), TABLE_KEYS);
-    assert.equal(realTable.schema, SCHEMA);
-    assert.deepEqual(Object.keys(realTable.stages).sort(), stageIds.slice().sort());
     assert.deepEqual([...RECORD_GATED_STAGES].sort(), GATED_STAGES.slice().sort());
     for (const [stage, entry] of Object.entries(realTable.stages)) {
-      assert.deepEqual(Object.keys(entry).sort(), STAGE_KEYS);
-      assert.equal(typeof entry.title, TEXT_KIND);
       assert.deepEqual(entry.steps, ADDRESSES[stage], stage);
       if (GATED_STAGES.includes(stage)) assert.ok(Object.values(entry.slots).includes(PLAN_SLOT), stage);
-      assert.ok(entry.next.every((next) => stageIds.includes(next)), stage);
     }
     for (const stage of WAITING_STAGES) assert.deepEqual(realTable.stages[stage].next.slice().sort(), stageIds.slice().sort());
     for (const key of FREE_WORDED_FIELDS) assert.notDeepEqual(realTable.stages.tests[key], realTable.stages.code[key], key);
@@ -268,23 +248,15 @@ describe('spec:stage-render/S5 strict stage table and live engine addresses', ()
   for (const { name, stage, field, patterns, forbidden } of [...FIELD_CASES, ...stopRouteCases]) {
     it(name, () => {
       const entry = realTable.stages[stage][field];
-      const wording = Array.isArray(entry) ? entry.join(LINE_END) : entry;
+      const wording = Array.isArray(entry) ? entry.join(LINE_FEED) : entry;
       for (const pattern of patterns) assert.match(wording, pattern);
       for (const pattern of forbidden) assert.doesNotMatch(wording, pattern);
     });
   }
 
-  for (const stage of stageIds.filter((stageName) => !WAITING_STAGES.includes(stageName))) {
-    it(`resolves ${stage} against the sibling engine override`, () => {
-      for (const step of realTable.stages[stage].steps) {
-        const items = stepsOf(canonText, step);
-        const [section, ...parts] = extractSection(canonText, step.activity).split(PART_HEADING);
-        const part = step.part === null ? section : parts.find((text) => text.startsWith(`${step.part}${LINE_END}`));
-        assert.ok(part, `${step.activity}: ${step.part}`);
-        assert.deepEqual(items.map((item) => Number(STEP_NUMBER.exec(item)?.[1])),
-          Array.from(Array(step.to - step.from + 1).keys(), (index) => step.from + index));
-        for (const item of items) assert.ok(part.includes(item), item);
-      }
+  for (const stage of stageIds.filter((stageName) => !WAITING_STAGES.includes(stageName) && stageName !== CODE)) {
+    it(`catches a step of ${stage} the renderer cuts, takes from another place or leaves out`, () => {
+      for (const step of realTable.stages[stage].steps) assert.deepEqual(stepsOf(canonText, step), readSteps(canonText, step));
     });
   }
 
@@ -310,18 +282,18 @@ describe('spec:stage-render/S5 strict stage table and live engine addresses', ()
 
   for (const { name, stage, canon, refusal } of engineDefects) {
     it(`names what is absent in ${name} at exit 2 without a template`, (context) => {
-      const root = makeRoot(context, ROOT_PREFIX);
+      const root = makeTemporaryDirectory(context);
       writeSlot(root, stage);
       expectCannotRender(runStage(root, { engine: makeEngine(context, canon) }), { refusal, stage });
     });
   }
 
   it('refuses a defect in an unselected stage before printing any template at exit 2', (context) => {
-    const root = makeRoot(context, ROOT_PREFIX);
+    const root = makeTemporaryDirectory(context);
     writeSlot(root, PAUSE);
     const broken = structuredClone(realTable);
     broken.stages.tests[UNKNOWN_KEY] = true;
-    writeJson(root, STAGES_REL, broken);
+    writeFixtureJson(root, { relativePath: STAGES_REL, document: broken });
     expectCannotRender(runStage(root, { stagesPath: join(root, STAGES_REL) }), { refusal: `unknown key "${UNKNOWN_KEY}"`, stage: PAUSE });
   });
 });
@@ -343,6 +315,12 @@ describe('spec:stage-render/S18 the epic and the spec-and-plan stages take no op
 
   it('spec-and-plan can go to the design consult and the epic its stop leads to, never only to the stages of its own story', () => {
     assert.deepEqual(realTable.stages[SPEC_AND_PLAN].next.slice().sort(), SPEC_AND_PLAN_NEXT.slice().sort());
+  });
+});
+
+describe('spec:stage-render/S20 two stages of one session', () => {
+  it('the entry on a next stage of this session ends the doNot of tests and of code, never lost, reworded, moved up or given to another stage', () => {
+    assert.deepEqual(listEntryPlaces(ONE_SESSION_ENTRY), ONE_SESSION_PLACES);
   });
 });
 

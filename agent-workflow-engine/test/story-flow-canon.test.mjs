@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// The story flow in the canon: seven checked steps in four sessions; review on the spec with the plan's
+// The story flow in the canon: seven checked steps in two sessions; review on the spec with the plan's
 // ledger, on the staged diff and on the epic by the lens.
 const REFERENCES = join(dirname(fileURLToPath(import.meta.url)), '..', 'references');
 const LF = String.fromCharCode(10);
@@ -13,7 +13,7 @@ const flatten = (text) => text.replace(/\s+/g, ' ').trim();
 const [planning, procedures] = ['planning.md', 'procedures.md'].map(read);
 const STEPS = ['Epic', 'Spec', 'Plan', 'Tests', 'Code', 'Diff review', 'Release and record'];
 const FIELDS = ['result:', 'maker:', 'check:', 'cost:'];
-const SESSIONS = /four sessions[^.]*spec and plan[^.]*tests[^.]*code[^.]*diff review, release and record/i;
+const SESSIONS = /two sessions[^.]*spec and plan[^.]*tests[^.]*code[^.]*diff review, release and record/i;
 const TWO_ROUNDS = new RegExp(`two rounds|${String.fromCharCode(8804)}2 rounds`);
 
 // A section: the lines under its heading up to the next heading of the same level outside a fence.
@@ -42,8 +42,8 @@ const stepOf = (section, number) => {
   return flatten(lines.slice(start, end === -1 ? undefined : end).join(LF));
 };
 
-describe('spec:story-flow/S1 planning.md names the seven steps and the four sessions', () => {
-  it('gives every step its result, maker, one check and cost, in flow order, and runs them as four sessions', () => {
+describe('spec:story-flow/S1 planning.md names the seven steps and the two sessions', () => {
+  it('gives every step its result, maker, one check and cost, in flow order, and runs them in two sessions', () => {
     const section = sectionOf(planning, '## The story flow', 'S1');
     const at = STEPS.map((name) => {
       const bullet = stepBullet(name, 'S1').toLowerCase();
@@ -51,7 +51,7 @@ describe('spec:story-flow/S1 planning.md names the seven steps and the four sess
       return section.indexOf(`- **${name}**`);
     });
     assert.deepEqual([...at].sort((a, b) => a - b), at, 'S1: the seven steps stand in flow order');
-    assert.match(flatten(section), SESSIONS, 'S1: the section names the four sessions');
+    assert.match(flatten(section), SESSIONS, 'S1: the section names the two sessions');
   });
 
   it('names the bridge members, counts repair runs and leaves only machine-local records after the diff review', () => {

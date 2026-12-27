@@ -7,6 +7,19 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-27 — AD-269: a story runs in two sessions, and the second carries it from the yes to the release (kit 28.14.0 MINOR, engine 8.7.0 MINOR; memory and the bridges unchanged)
+
+The engine's **`references/planning.md`** states the two sessions over the four unchanged stages, the two conditions on which two stages share one, what
+the second session writes between its stages, and in The task the order of the test and code rows, the copies beside the session record and the
+route of a disputed test. **`references/procedures.md`**, plan-execution steps 4 to 6: the lens's opening read before the bridges, exact replacement
+texts asked in the first brief, one file with the changed tests' diff, a fresh lens for each re-check, and when a suite runs again.
+**`references/orchestration.md`**: the Solo bullet leaves the number of sessions to The story flow. The kit's **`references/rules/story-sessions.md`** carries the new
+body with the session record, and **`tools/project-rules/rules-priors.mjs`** gains the outgoing body of 28.8.0 as its twenty-third entry.
+**`tools/stage-render/stages.json`**: the `tests` and `code` stages say that between two stages of one session only the slot file is written, and a
+missing test returns to the `tests` stage. **`references/agents/executor.md`**: a file in a scratch copy is judged by its path in the repository, and a test
+found wrong is returned, never edited. **`tools/tier-guide.mjs`**, **`references/modes/tier.md`**, **`references/modes/agents.md`** and the kit's `README.md` follow.
+Specs `kit/tier/story-flow` 19, `kit/stage-render` 11, `kit/plan-structure` 6, `kit/executor-vehicle` 14, `kit/tier/tier-guide` 5, `kit/project-rules` 29.
+
 ## 2026-12-26 — AD-268: a note an agent keeps outside the project is checked against the project's own homes (kit 28.13.0 MINOR, memory 12.5.0 MINOR; the engine and the bridges unchanged)
 
 The kit block of `AGENTS.md`, written by **`tools/inject-methodology.mjs`**, gains `PRIVATE_MEMORY_LINE` after the read line: what is about

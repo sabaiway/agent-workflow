@@ -50,7 +50,7 @@ const renderTier = (toolsDir, cwd) => [
   'An epic is one outcome too large for one plan, split into stories in its ledger under docs/ai/epics.',
   'A story is one row of an epic\'s ledger, carried by one plan under docs/plans.',
   'A task is one row of a story\'s plan, handed out in one prompt from the task template; the story commits once, after its diff review.',
-  'A story runs as four sessions: spec and plan, tests, code, diff review + release + record.',
+  'A story runs in two sessions: spec and plan, then tests, code, diff review + release + record in one.',
   `The epic template: ${resolve(toolsDir, '../references/authoring/EPIC_TEMPLATE.md')}`,
   `The task template: ${resolve(toolsDir, '../references/authoring/TASK_TEMPLATE.md')}`,
   'Epic template keys:',

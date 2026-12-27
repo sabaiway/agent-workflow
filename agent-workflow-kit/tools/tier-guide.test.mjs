@@ -54,7 +54,7 @@ const PROJECT_NAME = 'PROJECT';
 const NOT_A_REPOSITORY_PATTERN = /^PROJECT is not a git work tree \(not-a-repository: [\s\S]+\)\n?$/;
 const UNKNOWN_OPTION_PATTERN = /^unknown argument "--bogus"[^\n]*\n$/;
 const TIER_SENTENCES = [/^An epic is /, /^A story is /, /^A task is /,
-  /four sessions: spec and plan, tests, code, diff review \+ release \+ record/];
+  /^A story runs in two sessions: spec and plan, then tests, code, diff review \+ release \+ record in one\.$/];
 const TEMPLATE_NAMES = ['EPIC_TEMPLATE.md', 'TASK_TEMPLATE.md'];
 const TASK_KEYS_HEADING = 'Task template keys:';
 const POINTER_TOOL = 'recommendations.mjs';
@@ -151,7 +151,7 @@ const readLines = (cell) => renderedCells[cell].plain.stdout.split(LINE_FEED);
 const readEnvelope = (cell) => JSON.parse(renderedCells[cell].json.stdout);
 
 describe('spec:tier-guide/S1 the tier text in every rendered state', { skip: skipWithoutGit }, () => {
-  it('names the tier, the task line, the four sessions, both templates and every key spec:story-flow/S7', () => {
+  it('names the tier, the task line, the two sessions, both templates and every key spec:story-flow/S7', () => {
     const { tier } = readEnvelope(FIRST_CELL);
     for (const pattern of TIER_SENTENCES) assert.equal(tier.filter((line) => pattern.test(line)).length, 1, String(pattern));
     for (const name of TEMPLATE_NAMES) {
