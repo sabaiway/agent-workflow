@@ -4,6 +4,16 @@ All notable changes to the memory substrate. Versions are this **package's** npm
 they are distinct from the **deployment-lineage** stamp written into a project's
 `docs/ai/.memory-version` (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 12.5.0 — the kit's lint leaves out the memory note check hook (AD-268)
+
+**`shared/locations.mjs`** names `MEMORY_NOTE_HOOK` (`.claude/hooks/memory-note-check.mjs`, the hook the kit places to check what an agent
+saves in its private memory), which the shared door re-exports, and **`kit-lint/ignores.mjs`** leaves that file out of the lint's run beside
+the four other kit hooks. The check itself comes with kit 28.13.0. There, old notes stay where they are and are asked about at their
+next replayable edit that adds nonblank text, a correct new private note written without the line is denied once, and you may ask your agent to sort the old notes. MINOR: one
+new name. A project whose adopted lint can be refreshed is offered the refresh until it takes it,
+because the shared ignore list changed. On a yes it records the old violations of each changed check again, those in uncommitted
+files too, so read the files the preview names first.
+
 ## 12.4.0 — the kit's lint leaves out the agent model report hook (AD-266)
 
 **`shared/locations.mjs`** names `AGENT_MODEL_HOOK` (`.claude/hooks/agent-model-report.mjs`, the hook the kit places to report the model

@@ -4,6 +4,50 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.13.0 — what your agent learns about the project is saved in the project, not in its private memory (AD-268)
+
+Claude Code keeps notes of its own for each project in a folder outside it. Your decisions and the project's rules landed there,
+where nobody else on the project sees them, no review reads them, and another machine does not have them. Now the kit says what
+belongs where, and on Claude Code a small hook asks before such a note is saved.
+
+- **One new rule in the kit block of `AGENTS.md`:** a note about this person or this machine alone stays in the agent's own memory.
+  Everything else, and anything in doubt, is saved in the project: a code rule or a change to a kit rule in its file under
+  `docs/ai/rules/local/`, another rule on how to work in `docs/ai/agent_rules.md`, another ruling of yours in `docs/ai/decisions.md`,
+  and the rest in the file the Memory Map names. Every program that reads `AGENTS.md` gets the rule; the next upgrade writes it with
+  no question.
+- **A check on Claude Code:** a note in that memory folder is saved only when it holds the line `Private: person` or
+  `Private: machine`. Without it the write is denied, and the agent reads where the knowledge goes or which line to add. It is a
+  check, not a ban: a correct new private note written without the line is denied once, and goes through with it.
+  In a trial on small projects the rule alone put a project ruling or rule in its right file, and out of private memory, in 7 runs of 12; with
+  the check it was 12 of 12, and 12 of 12 again in projects where private notes stood already, and with neither 1 of 12. Notes about the person or the machine stayed private in every run.
+- **Your old notes stay where they are.** Nothing scans or moves them; each is asked about at its next replayable edit that adds
+  nonblank text. If you want them sorted now, ask your agent to do it.
+- **How it is installed:** `/agent-workflow-kit upgrade` offers it as `memory-note` and writes it on your yes in the chat; `init`, run in
+  a terminal from the folder of a project whose deployment is current, lists it with its other offers. Either way it writes the hook file
+  `.claude/hooks/memory-note-check.mjs` and one entry in `.claude/settings.json`. The hook reads the write and, for an edit, the note
+  itself. It approves nothing, writes nothing and makes no network call.
+- **`memory-note-check.mjs` is now a kit file name** in `.claude/hooks/`: once the hook is wired, an upgrade writes its file over.
+- **`/agent-workflow-kit uninstall` is safer with your settings.** For the gate hook, the stage write guard, the agent model report and
+  the new hook it now gives one step per settings file: take out the commands that run them, and keep an entry that also runs a hook
+  of your own. A settings file it could not read, such as a link, is named. The gate hook's file stays while a settings file still
+  holds its file name or could not be read, however the path before the name is written, in a file with comments too.
+- **The stage write guard** takes the place of Claude Code's folders from the same definition as the new hook, and three rare
+  answers change. A link, that of the session's own folder included, is judged by the real folders on its way, a broken one too: on Node 22
+  and 24 a link whose text goes up through another link was judged by the wrong place, so a code write could pass. A link whose text goes up
+  from a folder that is not there leads nowhere, and a write through it is refused; so is one through a link to a name that is no UTF-8. A `CLAUDE_CONFIG_DIR` that holds `..` after a link is
+  now read with the `..` taken out first also where the folder that gives is not there yet. A tool name that is no string is another tool.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade`. No project migration. If your project
+uses the kit's lint and it can be refreshed, the upgrade offers that refresh until you take it, because the shared list of ignored
+files changed. On your yes it records the old violations of each changed check again, those in uncommitted files too, so read the
+files the preview names before you say yes. Works together with memory 12.5.0.
+
+What it does not do: the hook makes the agent declare a choice and cannot tell whether the choice is right. It does not see a note
+written by a shell command, a memory folder moved by `autoMemoryDirectory`, a `projects` folder, a project's folder in it or its `memory`
+folder that is itself a link to a place that is no memory folder there, other private places such as your own `CLAUDE.md`, or a fact
+written straight into the index `MEMORY.md`. An edit it cannot replay goes through. In programs other than Claude Code only the rule in
+`AGENTS.md` works.
+
 ## 28.12.0 — after each agent run you can see which model it started on (AD-266)
 
 You name a model for an agent, but nothing told you which one the run got. A family name such as `opus` leaves the version open,

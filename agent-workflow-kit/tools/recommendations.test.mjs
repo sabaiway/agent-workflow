@@ -970,7 +970,7 @@ describe('recommendations — honest probe degradation', () => {
 });
 
 const APPLY_ASK_RULE_WHAT = 'auto mode refuses a harness apply, so work cannot stay in auto mode \u2014 the apply ask rule is not seeded';
-const HARNESS_VARIANT_COUNT = 20;
+const HARNESS_VARIANT_COUNT = 21;
 
 describe('recommendations — item probes over fixtures', () => {
   it('an absent apply ask rule fires velocity-core with its registry benefit', () => {
@@ -1134,7 +1134,7 @@ describe('spec:init-project/S25 — velocity-core names the apply ask rule while
       assert.ok(item.what.length <= ITEM_LINE_CAP);
     });
   }
-  it('one benefit naming the purpose (all work stays in auto mode); no retired variant or core offer; twenty harness variants', () => {
+  it('one benefit naming the purpose (all work stays in auto mode); no retired variant or core offer; twenty-one harness variants', () => {
     need(velocityModule, 'APPLY_ASK_RULE');
     assert.equal(BENEFITS['velocity-core'], 'velocity \u2014 all work stays in auto mode while the maintainer is away');
     for (const retired of ['velocity-core.rule', 'velocity-core.both']) {
@@ -1254,7 +1254,7 @@ describe('spec:init-project/S31 the three render as harness items', () => {
     }
   });
 
-  it('VARIANT_LANES contains twenty harness variants', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
+  it('VARIANT_LANES contains twenty-one harness variants', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
 });
 
 const projectSettingsFile = velocityModule.SETTINGS_FILE;
@@ -1280,6 +1280,14 @@ const offeredHooks = [
     hookFile: '.claude/hooks/agent-model-report.mjs',
     bundle: 'agent-model-report.mjs',
     loadEntry: async () => (await import('./agent-model-report/index.mjs')).buildAgentModelEntry(),
+  },
+  {
+    title: 'spec:memory-note-check/S13 the memory-note key: the offer while unwired, memory-note.not-current while wired and its file is absent or differs, the upgrade first over a stale stamp, nothing when current',
+    key: 'memory-note',
+    event: 'PreToolUse',
+    hookFile: '.claude/hooks/memory-note-check.mjs',
+    bundle: 'memory-note-check.mjs',
+    loadEntry: async () => (await import('./memory-note-check/index.mjs')).buildMemoryNoteEntry(),
   },
 ];
 const hookStates = [
@@ -3316,7 +3324,7 @@ describe('recommendations — the worktrees-dir arming item', () => {
 });
 
 describe('spec:init-project/S40 — the worktrees-dir item by the table', () => {
-  it('the harness variant count is twenty', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
+  it('the harness variant count is twenty-one', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
   const makeHarnessProject = () => {
     const root = makeProject();
     const dir = join(root, 'farm');
@@ -4016,7 +4024,7 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
       assert.doesNotMatch(formatRecommendations(built), /HAND-APPLY/u);
     });
   }
-  it('the harness variant count is twenty', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
+  it('the harness variant count is twenty-one', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
 });
 
 describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES carries gates-inert.unfillable as attention and WHATS its row; over a declaration whose checker is not last, whose offered producer collides on its id, or with no offerable producer the item is gates-inert.unfillable, lane user, its apply the slot's step and its recipe line the blocked sentence of the part alone, while the " +

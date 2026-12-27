@@ -1,11 +1,13 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { join, resolve } from 'node:path';
+import { constants, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import {
   buildPlan,
   executePlan,
   formatPlan,
   parseArgs,
+  readSettingsText,
   SAFE_REMOVE,
   MANAGED_MARKER,
   REPORT_ONLY,
@@ -16,7 +18,39 @@ import { OK } from './family-registry.mjs';
 // The registration constants + the derived allow rules, read from the leaf the planner itself asks —
 // a fixture spelling its own server path or rule strings would drift off what is being reported.
 import { DEFAULT_SERVER_PATH, MCP_JSON_REL, SERVER_NAME, allowRulesFor } from './mcp-registration.mjs';
-import { STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { makeHookProject, makeTemporaryDirectory } from '../../scripts/testing/repository-builders/index.mjs';
+import { AGENT_MODEL_HOOK, GATE_HOOK, SETTINGS, SETTINGS_LOCAL, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+
+const SETTINGS_FILES = [SETTINGS, SETTINGS_LOCAL];
+const MEMORY_NOTE_FILE = '.claude/hooks/memory-note-check.mjs';
+const BUNDLED_HOOK_PATH = '/bundle/hook.mjs';
+const BUNDLED_HOOK_TEXT = 'BUNDLE';
+const ATTRIBUTION_STEP = 'remove the "includeCoAuthoredBy" entry';
+const PERMISSIONS_STEP = 'review "permissions.defaultMode"/"permissions.allow" (if the velocity profile seeded them)';
+const MCP_STEP = 'remove "agent-workflow" from "enabledMcpjsonServers" and the mcp__agent-workflow__path_inventory / mcp__agent-workflow__repo_search allow rules';
+const notUtf8Bytes = Buffer.from([0xff]);
+const TARGET_FILE = 'target.json';
+const LINK_FILE = 'link.json';
+const BYTES_FILE = 'bytes.json';
+const COMMENT_LINE = '// my settings\n';
+const MENTION_SPELLINGS = [
+  { title: 'with a comment and a slash written as \\/', prefix: COMMENT_LINE, written: '/', spelling: '\\/' },
+  { title: 'with a comment and a slash written as \\u002f', prefix: COMMENT_LINE, written: '/', spelling: '\\u002f' },
+  { title: 'with a comment and an escape inside the file name', prefix: COMMENT_LINE, written: '-', spelling: '\\u002D' },
+  { title: 'with an escape inside the file name', prefix: '', written: '-', spelling: '\\u002D' },
+  { title: 'with a comment and a file name in another letter case', prefix: COMMENT_LINE, written: '/hooks/agent', spelling: '/hooks/Agent' },
+  { title: 'with a file name in another letter case', prefix: '', written: '/hooks/agent', spelling: '/hooks/Agent' },
+  { title: 'with a comment and a "." folder in the path', prefix: COMMENT_LINE, written: '/hooks/', spelling: '/./hooks/' },
+  { title: 'with a "." folder in the path', prefix: '', written: '/hooks/', spelling: '/./hooks/' },
+  { title: 'with two slashes in the path', prefix: '', written: '/hooks/', spelling: '//hooks//' },
+  { title: 'with a path that goes up and back', prefix: '', written: '/hooks/', spelling: '/hooks/../hooks/' },
+];
+const respellSettings = (settings) =>
+  MENTION_SPELLINGS.map(({ title, prefix, written, spelling }) => ({ title, text: `${prefix}${settings.replaceAll(written, spelling)}` }));
+const TELLS_TO_REMOVE_COMMAND = /\bremove (?:by hand (?:\w+ ){1,2}commands?\b|(?:\w+ ){1,3}commands?\b.*?\bby hand\b)/g;
+const TELLS_TO_REMOVE_ENTRY = /\bremove (?:by hand )?(?:\w+ ){0,2}entry\b/;
+const TELLS_TO_REMOVE_FILE = /\brm\b|\b(?:remove|delete) (?:it |(?:the|this) (?:hook )?file )?by hand\b(?! (?:\w+ ){1,2}commands?\b)/i;
+const TELLS_TO_RUN_AGAIN = /\bre-?run uninstall\b|\brun uninstall again\b/i;
 
 // ── synthetic family rows (the surveyFamily shape) ─────────────────────────────
 const row = (name, kind, over = {}) => ({
@@ -48,6 +82,10 @@ const mockFs = ({ symlinks = {}, files = {}, dirs = [], manifests = {} } = {}) =
     },
     readlink: (p) => { if (p in symlinks) return symlinks[p]; throw enoent(p); },
     readFile: (p) => { if (p in files) return files[p]; throw enoent(p); },
+    readRegularFile: (path) => {
+      if (path in files) return { outcome: 'ok', content: files[path] };
+      return { outcome: present(path) ? 'foreign' : 'absent' };
+    },
     realpath: (p) => p,
     readManifest: (skillDir) => { if (skillDir in manifests) return manifests[skillDir]; throw enoent(skillDir); },
   };
@@ -68,6 +106,25 @@ const AGY_MANIFEST = {
     probe: { cmd: 'agy-run', source: 'bin/agy.sh' },
   },
 };
+
+// ── the settings reader ────────────────────────────────────────────────────────
+
+describe('readSettingsText — a platform with no wait-free and no no-follow open, as Windows is', () => {
+  const platformConstants = { ...constants, O_NONBLOCK: undefined, O_NOFOLLOW: undefined };
+  const rows = [
+    { title: 'a regular file is read, not refused for the missing flag', file: TARGET_FILE, outcome: 'ok', content: '{}' },
+    { title: 'a link is not followed, unlike by a read of the path', file: LINK_FILE, outcome: 'foreign', content: undefined },
+    { title: 'bytes that are no UTF-8 are not read with other characters in their place', file: BYTES_FILE, outcome: 'error', content: undefined },
+  ];
+  const folder = makeTemporaryDirectory({ after });
+  writeFileSync(join(folder, TARGET_FILE), '{}');
+  writeFileSync(join(folder, BYTES_FILE), notUtf8Bytes);
+  symlinkSync(TARGET_FILE, join(folder, LINK_FILE));
+  for (const { title, file, outcome, content } of rows) it(title, () => {
+    const answer = readSettingsText(join(folder, file), platformConstants);
+    assert.deepEqual({ outcome: answer.outcome, content: answer.content }, { outcome, content });
+  });
+});
 
 // ── buildPlan: SKILL axis ──────────────────────────────────────────────────────
 
@@ -249,29 +306,6 @@ describe('buildPlan — project deploy axis', () => {
     assert.match(settings.reason, /permissions/);
   });
 
-  it('gate hook, WIRED ordering: the settings seam is reported and the placed file is preserved as one bundle', () => {
-    const hookPath = join(dir, '.claude/hooks/agent-workflow-gates.mjs');
-    const wired = JSON.stringify({
-      hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-workflow-gates.mjs"', timeout: 30 }] }] },
-    });
-    const fs = {
-      ...projectFs({ files: { [join(dir, '.claude/settings.json')]: wired, [hookPath]: 'BUNDLE', ['/bundle/hook.mjs']: 'BUNDLE' } }),
-      bundlePath: '/bundle/hook.mjs',
-    };
-    const plan = buildPlan({ family: [], project, projectDir: dir }, fs);
-    const seam = plan.items.find((i) => i.surface === 'settings');
-    assert.equal(seam.class, REPORT_ONLY);
-    assert.match(seam.reason, /gate-approval hook/);
-    assert.match(seam.hand, /remove the PreToolUse entry/);
-    const file = find(plan.items, 'gate-hook');
-    assert.equal(file.class, REPORT_ONLY);
-    assert.match(file.reason, /still WIRED .* re-run uninstall to remove the file/);
-    // executing the plan removes NOTHING of the hook bundle (report-only is never mutated)
-    const rmFileCalls = [];
-    executePlan(plan, { yes: true }, { ...fs, rmFile: (p) => rmFileCalls.push(p), removeTree: () => 'removed', unlink: () => 'unlinked', hideFootprint: () => ({ action: 'unhidden' }) });
-    assert.equal(rmFileCalls.includes(hookPath), false);
-  });
-
   it('gate hook, UNWIRED ordering: a byte-identical file is removed and an empty hooks dir is cleaned', () => {
     const hookPath = join(dir, '.claude/hooks/agent-workflow-gates.mjs');
     const removedFiles = [];
@@ -345,77 +379,243 @@ describe('buildPlan — project deploy axis', () => {
     };
     const plan = buildPlan({ family: [], project, projectDir: dir }, fs);
     assert.equal(find(plan.items, 'gate-hook').class, REPORT_ONLY, 'escaped-path wiring must read as wired → file preserved');
-    assert.match(find(plan.items, 'gate-hook').reason, /still WIRED/);
+    assert.match(find(plan.items, 'gate-hook').hand, /\.claude\/settings\.json/);
   });
 
-  it('gate hook: a hand-wired entry in settings.local.json also counts as wired (file preserved)', () => {
-    const hookPath = join(dir, '.claude/hooks/agent-workflow-gates.mjs');
-    const wired = JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node .claude/hooks/agent-workflow-gates.mjs' }] }] } });
-    const fs = {
-      ...projectFs({ files: { [join(dir, '.claude/settings.local.json')]: wired, [hookPath]: 'BUNDLE', ['/bundle/hook.mjs']: 'BUNDLE' } }),
-      bundlePath: '/bundle/hook.mjs',
-    };
-    const plan = buildPlan({ family: [], project, projectDir: dir }, fs);
-    const localSeam = plan.items.find((i) => i.surface === 'settings' && i.path.endsWith('settings.local.json'));
-    assert.equal(localSeam.class, REPORT_ONLY);
-    assert.equal(find(plan.items, 'gate-hook').class, REPORT_ONLY);
+  const markerHookPath = join(dir, '.git/hooks/pre-commit');
+  const gateHookPath = join(dir, GATE_HOOK);
+  const createCommandHook = (command) => ({ type: 'command', command });
+  const composeSettings = (hooks, otherKeys = {}) => JSON.stringify({ hooks, ...otherKeys });
+  const gateHookSettings = composeSettings({ PreToolUse: [{ matcher: 'Bash', hooks: [createCommandHook(`node "$CLAUDE_PROJECT_DIR/${GATE_HOOK}"`)] }] });
+  const stageGuardSettings = composeSettings({
+    PreToolUse: [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [createCommandHook(`node "$CLAUDE_PROJECT_DIR/${STAGE_GUARD_HOOK}"`)] }],
   });
+  const agentModelHook = createCommandHook(`node "$CLAUDE_PROJECT_DIR/${AGENT_MODEL_HOOK}" "$CLAUDE_PROJECT_DIR/docs/ai/vehicles.json"`);
+  const agentModelSettings = composeSettings({ PostToolUse: [{ matcher: 'Agent', hooks: [agentModelHook] }] });
+  const memoryNoteEntry = { matcher: 'Write|Edit|MultiEdit', hooks: [createCommandHook(`node "$CLAUDE_PROJECT_DIR/${MEMORY_NOTE_FILE}"`)] };
+
+  const planProject = (fileSystem) => buildPlan({ family: [], project, projectDir: dir }, fileSystem);
+  const listSettingsItems = (plan) => plan.items.filter((item) => item.surface === 'settings');
+  const createChangeRecorder = () => {
+    const changed = [];
+    const record = (path) => changed.push(path);
+    return { changed, recorders: { rmFile: record, removeTree: record, unlink: record, writeFile: record, hideFootprint: () => ({ action: 'unhidden' }) } };
+  };
+  const recordChanges = (plan, fileSystem) => {
+    const { changed, recorders } = createChangeRecorder();
+    executePlan(plan, { yes: true }, { ...fileSystem, ...recorders });
+    return changed;
+  };
+
+  const regularStat = { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => false };
+  const linkStat = { isSymbolicLink: () => true, isFile: () => false, isDirectory: () => false };
+  const folderStat = { isSymbolicLink: () => false, isFile: () => false, isDirectory: () => true };
+  const irregularStat = { isSymbolicLink: () => false, isFile: () => false, isDirectory: () => false };
+  const throwFileError = (code) => { throw Object.assign(new Error(`${code}: file`), { code }); };
+
+  // A node is what stands at a path: its own no-follow stat, and what a read of it would give.
+  const linkNode = { title: 'a link', stat: linkStat, read: () => '{}' };
+  const unreadNodes = [
+    linkNode,
+    { title: 'a folder', stat: folderStat, read: () => throwFileError('EISDIR') },
+    { title: 'a named pipe', stat: irregularStat, read: () => '{}' },
+    { title: 'a file whose read throws', stat: regularStat, read: () => throwFileError('EACCES') },
+    { title: 'a file that a named pipe replaces between the look at it and its read', stat: regularStat, read: () => '{}', readAnswer: { outcome: 'foreign' } },
+    { title: 'a file whose stat throws', stat: { isFile: () => false }, failStat: () => throwFileError('EACCES'), read: () => '{}' },
+  ];
+  const mentioningNode = { title: 'a file that mentions the gate hook', stat: regularStat, read: () => gateHookSettings };
+  const placeNodes = (base, nodesByFile) => {
+    const nodes = new Map(Object.entries(nodesByFile).map(([file, node]) => [join(dir, file), node]));
+    const readPaths = [];
+    const readNode = (node) => {
+      try {
+        return node.readAnswer ?? { outcome: 'ok', content: node.read() };
+      } catch (error) {
+        return { outcome: 'error', code: error.code };
+      }
+    };
+    const fileSystem = {
+      ...base,
+      exists: (path) => nodes.has(path) || base.exists(path),
+      lstat: (path) => nodes.get(path)?.failStat?.() ?? nodes.get(path)?.stat ?? base.lstat(path),
+      readFile: (path) => {
+        readPaths.push(path);
+        return nodes.has(path) ? nodes.get(path).read() : base.readFile(path);
+      },
+      readRegularFile: (path) => {
+        readPaths.push(path);
+        return nodes.has(path) ? readNode(nodes.get(path)) : base.readRegularFile(path);
+      },
+    };
+    const irregularPaths = [...nodes.keys()].filter((path) => !nodes.get(path).stat.isFile());
+    const listOpenedIrregular = () => readPaths.filter((path) => irregularPaths.some((irregularPath) => path === irregularPath || path.startsWith(`${irregularPath}${sep}`)));
+    return { fileSystem, listOpenedIrregular };
+  };
+  const createGateHookProject = (settings) => ({
+    ...projectFs({ files: { [BUNDLED_HOOK_PATH]: BUNDLED_HOOK_TEXT, [gateHookPath]: BUNDLED_HOOK_TEXT, [join(dir, SETTINGS)]: '{}', ...settings } }),
+    bundlePath: BUNDLED_HOOK_PATH,
+    readdir: () => ['another-hook.mjs'],
+  });
+
+  const composeHandLine = (path, steps) => `edit '${path}' → ${steps.join(' and ')} (keep the rest of your settings)`;
+  const composeHooksStep = (hookFiles) =>
+    `take these kit hooks out of the hooks entries that run them: ${hookFiles.join(', ')}; from each such entry remove only the commands that run them, and the entry itself only when its hooks list is then empty`;
+  const assertNamesKitHooks = ({ settings, hookFiles, projectSteps = [] }) => {
+    for (const { file, steps } of [{ file: SETTINGS, steps: projectSteps }, { file: SETTINGS_LOCAL, steps: [] }]) {
+      const path = join(dir, file);
+      const fileSystem = projectFs({ files: { [join(dir, SETTINGS)]: '{}', [path]: settings } });
+      const plan = planProject(fileSystem);
+      const items = listSettingsItems(plan);
+      assert.deepEqual(
+        items.map((item) => ({ path: item.path, class: item.class, hand: item.hand })),
+        [{ path, class: REPORT_ONLY, hand: composeHandLine(path, [...steps, composeHooksStep(hookFiles)]) }],
+        file,
+      );
+      const [{ reason }] = items;
+      assert.deepEqual(hookFiles.filter((hookFile) => !reason.includes(hookFile)), [], `${file}: a hook its reason does not name`);
+      assert.ok((reason.match(TELLS_TO_REMOVE_COMMAND) ?? []).length >= hookFiles.length, `${file}: each hook's reason says to remove its command by hand: ${reason}`);
+      assert.doesNotMatch(reason, TELLS_TO_REMOVE_ENTRY, file);
+      assert.deepEqual(recordChanges(plan, fileSystem), [markerHookPath], file);
+    }
+  };
 
   describe('spec:agent-model-report/S12 a settings file that mentions a kit hook is reported with its hand edit and left as it is', () => {
-    const agentModelHook = { type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-model-report.mjs" "$CLAUDE_PROJECT_DIR/docs/ai/vehicles.json"' };
-    const agentModel = {
-      reasons: [/agent model report/, /\.claude\/hooks\/agent-model-report\.mjs/],
-      handEdit: 'if a PostToolUse entry runs .claude/hooks/agent-model-report.mjs, remove that command from the entry, and the entry itself only when its hooks list is then empty',
-    };
-    const composeSettings = (event, entry) => JSON.stringify({ hooks: { [event]: [entry] } });
-    const agentModelSettings = composeSettings('PostToolUse', { matcher: 'Agent', hooks: [agentModelHook] });
     const mentions = [
       {
-        title: 'stage guard: a wired entry in either settings file is reported with its hand edit, since it keeps refusing writes after the kit is gone',
-        settings: composeSettings('PreToolUse', { matcher: 'Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/stage-write-guard.mjs"' }] }),
-        reasons: [/stage write guard \(\.claude\/hooks\/stage-write-guard\.mjs\)/, /keeps refusing/],
-        handEdit: 'remove the PreToolUse entry whose command runs .claude/hooks/stage-write-guard.mjs',
+        title: 'gate hook: an entry that also holds a foreign http hook, lost by a step that removes the entry',
+        settings: composeSettings({ PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'http', url: 'http://127.0.0.1/gate' }, createCommandHook(`node ${GATE_HOOK}`)] }] }),
+        hookFiles: [GATE_HOOK],
       },
-      { ...agentModel, title: 'agent model report: an entry of its own in either settings file', settings: agentModelSettings },
-      { ...agentModel, title: 'agent model report: a file with a comment, which is no JSON and is searched as text', settings: `// my settings\n${agentModelSettings}` },
       {
-        ...agentModel,
+        title: 'agent model report: a file with a comment, which is no JSON and is searched as text',
+        settings: `// my settings\n${agentModelSettings}`,
+        hookFiles: [AGENT_MODEL_HOOK],
+      },
+      ...respellSettings(composeSettings({ PreToolUse: [{ hooks: [createCommandHook(`node ${GATE_HOOK}`), createCommandHook(`node ${MEMORY_NOTE_FILE}`)] }] })).map(({ title, text }) => ({
+        title: `gate hook and memory note check: a file ${title}, missed by a search for the path as the kit writes it`,
+        settings: text,
+        hookFiles: [GATE_HOOK, MEMORY_NOTE_FILE],
+      })),
+      {
         title: 'agent model report: a command of the user\'s own form under another matcher beside a foreign command hook, missed by a look for the exact entry',
-        settings: composeSettings('PostToolUse', {
-          matcher: 'Agent|Task', hooks: [{ type: 'command', command: 'node foreign-report.mjs' }, { type: 'command', command: 'node .claude/hooks/agent-model-report.mjs' }],
+        settings: composeSettings({
+          PostToolUse: [{ matcher: 'Agent|Task', hooks: [createCommandHook('node foreign-report.mjs'), createCommandHook(`node ${AGENT_MODEL_HOOK}`)] }],
         }),
+        hookFiles: [AGENT_MODEL_HOOK],
       },
       {
-        ...agentModel,
-        title: 'agent model report: an entry that also holds a foreign http hook, which the hand edit keeps',
-        settings: composeSettings('PostToolUse', { matcher: 'Agent', hooks: [{ type: 'http', url: 'http://127.0.0.1/report' }, agentModelHook] }),
+        title: 'all kit hooks beside the attribution, the permissions and the MCP step: one last step in the stated order, not one per hook, not the order of the file and not the project\'s steps in the local line',
+        settings: composeSettings(
+          {
+            PostToolUse: [{ matcher: 'Agent', hooks: [agentModelHook] }],
+            PreToolUse: [memoryNoteEntry, { hooks: [createCommandHook(`node ${STAGE_GUARD_HOOK}`), createCommandHook(`node ${GATE_HOOK}`)] }],
+          },
+          { enabledMcpjsonServers: ['agent-workflow'], permissions: { defaultMode: 'acceptEdits' }, includeCoAuthoredBy: false },
+        ),
+        hookFiles: [GATE_HOOK, STAGE_GUARD_HOOK, AGENT_MODEL_HOOK, MEMORY_NOTE_FILE],
+        projectSteps: [ATTRIBUTION_STEP, PERMISSIONS_STEP, MCP_STEP],
       },
     ];
-    const recordRemovals = (plan, fileSystem) => {
-      const removed = [];
-      const record = (path) => removed.push(path);
-      executePlan(plan, { yes: true }, { ...fileSystem, rmFile: record, removeTree: record, unlink: record, hideFootprint: () => ({ action: 'unhidden' }) });
-      return removed;
+    for (const row of mentions) it(row.title, () => assertNamesKitHooks(row));
+
+    it('settings files on the disk are read with nothing injected, not all called unread for a reader that is missing', (context) => {
+      const root = makeHookProject(context, { settings: {}, local: { hooks: { PreToolUse: [memoryNoteEntry] } } });
+      const path = join(root, SETTINGS_LOCAL);
+      const items = listSettingsItems(buildPlan({ family: [], project, projectDir: root }));
+      assert.deepEqual(items.map((item) => ({ path: item.path, hand: item.hand })), [{ path, hand: composeHandLine(path, [composeHooksStep([MEMORY_NOTE_FILE])]) }]);
+    });
+
+    it('a local settings file with permissions and no kit hook gives no item, unlike one judged by the project file\'s steps', () => {
+      const settings = JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } });
+      const fileSystem = projectFs({ files: { [join(dir, SETTINGS)]: '{}', [join(dir, SETTINGS_LOCAL)]: settings } });
+      assert.deepEqual(listSettingsItems(planProject(fileSystem)), []);
+    });
+
+    const assertUnreadFilesNamed = ({ plan, settingsNodes, label }) => {
+      const unreadPaths = Object.keys(settingsNodes).filter((file) => settingsNodes[file].title !== mentioningNode.title).map((file) => join(dir, file));
+      const items = listSettingsItems(plan);
+      assert.deepEqual(items.map(({ path }) => path).sort(), Object.keys(settingsNodes).map((file) => join(dir, file)).sort(), `${label}: one item per file`);
+      assert.deepEqual(
+        items.filter(({ path }) => unreadPaths.includes(path)).map(({ class: itemClass, path, reason, hand = '' }) => ({
+          class: itemClass,
+          isCalledUnread: /\bunread\b/i.test(reason),
+          isLookedAtByHand: hand.includes(path) && /\bby hand\b/.test(hand) && !/^edit |\brm\b/.test(hand),
+        })),
+        unreadPaths.map(() => ({ class: REPORT_ONLY, isCalledUnread: true, isLookedAtByHand: true })),
+        `${label}: an unread file is named as unread, to be looked at by hand`,
+      );
     };
-    for (const { title, settings, reasons, handEdit } of mentions) it(title, () => {
-      for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
-        const fileSystem = projectFs({ files: { [join(dir, file)]: settings } });
-        const plan = buildPlan({ family: [], project, projectDir: dir }, fileSystem);
-        const seam = plan.items.find((item) => item.surface === 'settings' && item.path === join(dir, file));
-        assert.equal(seam?.class, REPORT_ONLY, file);
-        for (const reason of reasons) assert.match(seam.reason, reason, file);
-        assert.equal(seam.hand, `edit '${join(dir, file)}' → ${handEdit} (keep the rest of your settings)`, file);
-        assert.deepEqual(recordRemovals(plan, fileSystem), [join(dir, '.git/hooks/pre-commit')], file);
+    const assertGateHookKept = ({ plan, settingsNodes, label }) => {
+      const files = Object.keys(settingsNodes);
+      const gateHookItem = find(plan.items, 'gate-hook');
+      const hand = gateHookItem?.hand ?? '';
+      assert.equal(gateHookItem?.class, REPORT_ONLY, label);
+      assert.deepEqual(SETTINGS_FILES.filter((file) => hand.includes(file)), SETTINGS_FILES.filter((file) => files.includes(file)), `${label}: the files its hand line names: ${hand}`);
+      assert.ok(!Object.values(settingsNodes).some(({ title }) => title === mentioningNode.title) || /\bcommands?\b/.test(hand), `${label}: a mention's commands are to be taken out: ${hand}`);
+      assert.match(hand, TELLS_TO_RUN_AGAIN, label);
+      assert.doesNotMatch(hand, TELLS_TO_REMOVE_ENTRY, label);
+      const hookTexts = plan.items.flatMap(({ path, reason, hand: handLine }) => [reason, handLine ?? ''].filter((text) => path === gateHookPath || text.includes(GATE_HOOK)));
+      assert.deepEqual(hookTexts.filter((text) => TELLS_TO_REMOVE_FILE.test(text)), [], `${label}: a line that tells to remove the hook's file`);
+      assert.deepEqual(formatPlan(plan).split('\n').filter((line) => /\brm\b/.test(line) && line.includes(GATE_HOOK)), [], `${label}: a printed rm of the hook's file`);
+    };
+    const bundledHookNode = { stat: regularStat, read: () => BUNDLED_HOOK_TEXT };
+    const hookNodes = [
+      { title: 'the bundle\'s bytes', nodes: { [GATE_HOOK]: bundledHookNode } },
+      { title: 'other bytes', nodes: { [GATE_HOOK]: { stat: regularStat, read: () => 'CUSTOMIZED' } } },
+      { title: linkNode.title, nodes: { [GATE_HOOK]: linkNode } },
+      { title: 'the bundle\'s bytes behind a linked hooks folder, not passed over as if no hook stood there', nodes: { [dirname(GATE_HOOK)]: linkNode, [GATE_HOOK]: bundledHookNode } },
+      ...['EACCES', 'ENOTDIR'].map((code) => ({
+        title: `a place whose look ends in ${code}, not an error that prints no plan`,
+        nodes: { [GATE_HOOK]: { stat: { isFile: () => false }, failStat: () => throwFileError(code), read: () => throwFileError(code) } },
+      })),
+    ];
+    const respelledMentions = respellSettings(gateHookSettings).map(({ title, text }) => ({
+      title: `the local settings file mentions it ${title}, not removed after a search for the path as the kit writes it`,
+      settingsNodes: { [SETTINGS_LOCAL]: { ...mentioningNode, read: () => text } },
+    }));
+    const keptStates = [
+      ...respelledMentions,
+      { title: 'the project\'s settings file mentions it, not removed for its bundle bytes', settingsNodes: { [SETTINGS]: mentioningNode } },
+      { title: 'the local settings file alone mentions it, missed by a look at the project\'s file alone', settingsNodes: { [SETTINGS_LOCAL]: mentioningNode } },
+      { title: 'both settings files mention it, not only the first being named', settingsNodes: { [SETTINGS]: mentioningNode, [SETTINGS_LOCAL]: mentioningNode } },
+      ...SETTINGS_FILES.flatMap((file) => unreadNodes.map((node) => ({ title: `${file} is ${node.title}, not taken for a file with no mention`, settingsNodes: { [file]: node } }))),
+      { title: 'the project\'s file mentions it beside an unread local one, not only the mention being named', settingsNodes: { [SETTINGS]: mentioningNode, [SETTINGS_LOCAL]: linkNode } },
+      { title: 'the local file mentions it beside an unread project\'s one, not only the unread one being named', settingsNodes: { [SETTINGS]: linkNode, [SETTINGS_LOCAL]: mentioningNode } },
+    ];
+    for (const { title, settingsNodes } of keptStates) it(`the gate hook's file is kept with a hand line of its own, whatever stands at its path: ${title}`, () => {
+      for (const { title: label, nodes } of hookNodes) {
+        const { fileSystem, listOpenedIrregular } = placeNodes(createGateHookProject(), { ...settingsNodes, ...nodes });
+        const plan = planProject(fileSystem);
+        assertUnreadFilesNamed({ plan, settingsNodes, label });
+        assertGateHookKept({ plan, settingsNodes, label });
+        assert.deepEqual(recordChanges(plan, fileSystem), [markerHookPath], label);
+        assert.deepEqual(listOpenedIrregular(), [], `${label}: opened though it is no regular file`);
       }
     });
 
-    it('beside the stage guard and the MCP registration the edit on a condition stands last, so no other step reads as part of it', () => {
-      const file = join(dir, '.claude/settings.json');
-      const settings = JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: `node ${STAGE_GUARD_HOOK}` }] }], PostToolUse: [{ matcher: 'Agent', hooks: [agentModelHook] }] }, enabledMcpjsonServers: ['agent-workflow'] });
-      const plan = buildPlan({ family: [], project, projectDir: dir }, projectFs({ files: { [file]: settings } }));
-      const seam = plan.items.find((item) => item.surface === 'settings' && item.path === file);
-      const mcpEdit = 'remove "agent-workflow" from "enabledMcpjsonServers" and the mcp__agent-workflow__path_inventory / mcp__agent-workflow__repo_search allow rules';
-      assert.equal(seam.hand, `edit '${file}' → remove the PreToolUse entry whose command runs ${STAGE_GUARD_HOOK} and ${mcpEdit} and ${agentModel.handEdit} (keep the rest of your settings)`);
+    for (const { title, stat } of [linkNode, { title: 'a node that is no regular file', stat: irregularStat }]) it(`over settings that mention no hook ${title} at the gate hook's path is reported and kept, neither opened nor removed as the bundle`, () => {
+      const { fileSystem, listOpenedIrregular } = placeNodes(createGateHookProject(), { [GATE_HOOK]: { stat, read: () => BUNDLED_HOOK_TEXT } });
+      const plan = planProject(fileSystem);
+      const gateHookItems = plan.items.filter(({ surface }) => surface === 'gate-hook').map(({ path, class: itemClass }) => ({ path, class: itemClass }));
+      assert.deepEqual(gateHookItems, [{ path: gateHookPath, class: REPORT_ONLY }]);
+      assert.deepEqual(listOpenedIrregular(), []);
+      assert.deepEqual(recordChanges(plan, fileSystem), [markerHookPath]);
+    });
+
+    it('the gate hook\'s file is removed while the settings files mention other kit hooks alone, not kept for any kit hook', () => {
+      const fileSystem = createGateHookProject({ [join(dir, SETTINGS)]: stageGuardSettings, [join(dir, SETTINGS_LOCAL)]: agentModelSettings });
+      assert.deepEqual(recordChanges(planProject(fileSystem), fileSystem), [markerHookPath, gateHookPath]);
+    });
+  });
+
+  it('spec:memory-note-check/S15 the memory note check is named in either settings file that mentions it, beside the stage guard, the permissions and the MCP step, and neither file is changed: one last step for both hooks, missed by a list of the three older hooks, and no permissions step that opens with a condition', () => {
+    assertNamesKitHooks({
+      settings: composeSettings(
+        { PreToolUse: [memoryNoteEntry, { hooks: [createCommandHook(`node ${STAGE_GUARD_HOOK}`)] }] },
+        { enabledMcpjsonServers: ['agent-workflow'], permissions: { allow: ['Bash(git status:*)'] } },
+      ),
+      hookFiles: [STAGE_GUARD_HOOK, MEMORY_NOTE_FILE],
+      projectSteps: [PERMISSIONS_STEP, MCP_STEP],
     });
   });
 
@@ -484,9 +684,9 @@ describe('buildPlan — project deploy axis', () => {
   // traverse: a symlink escapes the tree, and a device / FIFO / socket makes them ENOTDIR. Split in
   // two so each class states its own claim — and so each keeps the observed-red record minted for it.
   const CONTAINER_CLASSES = {
-    symlink: { isSymbolicLink: () => true, isFile: () => false, isDirectory: () => false },
-    'regular file': { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => false },
-    'device, FIFO or socket': { isSymbolicLink: () => false, isFile: () => false, isDirectory: () => false },
+    symlink: linkStat,
+    'regular file': regularStat,
+    'device, FIFO or socket': irregularStat,
   };
 
   it('fold: a symlinked .claude is reported UNREAD — nothing inside a foreign container is read', () => {
@@ -614,47 +814,35 @@ describe('buildPlan — project deploy axis', () => {
 
   // The wired probe decides whether the placed hook is REMOVED, so a settings file reached through a
   // symlink would let foreign bytes drive a removal. Guarding the hook path alone left that open.
-  it('fold: the wired probe never reads a settings file reached through a symlink', () => {
-    const hookPath = join(dir, '.claude/hooks/agent-workflow-gates.mjs');
-    const settingsPath = join(dir, '.claude/settings.json');
-    const base = projectFs({ files: { [hookPath]: 'BUNDLE', ['/bundle/hook.mjs']: 'BUNDLE' }, dirs: [join(dir, '.claude'), join(dir, '.claude/hooks')] });
-    const read = [];
-    const fs = {
-      ...base,
-      bundlePath: '/bundle/hook.mjs',
-      lstat: (p) => (p === settingsPath ? { isSymbolicLink: () => true, isFile: () => false, isDirectory: () => false } : base.lstat(p)),
-      readFile: (p) => { read.push(p); return base.readFile(p); },
-    };
-    const plan = buildPlan({ family: [], project, projectDir: dir }, fs);
-    assert.ok(!read.includes(settingsPath), 'a symlinked settings file is never read at plan time');
-    read.length = 0;
-    try {
-      executePlan(plan, { yes: true }, { ...fs, hideFootprint: () => ({ action: 'unhidden' }), rmFile: () => {}, removeTree: () => 'removed', unlink: () => 'unlinked' });
-    } catch { /* the verdict below is what this test is about */ }
-    assert.ok(!read.includes(settingsPath), 'nor at preflight or mutate time');
-  });
-
-  // `reachable()` walked the leaf too, so a symlinked settings file or placed hook collapsed to
-  // "absent" and its REPORT_ONLY branch became unreachable — the surface vanished from the plan
-  // entirely, which is worse than reporting it. Validate the PARENT CHAIN, then classify the leaf.
-  it('fold: a symlinked settings.json or placed hook is REPORTED unread, never dropped from the plan', () => {
-    const settingsPath = join(dir, '.claude/settings.json');
-    const hookPath = join(dir, '.claude/hooks/agent-workflow-gates.mjs');
-    const base = projectFs({ files: { [hookPath]: 'BUNDLE', ['/bundle/hook.mjs']: 'BUNDLE' }, dirs: [join(dir, '.claude'), join(dir, '.claude/hooks')] });
-    const link = { isSymbolicLink: () => true, isFile: () => false, isDirectory: () => false };
-    const read = [];
-    const fs = {
-      ...base,
-      bundlePath: '/bundle/hook.mjs',
-      lstat: (p) => (p === settingsPath || p === hookPath ? link : base.lstat(p)),
-      readFile: (p) => { read.push(p); return base.readFile(p); },
-    };
-    const items = buildPlan({ family: [], project, projectDir: dir }, fs).items;
-    assert.ok(!read.includes(settingsPath) && !read.includes(hookPath), 'neither symlinked leaf is read');
-    const gateItem = find(items, 'gate-hook');
-    assert.ok(gateItem, 'the symlinked placed hook is still REPORTED');
-    assert.equal(gateItem.class, REPORT_ONLY);
-    assert.ok(items.some((i) => i.surface === 'settings' && i.path === settingsPath), 'and so is the symlinked settings file');
+  // The fence is called once by each phase, the preflight and the removal.
+  const lateChanges = SETTINGS_FILES.flatMap((file) => [
+    { file, moment: 'before the preflight', fenceCallsBefore: 0, changedPaths: [] },
+    { file, moment: 'between the preflight and the removal', fenceCallsBefore: 2, changedPaths: [markerHookPath] },
+  ]);
+  const respelledNodes = respellSettings(gateHookSettings).map(({ title, text }) => ({ title: `a file that mentions the gate hook ${title}`, stat: regularStat, read: () => text }));
+  for (const node of [...unreadNodes, mentioningNode, ...respelledNodes]) it(`fold: the wired probe stops the removal over a settings file that became ${node.title} after the plan, and never opens one that is no regular file`, () => {
+    for (const { file, moment, fenceCallsBefore, changedPaths } of lateChanges) {
+      const label = `${file}, ${moment}`;
+      const plannedFileSystem = createGateHookProject();
+      const plan = planProject(plannedFileSystem);
+      assert.equal(find(plan.items, 'gate-hook').class, SAFE_REMOVE, `${label}: removable on the tree as planned`);
+      const { fileSystem: replacedFileSystem, listOpenedIrregular } = placeNodes(plannedFileSystem, { [file]: node });
+      const { changed, recorders } = createChangeRecorder();
+      const fenceCalls = [];
+      const readCurrent = () => (fenceCalls.length >= fenceCallsBefore ? replacedFileSystem : plannedFileSystem);
+      const racedFileSystem = {
+        ...plannedFileSystem,
+        ...recorders,
+        exists: (path) => readCurrent().exists(path),
+        lstat: (path) => readCurrent().lstat(path),
+        readFile: (path) => readCurrent().readFile(path),
+        readRegularFile: (path) => readCurrent().readRegularFile(path),
+        hideFootprint: (options) => { fenceCalls.push(options); return { action: 'unhidden' }; },
+      };
+      assert.throws(() => executePlan(plan, { yes: true }, racedFileSystem), (thrown) => thrown.code === UNINSTALL_STOP, label);
+      assert.deepEqual(changed, changedPaths, label);
+      assert.deepEqual(listOpenedIrregular(), [], `${label}: opened though it is no regular file`);
+    }
   });
 
   // A class-level pin rather than a per-branch one: `.mcp.json` is a SHARED declaration, so no arm

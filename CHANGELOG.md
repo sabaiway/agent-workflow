@@ -7,6 +7,27 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-26 — AD-268: a note an agent keeps outside the project is checked against the project's own homes (kit 28.13.0 MINOR, memory 12.5.0 MINOR; the engine and the bridges unchanged)
+
+The kit block of `AGENTS.md`, written by **`tools/inject-methodology.mjs`**, gains `PRIVATE_MEMORY_LINE` after the read line: what is about
+one person or one machine stays private, everything else has a named home in the project. The kit's new
+**`references/hooks/memory-note-check.mjs`** is a `PreToolUse` hook on `Write|Edit|MultiEdit` that denies a note in Claude Code's memory
+folder without the line `Private: person` or `Private: machine`; **`tools/memory-note-check/`** is its writer and command. Old notes
+stay where they are and are asked about at their next replayable edit that adds nonblank text, a correct new private note written without the line is denied once, and the
+user may ask the agent to sort the old notes. **`tools/hook-writer/index.mjs`** exports `describeKitHook`, which holds the write and its report for
+three hooks, in place of `describeHookWiring`, and `POST_TOOL_USE_EVENT`. **`tools/recommendations.mjs`**, **`write-lanes.mjs`** and
+**`apply-danger-check.mjs`** carry the items `memory-note` and `memory-note.not-current`; **`uninstall.mjs`** names four kit hooks in one
+clause, names a settings file it did not read, and keeps the gate hook's file while one mentions it or is unread. The new
+**`scripts/sync-mirrors/harness-folders.mjs`** is the one definition of where Claude Code's folders are; the mirror sync writes it into the new
+hook and into **`stage-write-guard.mjs`**, where three rare answers change: a link is judged by the real folders on its way, a broken one and one
+whose own text goes up through another link included (Node 22 and 24 judged the last by the wrong place), the link of the session's folder too, and a write through a link that goes up from an
+absent folder or leads to a name that is no UTF-8 is refused; a `CLAUDE_CONFIG_DIR` that holds `..`
+after a link is now read with the `..` taken out first also where the folder that gives is not there yet; and a tool name that is no string is another
+tool. Memory's **`shared/locations.mjs`** names `MEMORY_NOTE_HOOK` and **`kit-lint/ignores.mjs`** leaves it out; the kit mirrors
+both, and **`tools/script-priors/kit-folder-catalog.mjs`** gains the three shipped bodies. Specs `kit/memory-note-check` 1 (new),
+`kit/install/entry-pointers` 6, `kit/stage-write-guard` 3, `kit/hook-writer` 3, `kit/agent-model-report` 2, `kit/install/init-project` 47,
+`kit/install/distribution-files` 39, `memory/locations` 9, `memory/kit-lint` 7.
+
 ## 2026-12-26 — AD-266: every agent run on Claude Code says which model was asked for and which one the CLI reports (kit 28.12.0 MINOR, memory 12.4.0 MINOR; the engine and the bridges unchanged)
 
 The kit's new **`references/hooks/agent-model-report.mjs`** is a `PostToolUse` hook on the `Agent` tool; **`tools/agent-model-report/`** is

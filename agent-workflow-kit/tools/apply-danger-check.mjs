@@ -20,8 +20,9 @@ import { planCoreSeeds } from './core-seeds/index.mjs';
 import { STATE_BLOCK_HOOK_FILE_REL, buildStopHookEntry, isStopHookWired, mergeStopEntry, writeStateBlockHook } from './state-block-hook.mjs';
 import { buildStageGuardEntry, isStageGuardWired, writeStageGuard } from './stage-write-guard/index.mjs';
 import { buildAgentModelEntry, isAgentModelWired, writeAgentModelReport } from './agent-model-report/index.mjs';
-import { mergeHookEntryInto } from './hook-writer/index.mjs';
-import { AGENT_MODEL_HOOK, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { buildMemoryNoteEntry, isMemoryNoteWired, writeMemoryNoteCheck } from './memory-note-check/index.mjs';
+import { POST_TOOL_USE_EVENT, mergeHookEntryInto } from './hook-writer/index.mjs';
+import { AGENT_MODEL_HOOK, MEMORY_NOTE_HOOK, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 import { writeMcp } from './mcp.mjs';
 import { ENABLED_KEY, MCP_JSON_REL, SERVERS_KEY, SERVER_NAME, allowRulesFor, buildServerEntry } from './mcp-registration.mjs';
 import { AGENTS_DIR, agentsAccepted, kitAgentNames, writeCheapAgents } from './cheap-agents.mjs';
@@ -44,7 +45,6 @@ const ALLOW_KEY = 'permissions.allow';
 const PERMISSIONS_KEY = 'permissions';
 const REMOVED = 'removed';
 const [GATE_KIT, STOP, STOP_KIT] = ['gate-hook.not-current', 'state-block', 'state-block.not-current'];
-const POST_TOOL_USE_EVENT = 'PostToolUse';
 const offeredHooks = Object.freeze([
   Object.freeze({
     offer: 'stage-guard',
@@ -65,6 +65,16 @@ const offeredHooks = Object.freeze([
     isWired: isAgentModelWired,
     writerSeam: 'writeAgentModelReport',
     writeHook: writeAgentModelReport,
+  }),
+  Object.freeze({
+    offer: 'memory-note',
+    kitItem: 'memory-note.not-current',
+    event: PRE_TOOL_USE_EVENT,
+    hookFile: MEMORY_NOTE_HOOK,
+    buildEntry: buildMemoryNoteEntry,
+    isWired: isMemoryNoteWired,
+    writerSeam: 'writeMemoryNoteCheck',
+    writeHook: writeMemoryNoteCheck,
   }),
 ]);
 const findOfferedHook = (variant) => offeredHooks.find(({ offer, kitItem }) => variant === offer || variant === kitItem);

@@ -1,6 +1,6 @@
 import { basename, join } from 'node:path';
 import { KIT_COMMAND, TEST_BOUNDS } from '../../agent-workflow-memory/references/scripts/shared/index.mjs';
-import { planGeneratedRegion, renderLiteral } from './generated-region.mjs';
+import { listConstantLines, planGeneratedRegion } from './generated-region.mjs';
 import { SCRIPTS_CANON } from './manifest.mjs';
 import { requireTreeCanon } from './mirror-trees.mjs';
 import { LINE_BREAK } from './text.mjs';
@@ -11,7 +11,7 @@ const commandPath = join(SCRIPTS_CANON, basename(KIT_COMMAND));
 
 const renderKitCommandLocations = () => [
   KIT_COMMAND_LOCATIONS_BEGIN,
-  `const TEST_BOUNDS = ${renderLiteral(TEST_BOUNDS)};`,
+  ...listConstantLines({ TEST_BOUNDS }),
   KIT_COMMAND_LOCATIONS_END,
 ].join(LINE_BREAK);
 

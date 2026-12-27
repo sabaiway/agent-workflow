@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // The kit block — the composition root's only mutation of a deployed AGENTS.md. ONE block between two
-// marker lines holds the precedence line, the read line, the installed engine's three fragments (read
-// LIVE, no bundled copy), the rules-themes table, import lines and fallback sentence. The block is
+// marker lines holds the precedence line, the read line, the private memory line, the installed engine's
+// three fragments (read LIVE, no bundled copy), the rules-themes table, import lines and fallback sentence. The block is
 // written current on every run with no question and no copy kept; outside it nothing is written or
 // found. An absent or invalid engine is a STOP; malformed marker lines are refused with their line
 // numbers. Pure string functions plus one return-code entry point; dependency-free, Node >= 22.
 // Contract: docs/ai/specs/kit/install/entry-pointers.md.
 
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { AGENT_RULES, CLAUDE_FILE, HANDOVER } from '../references/scripts/shared/index.mjs';
+import { AGENT_RULES, CLAUDE_FILE, DECISIONS, HANDOVER } from '../references/scripts/shared/index.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { normalizeCanonical } from './orchestration-config.mjs';
 import { PRECEDENCE_LINE, ruleThemes, deriveThemePaths } from './project-rules/index.mjs';
@@ -19,6 +19,7 @@ import {
 export const BLOCK_START = '<!-- workflow:kit:start -->';
 export const BLOCK_END = '<!-- workflow:kit:end -->';
 export const READ_LINE = 'Read `docs/ai/index.md` after this file; read `docs/ai/agent_rules.md` before any code change.';
+export const PRIVATE_MEMORY_LINE = `Before you save a note to your own memory outside this project, ask whether it is about this project or how to work on it: a rule, a decision or a fact. What is about this person or this machine alone, a fact of the machine that affects the work included, stays in your own memory; split a mixed note first. Everything else, and anything you are unsure about, is project knowledge: save it in the first home here that fits: a code rule or a change to a kit rule that the user asks for, in its theme's file, as the first line of this block says; any other rule on how to work here, in \`${AGENT_RULES}\`; any other ruling of the user, such as what is not built, in \`${DECISIONS}\`; anything else, in the file whose "Update when" in the Memory Map fits.`;
 export const MEMORY_IMPORTS = Object.freeze([HANDOVER, AGENT_RULES]);
 export const FALLBACK_LINE = 'Claude Code loads the content of the `@` files above at a start in the project root with no dialog, and at a start in a subfolder once its one-time per-repository approval was answered Yes in an interactive session; if their content is not in your context, read each `@` path above from disk before anything else.';
 export const SKIP_PREFIX = 'Kit text not supplied by the installed engine:';
@@ -101,7 +102,7 @@ const composeKitParts = ({ fragments, themes, lacking = [] }) => {
   const table = ['| Rules theme | Read when |', '|---|---|', ...rows].join(LF);
   const skips = themes.filter((theme) => lacking.includes(theme.name)).map((theme) => skipLine(themeName(theme.name)));
   const imports = [...MEMORY_IMPORTS, ...shipped.map(effectiveOf)].map((path) => `@${path}`).join(LF);
-  return [BLOCK_START, PRECEDENCE_LINE, READ_LINE, ...texts, table, ...skips, imports, FALLBACK_LINE, BLOCK_END];
+  return [BLOCK_START, PRECEDENCE_LINE, READ_LINE, PRIVATE_MEMORY_LINE, ...texts, table, ...skips, imports, FALLBACK_LINE, BLOCK_END];
 };
 // composeKitBlock({ fragments, themes, lacking? }) → the block in LF form, one blank line between parts.
 export const composeKitBlock = (input) => composeKitParts(input).join(LF + LF);

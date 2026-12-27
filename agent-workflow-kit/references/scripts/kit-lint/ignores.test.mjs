@@ -70,7 +70,7 @@ describe('spec:kit-lint/S5 run files with git', () => {
       const ignored = [
         'ignored/drop.js', 'nested/generated.js', 'app/[slug]/gen.ts', '!x.js',
         join(KIT_FOLDER, 'entry.mjs'), join(DOCS_TREE, 'entry.js'), join(PLANS, 'entry.js'),
-        GATE_HOOK, STOP_HOOK, STAGE_GUARD_HOOK, locations.AGENT_MODEL_HOOK, 'settings-only.ts',
+        GATE_HOOK, STOP_HOOK, STAGE_GUARD_HOOK, locations.AGENT_MODEL_HOOK, locations.MEMORY_NOTE_HOOK, 'settings-only.ts',
         'other-repo/entry.js', 'gitlink-repo/entry.js',
         'build/out.js', 'build/sub/deep.js', 'out[1]/a.js', 'src/!lit.js', 'src/!(lit).js',
       ];

@@ -17,6 +17,7 @@ export const PARTS = Object.freeze([
   Object.freeze({ id: 'autonomy', file: 'references/autonomy-slot.md', text: '> **Autonomy policy (fixture)** — read `docs/ai/autonomy.json` at session start.\n> Its second line.', name: 'the autonomy policy' }),
 ]);
 export const LENS_FILE = 'references/rules/lens.md';
+export const PRIVATE_MEMORY_LINE = 'Before you save a note to your own memory outside this project, ask whether it is about this project or how to work on it: a rule, a decision or a fact. What is about this person or this machine alone, a fact of the machine that affects the work included, stays in your own memory; split a mixed note first. Everything else, and anything you are unsure about, is project knowledge: save it in the first home here that fits: a code rule or a change to a kit rule that the user asks for, in its theme\'s file, as the first line of this block says; any other rule on how to work here, in `docs/ai/agent_rules.md`; any other ruling of the user, such as what is not built, in `docs/ai/decisions.md`; anything else, in the file whose "Update when" in the Memory Map fits.';
 
 const tmpDirs = [];
 after(() => tmpDirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -55,7 +56,7 @@ export const expectedBlock = ({ omit = [], eol = LF, texts = {} } = {}) => {
     ...rules.ruleThemes.filter(shipped).map((theme) => `| [\`${themePath(theme)}\`](./${themePath(theme)}) | ${theme.readWhen} |`)].join(LF);
   const lacking = rules.ruleThemes.filter((theme) => !shipped(theme)).map((theme) => skipLine(`the ${theme.name} rules theme`));
   const imports = [...inject.MEMORY_IMPORTS, ...rules.ruleThemes.filter(shipped).map(themePath)].map((path) => `@${path}`).join(LF);
-  const parts = [inject.BLOCK_START, rules.PRECEDENCE_LINE, inject.READ_LINE,
+  const parts = [inject.BLOCK_START, rules.PRECEDENCE_LINE, inject.READ_LINE, PRIVATE_MEMORY_LINE,
     ...PARTS.map((part) => (omit.includes(part.id) ? skipLine(part.name) : (texts[part.id] ?? part.text))), table, ...lacking,
     imports, inject.FALLBACK_LINE, inject.BLOCK_END];
   return parts.join(LF + LF).split(LF).join(eol);

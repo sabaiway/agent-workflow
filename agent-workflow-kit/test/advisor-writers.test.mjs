@@ -51,7 +51,7 @@ const tableMismatches = (rows, variantLanes) => {
 
 describe("spec:init-project/S56 the completeness table by proof: references/advisor-writers.md carries exactly one row per key of VARIANT_LANES, the row count equal to the key count, the suite's own table reader fails on fixture text missing a row, with an extra row and with a duplicated row, each row's lane equals laneOf, each harness or kit row's writer equals the path under tools/ of consoleArgv(variant, facts).apply[1], " +
   "with forward slashes, a flat writer's path being its basename (revision 37), each user row reads user step and applySlot(variant, facts).apply opens with your own step, and each chat row names only files under tools/, by their path under tools/, or writer modes under references/modes/ that exist in the package; the user set ten (revision 39: kit-lint.lost joining the nine), the chat set " +
-  "twenty-one (revision 39: kit-lint, kit-lint.stale, kit-lint.versions and script-gate joining the seventeen of revision 25), the harness set twenty (revision 46: agent-model joining the nineteen of revision 41) and the kit set six (revision 46: agent-model.not-current joining the five of revision 37): fifty-seven keys (revision 46)", () => {
+  "twenty-one (revision 39: kit-lint, kit-lint.stale, kit-lint.versions and script-gate joining the seventeen of revision 25), the harness set twenty-one (revision 47: memory-note joining the twenty of revision 46) and the kit set seven (revision 47: memory-note.not-current joining the six of revision 46): fifty-nine keys (revision 47)", () => {
   it('detects missing, extra and duplicated fixture rows and accepts exactly one row per key', () => {
     const header = readTable().split('\n').find((line) => line === '| variant | lane | writer |');
     assert.ok(header, 'table header is absent');
@@ -68,11 +68,11 @@ describe("spec:init-project/S56 the completeness table by proof: references/advi
     assert.deepEqual(check(rows), []);
   });
 
-  it('has exactly one row per VARIANT_LANES key, fifty-seven in total', () => {
+  it('has exactly one row per VARIANT_LANES key, fifty-nine in total', () => {
     const rows = readRows(readTable());
     const variantLanes = need(lanes, 'VARIANT_LANES');
     assert.deepEqual(tableMismatches(rows, variantLanes), []);
-    assert.equal(Object.keys(variantLanes).length, 57);
+    assert.equal(Object.keys(variantLanes).length, 59);
   });
 
   it('gives every row the lane returned by laneOf', () => {
@@ -112,10 +112,10 @@ describe("spec:init-project/S56 the completeness table by proof: references/advi
     }
   });
 
-  it('counts ten user, twenty-one chat, twenty harness and six kit rows: fifty-seven keys', () => {
+  it('counts ten user, twenty-one chat, twenty-one harness and seven kit rows: fifty-nine keys', () => {
     const rows = readRows(readTable());
-    assert.deepEqual([rows.length, ...['user', 'chat', 'harness', 'kit'].map((lane) => rows.filter((row) => row.lane === lane).length)], [57, 10, 21, 20, 6], 'row count, then user, chat, harness and kit rows');
-    const named = ['hook-checks', 'source-size.layout', 'source-size.piles', 'agents.not-current', 'gate-hook.not-current', 'state-block.not-current', 'jev-skill.not-current', 'stage-guard', 'stage-guard.not-current', 'kit-lint', 'kit-lint.stale', 'kit-lint.versions', 'kit-lint.lost', 'script-gate', 'core-seeds', 'agent-model', 'agent-model.not-current'];
+    assert.deepEqual([rows.length, ...['user', 'chat', 'harness', 'kit'].map((lane) => rows.filter((row) => row.lane === lane).length)], [59, 10, 21, 21, 7], 'row count, then user, chat, harness and kit rows');
+    const named = ['hook-checks', 'source-size.layout', 'source-size.piles', 'agents.not-current', 'gate-hook.not-current', 'state-block.not-current', 'jev-skill.not-current', 'stage-guard', 'stage-guard.not-current', 'kit-lint', 'kit-lint.stale', 'kit-lint.versions', 'kit-lint.lost', 'script-gate', 'core-seeds', 'agent-model', 'agent-model.not-current', 'memory-note', 'memory-note.not-current'];
     assert.deepEqual([...named, 'gate-hook.marker-stale', 'read-lane.stale', 'read-lane.missing', 'jev-skill.earlier'].map((v) => rows.find(({ variant }) => variant === v)), [
       { variant: 'hook-checks', lane: 'harness', writer: 'git-hooks.mjs' }, { variant: 'source-size.layout', lane: 'chat', writer: 'source-size-check.mjs' },
       { variant: 'source-size.piles', lane: 'chat', writer: 'source-size/piles-cli.mjs' },
@@ -131,6 +131,8 @@ describe("spec:init-project/S56 the completeness table by proof: references/advi
       { variant: 'core-seeds', lane: 'harness', writer: 'core-seeds/cli.mjs' },
       { variant: 'agent-model', lane: 'harness', writer: 'agent-model-report/cli.mjs' },
       { variant: 'agent-model.not-current', lane: 'kit', writer: 'agent-model-report/cli.mjs' },
+      { variant: 'memory-note', lane: 'harness', writer: 'memory-note-check/cli.mjs' },
+      { variant: 'memory-note.not-current', lane: 'kit', writer: 'memory-note-check/cli.mjs' },
       undefined, undefined, undefined, undefined]);
   });
 });

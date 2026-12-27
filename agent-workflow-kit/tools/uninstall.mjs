@@ -22,16 +22,18 @@
 // module is unit-testable without the real filesystem. Dependency-free, Node >= 22. No side effects on
 // import (the isDirectRun idiom).
 
-import { existsSync, statSync, lstatSync, readlinkSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { constants, existsSync, statSync, lstatSync, openSync, readlinkSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve, dirname, basename, isAbsolute } from 'node:path';
 import os from 'node:os';
-import { AGENTS_FILE, AGENT_MODEL_HOOK, CLAUDE_FILE, DOCS_TREE, GIT_EXCLUDE, PLANS, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENTS_FILE, AGENT_MODEL_HOOK, CLAUDE_FILE, DOCS_TREE, GIT_EXCLUDE, MEMORY_NOTE_HOOK, PLANS, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { surveyFamily, surveyProject, FAMILY_MEMBERS, classifyMember, OK } from './family-registry.mjs';
 import { assertContainedRealPath, removeTreeManaged, unlinkManaged, MANAGED_LINK_CONFLICT } from './fs-safe.mjs';
 import { deriveLinks } from './setup-backends.mjs';
+import { readRegularFileNoFollow } from './fs-read-nofollow.mjs';
 import { hideFootprint, excludePath } from './hide-footprint.mjs';
-import { HOOK_FILE_REL as GATE_HOOK_FILE_REL, readBundledHook } from './gate-hook.mjs';
+import { HOOK_FILE_REL as GATE_HOOK_FILE_REL, PRE_TOOL_USE_EVENT, readBundledHook } from './gate-hook.mjs';
+import { POST_TOOL_USE_EVENT } from './hook-writer/index.mjs';
 // The MCP registration's two seams are recognized through the registration LEAF — its constants and
 // its own entry decision — so this reporter can never disagree with the writer about what is ours.
 import {
@@ -67,18 +69,41 @@ const HOOK_MARKER_SUFFIX = ':install-git-hooks.mjs';
 const REPORT_PATHS = [DOCS_TREE, AGENTS_FILE, CLAUDE_FILE, PLANS];
 const REPORTED_HOOKS = Object.freeze([
   Object.freeze({
+    hookFile: GATE_HOOK_FILE_REL,
+    name: 'gate-approval hook',
+    event: PRE_TOOL_USE_EVENT,
+    effect: 'the hook keeps approving the declared gate commands',
+  }),
+  Object.freeze({
     hookFile: STAGE_GUARD_HOOK,
-    reason: `this settings file mentions the kit-placed stage write guard (${STAGE_GUARD_HOOK}) — if a PreToolUse entry runs it, the guard keeps refusing code writes in a stage recorded as writing no code, kit or no kit; verify and remove that entry by hand (the tool never edits settings)`,
-    handEdit: `remove the PreToolUse entry whose command runs ${STAGE_GUARD_HOOK}`,
-    isConditional: false,
+    name: 'stage write guard',
+    event: PRE_TOOL_USE_EVENT,
+    effect: 'the guard keeps refusing code writes in a stage recorded as writing no code',
   }),
   Object.freeze({
     hookFile: AGENT_MODEL_HOOK,
-    reason: `this settings file mentions the kit-placed agent model report hook (${AGENT_MODEL_HOOK}) — if a PostToolUse entry runs it, the report keeps running after each agent run, kit or no kit; verify and remove that command by hand (the tool never edits settings)`,
-    handEdit: `if a PostToolUse entry runs ${AGENT_MODEL_HOOK}, remove that command from the entry, and the entry itself only when its hooks list is then empty`,
-    isConditional: true,
+    name: 'agent model report hook',
+    event: POST_TOOL_USE_EVENT,
+    effect: 'the report keeps running after each agent run',
+  }),
+  Object.freeze({
+    hookFile: MEMORY_NOTE_HOOK,
+    name: 'memory note check',
+    event: PRE_TOOL_USE_EVENT,
+    effect: 'the check keeps denying a memory note that does not hold its private line',
   }),
 ]);
+
+// The no-follow reader opens nothing where O_NONBLOCK is missing, since a pipe could hold the open. Windows, where it is missing, keeps no
+// pipe among its files: there the reader gets a stand-in, which the open takes out again, and each of its other checks stands.
+const OPEN_FLAG_STAND_IN = 0x40000000;
+export const readSettingsText = (path, platformConstants = constants) => {
+  if (platformConstants.O_NONBLOCK) return readRegularFileNoFollow(path, { constants: platformConstants });
+  return readRegularFileNoFollow(path, {
+    constants: { ...platformConstants, O_NONBLOCK: OPEN_FLAG_STAND_IN },
+    open: (openedPath, flags) => openSync(openedPath, flags & ~OPEN_FLAG_STAND_IN),
+  });
+};
 
 // ── injectable fs ────────────────────────────────────────────────────────────────
 const fsOf = (deps = {}) => ({
@@ -87,6 +112,7 @@ const fsOf = (deps = {}) => ({
   lstat: deps.lstat ?? lstatSync,
   readlink: deps.readlink ?? readlinkSync,
   readFile: deps.readFile ?? readFileSync,
+  readRegularFile: deps.readRegularFile ?? readSettingsText,
   readdir: deps.readdir ?? readdirSync,
   realpath: deps.realpath ?? realpathSync,
   readManifest: deps.readManifest ?? ((skillDir) => JSON.parse(readFileSync(join(skillDir, 'capability.json'), 'utf8'))),
@@ -98,6 +124,26 @@ const lstatNoFollow = (path, lstat) => {
   } catch (err) {
     if (err && err.code === 'ENOENT') return null;
     throw err; // EACCES/EIO must not fail open
+  }
+};
+
+const SETTINGS_ABSENT = 'absent';
+const SETTINGS_READ = 'read';
+const SETTINGS_UNREAD = 'unread';
+const READ_OUTCOME = 'ok';
+
+// Fail-closed: whatever stops the look at the file leaves it unread, and an unread file keeps the gate hook.
+// The reader waits on no pipe that replaced the file after the look.
+const readSettingsFile = (projectFolder, { path, fileSystem }) => {
+  try {
+    const fileStatus = lstatNoFollow(path, fileSystem.lstat);
+    if (fileStatus === null) return { state: SETTINGS_ABSENT };
+    assertContainedRealPath(projectFolder, path, { lstat: fileSystem.lstat });
+    if (!fileStatus.isFile()) return { state: SETTINGS_UNREAD };
+    const { outcome, content } = fileSystem.readRegularFile(path);
+    return outcome === READ_OUTCOME ? { state: SETTINGS_READ, text: content } : { state: SETTINGS_UNREAD };
+  } catch {
+    return { state: SETTINGS_UNREAD };
   }
 };
 
@@ -118,6 +164,160 @@ const inspectWrapper = (dst, expectedSrc, fs) => {
 };
 
 const bindirOf = (deps) => deps.bindir ?? join(deps.home ?? os.homedir(), DEFAULT_BINDIR_REL);
+
+// ── settings files and their hand lines ────────────────────────────────────────
+// POSIX single-quote a path for the copy-paste commands we PRINT (never run) — so a path with spaces
+// or shell metacharacters can't misbehave when the user pastes it (codex #4).
+const shq = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
+
+// Does any STRING VALUE anywhere in a parsed settings tree contain the needle, whatever the letter case? Recursive
+// so the probe reads the DECODED command (JSON `\/` and `/` escapes are already resolved by
+// JSON.parse) — a raw-text substring scan would miss a validly-escaped entry
+// and wrongly read the hook as unwired.
+const jsonStringContains = (value, needle) => {
+  if (typeof value === 'string') return value.toLowerCase().includes(needle.toLowerCase());
+  if (Array.isArray(value)) return value.some((v) => jsonStringContains(v, needle));
+  if (value !== null && typeof value === 'object') return Object.values(value).some((v) => jsonStringContains(v, needle));
+  return false;
+};
+
+// A hook is looked for by its file name, in any letter case, since the path before it can be written in many ways and some file systems ignore the case, and a text that is no JSON is searched
+// whole, its \u escapes read: over-detection keeps the hook file, under-detection could remove one that is still wired.
+const JSON_ESCAPE = /\\u([\da-f]{4})/giu;
+const HEXADECIMAL = 16;
+const decodeJsonEscape = (escapeText, codeUnit) => String.fromCharCode(Number.parseInt(codeUnit, HEXADECIMAL));
+const listMentionedHooks = (settings, parsed) => {
+  const searched = parsed !== null && typeof parsed === 'object' ? parsed : settings.replace(JSON_ESCAPE, decodeJsonEscape);
+  return REPORTED_HOOKS.filter(({ hookFile }) => jsonStringContains(searched, basename(hookFile)));
+};
+
+// Detect the settings.json seams the family may have written: the attribution edit
+// (`includeCoAuthoredBy`), the velocity profile (`permissions.defaultMode` / `permissions.allow`),
+// and the kit's hooks (probed by each file name across DECODED string values, deliberately BROADER
+// than the writers' exact-command check: a hand-edited variant still counts as a mention).
+// Parse when possible (accurate); on malformed JSON fall back to a substring probe for the
+// attribution key so it is still surfaced (no silent miss). The velocity writer stores NO ownership
+// marker, so the permissions seam is reported NON-COMMITTALLY — never a false ownership claim,
+// never auto-removed.
+// The MCP seam: the enabled-list membership or either derived tool allow rule. Same posture as the
+// two seams beside it — over-detection is safe (REPORT_ONLY is never auto-removed), a silent miss
+// would leave a registration nobody was told about.
+const MCP_ALLOW_RULES = allowRulesFor();
+const MCP_PRESENT = MCP_STATE.PRESENT;
+const settingsMentionsMcp = (settings, parsed) => {
+  if (parsed == null || typeof parsed !== 'object') {
+    return settings.includes(MCP_ENABLED_KEY) || MCP_ALLOW_RULES.some((rule) => settings.includes(rule));
+  }
+  const enabled = Array.isArray(parsed[MCP_ENABLED_KEY]) ? parsed[MCP_ENABLED_KEY] : [];
+  const allow = Array.isArray(parsed.permissions?.allow) ? parsed.permissions.allow : [];
+  return enabled.includes(MCP_SERVER_NAME) || MCP_ALLOW_RULES.some((rule) => allow.includes(rule));
+};
+
+const detectSettingsSeams = (settings) => {
+  const parsed = (() => { try { return JSON.parse(settings); } catch { return null; } })();
+  const mentionedHooks = listMentionedHooks(settings, parsed);
+  const mcp = settingsMentionsMcp(settings, parsed);
+  if (parsed == null || typeof parsed !== 'object') {
+    // Malformed / JSONC settings.json (comments, trailing commas) — probe the seams by substring so
+    // none is silently missed (over-reporting REPORT_ONLY is safe; it is never auto-removed).
+    return {
+      attribution: settings.includes('includeCoAuthoredBy'),
+      permissions: settings.includes('"permissions"') && (settings.includes('"defaultMode"') || settings.includes('"allow"')),
+      mentionedHooks,
+      mcp,
+      parsed: false,
+    };
+  }
+  const perms = parsed.permissions;
+  const permissions = perms != null && typeof perms === 'object'
+    && (Object.prototype.hasOwnProperty.call(perms, 'defaultMode') || Object.prototype.hasOwnProperty.call(perms, 'allow'));
+  return { attribution: Object.prototype.hasOwnProperty.call(parsed, 'includeCoAuthoredBy'), permissions, mentionedHooks, mcp, parsed: true };
+};
+
+const ATTRIBUTION_REASON = 'we set "includeCoAuthoredBy": false here — review/remove that key by hand (the file may hold your own settings)';
+const PERMISSIONS_REASON = 'a "permissions.defaultMode" and/or "permissions.allow" key is present in this file — if the velocity profile seeded them, review/remove by hand (no ownership marker is stored); otherwise leave them';
+const MCP_SEAM_REASON = `the MCP registration keys for "${MCP_SERVER_NAME}" are present in this file ("${MCP_ENABLED_KEY}" and/or the ${MCP_ALLOW_RULES.join(' / ')} allow rules) — remove them by hand to unregister the typed channel (the tool never edits settings)`;
+// Over a file that could not be PARSED, the same seams are probed by substring — so any string or
+// comment mentioning a managed token matches. That is deliberate (a missed seam is worse than an
+// over-reported one), but the sentence must not then assert presence it never established.
+const UNCERTAIN_PREFIX = 'this file could not be parsed, so the seams below are text matches rather than established keys — verify before acting. ';
+
+const composeHookReason = ({ hookFile, name, event, effect }) =>
+  `this settings file holds the file name of the kit-placed ${name} (${hookFile}) — if a ${event} entry runs that file, ${effect}, kit or no kit; verify and remove that command by hand (the tool never edits settings)`;
+
+const settingsSeamReason = (seams) =>
+  (seams.parsed === false ? UNCERTAIN_PREFIX : '') +
+  [
+    ...(seams.attribution ? [ATTRIBUTION_REASON] : []),
+    ...(seams.permissions ? [PERMISSIONS_REASON] : []),
+    ...seams.mentionedHooks.map(composeHookReason),
+    ...(seams.mcp ? [MCP_SEAM_REASON] : []),
+  ].join('. Also: ');
+
+const composeHooksClause = (hooks) =>
+  `take these kit hooks out of the hooks entries that run them: ${hooks.map(({ hookFile }) => hookFile).join(', ')}; from each such entry remove only the commands that run them, and the entry itself only when its hooks list is then empty`;
+
+const settingsSeamHand = (seams, p) => {
+  const clauses = [
+    ...(seams.attribution ? ['remove the "includeCoAuthoredBy" entry'] : []),
+    ...(seams.permissions ? ['review "permissions.defaultMode"/"permissions.allow" (if the velocity profile seeded them)'] : []),
+    ...(seams.mcp ? [`remove "${MCP_SERVER_NAME}" from "${MCP_ENABLED_KEY}" and the ${MCP_ALLOW_RULES.join(" / ")} allow rules`] : []),
+    ...(seams.mentionedHooks.length > 0 ? [composeHooksClause(seams.mentionedHooks)] : []),
+  ];
+  return `edit ${shq(p)} → ${clauses.join(' and ')} (keep the rest of your settings)`;
+};
+
+// The local settings file is the user's own: the kit's hooks are the one seam reported from it.
+const detectFileSeams = ({ file, text }) => {
+  const seams = detectSettingsSeams(text);
+  return file === SETTINGS_LOCAL ? { ...seams, attribution: false, permissions: false, mcp: false } : seams;
+};
+
+const judgeSettingsFile = (projectFolder, { file, fileSystem }) => {
+  const path = join(projectFolder, file);
+  const { state, text } = readSettingsFile(projectFolder, { path, fileSystem });
+  return state === SETTINGS_READ ? { state, file, path, seams: detectFileSeams({ file, text }) } : { state, file, path };
+};
+
+const listSettingsFiles = (projectFolder, fileSystem) => [SETTINGS, SETTINGS_LOCAL].map((file) => judgeSettingsFile(projectFolder, { file, fileSystem }));
+
+const composeSettingsItems = ({ state, file, path, seams }) => {
+  if (state === SETTINGS_ABSENT) return [];
+  if (state === SETTINGS_UNREAD) {
+    return [{
+      surface: 'settings', path, class: REPORT_ONLY,
+      reason: `${file} is a link or is reached through one, is no regular file or cannot be read — left UNREAD and untouched, so no seam in it is reported; check it by hand`,
+      hand: `inspect ${shq(path)} by hand — this tool neither follows nor edits it`,
+    }];
+  }
+  if (!seams.attribution && !seams.permissions && !seams.mcp && seams.mentionedHooks.length === 0) return [];
+  return [{ surface: 'settings', path, class: REPORT_ONLY, reason: settingsSeamReason(seams), hand: settingsSeamHand(seams, path) }];
+};
+
+const isGateHook = ({ hookFile }) => hookFile === GATE_HOOK_FILE_REL;
+const listGateHookKeepers = (settingsFiles) =>
+  settingsFiles.filter(({ state, seams }) => state === SETTINGS_UNREAD || seams?.mentionedHooks.some(isGateHook));
+
+// Fail-closed: a place that cannot be looked at counts as one where something stands.
+const holdsEntry = (path, lstat) => {
+  try {
+    return lstatNoFollow(path, lstat) !== null;
+  } catch {
+    return true;
+  }
+};
+
+const composeGateHookHand = (gateHookPath, keepers) => {
+  const joinPathsIn = (wantedState) => keepers.filter(({ state }) => state === wantedState).map(({ path }) => shq(path)).join(' and ');
+  const mentioningPaths = joinPathsIn(SETTINGS_READ);
+  const unreadPaths = joinPathsIn(SETTINGS_UNREAD);
+  const steps = [
+    ...(mentioningPaths ? [`review the mentions of the hook in ${mentioningPaths} and take out only the commands that run it`] : []),
+    ...(unreadPaths ? [`look at ${unreadPaths} by hand, left unread by this tool`] : []),
+    'run uninstall again once both settings files are readable or absent and neither mentions the hook',
+  ];
+  return `keep ${shq(gateHookPath)} for now: ${steps.join('; ')}`;
+};
 
 // ── buildPlan (pure) ───────────────────────────────────────────────────────────
 // Classify every surface into the four classes. Takes the already-computed `family` (surveyFamily)
@@ -271,74 +471,38 @@ export const buildPlan = ({ family, project = null, projectDir = null, member = 
         hand: `inspect ${shq(claudeDirPath)} by hand — it exists but is not a directory, and this tool neither reads through it nor removes it`,
       });
     }
-    // A settings file the tool will not read is REPORTED rather than dropped: the seams it may hold
-    // are exactly what a teardown owes the maintainer, and silence about them is the worse answer.
-    const settingsPath = join(dir, SETTINGS);
-    const settingsStat = claudeDirForeign || !reachable(settingsPath) ? null : lstatNoFollow(settingsPath, fs.lstat);
-    const settingsUnread = !claudeDirForeign && reachable(settingsPath) && settingsStat !== null
-      && (settingsStat.isSymbolicLink() || !settingsStat.isFile());
-    if (settingsUnread) {
-      items.push({
-        surface: 'settings', path: settingsPath, class: REPORT_ONLY,
-        reason: `${SETTINGS_REL_TXT} is a symlink or not a regular file — left UNREAD and untouched, so no seam in it is reported; check it by hand`,
-        hand: `inspect ${shq(settingsPath)} by hand — this tool neither follows nor edits it`,
-      });
-    }
-    const settings = claudeDirForeign || !reachable(settingsPath) || settingsUnread ? null : readRaw(settingsPath);
-    const settingsSeams = detectSettingsSeams(settings);
-    if (settingsSeams.attribution || settingsSeams.permissions || settingsSeams.gateHook || settingsSeams.mentionedHooks.length > 0 || settingsSeams.mcp) {
-      items.push({
-        surface: 'settings',
-        path: settingsPath,
-        class: REPORT_ONLY,
-        reason: settingsSeamReason(settingsSeams),
-        hand: settingsSeamHand(settingsSeams, settingsPath),
-      });
-    }
+    const settingsFiles = claudeDirForeign ? [] : listSettingsFiles(dir, fs);
+    items.push(...settingsFiles.flatMap(composeSettingsItems));
 
-    // The gate-approval hook (Mode: hook). Hooks merge from project AND local settings (the Claude
-    // Code contract), so the wired probe checks BOTH files; a local entry is user-authored → its own
-    // REPORT_ONLY edit item (uninstall never writes settings — either file). The placed FILE is
-    // removable ONLY when the entry is absent from BOTH (hand-removed) AND the content is
-    // byte-identical to the current bundle — never create the wired-but-missing state this tool
-    // itself would warn about; while any entry is present, all surfaces are reported as one bundle
-    // (edit settings first, re-run to remove the file).
-    const localSettingsPath = join(dir, SETTINGS_LOCAL);
-    // Same leaf discipline as the hook: classified no-follow before any read, so a symlinked local
-    // settings file is not followed out of the tree and a non-regular one is never opened.
-    const localStat = !claudeDirForeign && reachable(localSettingsPath) ? lstatNoFollow(localSettingsPath, fs.lstat) : null;
-    const localReadable = localStat !== null && !localStat.isSymbolicLink() && localStat.isFile();
-    const localSeams = detectSettingsSeams(localReadable ? readRaw(localSettingsPath) : null);
-    if (localSeams.gateHook) {
-      items.push({
-        surface: 'settings',
-        path: localSettingsPath,
-        class: REPORT_ONLY,
-        reason: 'a PreToolUse entry wiring the kit-placed gate-approval hook is present in this file — remove it by hand to unwire (the tool never edits settings)',
-        hand: `edit ${shq(localSettingsPath)} → remove the PreToolUse entry whose command runs ${GATE_HOOK_FILE_REL} (keep the rest of your settings)`,
-      });
-    }
-    items.push(...localSeams.mentionedHooks.map(({ reason, handEdit }) => ({
-      surface: 'settings', path: localSettingsPath, class: REPORT_ONLY,
-      reason, hand: `edit ${shq(localSettingsPath)} → ${handEdit} (keep the rest of your settings)`,
-    })));
+    // The gate-approval hook (Mode: hook). Its placed FILE is removable ONLY when neither settings file
+    // mentions it or is unread AND the content is byte-identical to the current bundle — never create the
+    // wired-but-missing state this tool itself would warn about.
+    const gateHookKeepers = listGateHookKeepers(settingsFiles);
     const gateHookPath = join(dir, GATE_HOOK_FILE_REL);
     // The placed hook lives INSIDE `.claude` too, so a foreign container blinds this probe as well —
     // its own no-follow lstat guards the leaf, never the path that reaches it.
-    const gateHookStat = claudeDirForeign || !reachable(gateHookPath) ? null : lstatNoFollow(gateHookPath, fs.lstat);
+    const isGateHookReachable = reachable(gateHookPath);
+    const isGateHookKept = gateHookKeepers.length > 0;
+    if (isGateHookKept && (!isGateHookReachable || holdsEntry(gateHookPath, fs.lstat))) {
+      items.push({
+        surface: 'gate-hook', path: gateHookPath, class: REPORT_ONLY,
+        reason: 'a Claude settings file mentions the gate-approval hook or is unread — whatever stands at the hook path is kept (never leaves a wired-but-missing hook)',
+        hand: composeGateHookHand(gateHookPath, gateHookKeepers),
+      });
+    }
+    const judgedGateHookStat = isGateHookKept || claudeDirForeign || !isGateHookReachable ? null : lstatNoFollow(gateHookPath, fs.lstat);
     // lstat no-follow BEFORE reading: a symlink (or any non-regular file) at the placed path is
     // never a kit-placed hook we remove — reading through it would classify a symlink-to-bundle as
     // SAFE_REMOVE and only removeTreeManaged would catch it at mutate time, AFTER earlier removals.
     // Report it, never remove it.
-    if (gateHookStat !== null && (gateHookStat.isSymbolicLink() || !gateHookStat.isFile())) {
+    if (judgedGateHookStat !== null && (judgedGateHookStat.isSymbolicLink() || !judgedGateHookStat.isFile())) {
       items.push({
         surface: 'gate-hook', path: gateHookPath, class: REPORT_ONLY,
         reason: 'a file exists at the gate-approval hook path but is a symlink or not a regular file — left untouched; remove by hand if you want it gone',
       });
     }
-    const gateHookContent = gateHookStat !== null && gateHookStat.isFile() && !gateHookStat.isSymbolicLink() ? readRaw(gateHookPath) : null;
+    const gateHookContent = judgedGateHookStat !== null && judgedGateHookStat.isFile() && !judgedGateHookStat.isSymbolicLink() ? readRaw(gateHookPath) : null;
     if (gateHookContent != null) {
-      const wired = settingsSeams.gateHook || localSeams.gateHook;
       const bundle = (() => {
         try {
           return readBundledHook(deps);
@@ -346,12 +510,7 @@ export const buildPlan = ({ family, project = null, projectDir = null, member = 
           return null;
         }
       })();
-      if (wired) {
-        items.push({
-          surface: 'gate-hook', path: gateHookPath, class: REPORT_ONLY,
-          reason: 'the gate-approval hook file is still WIRED in Claude settings — edit the settings entry first (see the settings item above), then re-run uninstall to remove the file (never leaves a wired-but-missing hook)',
-        });
-      } else if (bundle != null && gateHookContent === bundle) {
+      if (bundle != null && gateHookContent === bundle) {
         items.push({
           surface: 'gate-hook', path: gateHookPath, class: SAFE_REMOVE, expectedContent: bundle,
           reason: 'kit-placed gate-approval hook — byte-identical to the current bundle and not wired in either settings file',
@@ -475,6 +634,8 @@ export const executePlan = (plan, opts = {}, deps = {}) => {
     return { kind: 'regular', st };
   };
 
+  const isGateHookKept = () => listGateHookKeepers(listSettingsFiles(plan.projectDir, fs)).length > 0;
+
   // A surface that changes, or whose removal REFUSES, between the conflict pass and its own mutation
   // is a LATE conflict: earlier mutations have already happened, so the zero-mutation guarantee no
   // longer applies and pretending otherwise would be the lie. Every mutating branch routes through
@@ -554,7 +715,7 @@ export const executePlan = (plan, opts = {}, deps = {}) => {
         // never happened.
         if (content == null) conflicts.push(`${item.path} could not be read — refusing to decide whether it is the kit bundle`);
         else if (content !== item.expectedContent) conflicts.push(`${item.path} no longer matches the kit bundle`);
-        else if (gateHookWiredNow(plan.projectDir, fs)) conflicts.push(`${item.path} became wired in Claude settings since the plan`);
+        else if (isGateHookKept()) conflicts.push(`${item.path} must be kept — since the plan a Claude settings file came to mention it or can no longer be read`);
       }
     } else if (item.surface === 'fence') {
       // Validate the unhide WITHOUT writing — a malformed managed block throws here, before any mutation,
@@ -652,8 +813,8 @@ export const executePlan = (plan, opts = {}, deps = {}) => {
       lateConflicts.push(`${item.path} ${content == null ? 'could not be read at removal time' : 'no longer matches the kit bundle (it changed after the preflight)'} — left untouched`);
       continue;
     }
-    if (gateHookWiredNow(plan.projectDir, fs)) {
-      lateConflicts.push(`${item.path} became wired in Claude settings after the preflight — left untouched (removing it would leave a wired-but-missing hook)`);
+    if (isGateHookKept()) {
+      lateConflicts.push(`${item.path} must be kept — after the preflight a Claude settings file came to mention it or can no longer be read — left untouched (removing it could leave a wired-but-missing hook)`);
       continue;
     }
     {
@@ -697,146 +858,8 @@ export const executePlan = (plan, opts = {}, deps = {}) => {
   return result;
 };
 
-// Is the gate-approval hook wired NOW (either settings file)? Probed by the placed-path substring
-// (the same broad detectSettingsSeams posture). Fail-CLOSED: an unreadable settings file counts as
-// wired — "cannot prove unwired" must preserve the file, never remove it.
-// This probe DECIDES a removal — a hook that reads as unwired gets deleted — so a settings file
-// reached through a symlink would let bytes from outside the project drive that deletion. Each exact
-// settings leaf is chain-validated from the project root before it is read; an unreachable one is
-// answered the same way an unreadable one already was, by erring toward WIRED (preserve the file).
-const gateHookWiredNow = (projectDir, fs) => {
-  if (!projectDir) return false;
-  const probe = (p) => {
-    try {
-      assertContainedRealPath(projectDir, p, { lstat: fs.lstat });
-    } catch {
-      return true;
-    }
-    try {
-      return fs.exists(p) ? settingsMentionsGateHook(String(fs.readFile(p, 'utf8'))) : false;
-    } catch {
-      return true;
-    }
-  };
-  return probe(join(projectDir, SETTINGS)) || probe(join(projectDir, SETTINGS_LOCAL));
-};
-
 // ── report ───────────────────────────────────────────────────────────────────
 const CLASS_LABEL = { [SAFE_REMOVE]: 'remove', [MANAGED_MARKER]: 'reverse', [REPORT_ONLY]: 'KEEP (do by hand)', [STOP]: 'STOP (left untouched)' };
-
-// POSIX single-quote a path for the copy-paste commands we PRINT (never run) — so a path with spaces
-// or shell metacharacters can't misbehave when the user pastes it (codex #4).
-const shq = (p) => `'${String(p).replace(/'/g, "'\\''")}'`;
-
-// Does any STRING VALUE anywhere in a parsed settings tree contain the placed hook path? Recursive
-// so the probe reads the DECODED command (JSON `\/` and `/` escapes are already resolved by
-// JSON.parse) — a raw-text substring scan would miss a validly-escaped `.claude\/hooks\/…` entry
-// and wrongly read the hook as unwired.
-const jsonStringContains = (value, needle) => {
-  if (typeof value === 'string') return value.includes(needle);
-  if (Array.isArray(value)) return value.some((v) => jsonStringContains(v, needle));
-  if (value !== null && typeof value === 'object') return Object.values(value).some((v) => jsonStringContains(v, needle));
-  return false;
-};
-
-// Is the gate-approval hook wired anywhere in a settings blob? Parse when possible and scan the
-// DECODED string values (catches `\/` / `/` escapes); on malformed JSON fall back to a raw
-// substring probe. Deliberately BROADER than the writer's exact-command check (any string mentioning
-// the placed path counts): over-detection preserves the hook file, under-detection could remove a
-// still-wired one — so the fallback errs toward wired.
-const settingsMentionsPath = (settings, rel) => {
-  const parsed = (() => { try { return JSON.parse(settings); } catch { return null; } })();
-  return parsed !== null && typeof parsed === 'object'
-    ? jsonStringContains(parsed, rel)
-    : settings.includes(rel);
-};
-const settingsMentionsGateHook = (settings) => settingsMentionsPath(settings, GATE_HOOK_FILE_REL);
-
-// Detect the three settings.json seams the family may have written: the attribution edit
-// (`includeCoAuthoredBy`), the velocity profile (`permissions.defaultMode` / `permissions.allow`),
-// and the gate-approval hook wiring (a PreToolUse entry running the placed hook file — probed by
-// the placed path across DECODED string values, deliberately BROADER than the writer's exact-command
-// check: a hand-edited variant still counts as wired, so the file is preserved rather than removed).
-// Parse when possible (accurate); on malformed JSON fall back to a substring probe for the
-// attribution key so it is still surfaced (no silent miss). The velocity writer stores NO ownership
-// marker, so the permissions seam is reported NON-COMMITTALLY — never a false ownership claim,
-// never auto-removed.
-// The MCP seam: the enabled-list membership or either derived tool allow rule. Same posture as the
-// two seams beside it — over-detection is safe (REPORT_ONLY is never auto-removed), a silent miss
-// would leave a registration nobody was told about.
-const MCP_ALLOW_RULES = allowRulesFor();
-const MCP_PRESENT = MCP_STATE.PRESENT;
-const SETTINGS_REL_TXT = '.claude/settings.json';
-const settingsMentionsMcp = (settings, parsed) => {
-  if (parsed == null || typeof parsed !== 'object') {
-    return settings.includes(MCP_ENABLED_KEY) || MCP_ALLOW_RULES.some((rule) => settings.includes(rule));
-  }
-  const enabled = Array.isArray(parsed[MCP_ENABLED_KEY]) ? parsed[MCP_ENABLED_KEY] : [];
-  const allow = Array.isArray(parsed.permissions?.allow) ? parsed.permissions.allow : [];
-  return enabled.includes(MCP_SERVER_NAME) || MCP_ALLOW_RULES.some((rule) => allow.includes(rule));
-};
-
-const detectSettingsSeams = (settings) => {
-  if (settings == null) return { attribution: false, permissions: false, gateHook: false, mentionedHooks: [], mcp: false, parsed: true };
-  const gateHook = settingsMentionsGateHook(settings);
-  const mentionedHooks = REPORTED_HOOKS.filter(({ hookFile }) => settingsMentionsPath(settings, hookFile));
-  const parsed = (() => { try { return JSON.parse(settings); } catch { return null; } })();
-  const mcp = settingsMentionsMcp(settings, parsed);
-  if (parsed == null || typeof parsed !== 'object') {
-    // Malformed / JSONC settings.json (comments, trailing commas) — probe the seams by substring so
-    // none is silently missed (over-reporting REPORT_ONLY is safe; it is never auto-removed).
-    return {
-      attribution: settings.includes('includeCoAuthoredBy'),
-      permissions: settings.includes('"permissions"') && (settings.includes('"defaultMode"') || settings.includes('"allow"')),
-      gateHook,
-      mentionedHooks,
-      mcp,
-      parsed: false,
-    };
-  }
-  const perms = parsed.permissions;
-  const permissions = perms != null && typeof perms === 'object'
-    && (Object.prototype.hasOwnProperty.call(perms, 'defaultMode') || Object.prototype.hasOwnProperty.call(perms, 'allow'));
-  return { attribution: Object.prototype.hasOwnProperty.call(parsed, 'includeCoAuthoredBy'), permissions, gateHook, mentionedHooks, mcp, parsed: true };
-};
-
-const ATTRIBUTION_REASON = 'we set "includeCoAuthoredBy": false here — review/remove that key by hand (the file may hold your own settings)';
-const PERMISSIONS_REASON = 'a "permissions.defaultMode" and/or "permissions.allow" key is present in this file — if the velocity profile seeded them, review/remove by hand (no ownership marker is stored); otherwise leave them';
-const GATE_HOOK_SEAM_REASON = `a PreToolUse entry wiring the kit-placed gate-approval hook (${GATE_HOOK_FILE_REL}) is present — remove that entry by hand to unwire it (the tool never edits settings)`;
-
-const MCP_SEAM_REASON = `the MCP registration keys for "${MCP_SERVER_NAME}" are present in this file ("${MCP_ENABLED_KEY}" and/or the ${MCP_ALLOW_RULES.join(' / ')} allow rules) — remove them by hand to unregister the typed channel (the tool never edits settings)`;
-// Over a file that could not be PARSED, the same seams are probed by substring — so any string or
-// comment mentioning a managed token matches. That is deliberate (a missed seam is worse than an
-// over-reported one), but the sentence must not then assert presence it never established.
-const UNCERTAIN_PREFIX = 'this file could not be parsed, so the seams below are text matches rather than established keys — verify before acting. ';
-
-const settingsSeamReason = (seams) =>
-  (seams.parsed === false ? UNCERTAIN_PREFIX : '') +
-  [
-    ...(seams.attribution ? [ATTRIBUTION_REASON] : []),
-    ...(seams.permissions ? [PERMISSIONS_REASON] : []),
-    ...(seams.gateHook ? [GATE_HOOK_SEAM_REASON] : []),
-    ...seams.mentionedHooks.map(({ reason }) => reason),
-    ...(seams.mcp ? [MCP_SEAM_REASON] : []),
-  ].join('. Also: ');
-
-// A clause that opens with a condition stands last, or the next step would read as part of it.
-const listHandEdits = (hooks, { isConditional }) => hooks.filter((hook) => hook.isConditional === isConditional).map(({ handEdit }) => handEdit);
-const settingsSeamHand = (seams, p) => {
-  const clauses = [
-    ...(seams.attribution ? ['remove the "includeCoAuthoredBy" entry'] : []),
-    ...(seams.permissions
-      ? [seams.attribution
-          ? 'review "permissions.defaultMode"/"permissions.allow" (if the velocity profile seeded them)'
-          : 'if the velocity profile seeded "permissions.defaultMode"/"permissions.allow", review/remove them by hand']
-      : []),
-    ...(seams.gateHook ? [`remove the PreToolUse entry whose command runs ${GATE_HOOK_FILE_REL}`] : []),
-    ...listHandEdits(seams.mentionedHooks, { isConditional: false }),
-    ...(seams.mcp ? [`remove "${MCP_SERVER_NAME}" from "${MCP_ENABLED_KEY}" and the ${MCP_ALLOW_RULES.join(" / ")} allow rules`] : []),
-    ...listHandEdits(seams.mentionedHooks, { isConditional: true }),
-  ];
-  return `edit ${shq(p)} → ${clauses.join(' and ')} (keep the rest of your settings)`;
-};
 
 // The "do this by hand" line for a report-only surface. A settings.json item carries its own `hand`
 // guidance (an EDIT, never an `rm` — deleting it would lose the user's own settings, codex #4);
@@ -857,7 +880,7 @@ export const formatPlan = (plan) => {
   }
   const reportOnly = plan.items.filter((i) => i.class === REPORT_ONLY);
   if (reportOnly.length) {
-    lines.push('', 'These are NOT removed (user-authored / shared). To remove them yourself:');
+    lines.push('', 'These are NOT removed (user-authored / shared). To handle them yourself:');
     for (const i of reportOnly) lines.push(`  ${handGuidance(i)}`);
   }
   return lines.join('\n');

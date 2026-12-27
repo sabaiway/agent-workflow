@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeRepository, realGit, skipWithoutGit } from '../../../scripts/testing/hostile-git/index.mjs';
 import { EMPTY_TEXT, SUCCESS_EXIT, TEXT_ENCODING } from '../../../scripts/testing/process-text/index.mjs';
 import {
@@ -63,6 +63,7 @@ const WRITE_TOOL = 'Write';
 const EDIT_TOOL = 'Edit';
 const MULTIPLE_EDIT_TOOL = 'MultiEdit';
 const NOTEBOOK_TOOL = 'NotebookEdit';
+const EVALUATED_MODULE_FLAGS = Object.freeze(['--input-type=module', '--eval']);
 const OTHER_TOOLS = Object.freeze(['Bash', 'Read']);
 const TOOL_ROWS = Object.freeze([
   Object.freeze({ tool: WRITE_TOOL, path: CODE }),
@@ -81,6 +82,10 @@ const REPOSITORY_LABEL = 'stage-guard';
 const DECOY_DIRECTORY = 'decoy';
 const OUTSIDE_DIRECTORY = 'outside';
 const LINKED_TREE_DIRECTORY = 'linked';
+const NESTED_DIRECTORY = 'nested';
+const ENTRY_LINK = 'entry';
+const undecodableName = Buffer.from([0xff]);
+const ENTRY_LINK_TEXT = `${LINKED_TREE_DIRECTORY}/../${DECOY_DIRECTORY}`;
 const CONFIG_DIRECTORY = 'config';
 const LINKED_CONFIG_DIRECTORY = 'config-link';
 const DEFAULT_CONFIG_DIRECTORY = '.claude';
@@ -91,7 +96,10 @@ const WORK_TREE_ARGUMENTS = Object.freeze(['worktree', 'add', '--detach']);
 const SHIM_DIRECTORY = 'shim';
 const MEMORY_NOTE = 'projects/-work-project/memory/note.md';
 const MEMORY_CODE = 'projects/-work-project/memory/x.mjs';
+const NESTED_MEMORY_NOTE = 'projects/-work-project/memory/topic/note.md';
+const DOTTED_MEMORY_NOTE = 'projects/-work-project/memory/../memory/note.md';
 const HOST_PLAN = 'plans/plan.md';
+const NESTED_HOST_PLAN = 'plans/topic/plan.md';
 const RECURSIVE_OPTIONS = Object.freeze({ recursive: true });
 
 const SHELL_HEADER = '#!/bin/sh';
@@ -113,6 +121,10 @@ const FAILED_RUNS = Object.freeze([
   Object.freeze({
     name: 'answers paths without a real path', script: 'printf \'%s\\n%s\\n\' "$HOME/no-root" "$HOME/no-git-dir"',
     failure: 'answered a path without a real path (ENOENT)',
+  }),
+  Object.freeze({
+    name: 'answers a path that is no UTF-8', script: 'printf \'%s/\\377\\n%s\\n\' "$HOME" "$HOME"',
+    failure: 'answered a path without a real path (ERR_ENCODING_INVALID_ENCODED_DATA)',
   }),
 ]);
 const TRANSLATED_REFUSAL = 'if [ "$LC_ALL" != C ]; then echo "fatal: [translated] no repository here" >&2; exit 128; fi';
@@ -210,6 +222,7 @@ const composeStageCause = (stage) => (stage === null
   ? NULL_STAGE_CAUSE
   : `the recorded stage ${stage} (slot file ${SLOT_FILE}) writes only authoring documents`);
 const noCodeCause = composeStageCause(NO_CODE_STAGE);
+const decoyCause = composeStageCause(DECOY_STAGE);
 const composeRecordCause = (recordPath, cause) => `the stage record ${recordPath} cannot be read (${cause})`;
 
 const readParseFailure = (text) => {
@@ -266,9 +279,10 @@ describe('the stage write guard judges each write by the recorded stage', { skip
       for (const target of targets) assert.equal(runGuard(world, { target }), undefined, target);
     });
 
-    it('a no-code record denies what only resembles an authoring document: code beside a memory note, a .json that is not the slot file', (context) => {
+    it('a no-code record denies what only resembles an authoring document: code beside a memory note, a .json that is not the slot file, a note one folder below the memory folder, a host plan one folder below plans', (context) => {
       const world = makeRecordedWorld(context, composeRecord());
-      for (const target of [join(world.config, MEMORY_CODE), world.locate(OTHER_SLOT_FILE)]) {
+      const harnessTargets = [MEMORY_CODE, NESTED_MEMORY_NOTE, NESTED_HOST_PLAN].map((relativePath) => join(world.config, relativePath));
+      for (const target of [...harnessTargets, world.locate(OTHER_SLOT_FILE)]) {
         assert.deepEqual(runGuard(world, { target }), composeDeny(target, noCodeCause), target);
       }
     });
@@ -385,6 +399,7 @@ describe('the stage write guard judges each write by the recorded stage', { skip
     it('a tool_input path holding a .. segment is never an authoring document', (context) => {
       const world = makeRecordedWorld(context, composeRecord());
       assert.deepEqual(runGuard(world, { target: `${world.directory}/${DOTTED_PLAN}` }), composeDeny(world.plan, noCodeCause));
+      assert.deepEqual(runGuard(world, { target: `${world.config}/${DOTTED_MEMORY_NOTE}` }), composeDeny(world.memoryNote, noCodeCause));
     });
 
     it('a memory note under a linked configuration directory passes', (context) => {
@@ -454,6 +469,28 @@ describe('the stage write guard judges each write by the recorded stage', { skip
       for (const call of calls) assert.equal(runGuard(world, call), undefined, call.target);
     });
 
+    it('a cwd link that goes up through another link is the tree the system enters, not the target\'s recorded tree its text names, whose record still denies', (context) => {
+      const world = makeWorld(context);
+      cpSync(world.directory, join(world.outside, DECOY_DIRECTORY), RECURSIVE_OPTIONS);
+      mkdirSync(join(world.outside, NESTED_DIRECTORY));
+      symlinkSync(join(world.outside, NESTED_DIRECTORY), join(world.home, LINKED_TREE_DIRECTORY));
+      const cwd = join(world.home, ENTRY_LINK);
+      symlinkSync(ENTRY_LINK_TEXT, cwd);
+      const target = join(world.home, DECOY_DIRECTORY, CODE);
+      assert.deepEqual(runGuard(world, { target, cwd }), composeDeny(target, decoyCause));
+    });
+
+    it('a cwd link to a folder whose name is no UTF-8 is judged by the record of its tree, not denied for the name alone', (context) => {
+      const world = makeWorld(context);
+      const undecodableFolder = Buffer.concat([Buffer.from(`${world.directory}/`), undecodableName]);
+      mkdirSync(undecodableFolder);
+      const cwd = join(world.home, ENTRY_LINK);
+      symlinkSync(undecodableFolder, cwd);
+      assert.equal(runGuard(world, { target: world.code, cwd }), undefined);
+      writeFileSync(world.recordPath, composeRecord());
+      assert.deepEqual(runGuard(world, { target: world.code, cwd }), composeDeny(world.code, noCodeCause));
+    });
+
     it('a run under a translated locale is read through LC_ALL=C', (context) => {
       const world = makeWorld(context);
       const environment = {
@@ -465,10 +502,11 @@ describe('the stage write guard judges each write by the recorded stage', { skip
       assert.deepEqual(runGuard(world, { target: world.code, environment }), composeDeny(world.code, noCodeCause));
     });
 
-    it('another tool, a missing or non-string path field and an unreadable payload give no decision', (context) => {
+    it('another tool, a list that holds a tool\'s name and is not taken for that name, a missing or non-string path field and an unreadable payload give no decision', (context) => {
       const world = makeRecordedWorld(context, composeRecord());
       const calls = [
         ...OTHER_TOOLS.map((tool) => ({ tool, target: world.code })),
+        { tool: [WRITE_TOOL], toolInput: toolInputs[WRITE_TOOL](world.code) },
         { toolInput: { content: CONTENT } },
         { toolInput: { file_path: NUMERIC_PATH, content: CONTENT } },
         { tool: NOTEBOOK_TOOL, toolInput: { file_path: world.locate(NOTEBOOK), new_source: CONTENT } },
@@ -488,6 +526,16 @@ describe('spec:stage-write-guard/S6 the hook is self-contained', () => {
     assert.ok(specifiers.length > 0, 'the scan finds the imports of the hook');
     assert.deepEqual(specifiers.filter((specifier) => !NODE_SPECIFIER.test(specifier)), []);
     assert.deepEqual(dynamicArguments.filter((argument) => !NODE_LITERAL.test(argument)), []);
+  });
+
+  it('imported by an evaluated text that names the hook\'s own path as its first argument, it does not run', (context) => {
+    const folder = makeTemporaryDirectory(context);
+    const world = { directory: join(folder, ABSENT_DIRECTORY), outside: folder };
+    const program = `await import(${JSON.stringify(pathToFileURL(hookPath).href)});`;
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...EVALUATED_MODULE_FLAGS, program, hookPath], {
+      input: composePayload(world, { target: join(folder, CODE_NAME) }), cwd: folder, env: {}, encoding: TEXT_ENCODING,
+    });
+    assert.deepEqual({ status, stdout, stderr }, { status: SUCCESS_EXIT, stdout: EMPTY_TEXT, stderr: EMPTY_TEXT });
   });
 
   it('the generated region holds the record basename, the slot-file name, the hook location and the stage ids of the table', () => {

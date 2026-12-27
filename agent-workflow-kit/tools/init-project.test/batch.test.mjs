@@ -265,6 +265,17 @@ describe('spec:init-project/S30 init over the hook writers with real writers', (
         return { buildEntry: buildAgentModelEntry, isWired: isAgentModelWired };
       },
     },
+    {
+      variant: 'memory-note',
+      event: 'PreToolUse',
+      hookFile: '.claude/hooks/memory-note-check.mjs',
+      bundle: join(TOOLS, '../references/hooks/memory-note-check.mjs'),
+      writer: join(TOOLS, 'memory-note-check', 'cli.mjs'),
+      loadWiring: async () => {
+        const { buildMemoryNoteEntry, isMemoryNoteWired } = await import('../memory-note-check/index.mjs');
+        return { buildEntry: buildMemoryNoteEntry, isWired: isMemoryNoteWired };
+      },
+    },
   ];
   const respondWithWriter = (project, writer) => {
     const { respond } = project;

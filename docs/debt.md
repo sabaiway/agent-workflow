@@ -710,14 +710,13 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   no linked work tree, and the prompt it prints renders.
 
 - **UNINSTALL-NAMES-NO-KIT-HOOK-BUT-THE-GATE-HOOK** — invariant: every kit hook that can be wired is named in
-  uninstall's settings edit, each judged by its own writer's wired check. Origin: `agent-workflow-kit/tools/uninstall.mjs`
-  `detectSettingsSeams` (`:779`), which knows the gate hook, since story S5's diff review the stage write guard and,
-  since kit 28.12.0, the agent model report;
-  the state-block `Stop` hook (`.claude/hooks/state-block-guard.mjs`) is not named, nor is any kit hook file removed
-  but the gate hook's. Narrow fix shipped: a settings file, the project's or the local one, that mentions the stage write guard
-  or the agent model report is reported with its hand edit (`uninstall.test.mjs`, "stage guard: a wired entry in either settings file" and
-  "agent model report: an entry of its own in either settings file"). Residual, NOT live: after an
-  uninstall the state-block hook keeps warning on closing blocks until its entry is removed by hand; it never blocks.
+  uninstall's settings edit. Origin: `agent-workflow-kit/tools/uninstall.mjs`, `REPORTED_HOOKS`, which holds the gate hook,
+  since story S5's diff review the stage write guard, since kit 28.12.0 the agent model report and since kit 28.13.0 the
+  memory note check; the state-block `Stop` hook (`.claude/hooks/state-block-guard.mjs`) is not named, nor is any kit hook
+  file removed but the gate hook's. Narrow fix shipped: each settings file, the project's or the local one, that mentions one
+  of the four is reported with one hand edit for all of them (`uninstall.test.mjs`, `spec:agent-model-report/S12` and
+  `spec:memory-note-check/S15`). Residual, NOT live: after an uninstall the state-block hook keeps warning on closing blocks
+  until its entry is removed by hand; it never blocks.
 
 - **WORKTREES-SUITES-EACH-BUILD-THEIR-OWN-REPO** — invariant: the work-tree suites build their fixture repository and
   run the CLI through one test-support module. Origin: a `makeRepo` of its own in 21 `agent-workflow-kit/tools/worktrees-*.test.mjs`
@@ -2422,13 +2421,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **SYNC-MIRRORS-MODULE-HAS-NO-MIRRORED-SPEC** — invariant: a spec's path mirrors its module's path (project-layout).
   Origin: TEST-SUITE-FITS-FIVE-MINUTES S6, the split of `scripts/sync-mirrors.mjs` into `scripts/sync-mirrors/`: the
-  module's contract lives in eight live specs, one per family (script-family, services, init-project and its part
-  gate-hook-lists, stage-write-guard, bridge-model, upgrade-delivery, version-sync, and from TEST-SUITE-FITS-FIVE-MINUTES
-  S1 kit-command, whose S16 governs the kit-command-locations family), and no spec names the folder in its
+  module's contract lives in nine live specs, one per family (script-family, services, init-project and its part
+  gate-hook-lists, stage-write-guard, bridge-model, upgrade-delivery, version-sync, from TEST-SUITE-FITS-FIVE-MINUTES
+  S1 kit-command, whose S16 governs the kit-command-locations family, and from kit 28.13.0 a ninth, memory-note-check,
+  which governs `harness-folders.mjs`, `harness-folder-regions.mjs` and the memory-note-folders family), and no spec names the folder in its
   Module (script-family's Module is a file list, and a Module is one folder or a file list). Narrow fix: none in a split,
   which may move no contract. Fix direction: a spec `docs/ai/specs/scripts/sync-mirrors/` whose Module is the folder,
   each family's rules re-homed there by revision of its spec; S1 left the eighth with the maintainer's yes at its
-  plan's approval. Residual exposure, NOT live: every family's behaviour is governed and bound by its spec's scenarios,
+  plan's approval, and so did the memory note check's plan the ninth. Residual exposure, NOT live: every family's behaviour is governed and bound by its spec's scenarios,
   which the split re-bound to the module's suites.
 
 - **MIRROR-TREE-CANON-REFUSAL-UNREACHED-BY-THE-FULL-PLAN** — invariant: the tree family refuses a missing canon
@@ -2952,16 +2952,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   shared helper that replaces in place. Residual exposure, not live: those files passed in that CI job. Proof: read, not run.
 - **ADVISOR-COVERAGE-READS-A-KEY-AS-SOURCE-TEXT** — invariant: a constant has one definition; a test asserts an outcome, never the text of the code. Origin: the self-review of
   the agent model report (kit 28.12.0): `agent-workflow-kit/test/advisor-coverage.test.mjs:169` looks for the text `add('<key>'` in the advisor's source, so each hook probe
-  at `agent-workflow-kit/tools/recommendations.mjs:1202` writes its key twice, once in its descriptor and once in that call. Narrow fix: none, that guard blocks it; the wider fix is a guard that
+  of `agent-workflow-kit/tools/recommendations.mjs` (`probeStageGuard`, `probeAgentModel`, `probeMemoryNote`) writes its key twice, once in its descriptor and once in that call. Narrow fix: none, that guard blocks it; the wider fix is a guard that
   runs the probes and reads the keys they emit. Residual exposure, not live: a key mistyped in one of the two places turns the offer cells red. Proof: read, not run.
-- **HOOK-WRITERS-REPEAT-THE-REPORT-WRAPPER** — invariant: no duplicated logic. Origin: the same self-review: `agent-workflow-kit/tools/agent-model-report/index.mjs:43` and
-  `agent-workflow-kit/tools/stage-write-guard/index.mjs:43` hold the same body, the write and its report beside each other; the event name
-  `PostToolUse` stands both there and in `agent-workflow-kit/tools/apply-danger-check.mjs`. Narrow fix: none, since the contract of the
-  hook writer fixes its door at five exports; its next revision gives the block one home there. Residual exposure, not live: both bodies are checked whole by their suites. Proof: read, not run.
-- **HOOK-WRITER-CONTRACT-NAMES-ANOTHER-HOME-OF-THE-SETTINGS-READER** — invariant: a contract names the module a part is taken from. Origin: the code session of the
-  agent model report (kit 28.12.0): `docs/ai/specs/kit/hook-writer.md` says the settings reader comes from `gate-hook.mjs`, as its revision 1 did, while
-  `agent-workflow-kit/tools/hook-writer/index.mjs` takes `readSettingsFile` from `agent-workflow-kit/tools/velocity-profile.mjs`. Narrow fix: none here, an approved
-  contract changes in its next revision, which names both homes. Residual exposure, not live: the reader is one definition, only its home is misnamed. Proof: read, not run.
 - **HOOK-WRITER-WRITES-THROUGH-A-HARD-LINK** — invariant: a kit writer changes only the files its report names. Origin: the spec review of
   the agent model report (kit 28.12.0): the kit's hook writers write a differing hook file and `.claude/settings.json` in place
   (`agent-workflow-kit/tools/hook-writer/index.mjs`, `agent-workflow-kit/tools/gate-hook.mjs`), so where the user made one of them a hard link of
@@ -2972,21 +2964,52 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   model report (kit 28.12.0): every settings writer turns the text into values with `JSON.parse` and back with `JSON.stringify`, so a foreign
   `9007199254740993` comes back as `9007199254740992`. Narrow fix: none here, the way of all the writers is old; a number that does not survive the round trip
   is refused by name before any write. Residual exposure, not live: Claude Code's settings hold no such number. Proof: read, not run.
-- **THREE-KIT-HOOKS-RESOLVE-PATHS-AT-IMPORT** — invariant: a hook file has no import effect. Origin: the lens, the same review: `agent-workflow-kit/references/hooks/stage-write-guard.mjs`,
-  `agent-workflow-kit/references/hooks/gate-approve.mjs` and `agent-workflow-kit/references/hooks/state-block-guard.mjs` call `realpathSync` at import, and run when their own path is the first argument of a `node --eval`
-  that imports them. Narrow fix shipped: the agent model report runs by `import.meta.main`, and by the entry path where Node has no such field. Direction: the three take the same form. Residual exposure, not live:
+- **THREE-KIT-HOOKS-RESOLVE-PATHS-AT-IMPORT** — invariant: a hook file has no import effect. Origin: the lens, the diff review of the agent model report (kit 28.12.0); two hooks are left since kit
+  28.13.0, where the stage write guard took the form below: `agent-workflow-kit/references/hooks/gate-approve.mjs` and `agent-workflow-kit/references/hooks/state-block-guard.mjs` call `realpathSync` at import, and run when their own path is the first argument of a `node --eval`
+  that imports them. Narrow fix shipped: the agent model report, the stage write guard and the memory note check run by `import.meta.main`, and by the entry path where Node has no such field. Direction: the two take the same form. Residual exposure, not live:
   nothing imports them that way. Proof: the import case of `agent-workflow-kit/tools/agent-model-report/hook.test.mjs`, red on the old form.
 - **AGENT-MODEL-SETTING-FOLLOWS-A-LATE-LINK-WHERE-NO-FLAG-REFUSES-IT** — invariant: the agent model report never reads its setting through a link. Origin: codex, the same
   review: `agent-workflow-kit/references/hooks/agent-model-report.mjs`, `openNoLink`: on a platform with no `O_NOFOLLOW` (Windows) a link put in place of
   `docs/ai/vehicles.json` between the look and the open is followed. Narrow fix shipped: the look refuses a link everywhere, the open refuses one where the
   platform can. Direction: the contract's next revision names the limit. Residual exposure, not live: the outcome is one more line for the user. Proof: read, not run.
-- **UNINSTALL-IS-SILENT-ON-A-LINKED-LOCAL-SETTINGS-FILE** — invariant: uninstall says what it left unread. Origin: the lens, the same review:
-  `agent-workflow-kit/tools/uninstall.mjs` reports a linked or non-regular `.claude/settings.json` as left unread, but says nothing of such a
-  `.claude/settings.local.json`. Narrow fix: none here, old code; the local file gets the same line. Residual exposure, not live: the file is never followed
-  or changed. Proof: read, not run.
+- **STAGE-RENDER-ZONE-CASE-CANNOT-SEE-A-LOST-ZONE-ON-A-UTC-HOST** — invariant: an expected value does not move with the fault. Origin: codex, the diff review of TEST-SUITE S12: `agent-workflow-kit/tools/stage-render/cli.test.mjs:167` reads local noon in the zone in force, so with the case's `TZ` lost on a UTC host both the clock and the date are UTC and the case passes. Narrow fix: that case fixes the instant `2027-03-03T22:00:00Z`. Residual exposure, not live: the zone reaches the case. Proof: read, not run.
+- **STAGE-RENDER-ROWS-HAND-THE-OVERRIDES-TWICE** — invariant: a case tells the operand from the process environment. Origin: the lens, the same review: `agent-workflow-kit/tools/stage-render/cli.test.mjs:165-170` gives a row's variables to `main`'s `env` and to the process, so a `main` that ignored its `env` would pass. Narrow fix: only the shared variables and the zone reach the process. Residual exposure, not live: the entry passes no `env`. Proof: read, not run.
+- **AGENT-MODEL-IMPORT-CASE-CANNOT-SEE-A-BARE-BUILT-IN** — invariant: S8 of `docs/ai/specs/kit/agent-model-report/index.md`, the hook imports only `node:` modules. Origin: codex, the diff review of the agent model report (kit 28.12.0): `agent-workflow-kit/tools/agent-model-report/hook.test.mjs`, the S8 import case, passes for `fs` written without its prefix and for a package that resolves from an empty folder. Narrow fix: the case also reads the hook's import lines and compares their list. Residual exposure, not live: every import of the hook has the prefix. Proof: read, not run.
+- **DANGER-CHECK-SECOND-COPY-CASE-LEAVES-THE-ENTRIES-UNREAD** — invariant: a refused list change is printed as no entry. Origin: agy, the diff review of the agent model report (kit 28.12.0): the case "over a wired hook refuse any change of the … list
+  in either settings file" (`agent-workflow-kit/tools/apply-danger-check.test.mjs:2221`) compares `refused` alone, so a refused second copy printed as an entry, against the contract's
+  "a list changes by the presence of equal entries", would pass it. Narrow fix: the case compares `{ entries: [], refused }`. Residual exposure, not live: the code prints no such entry. Proof: read, not run.
+- **KIT-ITEM-APPLY-CAN-WIRE-A-HOOK-UNWIRED-AFTER-ITS-CHECK** — invariant: a kit item, written with no question, writes the hook file alone. Origin: the spec review of the memory note check
+  (kit 28.13.0): an item such as `memory-note.not-current` is checked while the hook is wired, and its apply is the hook writer's own `--apply`
+  (`agent-workflow-kit/tools/hook-writer/index.mjs`, `planHookWrites`), so where the user takes the entry out of the settings between the check and the write, the write adds it again. Every kit hook has that window.
+  Narrow fix: none here, the way of all five hooks. Direction: a file-only form of the writer that refuses an unwired hook. Residual exposure, not live: it takes an edit by hand inside the
+  seconds between the two. Proof: read, not run.
+- **LOCAL-SETTINGS-READER-OPENS-WHAT-IS-NO-REGULAR-FILE** — invariant: a kit reader opens regular files alone and follows no link. Origin: the same review: `readSettingsFile` of
+  `agent-workflow-kit/tools/velocity-profile.mjs` reads `.claude/settings.local.json` through a link to any node, a named pipe included, for the hook writers and the advisor. Narrow fix: none here, one old
+  reader with many callers; uninstall reads neither settings file that way. Direction: the reader looks first and names a node it does not open. Residual exposure, not live: it takes a link or a pipe
+  the user put there by hand. Proof: read, not run.
+- **HOOK-MODULE-SUITES-REPEAT-THE-SAME-BLOCKS** — invariant: no duplicated logic; a helper has one definition every user takes. Origin: the self-review of the memory note check's tests (kit 28.13.0):
+  the suites of `agent-workflow-kit/tools/memory-note-check/`, `agent-workflow-kit/tools/agent-model-report/` and `agent-workflow-kit/tools/stage-write-guard/` each hold the flags and exit codes of the writer's command (`index.test.mjs`); the first two
+  repeat the lone import of the hook file (`hook.test.mjs`, their scenarios S10 and S8), `readProjectText` and `makeLinkedProject` (`index.test.mjs:88` and `:87`), and the first and the third the scan of the hook's imports. Narrow fix: none, by a named fact: their one home is `scripts/testing/repository-builders/`, whose contract
+  lists the door's exports exactly, so a new export needs a revision of that contract. Residual exposure, not live: test code alone. Proof: read, not run.
+- **GATE-HOOK-HAND-LINE-IS-COMPARED-BY-WORDS** — invariant: a check compares the whole expected value. Origin: codex, the diff review of the memory note check (kit 28.13.0): `assertGateHookKept` of
+  `agent-workflow-kit/tools/uninstall.test.mjs` looks in the gate hook's hand line for the settings files' names, a word for the commands and the call to run uninstall again, so a line that lost the condition of that second run, or
+  the step that looks at an unread file, passes. Narrow fix: the test composes the whole line per state and compares it. A finding on how strict a test is; not live. Proof: read, not run.
+- **MEMORY-NOTE-SUITE-LAYS-NO-PIPE-AT-THE-NOTE** — invariant: the memory note check waits for nothing (docs/ai/specs/kit/memory-note-check/judgement.md). Origin: agy, the same review: no case of
+  `agent-workflow-kit/tools/memory-note-check/hook.test.mjs` has a named pipe at the note's path, so an open without `O_NONBLOCK` would pass the suite and hang on one. Narrow fix: a row with a pipe laid by `mkfifo`, run in a
+  child process with a time limit, since a hang inside the suite would stop it. Residual exposure, not live: the open has the flag. Proof: read, not run.
+- **STAGE-GUARD-SUITE-GIVES-GIT-NO-LINKED-ANSWER** — invariant: git's two answers are compared at their real path (docs/ai/specs/kit/stage-write-guard.md). Origin: codex, the same review, round 3: no case of
+  `agent-workflow-kit/tools/stage-write-guard/hook.test.mjs` has git answer a root or a git directory through a link whose text goes up through another link, so the plain `realpathSync` in `readGitAnswer` would pass the suite. Narrow fix:
+  two rows with `writeGitShim`, one per answer. Residual exposure, not live: the code makes the native call, and git itself answers resolved paths. Proof: read, not run.
 
 ## Closed
 
+- **HOOK-WRITERS-REPEAT-THE-REPORT-WRAPPER** — invariant: no duplicated logic. Origin: `agent-workflow-kit/tools/agent-model-report/index.mjs` and `agent-workflow-kit/tools/stage-write-guard/index.mjs` held
+  the same write-and-report body, and `PostToolUse` was named twice. Closed with kit 28.13.0: `describeKitHook` of `agent-workflow-kit/tools/hook-writer/index.mjs` holds the body for the writers of the stage write guard, the
+  agent model report and the memory note check, and `POST_TOOL_USE_EVENT` is that door's one name. Proof: `spec:hook-writer/S5` and the case that compares the door's exports.
+- **HOOK-WRITER-CONTRACT-NAMES-ANOTHER-HOME-OF-THE-SETTINGS-READER** — invariant: a contract names the module a part is taken from. Closed with kit 28.13.0: revision 3 of
+  `docs/ai/specs/kit/hook-writer.md` names `velocity-profile.mjs` as the home of `readSettingsFile`. Proof: read of both.
+- **UNINSTALL-IS-SILENT-ON-A-LINKED-LOCAL-SETTINGS-FILE** — invariant: uninstall says what it left unread. Closed with kit 28.13.0: `agent-workflow-kit/tools/uninstall.mjs` judges both settings files
+  by one rule and names an unread one, and it keeps the gate hook's file while either is unread. Proof: `spec:agent-model-report/S12`.
 - **HOOK-PROJECT-HARNESS-REACHED-PAST-THE-WRITER-DOOR** — invariant: a module's index is its one door. Origin: TEST-SUITE S12: the stage guard and the
   state-block suites imported `hook-harness.test.mjs` of the kit's `hook-writer` module past its door, one of them under a settings exception. Closed with kit
   28.12.0: the project builder is `scripts/testing/repository-builders/hook-projects.mjs`, taken through that folder's index, and the exception is gone from

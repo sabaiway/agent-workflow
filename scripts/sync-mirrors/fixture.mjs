@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import assert from 'node:assert/strict';
@@ -26,6 +26,7 @@ export const SERVICES_PATH = `${KIT_TOOLS}/services`;
 export const FACTS_FILE = 'service-facts.txt';
 export const GATE_HOOK_PATH = `${KIT_HOOKS}/gate-approve.mjs`;
 export const STAGE_GUARD_PATH = `${KIT_HOOKS}/stage-write-guard.mjs`;
+export const MEMORY_NOTE_PATH = `${KIT_HOOKS}/memory-note-check.mjs`;
 export const STAGE_TABLE_PATH = `${KIT_TOOLS}/stage-render/stages.json`;
 const PRUNE_FILE = 'payload-prune.mjs';
 export const PRUNE_CANON = `${MEMORY_DIRECTORY}/${BIN_DIRECTORY}/${PRUNE_FILE}`;
@@ -56,6 +57,7 @@ export const SERVICE_FACTS_FAMILY = 'service-facts';
 export const GATE_HOOK_LISTS_FAMILY = 'gate-hook-lists';
 export const STAGE_GUARD_LOCATIONS_FAMILY = 'stage-guard-locations';
 export const POSTURE_DEFAULTS_FAMILY = 'posture-defaults';
+export const MEMORY_NOTE_FOLDERS_FAMILY = 'memory-note-folders';
 export const REFERENCE_SCRIPTS_FAMILY = 'reference-scripts';
 export const TEMPLATES_FAMILY = 'templates';
 export const PAYLOAD_PRUNE_FAMILY = 'payload-prune';
@@ -105,6 +107,7 @@ const REPEATED_BEGIN = 'two begin lines';
 const MISSING_END = 'zero end lines';
 const REPEATED_END = 'two end lines';
 const REVERSED_MARKERS = 'end before begin';
+const RECURSIVE_COPY = Object.freeze({ recursive: true });
 const REFUSAL_MODES = Object.freeze([Object.freeze([CHECK_FLAG]), Object.freeze([])]);
 export const EXIT_SUCCESS = 0;
 export const EXIT_FAILURE = 1;
@@ -191,7 +194,18 @@ export const seedFamily = (root) => {
   }
   seedCommand(root);
   copyFromRepository(root, { source: STAGE_GUARD_PATH });
+  copyFromRepository(root, { source: MEMORY_NOTE_PATH });
   copyFromRepository(root, { source: STAGE_TABLE_PATH });
+};
+
+export const makeSeededTreeCopier = (suiteContext) => {
+  const template = makeRoot(suiteContext);
+  seedFamily(template);
+  return (testContext) => {
+    const root = makeRoot(testContext);
+    cpSync(template, root, RECURSIVE_COPY);
+    return root;
+  };
 };
 
 export const run = (argumentList, root) => {
@@ -241,10 +255,12 @@ const swapMarker = (line, { begin, end }) => {
   return line === end ? begin : line;
 };
 
+export const repeatLine = (text, line) => text.replace(line, `${line}${LINE_BREAK}${line}`);
+
 export const composeMarkerRefusals = ({ begin, end }) => [
   [MISSING_BEGIN, (text) => text.replace(`${begin}${LINE_BREAK}`, EMPTY_TEXT)],
-  [REPEATED_BEGIN, (text) => text.replace(begin, `${begin}${LINE_BREAK}${begin}`)],
+  [REPEATED_BEGIN, (text) => repeatLine(text, begin)],
   [MISSING_END, (text) => text.replace(`${end}${LINE_BREAK}`, EMPTY_TEXT)],
-  [REPEATED_END, (text) => text.replace(end, `${end}${LINE_BREAK}${end}`)],
+  [REPEATED_END, (text) => repeatLine(text, end)],
   [REVERSED_MARKERS, (text) => text.split(LINE_BREAK).map((line) => swapMarker(line, { begin, end })).join(LINE_BREAK)],
 ];

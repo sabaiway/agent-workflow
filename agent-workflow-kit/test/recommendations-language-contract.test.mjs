@@ -449,7 +449,7 @@ describe('recommendations contract — the full-flow-profile capability (spec:ga
     const declarations = [...UPGRADE_DOC.matchAll(/^<!-- opt-in-capability: ([a-z-]+) -->$/gmu)].map((match) => match[1]);
     assert.deepEqual(declarations, ['family-freshness', 'spec-adoption', 'full-flow-profile']);
     const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '').replace(/^.*`core-seeds`.*\n/mu, '');
-    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48776, '47eecdef4c3020e20346e2cbeade61e08ae9635b2e0a540f569c0fe1f164d828'], 'the bytes carry the approved-plan sentence of the project-rules paragraph');
+    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48897, '1e14d8cdc0d021e9fea06b833e1a08971bd923bd49e0e885ae233f1df3847ffe'], 'the bytes carry the approved-plan sentence of the project-rules paragraph');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {
     assert.deepEqual(OPT_IN_CAPABILITIES.filter(({ id }) => id === 'full-flow-profile'), [{ id: 'full-flow-profile', mode: 'upgrade', advisorKey: 'profile-gap' }]);
@@ -519,7 +519,7 @@ const SLOT_VARIANTS = Object.freeze([
   'gate-hook', 'mcp-channel', 'mcp-channel.differing',
   'agents', 'executor-vehicle', 'sandbox-provision.installable', 'jev-skill',
   'jev-skill.not-current', 'jev-connect', 'family-freshness',
-  'state-block', 'stage-guard', 'agent-model', 'sandbox-provision',
+  'state-block', 'stage-guard', 'agent-model', 'memory-note', 'sandbox-provision',
   'enforcement', 'commit-guard',
   'gates-inert.unfillable', 'gates-inert.producer-unrecognized',
   'source-size.id-squatter', 'review-recipe',
@@ -539,6 +539,13 @@ const HOOK_ITEMS = Object.freeze([
     offerWhat: 'show the model Claude Code reports for each agent run, and warn when an exact version was asked and it reports another or none',
     offerBenefit: 'visibility — a family name no longer hides the version an agent started on',
     kitItemWhat: '.claude/hooks/agent-model-report.mjs is absent or differs from the body the kit writes for it — written with that body, with no question',
+  }),
+  Object.freeze({
+    key: 'memory-note',
+    kitItem: 'memory-note.not-current',
+    offerWhat: "ask Claude Code's project memory notes to say they concern this person or machine; a private note denied for no such line is saved with it",
+    offerBenefit: 'prevention — a note without a private declaration prompts a check of where its contents belong',
+    kitItemWhat: '.claude/hooks/memory-note-check.mjs is absent or differs from the body the kit writes for it — written with that body, with no question',
   }),
 ]);
 const HARNESS_POSTURE_KEYS = Object.freeze(['bridge-tier', 'gate-hook', 'mcp-channel', 'jev-skill', 'enforcement', 'worktrees-dir', 'core-seeds']);
@@ -1058,7 +1065,7 @@ describe('spec:velocity-profile/S21 — shipped bridge keys have no hand-apply a
 });
 
 describe('spec:init-project/S33 shipped text of the hook writers', () => {
-  const variants = Object.freeze(['gate-hook', 'state-block', 'gate-hook.not-current', 'state-block.not-current', 'stage-guard', 'stage-guard.not-current', 'agent-model', 'agent-model.not-current']);
+  const variants = Object.freeze(['gate-hook', 'state-block', 'gate-hook.not-current', 'state-block.not-current', 'stage-guard', 'stage-guard.not-current', 'agent-model', 'agent-model.not-current', 'memory-note', 'memory-note.not-current']);
   const bannedTokens = /HAND-APPLY|\brm\b|No writer yet|has no writer|yours to paste|by hand/iu;
   const stateBlockDoc = read('references/modes/state-block-guard.md');
   const gatesDoc = read('references/modes/gates.md');

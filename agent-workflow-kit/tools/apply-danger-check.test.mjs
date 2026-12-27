@@ -2123,6 +2123,19 @@ const checkedHooks = [
       return { buildEntry: report.buildAgentModelEntry, isWired: report.isAgentModelWired, writeHook: report.writeAgentModelReport };
     },
   },
+  {
+    title: 'spec:memory-note-check/S14 the danger check over memory-note and memory-note.not-current by proof',
+    variant: 'memory-note',
+    rel: '.claude/hooks/memory-note-check.mjs',
+    event: 'PreToolUse',
+    key: 'hooks.PreToolUse',
+    bundle: 'memory-note-check.mjs',
+    writer: 'writeMemoryNoteCheck',
+    loadWriter: async () => {
+      const check = await import('./memory-note-check/index.mjs');
+      return { buildEntry: check.buildMemoryNoteEntry, isWired: check.isMemoryNoteWired, writeHook: check.writeMemoryNoteCheck };
+    },
+  },
 ];
 
 for (const offer of checkedHooks) describe(offer.title, () => {

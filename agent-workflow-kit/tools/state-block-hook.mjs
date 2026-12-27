@@ -91,7 +91,7 @@ const TRUST_POSTURE_LINE =
   'trust posture: the guard reads the closing assistant message of each turn and writes one warning line; it runs a Node process on every turn end, reads nothing else, makes no network call and approves nothing.';
 
 const STATE_BLOCK_HOOK = Object.freeze({
-  fileRel: STATE_BLOCK_HOOK_FILE_REL,
+  hookFile: STATE_BLOCK_HOOK_FILE_REL,
   bundlePath: BUNDLED_STATE_BLOCK_HOOK_PATH,
   event: STOP_EVENT,
   entry: buildStopHookEntry(),

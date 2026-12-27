@@ -4,6 +4,7 @@ import { readBridgeManifests } from './canon-read.mjs';
 import { COPY_ACTION, DELETE_ACTION, WRITE_ACTION } from './changes.mjs';
 import { EXIT_FAILURE, fail } from './failure.mjs';
 import { planGateHookLists } from './gate-hook-lists.mjs';
+import { planMemoryNoteFolders } from './harness-folder-regions.mjs';
 import { planKitCommandLocations } from './kit-command-locations.mjs';
 import { BRIDGE_DIRECTORIES, MIRROR_PAIRS, PRUNE_PAIR, SCRIPTS_CANON, TREE_SUFFIX } from './manifest.mjs';
 import { planCoverageMirrors } from './coverage-mirrors.mjs';
@@ -17,6 +18,7 @@ const SERVICE_FACTS_FAMILY = 'service-facts';
 const GATE_HOOK_LISTS_FAMILY = 'gate-hook-lists';
 const STAGE_GUARD_LOCATIONS_FAMILY = 'stage-guard-locations';
 const POSTURE_DEFAULTS_FAMILY = 'posture-defaults';
+const MEMORY_NOTE_FOLDERS_FAMILY = 'memory-note-folders';
 const KIT_COMMAND_LOCATIONS_FAMILY = 'kit-command-locations';
 const BRIDGE_FAMILY_PREFIX = 'bridge:';
 const REFERENCE_SCRIPTS_FAMILY = 'reference-scripts';
@@ -69,6 +71,7 @@ export const planAllMirrors = (root) => {
     { family: GATE_HOOK_LISTS_FAMILY, ...planGateHookLists(root) },
     { family: STAGE_GUARD_LOCATIONS_FAMILY, ...planStageGuardLocations(root) },
     { family: POSTURE_DEFAULTS_FAMILY, ...planPostureDefaults(root, manifests) },
+    { family: MEMORY_NOTE_FOLDERS_FAMILY, ...planMemoryNoteFolders(root) },
     { family: KIT_COMMAND_LOCATIONS_FAMILY, ...planKitCommandLocations(root) },
     { family: COVERAGE_MIRRORS_FAMILY, ...planCoverageMirrors(root) },
   ];

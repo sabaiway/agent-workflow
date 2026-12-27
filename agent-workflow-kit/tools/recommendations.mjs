@@ -34,7 +34,7 @@ import { readFileSync, readdirSync, lstatSync, existsSync, statSync } from 'node
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENT_MODEL_HOOK, DOCS_TREE, GATES, LANES, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENT_MODEL_HOOK, DOCS_TREE, GATES, LANES, MEMORY_NOTE_HOOK, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 import {
   preflightVelocityProfile,
   planVelocityProfile,
@@ -53,6 +53,7 @@ import { HOOK_FILE_REL, HOOKS_DIR, writeGateHook, describeCoreSeedRecovery, find
 import { planCoreSeeds } from './core-seeds/index.mjs';
 import { isStageGuardWired, writeStageGuard } from './stage-write-guard/index.mjs';
 import { isAgentModelWired, writeAgentModelReport } from './agent-model-report/index.mjs';
+import { isMemoryNoteWired, writeMemoryNoteCheck } from './memory-note-check/index.mjs';
 import { detectBackends } from './detect-backends.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { ACTIVITIES, resolveActivityRecipe, composeReadiness, safeLine } from './recipes.mjs';
@@ -224,6 +225,8 @@ export const SEVERITIES = Object.freeze({
   'stage-guard.not-current': SEVERITY_OPTIONAL,
   'agent-model': SEVERITY_OPTIONAL,
   'agent-model.not-current': SEVERITY_OPTIONAL,
+  'memory-note': SEVERITY_OPTIONAL,
+  'memory-note.not-current': SEVERITY_OPTIONAL,
   'mcp-channel': SEVERITY_OPTIONAL,
   'mcp-channel.differing': SEVERITY_ATTENTION,
   agents: SEVERITY_OPTIONAL,
@@ -326,6 +329,8 @@ export const WHATS = Object.freeze({
   'stage-guard.not-current': `${STAGE_GUARD_HOOK} ${NOT_CURRENT_WORDS}`,
   'agent-model': 'show the model Claude Code reports for each agent run, and warn when an exact version was asked and it reports another or none',
   'agent-model.not-current': `${AGENT_MODEL_HOOK} ${NOT_CURRENT_WORDS}`,
+  'memory-note': "ask Claude Code's project memory notes to say they concern this person or machine; a private note denied for no such line is saved with it",
+  'memory-note.not-current': `${MEMORY_NOTE_HOOK} ${NOT_CURRENT_WORDS}`,
   'mcp-channel': "the kit's read-only MCP server is not registered here — path questions and literal searches stay shell strings",
   'mcp-channel.differing': 'an "{server}" MCP entry is already declared here and DIFFERS from the registration this kit copy would write',
   agents: '{n} bundled subagent vehicle(s) not current (Claude Code) — {ro} read-only, {au} author, {ex} full-tool executor; the apply PREVIEWS first',
@@ -401,6 +406,7 @@ export const BENEFITS = Object.freeze({
   'state-block': 'no silent stalls — a turn ending on «you are not needed», or on work it never started, warns at once instead of waiting to be spotted',
   'stage-guard': 'prevention — a stage that writes no code cannot write it through the edit tools',
   'agent-model': 'visibility — a family name no longer hides the version an agent started on',
+  'memory-note': 'prevention — a note without a private declaration prompts a check of where its contents belong',
   'mcp-channel': 'velocity — path facts and literal searches arrive as typed tool calls whose arguments are JSON fields, never a shell string',
   agents: 'cost and quiet — cheap-model mechanical work, no shell on a read-only vehicle or the author; the executor carries slices you verify',
   'executor-vehicle': 'carrier readiness — a slot you configured subagent dispatches the subagent it names instead of silently running solo',
@@ -422,6 +428,7 @@ export const VARIANT_BENEFITS = Object.freeze({
   'state-block.not-current': HOOK_CURRENCY_BENEFIT,
   'stage-guard.not-current': HOOK_CURRENCY_BENEFIT,
   'agent-model.not-current': HOOK_CURRENCY_BENEFIT,
+  'memory-note.not-current': HOOK_CURRENCY_BENEFIT,
   'jev-skill.not-current': "currency — every agent skill root the kit fills holds the vendor skill at the kit's pin once a copy is placed",
   'source-size.layout': 'layout — justified piles past the layout limits become recorded exceptions with their reasons, so the commit hook can judge new ones once its layout line is armed',
   'source-size.piles': 'layout — each recorded pile gets a queue row that plans its cleanup, so the debt is ordered work in the queue, not only a record',
@@ -472,6 +479,7 @@ export const OPT_IN_CAPABILITIES = Object.freeze([
   { id: 'state-block', mode: 'state-block-guard', advisorKey: 'state-block' },
   { id: 'stage-guard', mode: 'hook', advisorKey: 'stage-guard' },
   { id: 'agent-model', mode: 'hook', advisorKey: 'agent-model' },
+  { id: 'memory-note', mode: 'hook', advisorKey: 'memory-note' },
   { id: 'sandbox-masks', mode: 'sandbox-masks', advisorKey: 'sandbox-masks' },
   { id: 'mcp-channel', mode: 'mcp', advisorKey: 'mcp-channel' },
   { id: 'worktrees-dir', mode: 'worktrees', advisorKey: 'worktrees-dir' },
@@ -1215,6 +1223,14 @@ const probeAgentModel = (probeContext) => offerKitHook(probeContext, {
   addOffer: (what, apply) => probeContext.add('agent-model', what, apply),
 });
 
+const probeMemoryNote = (probeContext) => offerKitHook(probeContext, {
+  key: 'memory-note',
+  write: writeMemoryNoteCheck,
+  isWired: isMemoryNoteWired,
+  hookFile: MEMORY_NOTE_HOOK,
+  addOffer: (what, apply) => probeContext.add('memory-note', what, apply),
+});
+
 // The cheap-agents offer (OPT-IN-SHIPS-INVISIBLE). This item exists because the coverage registry
 // surfaced its absence: `agents` is the family's SECOND `.claude/` writer, the `help` Tune tail
 // advertises it, and the advisor had no entry for it — so a user who never runs `help` never learned
@@ -1445,7 +1461,7 @@ const readReadLaneToggle = (root, deps) => {
 // D3: the risk-marked keys — every key here has a per-item posture note in the mode doc, surfaced
 // at the consent moment; the static contract test asserts EXACT bidirectional coverage
 // (risk-marked keys == mode-doc note keys — a dropped note goes red, not silent).
-export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'kit-lint', 'gate-hook', 'core-seeds', 'stage-guard', 'agent-model', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
+export const RISK_NOTED_KEYS = Object.freeze(['bridge-tier', 'read-lane', 'worktrees-dir', 'gates-inert', 'source-size', 'kit-lint', 'gate-hook', 'core-seeds', 'stage-guard', 'agent-model', 'memory-note', 'mcp-channel', 'spec-adoption', 'enforcement', 'hook-checks', 'profile-gap', 'jev-connect', 'jev-skill', 'attribution', 'footprint-global']);
 
 // The feature-spec layer's adoption state (contract: kit/spec-adoption). The canon lets a plan cite
 // zero governing specs while a project adopts the layer, and nothing ever said whether adoption had
@@ -1730,6 +1746,7 @@ const PROBES = Object.freeze([
   probeStateBlockHook,
   probeStageGuard,
   probeAgentModel,
+  probeMemoryNote,
   probeCheapAgents,
   probeExecutorVehicle,
   probeFamilyFreshness,

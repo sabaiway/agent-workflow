@@ -21,6 +21,10 @@
       "word": "hook"
     },
     {
+      "path": "agent-workflow-kit/references/hooks/memory-note-check.mjs",
+      "word": "hook"
+    },
+    {
       "path": "agent-workflow-kit/references/hooks/stage-write-guard.mjs",
       "word": "hook"
     },
@@ -455,6 +459,10 @@
     {
       "path": "agent-workflow-kit/tools/mcp.mjs",
       "word": "writer"
+    },
+    {
+      "path": "agent-workflow-kit/tools/memory-note-check/cli.mjs",
+      "word": "hook"
     },
     {
       "path": "agent-workflow-kit/tools/migration-blocks.mjs",

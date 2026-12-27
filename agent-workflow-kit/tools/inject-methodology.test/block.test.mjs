@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CRLF, LF, expectedBlock, inject, makeEngine, reconcile, rules } from './engine-harness.test.mjs';
+import { CRLF, LF, PRIVATE_MEMORY_LINE, expectedBlock, inject, makeEngine, reconcile, rules } from './engine-harness.test.mjs';
 
 const START = '<!-- workflow:kit:start -->';
 const END = '<!-- workflow:kit:end -->';
@@ -40,7 +40,7 @@ describe('spec:entry-pointers/S1 the finder answers ok, absent or malformed by t
 });
 
 describe('spec:entry-pointers/S2 the composed block over an engine fixture', () => {
-  it('opens with the precedence line and the read line, then the trimmed fragments, themes table, import part and fallback', async () => {
+  it('opens with the precedence line, the read line and the private memory line, then the trimmed fragments, themes table, import part and fallback', async () => {
     const result = await reconcile(doc('# My project'));
     const block = expectedBlock();
     assert.equal(result.code, 0, result.stderr);
@@ -56,6 +56,11 @@ describe('spec:entry-pointers/S2 the composed block over an engine fixture', () 
     const imports = [...MEMORY_PATHS, ...rules.ruleThemes.map((theme) => rules.deriveThemePaths(theme.name).effective)]
       .map((path) => `@${path}`).join(LF);
     assert.deepEqual(parts.slice(tableIndex + 1), [imports, FALLBACK_LINE, END]);
+  });
+
+  it('PRIVATE_MEMORY_LINE is exactly the sentence the contract states after its part (b)', async () => {
+    const { PRIVATE_MEMORY_LINE: exportedLine } = await import('../inject-methodology.mjs');
+    assert.equal(exportedLine, PRIVATE_MEMORY_LINE);
   });
 
   it('FALLBACK_LINE is exactly the sentence of contract part (f)', () => {

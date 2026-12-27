@@ -1,5 +1,5 @@
 import { join, posix, resolve } from 'node:path';
-import { AGENTS_DIR, AGENT_MODEL_HOOK, GATE_HOOK, GIT_CONFIG, GIT_HOOKS, HOOKS_DIR, KIT_LINT_STATE, KIT_LINT_SUPPRESSIONS, MCP_FILE, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, SKILLS_DIR, STAGE_GUARD_HOOK, STOP_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENTS_DIR, AGENT_MODEL_HOOK, GATE_HOOK, GIT_CONFIG, GIT_HOOKS, HOOKS_DIR, KIT_LINT_STATE, KIT_LINT_SUPPRESSIONS, MCP_FILE, MEMORY_NOTE_HOOK, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, SKILLS_DIR, STAGE_GUARD_HOOK, STOP_HOOK } from '../references/scripts/shared/index.mjs';
 import { dirCovers } from './declared-paths.mjs';
 import { claudeDirOf, quoteArg, skillTargets } from './jev-facts.mjs';
 import { targetsFor } from './jev-connect.mjs';
@@ -53,6 +53,8 @@ export const VARIANT_LANES = Object.freeze({
   'stage-guard.not-current': LANE_KIT,
   'agent-model': LANE_HARNESS,
   'agent-model.not-current': LANE_KIT,
+  'memory-note': LANE_HARNESS,
+  'memory-note.not-current': LANE_KIT,
   'mcp-channel': LANE_HARNESS,
   'mcp-channel.differing': LANE_HARNESS,
   agents: LANE_HARNESS,
@@ -109,6 +111,8 @@ const STOP_HOOK_FILE = [join(STOP_HOOK)];
 const STAGE_GUARD_FILE = [join(STAGE_GUARD_HOOK)];
 const AGENT_MODEL_WRITER = 'agent-model-report/cli.mjs';
 const agentModelFiles = [join(AGENT_MODEL_HOOK)];
+const MEMORY_NOTE_WRITER = 'memory-note-check/cli.mjs';
+const memoryNoteFiles = [join(MEMORY_NOTE_HOOK)];
 const MCP_WRITES = [MCP_FILE, ...SETTINGS_WRITES];
 const AGENT_WRITES = [join(AGENTS_DIR)];
 
@@ -174,6 +178,8 @@ const FORMS = Object.freeze({
   'stage-guard.not-current': hookForm('stage-write-guard/cli.mjs', STAGE_GUARD_FILE),
   'agent-model': hookForm(AGENT_MODEL_WRITER, [...agentModelFiles, ...SETTINGS_WRITES]),
   'agent-model.not-current': hookForm(AGENT_MODEL_WRITER, agentModelFiles),
+  'memory-note': hookForm(MEMORY_NOTE_WRITER, [...memoryNoteFiles, ...SETTINGS_WRITES]),
+  'memory-note.not-current': hookForm(MEMORY_NOTE_WRITER, memoryNoteFiles),
   'mcp-channel': createForm('mcp.mjs', ['--cwd', '<root>'], ['--apply', '--cwd', '<root>'], MCP_WRITES),
   'mcp-channel.differing': createForm('mcp.mjs',
     ['--replace', '--cwd', '<root>'], ['--replace', '--apply', '--cwd', '<root>'], MCP_WRITES),

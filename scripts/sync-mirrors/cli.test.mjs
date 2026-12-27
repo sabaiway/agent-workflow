@@ -1,10 +1,10 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CHECK_FLAG, EXIT_FAILURE, EXIT_SUCCESS, KIT_BRIDGES, LINE_BREAK, SKILL_FILE, STRAY_TEXT, TEXT_ENCODING, describeRun,
-  freezeTable, makeRoot, run, seedFamily,
+  freezeTable, makeRoot, makeSeededTreeCopier, run,
 } from './fixture.mjs';
 import { BRIDGE_DIRECTORIES, repositoryRoot } from './manifest.mjs';
 
@@ -17,20 +17,13 @@ const STRAY_FILE = 'stray.md';
 const NO_COPY_MESSAGE = 'no copy happened';
 const NO_DELETE_MESSAGE = 'no delete happened';
 const REAL_TREE_DRIFT = 'real tree mirrors out of sync:';
-const RECURSIVE_COPY = Object.freeze({ recursive: true });
 const inSyncCases = freezeTable([
   { name: '--check exits 0 with zero would-be changes despite the hard-excluded divergence', argumentsList: Object.freeze([CHECK_FLAG]) },
   { name: 'a real run on an in-sync tree is a stated no-op', argumentsList: Object.freeze([]) },
 ]);
 
 describe('seeded tree', () => {
-  const template = makeRoot({ after });
-  seedFamily(template);
-  const copySeededTree = (testContext) => {
-    const root = makeRoot(testContext);
-    cpSync(template, root, RECURSIVE_COPY);
-    return root;
-  };
+  const copySeededTree = makeSeededTreeCopier({ after });
 
   for (const { name, argumentsList } of inSyncCases) {
     it(name, (testContext) => {

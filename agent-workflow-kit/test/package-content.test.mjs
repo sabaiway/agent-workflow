@@ -253,6 +253,7 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       'references/hooks/state-block-guard.mjs',
       'references/hooks/stage-write-guard.mjs',
       'references/hooks/agent-model-report.mjs',
+      'references/hooks/memory-note-check.mjs',
       'references/modes/state-block-guard.md',
       // the ONE bundle↔placed comparison walk + the post-failure parity reading the read-only
       // refresh degrade composes its line from. Pinned by NAME: setup-backends imports it, so a
@@ -518,10 +519,11 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     assert.deepEqual(missing, [], 'every bridge mirror must ship service-facts.txt');
   });
 
-  it('ships exactly the plan-approval, stage-render, stage-write-guard, agent-model-report and hook-writer modules without tests', () => {
-    assert.deepEqual(packed.filter((path) => ['tools/plan-approval/', 'tools/stage-render/', 'tools/stage-write-guard/', 'tools/agent-model-report/', 'tools/hook-writer/'].some((prefix) => path.startsWith(prefix))).sort(), [
+  it('ships exactly the plan-approval, stage-render, stage-write-guard, agent-model-report, memory-note-check and hook-writer modules without tests', () => {
+    assert.deepEqual(packed.filter((path) => ['tools/plan-approval/', 'tools/stage-render/', 'tools/stage-write-guard/', 'tools/agent-model-report/', 'tools/memory-note-check/', 'tools/hook-writer/'].some((prefix) => path.startsWith(prefix))).sort(), [
       'tools/agent-model-report/cli.mjs', 'tools/agent-model-report/index.mjs',
       'tools/hook-writer/command.mjs', 'tools/hook-writer/index.mjs',
+      'tools/memory-note-check/cli.mjs', 'tools/memory-note-check/index.mjs',
       'tools/plan-approval/cli.mjs', 'tools/plan-approval/entries.mjs', 'tools/plan-approval/index.mjs', 'tools/plan-approval/record.mjs',
       'tools/stage-render/cli.mjs', 'tools/stage-render/index.mjs', 'tools/stage-render/stages.json',
       'tools/stage-write-guard/cli.mjs', 'tools/stage-write-guard/index.mjs',
@@ -972,7 +974,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 556 = 546 + eleven Codex bridge test suites and support files, including the Jev harness and wrapper vocabulary - the Codex await guard.
     // 557 = 556 + bridges/antigravity-cli-bridge/bin/agy-catalog.sh - row AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM.
     // 561 = 557 + references/hooks/agent-model-report.mjs, tools/agent-model-report/{cli,index}.mjs and tools/hook-writer/command.mjs - the agent model report.
-    const EXPECTED_PACKED_COUNT = 561;
+    // 564 = 561 + references/hooks/memory-note-check.mjs and tools/memory-note-check/{cli,index}.mjs - the memory note check.
+    const EXPECTED_PACKED_COUNT = 564;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));

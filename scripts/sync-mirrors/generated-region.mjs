@@ -17,6 +17,10 @@ const NEXT_LINE_OFFSET = 1;
 
 export const renderLiteral = (literal) => JSON.stringify(literal).replaceAll(DELETE_CHARACTER, ESCAPED_DELETE_CHARACTER);
 
+export const renderDefinition = (name, text) => `const ${name} = ${text};`;
+
+export const listConstantLines = (constants) => Object.entries(constants).map(([name, literal]) => renderDefinition(name, renderLiteral(literal)));
+
 const admitEveryRegion = () => true;
 
 const readRegularFile = (root, path) => {

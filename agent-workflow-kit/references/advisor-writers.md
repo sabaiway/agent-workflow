@@ -43,6 +43,8 @@
 | stage-guard.not-current | kit | stage-write-guard/cli.mjs |
 | agent-model | harness | agent-model-report/cli.mjs |
 | agent-model.not-current | kit | agent-model-report/cli.mjs |
+| memory-note | harness | memory-note-check/cli.mjs |
+| memory-note.not-current | kit | memory-note-check/cli.mjs |
 | mcp-channel | harness | mcp.mjs |
 | mcp-channel.differing | harness | mcp.mjs |
 | agents | harness | cheap-agents.mjs |
