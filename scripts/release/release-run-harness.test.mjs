@@ -96,7 +96,7 @@ export const makeWorld = (options = {}) => {
     : argv[0].includes('preflight-remote') ? 'preflight-remote'
       : argv[0].includes('smoke-candidate') ? 'smoke-candidate'
           : argv[0].includes('dispatch-publish') ? (argv.includes('--live') ? 'live' : 'verify')
-            : 'smoke-init';
+            : ['await-ci', 'smoke-init'].find((name) => argv[0].includes(name));
   const exec = async (command, argv, execOptions) => {
     const stage = readStage(command, argv);
     calls.exec.push({ stage, command, argv: [...argv], options: execOptions });

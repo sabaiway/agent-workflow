@@ -413,7 +413,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   cells left with S3 of that epic (2026-12-14): the codex suites run every wrapper with no wall-clock timeout; one
   CPU-time bound (`codex-cli-bridge/bin/codex-nested-sandbox.test.mjs:116`). Its release and fixture-scope cells left
   with S5 (2026-12-15): the shipped-change, census and fixture-scope suites hold no test timeout, the shipped-change
-  suite's exit-0 and exit-1 children keeping the script's own 30 s git deadline (`scripts/release/git-process.mjs:66`),
+  suite's exit-0 and exit-1 children keeping the script's own 30 s git deadline (`PROCESS_DEADLINE_MS` of `agent-workflow-kit/tools/git-process/git-process.mjs`),
   the plan's stated limit; Issue-039's `git-process` cells wait on readiness and exit events, never on a deadline.
 - **DIGEST-HELPER-HAS-FOUR-COPIES** — invariant: the kit's sha256-of-bytes helper has one definition every reader
   imports. Origin: `agent-workflow-kit/tools/script-priors/classify.mjs:10` defines `digestOf`, and copies stand at
@@ -2389,14 +2389,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   line passes and prints a note, one without it refuses asking the plan question. Residual exposure, NOT live: no open
   epic stands past 60 lines. Written by S2 of A-PLAN-CARRIES-NO-LINE-COUNTS (2026-11-24).
 
-- **WORKFLOW-CHECKOUT-CELL-MISSES-A-NAMED-STEP** — invariant: every checkout step of a workflow that runs the kit
-  suites fetches the whole history. Origin: the lens, the KIT-SCRIPTS S10 publish fix review:
-  `scripts/release/publish-workflow.test.mjs:161` selects only `- uses: actions/checkout@` lines, so a checkout written
-  as a named step (`- name: …` then `uses: actions/checkout@v5`, or `with:` before `uses:`) without `fetch-depth: 0`
-  passes the cell while its `git show 1af99af` fails on the runner. Narrow fix: take each step's body from its `- ` line
-  to the next item at the same indent and judge every step whose body holds `uses: actions/checkout@`, a named-step
-  fixture red first. Residual exposure, NOT live: no checkout in `ci.yml` or `_publish-one.yml` is a named step.
-
 - **MANIFEST-FIXTURES-KEEP-RETIRED-FIELD-NAMES** — invariant: a fixture's name says what it pins. Origin: JEV S12
   (kit 23.0.0): `agent-workflow-kit/tools/manifest/validate.test.mjs:259-260` keeps nine fixtures named
   `network-hosts-*` and `writable-dirs-*`, which now pin a manifest with no `services` key carrying the retired fields
@@ -3954,7 +3946,94 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   repository; measured 2026-12-27 on the shared harness of the core-evidence suites, which the repair of the commit
   guard's moved parent (kit 28.14.1) closed for itself. Old text of the released suites, so not in that repair. Other
   suites of that folder do the same (`changed-surface.test.mjs:27`, `review-state-harness.test.mjs:44,58`,
-  `set-flow.test.mjs:16`, `flow-store.test.mjs:26` among them), so a search for a git spawn with no `env` comes first.
+  `set-flow.test.mjs:16`, `flow-store.test.mjs:26` among them), so a search comes first for every git
+  spawn whose env is absent or keeps the host's `GIT_*` (a `fixtureEnv` that drops only `AW_*` keeps them).
   Narrow fix: each fixture runs git through `makeFixtureGit` of `scripts/testing/fixture-git.mjs`. Proof: under
   `GIT_DIR` of a throwaway repository neither its branch nor its config moves. Residual exposure, NOT live: it needs a
   `GIT_DIR` set around a suite run, and the commit hook, where git may set one, runs the guard and never a suite.
+- **OLD-RULE-BREAKS-IN-GATES-DECLARATION** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/gates-declaration.mjs`, edited 2026-12-28 by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (kit 28.15.0), whose approved plan leaves the
+  old breaks outside the lines it writes; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (3), `let` (2), an import cycle (1), more than two parameters (4);
+  judged by a read: a flat file, more than one concern, short names. Narrow fix: none. Direction: the next story that edits this file for its own work
+  brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-GATES-DECLARATION-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/gates-declaration.test.mjs`, edited 2026-12-28 by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (kit 28.15.0), whose approved plan leaves the
+  old breaks outside the lines it writes; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (2);
+  judged by a read: a flat file, short names. Narrow fix: none. Direction: the next story that edits this file for its own work
+  brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-GATES-INIT** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/gates-init.mjs`, edited 2026-12-28 by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (kit 28.15.0), whose approved plan leaves the
+  old breaks outside the lines it writes; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (11), `let` (1), a block nested past two (1), more than two parameters (4), a nested conditional (1), a name used before its definition (1);
+  judged by a read: a file past one concern, short names, comments that tell history. Narrow fix: none. Direction: the next story that edits this file for its own work
+  brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-GATES-INIT-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/gates-init.test.mjs`, edited 2026-12-28 by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (kit 28.15.0), whose approved plan leaves the
+  old breaks outside the lines it writes; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (2), a name in the wrong case (23), `let` (1), a block nested past two (1), more than two parameters (2), a name used before its definition (1);
+  judged by a read: a file far past one concern, short names, patterns where the whole value is known. Narrow fix: none. Direction: the next story that edits this file for its own work
+  brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-DISPATCH-PUBLISH** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `scripts/release/dispatch-publish.mjs`, edited 2026-12-28 by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (kit 28.15.0), whose approved plan leaves the
+  old breaks outside the lines it writes; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (2), `let` (9), a block nested past two (22), more than two parameters (2), a nested conditional (1);
+  judged by a read: a file far past one concern, short names, `null` for empty, comments that tell history. It is the publishing path, whose rewrite does not belong in a release that also changes how a release waits. Narrow fix: none. Direction: the next story that edits this file for its own work
+  brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-DISPATCH-PUBLISH-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `scripts/release/dispatch-publish.test.mjs`, edited 2026-12-28 by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (kit 28.15.0), whose approved plan leaves the
+  old breaks outside the lines it writes; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (6), a name in the wrong case (12), `let` (4), a block nested past two (1), more than two parameters (1);
+  judged by a read: a file far past one concern, short names, patterns where the whole value is known. It is the publishing path, whose rewrite does not belong in a release that also changes how a release waits. Narrow fix: none. Direction: the next story that edits this file for its own work
+  brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **A-RELEASE-DISPATCH-NAMES-NO-COMMIT** — invariant: a publication is of the commit CI answered for. Origin: `live` of
+  `scripts/release/dispatch-publish.mjs` dispatches the publish workflow on a branch, not a commit, and reads `origin`
+  anew, today as before A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (2026-12-28), which put `await-ci` before it. So a
+  `main` moved after the dispatcher's own check, and an `origin` moved by hand to a repository that holds the same
+  commit on the same ref, publish what CI did not answer for. Narrow fix: none, both halves change a workflow input or
+  the receipt. Direction: the commit is an input of the publish workflow, which refuses another checkout, and the
+  receipt records the repository `push` went to. Residual exposure, NOT live: one maintainer pushes to `main`, and
+  `live` refuses where the branch is not at the local HEAD when it starts.
+- **WORKFLOW-TEXT-HAS-TWO-READERS** — invariant: no duplicated logic; a workflow's text has one reader every suite
+  takes. Origin: `scripts/testing/package-seal.test.mjs` and `scripts/release/publish-workflow.test.mjs` each read the
+  steps of `.github/workflows/` by a reader of their own, as before A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI
+  (2026-12-28). Left with a named fact: one shared reader is a new module, which an approved plan takes only through
+  its spec review, and joining the suites would move the bindings of fixture-isolation S9 and S10. The suites under
+  `scripts/`, `scripts/release/` and `scripts/testing/` stay flat for the same reason: the approved rows and bindings
+  name these paths. The workflow form that `publish-workflow.test.mjs` holds rejects the spellings its refusal cases
+  name. Two false failures remain limitations of `package-seal.test.mjs`: a trailing comma in the branch list and
+  deeper indentation of the publish test block both pass the form check and fail its assertions, so the spelling used in
+  the live workflows is kept. The form check also rejects valid double-quoted values containing a
+  backslash, including workflow input descriptions, and valid single-quoted values containing doubled single quotes.
+  Further differences are recorded here, and any false pass is assessed against the contract or project rule it
+  defeats. Narrow fix: none. Direction: one reader in the shared test layer. Residual exposure, NOT live: each suite
+  judges the live files and goes red on the step it owns.
+- **CI-SUITE-FIXTURE-SERVES-OTHER-SLICES** — invariant: a module's index is its one door, and a shared layer holds what
+  several slices use. Origin: `agent-workflow-kit/tools/ci-suite/ci-suite-harness.test.mjs` holds the CI row, the
+  injected clock and the answers of `gh` that five suites outside the module take past its index (the exception
+  `import-through-index` in `docs/ai/kit-lint.json` names them). Left by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI
+  (2026-12-28) with a named fact: the index ships to the user and its contract exports three functions, never a
+  fixture. Its writer of a `/bin/sh` program also has a private twin, `writeGitShim` of
+  `scripts/testing/hostile-git/shims.mjs:32`, a file that story does not touch. Narrow fix: none. Direction: the
+  shared part moves to the shared test layer, as for APPROVAL-FIXTURE-SERVES-OTHER-SLICES, and the twin joins it. Residual exposure, NOT live: tests alone.
+- **TWO-PNPM-CASES-RUN-ON-NO-CI-MACHINE** — invariant: every case of the suite is judged by some gate. Origin:
+  `agent-workflow-kit/tools/gates-init.test.mjs:281,506` skip where `pnpm` is absent, as on every runner of
+  `.github/workflows/ci.yml` (seen by name on 2026-12-27); they ran in the local full suite until
+  A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI gave the suite to CI, and `local-suites` holds only suites that read an
+  ignored file or an uncommitted change. Narrow fix: `pnpm` on one runner of `ci.yml`, shown by the two cases running
+  there. Residual exposure, NOT live: they judge the `exec` form of the offer for pnpm, which no change touches; a
+  change of `gates-init.mjs` runs the suite on this host, where `pnpm` stands.
+- **THE-NO-READ-NOTE-IS-NOT-HELD-TO-NAME-ITS-VARIABLE** — invariant: a case fails on the wording its contract retired.
+  Origin: `agent-workflow-kit/tools/coverage-check.test.mjs:435-444` asks the note of a run that reads no lcov for the
+  final run and the word "only", so the note of coverage-check revision 4, which spoke of `--final` alone, passes;
+  revision 5 (A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI, 2026-12-28) names `AW_LCOV_FILE`. The plan has no row for that
+  file. Narrow fix: `assertNoRead` compares the note whole, red on the old words. Residual exposure, NOT live: the
+  code carries the new words.
+- **CI-SUITE-CONTRACT-FIXES-ITS-FILES-AND-EXPORTS** — invariant: a constant has one definition, and a file holds one
+  concern. Origin: `scripts/release/await-ci.mjs:16-33` writes the answer tags, the look interval, the two-minute
+  limit and the host that `agent-workflow-kit/tools/ci-suite/` defines; `ci-suite/runs.mjs` also holds the bounded
+  calls, `ci-suite/candidate.mjs` the temporary folder. Left by A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI (2026-12-28)
+  with a named fact: its approved contract lists the module's files and the three names the index exports. Narrow fix:
+  none. Direction: at the contract's next revision the index exports the tags and the two durations, and `calls.mjs`
+  and `temporary-folder.mjs` join the list. Residual exposure, NOT live: `await-ci.test.mjs` runs the real `findRun`
+  and `waitForRun`, so a changed tag is red there.
+- **TWO-SHELL-CASES-PASS-UNRUN-WHERE-THE-SHELL-IS-ABSENT** — invariant: a case that judged nothing says it was skipped.
+  Origin: `jev-connect.test/shells.test.mjs:107` (fish) and `save.test.mjs:179` (zsh) return with a printed line and
+  count as passed where the shell is absent. Found by the search of A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI
+  (2026-12-28), which touches neither file; this host has neither shell, so moving the suite to CI lost nothing. Narrow
+  fix: the runner's own skip. Residual exposure, NOT live: tests alone.

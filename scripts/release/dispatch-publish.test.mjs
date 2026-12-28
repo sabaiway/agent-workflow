@@ -25,9 +25,19 @@ import {
   probeAncestry,
   renderHeadMismatch,
 } from './dispatch-publish.mjs';
-import { runGitProcess, runProcess } from './git-process.mjs';
 import { buildReceipt, SMOKE_RECEIPT_BASENAME, SMOKE_RECEIPT_SCHEMA } from './smoke-candidate.mjs';
 
+const PROCESS_RUNNER = '../../agent-workflow-kit/tools/git-process/index.mjs';
+const ORIGIN_CREDENTIAL = 'TOKEN';
+const ACCEPTED_ORIGIN_CASES = Object.freeze([
+  Object.freeze({ title: 'takes an ssh url with .git', origin: 'git@github.com:sabaiway/agent-workflow.git', repository: 'sabaiway/agent-workflow' }),
+  Object.freeze({ title: 'takes an https url without .git', origin: 'https://github.com/sabaiway/agent-workflow', repository: 'sabaiway/agent-workflow' }),
+  Object.freeze({ title: 'takes a name with a dot whole', origin: 'https://github.com/sabaiway/agent.workflow.git', repository: 'sabaiway/agent.workflow' }),
+]);
+const REFUSED_ORIGIN_CASES = Object.freeze([
+  Object.freeze({ title: 'refuses a host that only ends in github.com', host: 'notgithub.com' }),
+  Object.freeze({ title: 'refuses another host', host: 'gitlab.com' }),
+]);
 const SHA = 'a'.repeat(40);
 const OTHER_SHA = 'b'.repeat(40);
 const GIT_DIR = join(REPO_ROOT, '.git');
@@ -264,10 +274,21 @@ describe('tag derivation is READ from _publish-one.yml (never assumed)', () => {
     assert.throws(() => readTagTemplate('name: x\n'), (e) => e.exitCode === EXIT.preflight && /no longer derives/.test(e.message));
   });
 
-  it('parseOriginRepo handles ssh + https', () => {
-    assert.equal(parseOriginRepo('git@github.com:sabaiway/agent-workflow.git'), 'sabaiway/agent-workflow');
-    assert.equal(parseOriginRepo('https://github.com/sabaiway/agent-workflow'), 'sabaiway/agent-workflow');
-  });
+  for (const { title, origin, repository } of ACCEPTED_ORIGIN_CASES) {
+    it(`parseOriginRepo ${title}`, () => {
+      assert.equal(parseOriginRepo(origin), repository);
+    });
+  }
+
+  for (const { title, host } of REFUSED_ORIGIN_CASES) {
+    it(`parseOriginRepo ${title} and prints no url`, () => {
+      assert.throws(() => parseOriginRepo(`https://${ORIGIN_CREDENTIAL}@${host}/sabaiway/agent-workflow.git`), ({ exitCode, message }) => {
+        const printedParts = ['://', ORIGIN_CREDENTIAL].filter((part) => message.includes(part));
+        assert.deepEqual({ exitCode, printedParts }, { exitCode: EXIT.preflight, printedParts: [] });
+        return true;
+      });
+    });
+  }
 });
 
 // ── flow-level invariants ──────────────────────────────────────────────────────────────
@@ -1543,7 +1564,10 @@ const buildGitGraph = () => {
 };
 
 describe('AD-098 — the ancestry probes, answered by real git on a graph this test builds', () => {
-  const realGit = (args, cwd) => runGitProcess(args, { cwd, env: HERMETIC_GIT_ENV });
+  const realGit = async (args, cwd) => {
+    const { runGitProcess } = await import(PROCESS_RUNNER);
+    return runGitProcess(args, { cwd, env: HERMETIC_GIT_ENV });
+  };
 
   it('the fixture environment drops EVERY inherited GIT_ variable, not a listed few', async () => {
     // RED against: a deny-list. A hostile GIT_TEMPLATE_DIR or GIT_CONFIG_PARAMETERS would otherwise
@@ -1560,6 +1584,22 @@ describe('AD-098 — the ancestry probes, answered by real git on a graph this t
     const graph = buildGitGraph();
     try {
       assert.deepEqual(await probeAncestry(realGit, graph.shaA, graph.shaB, graph.dir), { state: ANCESTRY.ancestor, cause: null });
+    } finally {
+      graph.cleanup();
+    }
+  });
+
+  it('the default probe runner of runDispatch hands git an environment — one that hands none makes an unpushed commit undetermined', async (context) => {
+    const graph = buildGitGraph();
+    try {
+      context.mock.property(process, 'env', HERMETIC_GIT_ENV);
+      const { deps, calls } = makeWorld({ remoteSha: graph.shaA, localHead: graph.shaB });
+      const exitCode = await runDispatch(['memory', '--live', '--expect', 'memory=1.0.0'], { ...deps, runGitRaw: undefined, root: graph.dir });
+      assert.deepEqual({ exitCode, refusal: calls.lastError, dispatches: calls.dispatches }, {
+        exitCode: EXIT.preflight,
+        refusal: `[dispatch-publish] origin/main is at ${graph.shaA} but the local HEAD is ${graph.shaB} — the approved release commit must be pushed first; refusing ANY live dispatch`,
+        dispatches: [],
+      });
     } finally {
       graph.cleanup();
     }
@@ -1593,7 +1633,7 @@ describe('AD-098 — the ancestry probes, answered by real git on a graph this t
     const graph = buildGitGraph();
     try {
       assert.deepEqual(await probeAncestry(realGit, graph.shaC, graph.shaB, graph.dir), { state: ANCESTRY.diverged, cause: null });
-      const complete = await runGitProcess(['rev-parse', '--is-shallow-repository'], { cwd: graph.dir, env: HERMETIC_GIT_ENV });
+      const complete = await realGit(['rev-parse', '--is-shallow-repository'], graph.dir);
       assert.equal(complete.stdout.trim(), 'false', 'the verdict above rests on git calling this graph complete');
     } finally {
       graph.cleanup();
@@ -1608,7 +1648,7 @@ describe('AD-098 — the ancestry probes, answered by real git on a graph this t
     const clone = mkdtempSync(join(tmpdir(), 'aw-ancestry-shallow-'));
     try {
       cloneFixtureRepo((args) => execFileSync('git', args, { encoding: 'utf8', env: HERMETIC_GIT_ENV, timeout: 60_000 }), `file://${graph.dir}`, clone, ['--quiet', '--depth', '1']);
-      const complete = await runGitProcess(['rev-parse', '--is-shallow-repository'], { cwd: clone, env: HERMETIC_GIT_ENV });
+      const complete = await realGit(['rev-parse', '--is-shallow-repository'], clone);
       assert.equal(complete.status, 0);
       assert.equal(complete.stdout.trim(), 'true');
     } finally {
@@ -1663,7 +1703,8 @@ describe('AD-098 — the ancestry probes, answered by real git on a graph this t
     // differently, and a resource fault read as a missing-binary verdict is the exact defect this
     // change set removes.
     const HOST_SPAWN_FAULTS = ['EIO', 'EAGAIN', 'ENOMEM', 'EMFILE', 'ENFILE'];
-    const res = await runProcess('aw-no-such-binary-8f3c', ['rev-parse'], { cwd: REPO_ROOT, deadlineMs: 5_000 });
+    const { runProcess } = await import(PROCESS_RUNNER);
+    const res = await runProcess({ command: 'aw-no-such-binary-8f3c', args: ['rev-parse'], cwd: REPO_ROOT, env: HERMETIC_GIT_ENV, deadlineMs: 5_000 });
     if (HOST_SPAWN_FAULTS.includes(res.error?.code)) {
       return t.skip(`host spawn fault ${res.error.code}: the child never started, so this run carries no missing-binary verdict`);
     }

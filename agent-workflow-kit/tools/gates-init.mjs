@@ -64,6 +64,7 @@ import { fileURLToPath } from 'node:url';
 import { KIT_LINT_SUPPRESSIONS, PACKAGE_JSON, WORKFLOW_STAMP } from '../references/scripts/shared/index.mjs';
 import { detectPackageManager } from './package-manager.mjs';
 import { isDirectRun } from './direct-run.mjs';
+import { isCiSuiteCommand } from './ci-suite-row/index.mjs';
 import { discoverGateCandidates, EXPECTED_WORKFLOW_VERSION } from './velocity-profile.mjs';
 import { GATES_REL, validateDeclaration } from './run-gates.mjs';
 import { canonicalCheckerGates, coverageDeclarationDefects, coverageProducerPrecedes, isKitOwnedCheckerGate, NO_PRODUCER_REMEDY } from './gates-declaration.mjs';
@@ -118,7 +119,8 @@ prints the derived { id, title, cmd } entries and writes NOTHING. --apply WRITES
 consented entries (--only <id> selects a subset; add-only — existing entries are never modified,
 removed or reordered, an id collision is refused). A consented entry lands at the END, except that
 a non-checker entry goes BEFORE a declaration's trailing canonical coverage checker, which must
-stay last. The offer is CLOSED-WORLD: only a
+stay last, and before a gate that asks CI for the suite standing directly before that checker.
+The offer is CLOSED-WORLD: only a
 terminating-class script name (test / lint / type-check / build — never release/publish/deploy,
 never watch/serve, never a write-mode variant) whose BODY is a member of the literal runner
 allowlist is offered, as the hook-free \`COREPACK_ENABLE_NETWORK=0 <pm> exec -- <body>\` form for
@@ -701,8 +703,9 @@ export const readStampValue = (cwd, deps = {}) => {
 // other entry after it produced a declaration the written-declaration validator correctly reds —
 // and the only way to consent to a new gate on a final-capable declaration was to hand-edit.
 //
-// The rule is one sentence: a non-checker entry goes BEFORE a trailing canonical checker, everything
-// else goes at the end. It is ADD-ONLY still — existing entries keep their relative order, none is
+// The rule is one sentence: a non-checker entry goes BEFORE a trailing canonical checker, and before a
+// gate that asks CI standing directly before that checker (spec ci-suite); everything else goes at the
+// end. It is ADD-ONLY still — existing entries keep their relative order, none is
 // modified or removed; only the insertion point moves. A consented CHECKER stays after the trailing
 // one on purpose: two canonical checkers is a duplicate the validator must refuse by name, and
 // hiding that shape behind a clever placement would refuse it for the wrong reason.
@@ -710,10 +713,12 @@ export const placeEntries = (existingGates, selected, projectDir) => {
   const last = existingGates[existingGates.length - 1];
   const isChecker = (gate) => canonicalCheckerGates([gate], projectDir).length === 1;
   if (last === undefined || !isChecker(last)) return [...existingGates, ...selected];
+  const checkerAt = existingGates.length - 1;
+  const insertAt = isCiSuiteCommand(existingGates[checkerAt - 1]?.cmd) ? checkerAt - 1 : checkerAt;
   return [
-    ...existingGates.slice(0, -1),
+    ...existingGates.slice(0, insertAt),
     ...selected.filter((entry) => !isChecker(entry)),
-    last,
+    ...existingGates.slice(insertAt),
     ...selected.filter(isChecker),
   ];
 };

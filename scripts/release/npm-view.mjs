@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROCESS_DEADLINE_MS, runProcess } from './git-process.mjs';
+import { PROCESS_DEADLINE_MS, runProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 import { buildSanitizedEnv } from './smoke-init.mjs';
 
 const NPM_COMMAND = 'npm';
@@ -99,7 +99,7 @@ export const npmViewLatest = async (name, { exec = runProcess, deadlineMs = PROC
       `--globalconfig=${globalConfigPath}`,
     ];
     const result = await Promise.resolve()
-      .then(() => exec(NPM_COMMAND, argv, { cwd, env, deadlineMs }))
+      .then(() => exec({ command: NPM_COMMAND, args: argv, cwd, env, deadlineMs }))
       .catch((error) => { throw new Error(`local npm failure: ${error.message}`); });
     return classifyResult(result, deadlineMs);
   } finally {

@@ -6,7 +6,7 @@ import {
 import { join, resolve } from 'node:path';
 import { fileURLToPath as convertFileAddressToPath } from 'node:url';
 import { fail, readTagTemplate } from './dispatch-publish.mjs';
-import { runGitProcess } from './git-process.mjs';
+import { runGitProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 import { stripGitLocationEnv as removeGitVariables } from '../../agent-workflow-kit/tools/git-env.mjs';
 
 const EXIT_SUCCESS = 0;

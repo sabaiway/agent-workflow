@@ -3,7 +3,7 @@
   "schema": 1,
   "name": "agent-workflow-kit",
   "kind": "composition-root",
-  "version": "28.14.1",
+  "version": "28.15.0",
   "provides": [],
   "roles": {},
   "detect": {

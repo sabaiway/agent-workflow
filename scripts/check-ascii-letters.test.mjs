@@ -1,391 +1,452 @@
-// check-ascii-letters.test.mjs — the English-only invariant, proven the only way a mechanism can be:
-// on real trees, with the character actually present in the bytes on disk.
-//
-// Every fixture writes its non-ASCII character through a `\uXXXX` escape. That is not a workaround
-// for the suite — it is the documented workaround the checker exists to leave open, so the tests are
-// also the specimen: escaped source, literal bytes at runtime.
-
-import { describe, it, after } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, readFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeFixtureRepo } from './testing/fixture-repo.mjs';
-import { EXIT, findNonAsciiLetters, judgeTree, judgeMessages, main } from './check-ascii-letters.mjs';
+import { writeFixtureText } from '../agent-workflow-kit/references/scripts/test-support/index.mjs';
+import { findNonAsciiLetters, judgeMessages, judgeTree, main as runCheck } from './check-ascii-letters.mjs';
+import { EMPTY_TEXT, LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from './testing/process-text/index.mjs';
+import {
+  GIT_ADD_ARGUMENTS, GIT_COMMIT_COMMAND, GIT_HEAD, GIT_QUIET_MESSAGE_OPTION, GIT_REVISION_COMMAND,
+  copyRepositoryTemplate, gitIdentityOptions, initializeRepository, makeEnvironment, makeRepositoryTemplate,
+  makeTemporaryDirectory, runGit,
+} from './testing/repository-builders/index.mjs';
 
-const TMP = mkdtempSync(join(tmpdir(), 'aw-ascii-letters-'));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+const FINDING_EXIT = 1;
+const USAGE_EXIT = 2;
+const emptyBytes = Buffer.alloc(0);
 
-const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ROOT_FLAG = '--cwd';
+const EMPTY_COMMIT_OPTION = '--allow-empty';
+const SHORT_REVISION_OPTION = '--short=12';
+const GIT_FAILURE = 'git is gone';
 
-const git = (cwd, args) => {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  assert.equal(result.status, 0, `git ${args.join(' ')} failed: ${result.stderr}`);
-  return result.stdout;
+const PLAIN_FILE = 'a.mjs';
+const PLAIN_TEXT = 'const x = 1;\n';
+const PLAIN_FILES = Object.freeze([Object.freeze({ relativePath: PLAIN_FILE, text: PLAIN_TEXT })]);
+const OTHER_FILE = 'gone.mjs';
+const BINARY_FILE = 'blob.bin';
+const LINK_NAME = 'link';
+const REPOSITORY_FOLDER = 'repository';
+const TEMPLATE_FOLDER = 'template';
+
+const CYRILLIC_TE_LINE = "const bad = '\u0442';";
+const CYRILLIC_TE_TEXT = CYRILLIC_TE_LINE + LINE_FEED;
+const CYRILLIC_WORD_LINE = "const bad = '\u0447\u0438\u0441\u0442\u043e';";
+const CYRILLIC_WORD_TEXT = CYRILLIC_WORD_LINE + LINE_FEED;
+const NINE_LETTERS_TEXT = "const bad = '\u043c\u043d\u043e\u0433\u043e\u0431\u0430\u0439\u0442';\n";
+const CYRILLIC_MESSAGE = 'feat: \u0433\u043e';
+const CYRILLIC_MESSAGE_HITS = Object.freeze([
+  Object.freeze({ line: 1, column: 7, char: '\u0433', codepoint: 'U+0433', excerpt: CYRILLIC_MESSAGE }),
+  Object.freeze({ line: 1, column: 8, char: '\u043e', codepoint: 'U+043E', excerpt: CYRILLIC_MESSAGE }),
+]);
+const LATIN_NAME = 'h\u00e9llo.mjs';
+const MISSING_TARGET = '\u00e9-missing-target.txt';
+const latinBytes = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+const latinTarget = Buffer.from([0x63, 0xe9]);
+const binaryBytes = Buffer.from([0x00, 0xff, 0xfe, 0x42]);
+const CYRILLIC_TE_HIT = Object.freeze({ line: 1, column: 14, char: '\u0442', codepoint: 'U+0442', excerpt: CYRILLIC_TE_LINE });
+
+const COMMITS_WITH_THE_MESSAGE = 2;
+const LETTER_PLACE = Object.freeze({ line: 2, column: 3 });
+const LETTER_CASES = Object.freeze([
+  Object.freeze({ title: 'a cyrillic letter', letter: '\u0442', codepoint: 'U+0442' }),
+  Object.freeze({ title: 'a latin letter with an accent, not cyrillic alone', letter: '\u00e9', codepoint: 'U+00E9' }),
+  Object.freeze({ title: 'a cjk letter', letter: '\u4e2d', codepoint: 'U+4E2D' }),
+  Object.freeze({ title: 'the modifier letter apostrophe', letter: '\u02bc', codepoint: 'U+02BC' }),
+  Object.freeze({ title: 'a letter outside the basic plane once, not as two halves', letter: '\u{1d400}', codepoint: 'U+1D400' }),
+]);
+const LEGAL_TEXT_CASES = Object.freeze([
+  Object.freeze({ title: 'an em dash', text: 'a \u2014 b' }),
+  Object.freeze({ title: 'a guillemet', text: 'a \u00ab b' }),
+  Object.freeze({ title: 'a curly apostrophe', text: 'a \u2019 b' }),
+  Object.freeze({ title: 'an arrow', text: 'a \u2192 b' }),
+  Object.freeze({ title: 'a less-or-equal sign', text: 'a \u2264 b' }),
+  Object.freeze({ title: 'a bullet', text: 'a \u2022 b' }),
+  Object.freeze({ title: 'an emoji', text: 'a \u{1f9ed} b' }),
+  Object.freeze({ title: 'a combining accent', text: 'a \u0301 b' }),
+  Object.freeze({ title: 'the numero sign', text: 'a \u2116 b' }),
+  Object.freeze({ title: 'a letter written as an escape', text: "const nonce = '\\u00e91';" }),
+]);
+
+const addFile = (root, file) => {
+  writeFixtureText(root, file);
+  runGit(root, GIT_ADD_ARGUMENTS);
+};
+const addLink = (root, target) => {
+  symlinkSync(target, join(root, LINK_NAME));
+  runGit(root, GIT_ADD_ARGUMENTS);
+};
+const commitMessage = (root, message) => {
+  runGit(root, [...gitIdentityOptions, GIT_COMMIT_COMMAND, EMPTY_COMMIT_OPTION, GIT_QUIET_MESSAGE_OPTION, message]);
 };
 
-let seq = 0;
-// A real repository, because the checker's scope is the git INDEX and a fixture that fakes the index
-// would prove the checker agrees with the fake.
-const repo = (files, { commitMessage = 'seed: fixture', commit = true } = {}) => {
-  const cwd = join(TMP, `r${seq += 1}`);
-  mkdirSync(cwd, { recursive: true });
-  makeFixtureRepo((args) => git(cwd, args), cwd, ['-q', '-b', 'main']);
-  for (const [rel, body] of Object.entries(files)) {
-    const full = join(cwd, rel);
-    mkdirSync(join(full, '..'), { recursive: true });
-    writeFileSync(full, body);
-  }
-  git(cwd, ['add', '-A']);
-  if (commit) {
-    git(cwd, ['-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '-m', commitMessage]);
-  }
-  return cwd;
-};
+const treeCases = [
+  {
+    title: 'passes a clean tree and counts every path',
+    change: (root) => addFile(root, { relativePath: 'README.md', text: '# Title\n' }),
+    expected: { paths: 2, judged: 2, skippedBinary: [], findings: [] },
+  },
+  {
+    title: 'names each letter of a tracked file by line and column, not the first one alone',
+    change: (root) => addFile(root, { relativePath: PLAIN_FILE, text: PLAIN_TEXT + CYRILLIC_WORD_TEXT }),
+    expected: {
+      paths: 1,
+      judged: 1,
+      skippedBinary: [],
+      findings: [{
+        path: PLAIN_FILE,
+        surface: 'content',
+        hits: [
+          { line: 2, column: 14, char: '\u0447', codepoint: 'U+0447', excerpt: CYRILLIC_WORD_LINE },
+          { line: 2, column: 15, char: '\u0438', codepoint: 'U+0438', excerpt: CYRILLIC_WORD_LINE },
+          { line: 2, column: 16, char: '\u0441', codepoint: 'U+0441', excerpt: CYRILLIC_WORD_LINE },
+          { line: 2, column: 17, char: '\u0442', codepoint: 'U+0442', excerpt: CYRILLIC_WORD_LINE },
+          { line: 2, column: 18, char: '\u043e', codepoint: 'U+043E', excerpt: CYRILLIC_WORD_LINE },
+        ],
+      }],
+    },
+  },
+  {
+    title: 'leaves an untracked file alone, since it does not ship',
+    change: (root) => writeFixtureText(root, { relativePath: 'scratch.md', text: CYRILLIC_TE_TEXT }),
+    expected: { paths: 1, judged: 1, skippedBinary: [], findings: [] },
+  },
+  {
+    title: 'judges the name of a tracked file, not its content alone',
+    change: (root) => addFile(root, { relativePath: LATIN_NAME, text: PLAIN_TEXT }),
+    expected: {
+      paths: 2,
+      judged: 2,
+      skippedBinary: [],
+      findings: [{
+        path: LATIN_NAME,
+        surface: 'name',
+        hits: [{ line: 1, column: 2, char: '\u00e9', codepoint: 'U+00E9', excerpt: LATIN_NAME }],
+      }],
+    },
+  },
+  {
+    title: 'judges the target of a dangling symbolic link instead of following it',
+    change: (root) => addLink(root, MISSING_TARGET),
+    expected: {
+      paths: 2,
+      judged: 2,
+      skippedBinary: [],
+      findings: [{
+        path: LINK_NAME,
+        surface: 'symlink target',
+        hits: [{ line: 1, column: 1, char: '\u00e9', codepoint: 'U+00E9', excerpt: MISSING_TARGET }],
+      }],
+    },
+  },
+  {
+    title: 'passes a symbolic link with a plain target',
+    change: (root) => addLink(root, PLAIN_FILE),
+    expected: { paths: 2, judged: 2, skippedBinary: [], findings: [] },
+  },
+  {
+    title: 'names a binary it skips instead of counting it as judged',
+    change: (root) => addFile(root, { relativePath: BINARY_FILE, text: binaryBytes }),
+    expected: { paths: 2, judged: 1, skippedBinary: [BINARY_FILE], findings: [] },
+  },
+  {
+    title: 'judges a tracked file the work tree no longer holds',
+    change: (root) => {
+      addFile(root, { relativePath: OTHER_FILE, text: CYRILLIC_TE_TEXT });
+      rmSync(join(root, OTHER_FILE));
+    },
+    expected: {
+      paths: 2,
+      judged: 2,
+      skippedBinary: [],
+      findings: [{ path: OTHER_FILE, surface: 'content', hits: [CYRILLIC_TE_HIT] }],
+    },
+  },
+  {
+    title: 'judges the staged text, not the clean one of the work tree',
+    change: (root) => {
+      addFile(root, { relativePath: PLAIN_FILE, text: CYRILLIC_TE_TEXT });
+      writeFixtureText(root, { relativePath: PLAIN_FILE, text: PLAIN_TEXT });
+    },
+    expected: {
+      paths: 1,
+      judged: 1,
+      skippedBinary: [],
+      findings: [{ path: PLAIN_FILE, surface: 'content', hits: [CYRILLIC_TE_HIT] }],
+    },
+  },
+];
 
-const capture = (argv, deps = {}) => {
+const undecodableCases = [
+  {
+    title: 'a text file in another encoding, which holds no NUL and is no binary',
+    change: (root) => addFile(root, { relativePath: 'latin1.txt', text: latinBytes }),
+    message: /latin1\.txt: carries no NUL byte but is not valid UTF-8/u,
+  },
+  {
+    title: 'a symbolic link target in another encoding instead of reading it with loss',
+    change: (root) => addLink(root, latinTarget),
+    message: /link: carries no NUL byte but is not valid UTF-8/u,
+  },
+];
+
+const FILE_MODE = '100644';
+const SUBMODULE_MODE = '160000';
+const SUBMODULE_PATH = 'vendor/s\u00fcb';
+const SUBMODULE_ANSWER = Object.freeze({
+  paths: 1,
+  judged: 0,
+  skippedBinary: Object.freeze([]),
+  findings: Object.freeze([Object.freeze({
+    path: SUBMODULE_PATH,
+    surface: 'name',
+    hits: Object.freeze([Object.freeze({ line: 1, column: 9, char: '\u00fc', codepoint: 'U+00FC', excerpt: SUBMODULE_PATH })]),
+  })]),
+});
+const objectId = 'b'.repeat(40);
+const latinMessage = Buffer.concat([Buffer.from(`${objectId}\0feat: `), latinTarget, Buffer.from('\0')]);
+const failOnSpawn = () => assert.fail('no child is needed');
+const buildEntry = ({ path, mode = FILE_MODE, stage = 0 }) => ({ mode, sha: objectId, stage, path: Buffer.from(path) });
+const listPlainFile = () => [buildEntry({ path: PLAIN_FILE })];
+const indexRefusalCases = [
+  {
+    title: 'a tracked name that is not valid UTF-8, naming its bytes',
+    enumerate: () => [buildEntry({ path: [0xff, 0x2e, 0x6d, 0x6a, 0x73] })],
+    spawn: failOnSpawn,
+    refusal: { exitCode: FINDING_EXIT, message: /not valid UTF-8 \(bytes ff2e6d6a73\)/u },
+  },
+  {
+    title: 'a git that does not start, as a usage error and not as a finding',
+    enumerate: listPlainFile,
+    spawn: () => ({ error: new Error(GIT_FAILURE), stdout: emptyBytes, stderr: emptyBytes }),
+    refusal: { exitCode: USAGE_EXIT, message: /the index blobs could not be read \(git is gone\)/u },
+  },
+  {
+    title: 'a blob git says nothing about instead of leaving its file out',
+    enumerate: listPlainFile,
+    spawn: () => ({ status: SUCCESS_EXIT, stdout: emptyBytes, stderr: emptyBytes }),
+    refusal: { exitCode: FINDING_EXIT, message: /a\.mjs: the index names blob b{40} but git returned nothing/u },
+  },
+  {
+    title: 'a blob git reports as missing instead of leaving its file out',
+    enumerate: listPlainFile,
+    spawn: () => ({ status: SUCCESS_EXIT, stdout: Buffer.from(`${objectId} missing\n`), stderr: emptyBytes }),
+    refusal: { exitCode: FINDING_EXIT, message: /the index names an object git cannot read/u },
+  },
+  {
+    title: 'an index with a conflict, which has two texts for one path',
+    enumerate: () => [buildEntry({ path: PLAIN_FILE, stage: 2 }), buildEntry({ path: PLAIN_FILE, stage: 3 })],
+    spawn: failOnSpawn,
+    refusal: { exitCode: FINDING_EXIT, message: /UNMERGED/u },
+  },
+  {
+    title: 'a tree with no tracked file instead of passing it',
+    enumerate: () => [],
+    spawn: failOnSpawn,
+    refusal: { exitCode: FINDING_EXIT, message: /empty tree is a broken invocation/u },
+  },
+];
+
+const commandCases = [
+  {
+    title: 'passes a clean repository and says what it judged',
+    argumentsList: ['--check'],
+    change: () => undefined,
+    exitCode: SUCCESS_EXIT,
+    patterns: [
+      /PASS \u2014 1 tracked path\(s\) and 1 commit message\(s\)/u,
+      /names, index contents and symlink targets all judged/u,
+    ],
+  },
+  {
+    title: 'says how many findings of a file it did not list',
+    argumentsList: [],
+    change: (root) => addFile(root, { relativePath: PLAIN_FILE, text: NINE_LETTERS_TEXT }),
+    exitCode: FINDING_EXIT,
+    patterns: [/a\.mjs: \+4 more not listed/u],
+  },
+  {
+    title: 'names a binary it skipped, not only their count',
+    argumentsList: [],
+    change: (root) => addFile(root, { relativePath: BINARY_FILE, text: binaryBytes }),
+    exitCode: SUCCESS_EXIT,
+    patterns: [/1 binary skipped by kind/u, /blob\.bin/u],
+  },
+  {
+    title: 'fails on a commit message alone',
+    argumentsList: [],
+    change: (root) => commitMessage(root, CYRILLIC_MESSAGE),
+    exitCode: FINDING_EXIT,
+    patterns: [/message line 1 \u2014 U\+0433/u],
+  },
+  {
+    title: 'leaves the commit messages alone under --no-messages',
+    argumentsList: ['--no-messages'],
+    change: (root) => commitMessage(root, CYRILLIC_MESSAGE),
+    exitCode: SUCCESS_EXIT,
+    patterns: [/0 commit message\(s\)/u],
+  },
+];
+const entryCases = [
+  {
+    title: 'exits 1 on a finding under the root --cwd names, its place and the way out on standard output, where a dropped exit code or a lost root passes',
+    composeArguments: (root) => [ROOT_FLAG, root],
+    exitCode: FINDING_EXIT,
+    patterns: [/a\.mjs \(content\):1:14 \u2014 U\+0442/u, /\\uXXXX escape/u],
+  },
+  {
+    title: 'prints the usage and exits 0 under --help, where a run that judges prints its verdict',
+    composeArguments: () => ['--help'],
+    exitCode: SUCCESS_EXIT,
+    patterns: [/--no-messages judges the tracked files only/u],
+  },
+  {
+    title: 'exits 2 on an unknown argument, where one passed over judges the current folder and passes',
+    composeArguments: () => ['--strict'],
+    exitCode: USAGE_EXIT,
+    patterns: [/unrecognised argument --strict/u, /Usage:/u],
+  },
+];
+
+const checkoutRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const DOCUMENTS_FOLDER = 'docs/ai';
+const GATES_FILE = 'docs/ai/gates.json';
+const GATES_ABSENT = 'docs/ai is machine-local and absent from this checkout';
+const CHECK_SCRIPT = 'check-ascii-letters.mjs';
+const CHECK_COMMAND = 'node scripts/check-ascii-letters.mjs --check';
+
+const readCheck = (argumentsList, dependencies = {}) => {
   const lines = [];
-  const code = main(argv, { log: (line) => lines.push(line), ...deps });
-  return { code, text: lines.join('\n') };
+  const exitCode = runCheck(argumentsList, { log: (line) => lines.push(line), ...dependencies });
+  return { exitCode, text: lines.join(LINE_FEED) };
+};
+const assertAnswer = (answer, { exitCode, patterns }) => {
+  assert.equal(answer.exitCode, exitCode, answer.text);
+  for (const pattern of patterns) assert.match(answer.text, pattern);
 };
 
-describe('check-ascii-letters — the predicate is a NON-ASCII LETTER, never one alphabet', () => {
-  // Four scripts, one property. A checker written against "no Cyrillic" passes three of these, which
-  // is exactly how 9 of the 21 offending files stayed invisible until the predicate was fixed.
-  for (const [name, ch] of [
-    ['cyrillic', '\u0442'],
-    ['latin-1 accented', '\u00e9'],
-    ['cjk', '\u4e2d'],
-    ['modifier letter U+02BC', '\u02bc'],
-  ]) {
-    it(`flags a ${name} letter`, () => {
-      const hits = findNonAsciiLetters(`const x = '${ch}';`);
-      assert.equal(hits.length, 1, `${name} must be caught`);
-      assert.equal(hits[0].char, ch);
+const templateParent = makeTemporaryDirectory({ after });
+const template = makeRepositoryTemplate({
+  directory: join(templateParent, TEMPLATE_FOLDER),
+  runner: (argumentsList) => runGit(templateParent, [...gitIdentityOptions, ...argumentsList]),
+  files: PLAIN_FILES,
+});
+const copyPlainRepository = (context) => {
+  const parent = makeTemporaryDirectory(context);
+  const directory = join(parent, REPOSITORY_FOLDER);
+  return copyRepositoryTemplate({ template, directory, runner: (argumentsList) => runGit(parent, argumentsList) });
+};
+
+describe('a finding is a letter outside ASCII, never one alphabet', () => {
+  for (const { title, letter, codepoint } of LETTER_CASES) {
+    it(`finds ${title}`, () => {
+      assert.deepEqual(findNonAsciiLetters(`ok\nab${letter}cd\n`),
+        [{ ...LETTER_PLACE, char: letter, codepoint, excerpt: `ab${letter}cd` }]);
     });
   }
 
-  // Typography is not a language. These all ride in this family's own prose and must stay legal, or
-  // the gate would force an ASCII-only house style nobody asked for.
-  for (const [name, ch] of [
-    ['em dash', '—'],
-    ['guillemets', '«'],
-    ['curly apostrophe', '’'],
-    ['arrow', '→'],
-    ['less-or-equal', '≤'],
-    ['bullet', '•'],
-    ['emoji', '🧭'],
-    ['combining acute', '́'],
-    ['numero sign', '№'],
-  ]) {
-    it(`does NOT flag a ${name} — punctuation and symbols are not letters`, () => {
-      assert.deepEqual(findNonAsciiLetters(`a ${ch} b`), []);
+  for (const { title, text } of LEGAL_TEXT_CASES) {
+    it(`passes ${title}, which is no letter outside ASCII`, () => assert.deepEqual(findNonAsciiLetters(text), []));
+  }
+});
+
+describe('the tracked tree is judged from the index', () => {
+  for (const { title, change, expected } of treeCases) {
+    it(title, (context) => {
+      const root = copyPlainRepository(context);
+      change(root);
+      assert.deepEqual(judgeTree(root), expected);
     });
   }
 
-  it('an escaped source line is ASCII — the documented workaround really works', () => {
-    assert.deepEqual(findNonAsciiLetters("const nonce = '\\u00e91';"), []);
+  for (const { title, change, message } of undecodableCases) {
+    it(`refuses ${title}`, (context) => {
+      const root = copyPlainRepository(context);
+      change(root);
+      assert.throws(() => judgeTree(root), { exitCode: FINDING_EXIT, message });
+    });
+  }
+
+  it('judges the name of a submodule alone and never asks for its blob', () => {
+    const enumerate = () => [buildEntry({ path: SUBMODULE_PATH, mode: SUBMODULE_MODE })];
+    assert.deepEqual(judgeTree(templateParent, { enumerate, spawn: failOnSpawn }), SUBMODULE_ANSWER);
   });
 
-  it('reports line, column and codepoint so the finding is actionable', () => {
-    const [hit] = findNonAsciiLetters(`ok\nab\u0442cd\n`);
-    assert.equal(hit.line, 2);
-    assert.equal(hit.column, 3);
-    assert.equal(hit.codepoint, 'U+0442');
-    assert.match(hit.excerpt, /ab/);
+  for (const { title, enumerate, spawn, refusal } of indexRefusalCases) {
+    it(`refuses ${title}`, () => assert.throws(() => judgeTree(templateParent, { enumerate, spawn }), refusal));
+  }
+});
+
+describe('the commit messages are judged with the tree', () => {
+  it('names the commit and the place of a letter and counts every commit', (context) => {
+    const root = copyPlainRepository(context);
+    commitMessage(root, CYRILLIC_MESSAGE);
+    assert.deepEqual(judgeMessages(root), {
+      commits: COMMITS_WITH_THE_MESSAGE,
+      findings: [{
+        sha: runGit(root, [GIT_REVISION_COMMAND, SHORT_REVISION_OPTION, GIT_HEAD]).trim(),
+        hits: CYRILLIC_MESSAGE_HITS,
+      }],
+    });
   });
 
-  it('an astral letter is one finding, not two halves', () => {
-    const hits = findNonAsciiLetters('x \ud835\udc00 y'); // MATHEMATICAL BOLD CAPITAL A
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0].codepoint, 'U+1D400');
+  it('passes a plain message and counts it', () => {
+    assert.deepEqual(judgeMessages(template), { commits: 1, findings: [] });
+  });
+
+  // git commit rewrites such a message as UTF-8, so only an injected answer holds one.
+  it('refuses a message in another encoding instead of reading it with loss', () => {
+    const spawn = () => ({ status: SUCCESS_EXIT, stdout: latinMessage, stderr: emptyBytes });
+    assert.throws(() => judgeMessages(templateParent, { spawn }), { exitCode: FINDING_EXIT, message: /not valid UTF-8/u });
+  });
+
+  it('passes a repository with no commit yet', (context) => {
+    const root = makeTemporaryDirectory(context);
+    initializeRepository(root);
+    assert.deepEqual(judgeMessages(root), { commits: 0, findings: [] });
   });
 });
 
-describe('check-ascii-letters — the tracked tree', () => {
-  it('a clean repository passes', () => {
-    const result = judgeTree(repo({ 'a.mjs': "const x = 'plain ascii';\n", 'README.md': '# Title\n' }));
-    assert.deepEqual(result.findings, []);
-    assert.equal(result.judged, 2);
+describe('the command answers by its exit code and its text', () => {
+  for (const { title, argumentsList, change, ...answer } of commandCases) {
+    it(title, (context) => {
+      const root = copyPlainRepository(context);
+      change(root);
+      assertAnswer(readCheck([...argumentsList, ROOT_FLAG, root]), answer);
+    });
+  }
+
+  for (const { title, composeArguments, ...answer } of entryCases) {
+    it(`the entry ${title}`, (context) => {
+      const root = copyPlainRepository(context);
+      addFile(root, { relativePath: PLAIN_FILE, text: CYRILLIC_TE_TEXT });
+      const { status, stdout, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, CHECK_SCRIPT), ...composeArguments(root)],
+        { cwd: template, env: makeEnvironment(template), encoding: TEXT_ENCODING });
+      assert.equal(stderr, EMPTY_TEXT);
+      assertAnswer({ exitCode: status, text: stdout }, answer);
+    });
+  }
+
+  it('--cwd with no directory is a usage error, not a run in the current one', () => {
+    assertAnswer(readCheck([ROOT_FLAG]), { exitCode: USAGE_EXIT, patterns: [/--cwd needs a directory/u] });
   });
 
-  it('a tracked file carrying the character FAILS, naming the exact position', () => {
-    const cwd = repo({ 'a.mjs': "const x = 1;\nconst bad = '\u0447\u0438\u0441\u0442\u043e';\n" });
-    const result = judgeTree(cwd);
-    assert.equal(result.findings.length, 1);
-    assert.equal(result.findings[0].path, 'a.mjs');
-    assert.equal(result.findings[0].hits.length, 5, 'every letter of the word is a hit');
-    assert.equal(result.findings[0].hits[0].line, 2);
-  });
-
-  it('an UNTRACKED file is out of scope — the invariant is about what ships', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' });
-    writeFileSync(join(cwd, 'scratch.md'), 'a note with \u0442 in it\n');
-    assert.deepEqual(judgeTree(cwd).findings, []);
-  });
-
-  // The NAME ships in the git tree exactly as the content does, so it is judged too.
-  it('a tracked FILENAME carrying the character is caught, on the name surface', () => {
-    const cwd = repo({ 'h\u00e9llo.mjs': 'const x = 1;\n' });
-    const result = judgeTree(cwd);
-    assert.equal(result.findings.length, 1);
-    assert.equal(result.findings[0].surface, 'name');
-    assert.equal(result.findings[0].hits[0].codepoint, 'U+00E9');
-  });
-
-  // A symlink's blob IS its target string — content the tree ships. Reading the blob rather than the
-  // filesystem is what makes a DANGLING target judgeable at all: there is nothing on disk to follow.
-  it('a tracked symlink TARGET is judged, dangling or not', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' });
-    symlinkSync('\u00e9-missing-target.txt', join(cwd, 'link'));
-    git(cwd, ['add', '-A']);
-    const result = judgeTree(cwd);
-    assert.equal(result.findings.length, 1, 'the target string is tree content');
-    assert.equal(result.findings[0].surface, 'symlink target');
-    assert.equal(result.judged, 2, 'a dangling target is read from its blob like any other');
-  });
-
-  it('an ASCII symlink target passes and is never read as file content', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' });
-    symlinkSync('a.mjs', join(cwd, 'link'));
-    git(cwd, ['add', '-A']);
-    assert.deepEqual(judgeTree(cwd).findings, []);
-  });
-
-  // A gitlink names a commit in ANOTHER repository, so there is no blob here to read; only its name
-  // can be judged, and the batch reader must never be asked for it.
-  it('a gitlink contributes its NAME and nothing else', () => {
-    const enumerate = () => [{ mode: '160000', sha: 'f'.repeat(40), stage: 0, path: Buffer.from('vendor/s\u00fcb', 'utf8') }];
-    const spawn = () => { throw new Error('a gitlink has no blob to fetch'); };
-    const result = judgeTree(TMP, { enumerate, spawn });
-    assert.equal(result.findings.length, 1);
-    assert.equal(result.findings[0].surface, 'name');
-  });
-
-  // The hole that "invalid UTF-8 means binary" would leave wide open: 0xE9 alone IS the letter this
-  // gate exists to catch, and the file carries no NUL, so it is text — unreadable text, which the
-  // checker refuses rather than passes.
-  it('a NON-UTF-8 text file with no NUL byte REFUSES — it is not a binary', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' });
-    writeFileSync(join(cwd, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
-    git(cwd, ['add', '-A']);
-    assert.throws(() => judgeTree(cwd), /latin1\.txt: carries no NUL byte but is not valid UTF-8/);
-  });
-
-  it('a binary is skipped BY KIND and COUNTED — a skip nobody can see is a hole', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' });
-    writeFileSync(join(cwd, 'blob.bin'), Buffer.from([0x00, 0xff, 0xfe, 0x42]));
-    git(cwd, ['add', '-A']);
-    const result = judgeTree(cwd);
-    assert.deepEqual(result.findings, []);
-    assert.deepEqual(result.skippedBinary, ['blob.bin']);
-    const shown = capture(['--cwd', cwd, '--no-messages']);
-    assert.match(shown.text, /1 binary skipped by kind/);
-    assert.match(shown.text, /blob\.bin/, 'and it is named, not just counted');
-  });
-
-  // The three situations that make a WORKTREE read report a green over bytes it never saw. Each of
-  // them is ordinary, and each is why the checker reads the index instead.
-  it('a tracked path deleted from the WORKTREE is still judged — the index is what ships', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n', 'gone.mjs': "const y = '\u0442';\n" });
-    rmSync(join(cwd, 'gone.mjs'));
-    const result = judgeTree(cwd);
-    assert.equal(result.judged, 2, 'a missing worktree file has no bearing on what the commit carries');
-    assert.equal(result.findings.length, 1);
-    assert.equal(result.findings[0].path, 'gone.mjs');
-  });
-
-  it('a STAGED blob is judged even when the worktree copy is clean', () => {
-    const cwd = repo({ 'a.mjs': "const bad = '\u0442';\n" });
-    writeFileSync(join(cwd, 'a.mjs'), "const good = 'ascii';\n");
-    const result = judgeTree(cwd);
-    assert.equal(result.findings.length, 1, 'the staged wording is the one that would be committed');
-    assert.equal(result.findings[0].surface, 'content');
-  });
-
-  it('a file the worktree does not hold at all is still judged from its blob', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n', 'sparse.md': 'plain\n' });
-    rmSync(join(cwd, 'sparse.md'));
-    assert.equal(judgeTree(cwd).judged, 2);
-  });
-
-  // A name that is not valid UTF-8 cannot be printed back losslessly, so the checker refuses rather
-  // than address a file by a name that is not the file's name. Injected: git will not let a fixture
-  // repository hold an invalid name on every platform, and the refusal must still be proven.
-  it('a tracked path whose NAME is not valid UTF-8 refuses, naming the bytes', () => {
-    const enumerate = () => [{ mode: '100644', stage: 0, path: Buffer.from([0xff, 0x2e, 0x6d, 0x6a, 0x73]) }];
-    assert.throws(() => judgeTree(TMP, { enumerate }), /not valid UTF-8 \(bytes ff2e6d6a73\)/);
-  });
-
-  it('a batch reader that cannot run at all is a usage refusal, not a pass', () => {
-    const enumerate = () => [{ mode: '100644', sha: 'a'.repeat(40), stage: 0, path: Buffer.from('a.mjs', 'utf8') }];
-    const spawn = () => ({ error: new Error('git is gone'), stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
-    assert.throws(() => judgeTree(TMP, { enumerate, spawn }), /the index blobs could not be read \(git is gone\)/);
-  });
-
-  // A short batch — fewer records back than object ids sent — must never read as "those paths were
-  // fine". The two arms are distinct: git SAYING `missing`, and git saying nothing at all.
-  it('a blob the batch never returned refuses — never a silent skip', () => {
-    const enumerate = () => [{ mode: '100644', sha: 'b'.repeat(40), stage: 0, path: Buffer.from('quiet.mjs', 'utf8') }];
-    const spawn = () => ({ status: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) });
-    assert.throws(() => judgeTree(TMP, { enumerate, spawn }), /quiet\.mjs: the index names blob b{40} but git returned nothing/);
-  });
-
-  it('an object the index names but git cannot produce refuses — never a silent skip', () => {
-    const enumerate = () => [{ mode: '100644', sha: '0'.repeat(40), stage: 0, path: Buffer.from('ghost.mjs', 'utf8') }];
-    const spawn = () => ({ status: 0, stdout: Buffer.from(`${'0'.repeat(40)} missing\n`, 'utf8'), stderr: Buffer.alloc(0) });
-    assert.throws(() => judgeTree(TMP, { enumerate, spawn }), /cannot read|nothing for it/);
-  });
-
-  // The blob's bytes are the target string, so an undecodable one is caught by the same strict
-  // decode as any other content: a lossy read would turn 0xE9 into U+FFFD, which is not a letter.
-  it('a symlink target that is not valid UTF-8 refuses rather than decoding lossily', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' });
-    symlinkSync(Buffer.from([0x63, 0xe9]), join(cwd, 'link'));
-    git(cwd, ['add', '-A']);
-    assert.throws(() => judgeTree(cwd), /link: carries no NUL byte but is not valid UTF-8/);
-  });
-
-  it('an UNMERGED index refuses — an ambiguous index is never judged green', () => {
-    const enumerate = () => [
-      { mode: '100644', stage: 2, path: Buffer.from('a.mjs', 'utf8') },
-      { mode: '100644', stage: 3, path: Buffer.from('a.mjs', 'utf8') },
-    ];
-    assert.throws(() => judgeTree(TMP, { enumerate }), /UNMERGED/);
-  });
-
-  it('an empty tracked tree refuses — never an empty green', () => {
-    assert.throws(() => judgeTree(TMP, { enumerate: () => [] }), /empty tree is a broken invocation/);
-  });
-
-  it('a failed enumeration is a usage refusal, not a pass', () => {
-    const enumerate = () => { throw new Error('git is gone'); };
-    const result = capture(['--cwd', TMP], { enumerate });
-    assert.equal(result.code, EXIT.usage);
-    assert.match(result.text, /REFUSED/);
-    assert.match(result.text, /git is gone/);
+  it('an index that cannot be listed is a usage error, not a pass', () => {
+    const enumerate = () => { throw new Error(GIT_FAILURE); };
+    assertAnswer(readCheck([ROOT_FLAG, templateParent], { enumerate }),
+      { exitCode: USAGE_EXIT, patterns: [/REFUSED/u, /git is gone/u] });
   });
 });
 
-describe('check-ascii-letters — commit messages', () => {
-  it('a message carrying the character is flagged, with its short sha', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' }, { commitMessage: 'feat: \u0433\u043e\u0442\u043e\u0432\u043e' });
-    const result = judgeMessages(cwd);
-    assert.equal(result.commits, 1);
-    assert.equal(result.findings.length, 1);
-    assert.equal(result.findings[0].sha.length, 12);
-    assert.equal(result.findings[0].hits[0].codepoint, 'U+0433');
-  });
-
-  it('clean messages pass, and the count is reported', () => {
-    const result = judgeMessages(repo({ 'a.mjs': 'const x = 1;\n' }, { commitMessage: 'feat: plain' }));
-    assert.deepEqual(result.findings, []);
-    assert.equal(result.commits, 1);
-  });
-
-  // Same lossy-decode hole as the symlink target, one layer over: an undecodable message byte would
-  // become U+FFFD and pass the predicate by being unreadable.
-  //
-  // Driven through the spawn seam, and that is the honest shape rather than a shortcut: `git commit`
-  // TRANSCODES a non-UTF-8 message on the way in (probed — a lone 0xE9 is warned about and stored as
-  // C3 A9), so this repository's own git cannot produce the input. The arm exists for a history git
-  // did not write this way: an `i18n.commitEncoding` project, or one imported by other tooling.
-  it('a commit message that is not valid UTF-8 refuses rather than decoding lossily', () => {
-    const stdout = Buffer.concat([
-      Buffer.from('0123456789abcdef0123456789abcdef01234567\0feat: ', 'utf8'),
-      Buffer.from([0xe9]),
-      Buffer.from('\0', 'utf8'),
-    ]);
-    const spawn = () => ({ status: 0, stdout, stderr: Buffer.alloc(0) });
-    assert.throws(() => judgeMessages(TMP, { spawn }), /not valid UTF-8/);
-  });
-
-  it('a repository with no commits yet is not a failure', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' }, { commit: false });
-    assert.deepEqual(judgeMessages(cwd), { commits: 0, findings: [] });
-  });
-
-  it('--no-messages judges the files only', () => {
-    const cwd = repo({ 'a.mjs': 'const x = 1;\n' }, { commitMessage: 'feat: \u0433\u043e\u0442\u043e\u0432\u043e' });
-    assert.equal(capture(['--cwd', cwd, '--no-messages']).code, EXIT.ok);
-    assert.equal(capture(['--cwd', cwd]).code, EXIT.finding);
-  });
-});
-
-describe('check-ascii-letters — the CLI contract', () => {
-  it('PASS is exit 0 and says what it judged', () => {
-    const result = capture(['--check', '--cwd', repo({ 'a.mjs': 'const x = 1;\n' })]);
-    assert.equal(result.code, EXIT.ok);
-    assert.match(result.text, /PASS — 1 tracked path\(s\) and 1 commit message\(s\)/);
-    assert.match(result.text, /names, index contents and symlink targets all judged/);
-  });
-
-  it('FAIL is exit 1, names the file and prints the escape remedy', () => {
-    const result = capture(['--cwd', repo({ 'a.mjs': "const bad = '\u0442';\n" })]);
-    assert.equal(result.code, EXIT.finding);
-    assert.match(result.text, /a\.mjs \(content\):1:14 — U\+0442/);
-    assert.match(result.text, /\\uXXXX escape/);
-  });
-
-  // The per-file listing is capped so one bad file cannot bury the report — and a cap that is not
-  // announced reads as "that was all of it", which is the silent truncation this family forbids.
-  it('a capped per-file listing SAYS how many it did not print', () => {
-    const cwd = repo({ 'a.mjs': "const bad = '\u043c\u043d\u043e\u0433\u043e\u0431\u0430\u0439\u0442';\n" });
-    const result = capture(['--cwd', cwd, '--no-messages']);
-    assert.equal(result.code, EXIT.finding);
-    assert.match(result.text, /a\.mjs: \+4 more not listed/, '9 letters, 5 listed, the rest counted');
-  });
-
-  it('--help prints the usage and exits 0', () => {
-    const result = capture(['--help']);
-    assert.equal(result.code, EXIT.ok);
-    assert.match(result.text, /--no-messages judges the tracked files only/);
-  });
-
-  it('an unrecognised argument is exit 2 with the usage, never a silent pass', () => {
-    const result = capture(['--strict']);
-    assert.equal(result.code, EXIT.usage);
-    assert.match(result.text, /unrecognised argument --strict/);
-    assert.match(result.text, /Usage:/);
-  });
-
-  it('--cwd without a directory is exit 2', () => {
-    assert.equal(capture(['--cwd']).code, EXIT.usage);
-  });
-});
-
-// The rung that makes the checker real: a tool nobody declared is a tool nobody runs.
-//
-// `docs/ai/` is MACHINE-LOCAL in this repository (git-ignored by design, AD-006), so a clean clone
-// carries no gate declaration to read — and a suite that assumed one would crash with ENOENT
-// everywhere but this machine. The predicate is therefore two-sided and non-vacuous: where a
-// declaration exists it MUST run the checker and the suite, and where `docs/ai` itself is absent
-// there is nothing to declare. What it still catches — a deployment that keeps a declaration and
-// drops this gate out of it — is exactly the drift worth catching.
-describe('check-ascii-letters — the gate is DECLARED wherever a declaration exists', () => {
-  const gatesPath = join(REPO_ROOT, 'docs/ai/gates.json');
-  const readDeclaration = () => (existsSync(gatesPath) ? JSON.parse(readFileSync(gatesPath, 'utf8')) : null);
-
-  it('a declaration that exists runs this checker', () => {
-    const declaration = readDeclaration();
-    if (declaration === null) {
-      assert.equal(existsSync(join(REPO_ROOT, 'docs/ai')), false, 'a docs/ai WITHOUT gates.json is a broken deployment, not a clean clone');
+describe('the gates of this repository', () => {
+  it('declare this check wherever docs/ai stands, a folder without its gates included', (context) => {
+    if (!existsSync(join(checkoutRoot, DOCUMENTS_FOLDER))) {
+      context.skip(GATES_ABSENT);
       return;
     }
-    const gate = declaration.gates.find((entry) => entry.cmd.includes('check-ascii-letters.mjs'));
-    assert.ok(gate, 'the English-only invariant must be a declared gate, not a tool somebody remembers to run');
-    assert.match(gate.cmd, /^node scripts\/check-ascii-letters\.mjs/);
-  });
-
-  it('a declaration that exists runs this suite in its unit-test matrix', () => {
-    const declaration = readDeclaration();
-    if (declaration === null) {
-      assert.equal(existsSync(join(REPO_ROOT, 'docs/ai')), false);
-      return;
-    }
-    const unit = declaration.gates.find((entry) => entry.id === 'unit-tests');
-    assert.match(unit.cmd, /node scripts\/testing\/suite-list\/cli\.mjs -- /);
+    const { gates } = JSON.parse(readFileSync(join(checkoutRoot, GATES_FILE), TEXT_ENCODING));
+    assert.deepEqual(gates.map((gate) => gate.cmd).filter((command) => command.includes(CHECK_SCRIPT)), [CHECK_COMMAND]);
   });
 });

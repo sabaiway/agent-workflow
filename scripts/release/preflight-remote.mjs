@@ -38,7 +38,7 @@
 
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { runGitProcess } from './git-process.mjs';
+import { runGitProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 import { EXIT, REMOTE, DEFAULT_REF, fail, firstLine } from './preflight-remote-core.mjs';
 import { sanitize } from './preflight-remote-sanitize.mjs';
 import { assertShortBranchName, assertPushTargetsDestination, assertCompleteHistory } from './preflight-remote-guards.mjs';
@@ -205,7 +205,7 @@ export const renderTopology = ({ ref, oid, behind, ahead }) => {
 };
 
 export const main = async (argv, deps = {}) => {
-  const runGit = deps.runGit ?? ((args) => runGitProcess(args));
+  const runGit = deps.runGit ?? ((args) => runGitProcess(args, { env: process.env }));
   // The ONE redaction boundary: every line this run emits — a verdict, a guard refusal, git's stderr,
   // the final err.message — passes through sanitize() here, so no path can bypass it by omission.
   const writeOut = deps.log ?? ((line) => process.stdout.write(`${line}\n`));

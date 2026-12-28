@@ -1,294 +1,447 @@
-// publish-workflow.test.mjs — drift guard over the publish workflow's release step.
-//
-// The kit 4.1.0 release published to npm, pushed its tag, and then went RED on the very last line:
-// `gh release edit "$tag" --draft=false`. A DRAFT release is not addressable by tag — gh answers
-// "release not found" until it is published — so the un-draft must go through the API by release
-// ID. The draft was published by hand afterwards. This test exists so the tag-addressed form cannot
-// come back, in either of the two places that publish a draft.
-
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { EMPTY_TEXT, LINE_FEED, SPACE, TEXT_ENCODING } from '../testing/process-text/index.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const WORKFLOW = join(HERE, '..', '..', '.github', 'workflows', '_publish-one.yml');
-const source = readFileSync(WORKFLOW, 'utf8');
+const WORKFLOW_FOLDER = '.github/workflows';
+const KIT_WORKFLOW_FOLDER = 'agent-workflow-kit/.github/workflows';
+const CI_WORKFLOW = '.github/workflows/ci.yml';
+const PUBLISH_WORKFLOW = '.github/workflows/_publish-one.yml';
+const KIT_PUBLISH_WORKFLOW = 'agent-workflow-kit/.github/workflows/publish.yml';
+const WORKFLOW_FILE = /\.ya?ml$/u;
+const CI_JOB = 'test';
+const SUITE_JOBS = Object.freeze([
+  Object.freeze({ workflow: CI_WORKFLOW, jobName: CI_JOB }),
+  Object.freeze({ workflow: PUBLISH_WORKFLOW, jobName: 'publish' }),
+]);
+const WORKSPACE_DIRECTORY = '${{ github.workspace }}';
+const DEFAULT_ROOT = '.';
+const CHECKOUT_ROOTS = Object.freeze([DEFAULT_ROOT, './', WORKSPACE_DIRECTORY]);
 
-describe('publish workflow — a draft release is published by ID, never by tag', () => {
-  it('no `gh release edit <tag> --draft=false` survives anywhere', () => {
-    const offenders = source
-      .split('\n')
-      .map((line, index) => [index + 1, line.trim()])
-      .filter(([, line]) => line.includes('gh release edit') && line.includes('--draft=false'));
-    assert.deepEqual(
-      offenders,
-      [],
-      `a draft is not addressable by tag; use the undraft helper instead:\n${offenders.map(([n, l]) => `  :${n} ${l}`).join('\n')}`,
-    );
-  });
+const CI_TEST_STEP = 'Unit tests (tracked content)';
+const SEAL_STEP = 'Seal package directories';
+const PUBLISH_TEST_STEP = 'Test the package before publish';
+const KIT_SCRIPTS_STEP = 'Test shipped enforcement scripts';
+const TARGET_STEP = 'Show publish target';
+const PACK_STEP = 'Pack the tarball once';
+const JUDGE_STEP = 'Judge an already-published package by what it ships';
+const DRY_RUN_STEP = 'Publish (dry run \u2014 pack-only, no OIDC exchange)';
+const PUBLISH_STEP = 'Publish (OIDC trusted publishing)';
+const RELEASE_STEP = 'Create or repair the GitHub Release (draft-first, immutable-safe)';
 
-  it('the undraft helper resolves the release ID and PATCHes draft=false', () => {
-    assert.match(source, /undraft\(\)\s*\{/u);
-    assert.match(source, /draft_id\(\)\s*\{/u);
-    assert.match(source, /select\(\.tag_name == \\"\$1\\" and \.draft\)/u);
-    assert.match(source, /-X PATCH -F draft=false/u);
-  });
+const COMMENT_SIGN = '#';
+const WORD_GAP = /\s+/u;
+const STEP_OPENING = /^ {6}- /u;
+const STEP_BOUNDARY = /^(?= {6}- )/mu;
+const TEXT_AFTER_STEP = /\n {0,6}\S[\s\S]*$/u;
+const LINE_FLAGS = 'mu';
+const EVERY_LINE_FLAGS = 'gmu';
+const INDENT_LENGTH = 2;
+const STEP_KEY_MARGIN = '        ';
+const stepInputMargin = STEP_KEY_MARGIN + SPACE.repeat(INDENT_LENGTH);
+const stepSettingPattern = new RegExp(String.raw`^${STEP_KEY_MARGIN}(?<quote>["']?)(?<name>[\w-]+)\k<quote>:[ ]*(?<value>.*)$`, EVERY_LINE_FLAGS);
+const stepInputsPattern = new RegExp(String.raw`^${STEP_KEY_MARGIN}with:$(?:\n(?:${stepInputMargin}.*| *$))*`, LINE_FLAGS);
+const stepRunPattern = new RegExp(String.raw`^${STEP_KEY_MARGIN}run:[ ]*(.*(?:\n(?: {9}.*)?)*)`, LINE_FLAGS);
+const BLOCK_SIGN = /^[|>][-+]?/u;
+const JOB_BOUNDARY = /^(?= {2}[\w-]+:\s*$)/mu;
+const JOB_STEPS = /^ {4}steps:/mu;
+const DEFAULT_DIRECTORY = /^ {8}working-directory:\s*(.+)$/mu;
+const INSTALL_COMMAND = 'npm ci';
+const CHECKOUT_ACTION = 'actions/checkout@';
+const SETUP_NODE_ACTION = 'actions/setup-node@';
+const nodeVersionPattern = new RegExp(`^${stepInputMargin}node-version:[ ]*(.*)$`, LINE_FLAGS);
+const CELL_NODE_VERSION = '${{ matrix.node-version }}';
+const wholeHistoryPattern = new RegExp(String.raw`^${stepInputMargin}fetch-depth: 0(?:\s+#.*)?$`, LINE_FLAGS);
+const NODE_RELEASES = Object.freeze(['22', '24']);
+const NODE_VERSIONS = /^ +node-version: \[([^\]]*)\]/mu;
+const QUOTE = /['"]/gu;
+const VERSION_SEPARATOR = '.';
 
-  it('both publish paths call the helper — the create path and the complete-a-draft path', () => {
-    const calls = source.split('\n').filter((line) => line.trim().startsWith('undraft "$tag"'));
-    assert.equal(calls.length, 2, 'both the create path and the stranded-draft completion path must un-draft by ID');
-  });
-
-  it('the helper fails LOUDLY when no draft is found, never silently', () => {
-    assert.match(source, /::error::no DRAFT release found for tag/u);
-  });
-
-  // The kit 4.2.0 release failed HERE, one release after the ID fix landed. npm published, the tag
-  // pushed, `gh release create --draft` succeeded and printed its `untagged-…` URL — and the very
-  // next `draft_id` lookup, 1.2 seconds later, returned nothing. The releases LIST endpoint had not
-  // caught up; minutes later the same query returned the draft with the correct tag_name. The draft
-  // was left stranded exactly as in 4.1.0, for an entirely different reason.
-  //
-  // A single unretried read of an eventually-consistent endpoint is the defect. The lookup retries.
-  // Extract a shell function body by NAME rather than by lexical position: slicing between two
-  // `indexOf`s silently yields an empty string — and vacuously passing assertions — the moment
-  // someone reorders the functions.
-  const bodyOf = (name) => {
-    const start = source.indexOf(`${name}() {`);
-    assert.notEqual(start, -1, `${name}() is missing from the workflow`);
-    const end = source.indexOf('\n          }', start);
-    assert.notEqual(end, -1, `${name}() has no closing brace at the expected indent`);
-    return source.slice(start, end);
-  };
-
-  it('the post-create lookup RETRIES with the pinned shape — a single read is the 4.2.0 defect', () => {
-    const settled = bodyOf('draft_id_settled');
-    assert.match(settled, /for _attempt in 1 2 3 4 5; do/u, 'five attempts, pinned — a one-shot loop would pass a looser check');
-    assert.match(settled, /\[ "\$_attempt" = 5 \] \|\| sleep 3/u, 'back off 3s BETWEEN attempts, never after the last');
-    assert.match(source, /id="\$\(draft_id_settled "\$1"\)"/u, 'undraft must use the retrying lookup');
-  });
-
-  it('the stranded-draft PROBE stays a single read — finding nothing is its normal answer', () => {
-    // Retrying here would spend the full backoff on every green publish, where no draft existing is
-    // exactly what is expected. Pinned from BOTH sides: the probe calls the plain form, and the
-    // plain form itself must stay loop-free.
-    assert.match(source, /existing_draft="\$\(draft_id "\$tag"\)"/u);
-    const plain = bodyOf('draft_id');
-    assert.doesNotMatch(plain, /\bfor\b|\bsleep\b|\bwhile\b/u, 'draft_id must stay a single read');
-  });
+const QUOTED_WORD = /^(['"])(?<text>.*)\1$/u;
+const BRACE_CHOICES = /\{([^{}]*,[^{}]*)\}/u;
+const CHOICE_SEPARATOR = ',';
+const SCRIPT_TREE = 'references/scripts/';
+const QUOTED_SCRIPT_SUITES = "'references/scripts/**/*.test.mjs'";
+const FLAT_SCRIPT_SUITES = 'references/scripts/*.test.mjs';
+const DEEP_SCRIPT_SUITES = Object.freeze(['references/scripts/*/*.test.mjs', 'references/scripts/**/*.test.mjs']);
+const KIT_SCRIPT_SUITES = 'references/scripts/{,*/}*.test.mjs';
+const TEST_PATH = /\.test\.mjs|\*/u;
+const NODE_TEST = 'node --test';
+const PACKAGE_CONDITION = /^(?:if|elif) \[ .* = "agent-workflow-(\w+)" \]; then$/u;
+const OTHER_PACKAGE = 'else';
+const OTHER_PACKAGE_NAME = 'memory';
+const PUBLISHED_SCRIPT_SUITES = Object.freeze({
+  kit: Object.freeze([QUOTED_SCRIPT_SUITES]),
+  engine: Object.freeze([]),
+  memory: Object.freeze([QUOTED_SCRIPT_SUITES]),
 });
 
-// The script family's suites sit in module folders under both trees, so a flat glob drops all but the top level.
-const REPO = join(HERE, '..', '..');
-const read = (rel) => readFileSync(join(REPO, rel), 'utf8');
+const GATES_FILE = 'docs/ai/gates.json';
+const GATES_ABSENT = 'docs/ai/gates.json is machine-local and absent from this checkout';
+const CI_GATE = 'unit-tests';
+const LOCAL_GATE = 'local-suites';
+const CI_GATE_COMMAND = 'node agent-workflow-kit/tools/ci-suite/cli.mjs --workflow ci.yml --artifact suite-lcov';
+const COVERAGE_GATE_COMMAND = /^node (?:"[^"]*\/coverage-check\.mjs"|\S*\/coverage-check\.mjs) --check$/u;
+const CONCURRENCY_OPTION = /^--test-concurrency=\d+$/u;
+const LOCAL_GATE_WORDS = Object.freeze([
+  'node',
+  '--test',
+  'agent-workflow-kit/tools/plan-approval/cli.test.mjs',
+  'agent-workflow-kit/tools/robustness-literals.test.mjs',
+  'scripts/check-ascii-letters.test.mjs',
+  'scripts/release/publish-workflow.test.mjs',
+]);
 
-// A quoted word reaches node as one glob it expands itself; an unquoted word takes bash brace expansion first.
-const expansions = (word) => {
-  const quoted = /^(['"])(.*)\1$/u.exec(word);
-  if (quoted) return { quoted: true, globs: [quoted[2]] };
-  const globs = [];
-  const expand = (w) => {
-    const group = /\{([^{}]*)\}/u.exec(w);
-    if (!group || !group[1].includes(',')) return void globs.push(w);
-    for (const alt of group[1].split(',')) expand(w.slice(0, group.index) + alt + w.slice(group.index + group[0].length));
+const DRAFT_EDIT_COMMAND = 'gh release edit';
+const DRAFT_EDIT_OPTION = '--draft=false';
+const UNDRAFT_CALL = 'undraft "$tag"';
+const UNDRAFT_CALLS = Object.freeze([UNDRAFT_CALL, UNDRAFT_CALL]);
+const LOOKUP_FUNCTION = 'draft_id';
+const SETTLED_LOOKUP_FUNCTION = 'draft_id_settled';
+const FUNCTION_END = '\n          }';
+const JUDGE_ID = 'judge';
+const JUDGE_CONDITION = "steps.target.outputs.already_published == 'yes'";
+const JUDGE_SCRIPT_WORDS = Object.freeze(['node', 'scripts/release/shipped-change.mjs']);
+const JUDGE_FLAGS = Object.freeze({
+  '--root': '"$GITHUB_WORKSPACE"',
+  '--dir': '"${{ inputs.dir }}"',
+  '--to': '"$GITHUB_SHA"',
+  '--packed': '"$RUNNER_TEMP/pack.json"',
+  '--packument': '"$RUNNER_TEMP/packument.json"',
+  '--github-output': '"$GITHUB_OUTPUT"',
+});
+const FLAG_PAIR_LENGTH = 2;
+const CONTINUED_LINE = /\\\n\s*/gu;
+const SHELL_WORD = /"[^"]*"|'[^']*'|\S+/gu;
+const EXPRESSION_MARKS = /^\$\{\{\s*|\s*\}\}$/gu;
+const PRINT_OPENING = 'echo ';
+const STEP_END = 'exit 0';
+const CONDITION_OPENING = 'if [';
+const NO_OPERATION_MARKER = 'nothing to publish, nothing to repair';
+const TARBALL_LOOKUP = 'dist.tarball';
+const TAG_GUARD = 'refusing to move it';
+const GIT_CALL_CASES = Object.freeze([
+  Object.freeze({ title: 'compares nothing by git itself, the judge having answered', call: /\bgit\b[^\n]*\bdiff\b/u }),
+  Object.freeze({ title: 'fetches no tag', call: /\bgit\b[^\n]*\bfetch\b|fetch --depth/u }),
+]);
+
+const READ_WORKFLOWS = Object.freeze([CI_WORKFLOW, PUBLISH_WORKFLOW, KIT_PUBLISH_WORKFLOW]);
+const runBlockPattern = new RegExp(String.raw`^(${STEP_KEY_MARGIN}run:) \|$(?:\n(?: {10}.*| *$))*`, EVERY_LINE_FLAGS);
+const RUN_KEY = '$1';
+const COMMENT_LINE = /^ *#/u;
+const TEXT_START = /\S/u;
+const KEY_LINE = /^(?: {6}- |(?: {2})*)(?!uses: ["'])[\w-]+:(?: (?<value>.*))?$/u;
+const PLAIN_ITEM_LINE = /^ *- (?!.*:(?:\s|$))(?<value>.*)$/u;
+const FORM_VALUE = /^(?:(?:\[[^{:#]*\]|"[^"\\]*"|'[^']*')(?: +#.*)?|[^\s#[{&*!|>?"'].*)$/u;
+const KEY_START = /[^ -]/u;
+const KEY_END = ':';
+const STEPS_LINE = '    steps:';
+const SETUP_LINE = '      - uses: actions/setup-node@v5';
+const SETUP_VERSION_LINE = '          node-version: ${{ matrix.node-version }}';
+const LINE_AFTER_A_BLOCK = '      - name: Release scan (no AI attribution)';
+const REFUSED_FORMS = Object.freeze([
+  { passes: 'a quoted key', replaced: STEPS_LINE, refused: '    "steps":' },
+  { passes: 'a list that holds a map with no colon', replaced: STEPS_LINE, refused: '    steps: [{}]' },
+  { passes: 'a list that holds a map with no braces', replaced: STEPS_LINE, refused: '    steps: [uses: actions/upload-artifact@v7]' },
+  { passes: 'a list only its comment closes, its map on the next line', replaced: STEPS_LINE, refused: '    steps: [ # ]', after: ['      uses: actions/upload-artifact@v7]'] },
+  { passes: 'a value two spaces after its colon', replaced: SETUP_LINE, refused: '      - uses:  actions/setup-node@v5' },
+  { passes: 'a value with no space after its colon', replaced: SETUP_VERSION_LINE, refused: '          node-version:${{ matrix.node-version }}' },
+  { passes: 'a space before the colon', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        if : false' },
+  { passes: 'two spaces after the dash of a step', replaced: SETUP_LINE, refused: '      -  uses: actions/setup-node@v5' },
+  { passes: 'a step that opens with a comment', replaced: STEPS_LINE, before: [STEPS_LINE], refused: '      - # setup', after: ['        uses: actions/setup-node@v5'] },
+  { passes: 'a step at another indent, its first key with no value', replaced: STEPS_LINE, before: [STEPS_LINE], refused: '    - env:', after: ['        NODE_ENV: test'] },
+  { passes: 'an odd indent', replaced: SETUP_VERSION_LINE, refused: '         node-version: ${{ matrix.node-version }}' },
+  { passes: 'a line that is no key and no item', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        ? os' },
+  { passes: 'an item that opens an explicit key', replaced: STEPS_LINE, before: [STEPS_LINE], refused: '      - ? uses' },
+  { passes: 'a comment that stands outside the step it is in', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '      # setup', after: ['        if: false'] },
+  { passes: 'a map in braces', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        env: { NODE_ENV: test }' },
+  { passes: 'an anchor', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        env: &shared' },
+  { passes: 'an alias', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        env: *shared' },
+  { passes: 'a tag, or whatever follows a block', replaced: LINE_AFTER_A_BLOCK, refused: '        if: !!bool false', after: [LINE_AFTER_A_BLOCK] },
+  { passes: 'a block under a key other than run', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        if: |' },
+  { passes: 'a run block at another indent', replaced: SETUP_VERSION_LINE, refused: '          run: |' },
+  { passes: 'a run block with a sign after its bar', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        run: |-' },
+  { passes: 'a folded run', replaced: '        run: npm ci', refused: '        run: >' },
+  { passes: 'a quoted action', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '      - uses: "actions/setup-node@v5"' },
+  { passes: 'an action in single quotes', replaced: SETUP_LINE, before: [SETUP_LINE], refused: "      - uses: 'actions/setup-node@v5'" },
+  { passes: 'a tab after the colon of a step', replaced: STEPS_LINE, before: [STEPS_LINE], refused: '      - uses:\tactions/setup-node@v5' },
+  { passes: 'a key two levels under its parent, or one under a comment that hides it', replaced: '  pull_request:', before: ['  pull_request:', '      # labels'], refused: '      types: [labeled]' },
+  { passes: 'a quote closed on a later line', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        name: "setup', after: ['        if: false"'] },
+  { passes: 'an escaped quote for the closing one', replaced: SETUP_LINE, before: [SETUP_LINE], refused: '        name: "setup\\"', after: ['        if: false"'] },
+  { passes: 'a single quote closed on a later line', replaced: SETUP_LINE, before: [SETUP_LINE], refused: "        name: 'setup", after: ["        if: false'"] },
+  { passes: 'text after a closed quote', replaced: SETUP_LINE, before: [SETUP_LINE], refused: "        name: 'setup ''one", after: ["        if: false'"] },
+  { passes: 'an item under a key that has a value', replaced: SETUP_VERSION_LINE, before: [SETUP_VERSION_LINE], refused: '            - 26' },
+]);
+
+const checkoutRoot = fileURLToPath(new URL('../..', import.meta.url));
+const readText = (path) => readFileSync(join(checkoutRoot, path), TEXT_ENCODING);
+const publishWorkflow = readText(PUBLISH_WORKFLOW);
+const gatesSkipReason = !existsSync(join(checkoutRoot, GATES_FILE)) && GATES_ABSENT;
+const readGates = () => JSON.parse(readText(GATES_FILE)).gates;
+
+const readSteps = (text) => text.split(STEP_BOUNDARY).slice(1).map((part) => {
+  const step = part.replace(TEXT_AFTER_STEP, EMPTY_TEXT).replace(STEP_OPENING, STEP_KEY_MARGIN);
+  const run = stepRunPattern.exec(step)?.[1] ?? EMPTY_TEXT;
+  return {
+    text: step,
+    settings: Object.fromEntries([...step.matchAll(stepSettingPattern)].map(({ groups: { name, value } }) => [name, value])),
+    commands: run.replace(BLOCK_SIGN, EMPTY_TEXT).split(LINE_FEED).map((line) => line.trim())
+      .filter((line) => line !== EMPTY_TEXT && !line.startsWith(COMMENT_SIGN)),
   };
-  expand(word);
-  return { quoted: false, globs };
+});
+const readStepInputs = (text) => stepInputsPattern.exec(text)?.[0] ?? EMPTY_TEXT;
+const findStep = (text, name) => {
+  const named = readSteps(text).filter((step) => step.settings.name === name);
+  assert.equal(named.length, 1, `exactly one step "${name}"`);
+  return named[0];
 };
-const wordsOf = (text) => text.split('\n').filter((line) => !line.trim().startsWith('#')).join(' ').split(/\s+/u).filter(Boolean);
-const treeWords = (text, root) => wordsOf(text).filter((word) => expansions(word).globs.some((glob) => glob.startsWith(root)));
-const assertOneRecursive = (text, root, where) => {
-  const seen = treeWords(text, root).map((word) => (expansions(word).quoted ? `quoted ${expansions(word).globs[0]}` : `bare ${word}`));
-  assert.deepEqual(seen, [`quoted ${root}**/*.test.mjs`], `${where} must run ${root} by one quoted recursive glob`);
+const readJob = (text, jobName) => {
+  const job = text.split(JOB_BOUNDARY).find((part) => part.startsWith(`  ${jobName}:`));
+  assert.notEqual(job, undefined, `the job ${jobName} is missing`);
+  return job;
 };
-// A glob reaching <prefix>references/scripts/*.test.mjs with no sibling expansion reaching the module folders.
-const flatGlobs = (text) =>
-  wordsOf(text).filter((word) => {
-    const { globs } = expansions(word);
-    return globs.some((glob) => {
-      const flat = /^(.*)references\/scripts\/\*\.test\.mjs$/u.exec(glob);
-      return flat && ![`${flat[1]}references/scripts/*/*.test.mjs`, `${flat[1]}references/scripts/**/*.test.mjs`].some((deep) => globs.includes(deep));
-    });
+const readFunction = (name) => {
+  const start = publishWorkflow.indexOf(`${name}() {`);
+  assert.notEqual(start, -1, `${name}() is missing from the workflow`);
+  const end = publishWorkflow.indexOf(FUNCTION_END, start);
+  assert.notEqual(end, -1, `${name}() has no closing brace at the expected indent`);
+  return publishWorkflow.slice(start, end);
+};
+
+const expandBraces = (word) => {
+  const group = BRACE_CHOICES.exec(word);
+  if (!group) return [word];
+  const before = word.slice(0, group.index);
+  const after = word.slice(group.index + group[0].length);
+  return group[1].split(CHOICE_SEPARATOR).flatMap((choice) => expandBraces(before + choice + after));
+};
+const expandWord = (word) => {
+  const quoted = QUOTED_WORD.exec(word);
+  return quoted ? [quoted.groups.text] : expandBraces(word);
+};
+const readWords = (lines) => lines.filter((line) => !line.trim().startsWith(COMMENT_SIGN))
+  .join(SPACE).split(WORD_GAP).filter(Boolean);
+const findScriptTreeWords = (commands) =>
+  readWords(commands).filter((word) => expandWord(word).some((glob) => glob.startsWith(SCRIPT_TREE)));
+const leavesModuleFoldersOut = (word) => {
+  const globs = expandWord(word);
+  return globs.some((glob) => glob.endsWith(FLAT_SCRIPT_SUITES)
+    && !DEEP_SCRIPT_SUITES.some((deep) => globs.includes(glob.slice(0, -FLAT_SCRIPT_SUITES.length) + deep)));
+};
+const readTestedPackage = (condition) => {
+  if (condition === OTHER_PACKAGE) return OTHER_PACKAGE_NAME;
+  return PACKAGE_CONDITION.exec(condition)?.[1] ?? condition;
+};
+
+const isKeyOrItem = (line) => {
+  const { groups } = KEY_LINE.exec(line) ?? PLAIN_ITEM_LINE.exec(line) ?? {};
+  return groups !== undefined && (groups.value === undefined || FORM_VALUE.test(groups.value));
+};
+const isInPlace = (line, lineBefore) => line.search(TEXT_START) <= lineBefore.search(KEY_START) + INDENT_LENGTH
+  && (!PLAIN_ITEM_LINE.test(line) || lineBefore.endsWith(KEY_END) || PLAIN_ITEM_LINE.test(lineBefore));
+const listLinesOutsideForm = (text) => {
+  const lines = text.replace(runBlockPattern, RUN_KEY).split(LINE_FEED).filter((line) => line.trim() !== EMPTY_TEXT);
+  return lines.filter((line, position) => {
+    if (!COMMENT_LINE.test(line)) return !isKeyOrItem(line) || !isInPlace(line, lines.slice(0, position).findLast((candidate) => !COMMENT_LINE.test(candidate)) ?? EMPTY_TEXT);
+    const nextLine = lines.slice(position).find((candidate) => !COMMENT_LINE.test(candidate));
+    return line.search(TEXT_START) !== nextLine?.search(TEXT_START);
   });
-// The lines of one workflow step after its `- name:` line, up to the next line at or above its indent.
-const stepBody = (text, name) => {
-  const lines = text.split('\n');
-  const at = lines.findIndex((line) => line.trim() === `- name: ${name}`);
-  assert.notEqual(at, -1, `step "${name}" is missing`);
-  const indent = lines[at].search(/\S/u);
-  const end = lines.findIndex((line, i) => i > at && line.trim() !== '' && line.search(/\S/u) <= indent);
-  return lines.slice(at + 1, end === -1 ? undefined : end).join('\n');
 };
 
-const SUITE_LIST_COMMAND = 'node scripts/testing/suite-list/cli.mjs --';
-const SHOPT_COMMAND = 'shopt';
-const assertNoTestPath = (text) => assert.ok(!wordsOf(text).some((word) => word.includes('.test.mjs') || word.includes('*')));
-
-describe('spec:script-family/S10 the unit-test gate and the CI test step on Node 22 and on Node 24 run the suite list\'s command and name no test path; the publish test step of _publish-one.yml runs every suite of the canon and of the mirror, one quoted recursive glob per tree; no workflow names a flat references/scripts/*.test.mjs glob; from revision 17 the CI test job and the publish job each run an unconditional npm ci at the repository root before their Seal package directories step', () => {
-  for (const [path, job] of [['.github/workflows/ci.yml', 'test'], ['.github/workflows/_publish-one.yml', 'publish']]) {
-    it(`${job} installs the root dependencies unconditionally before sealing`, () => {
-      const workflow = read(path);
-      const jobStart = workflow.indexOf(`\n  ${job}:\n`);
-      assert.notEqual(jobStart, -1, job);
-      const jobText = workflow.slice(jobStart).split(/\n  [\w-]+:\s*\n/u).at(1) ?? '';
-      const seal = jobText.indexOf('- name: Seal package directories');
-      assert.ok(seal >= 0, path);
-      const names = [...jobText.slice(0, seal).matchAll(/^\s*- name: (.+)$/gm)].map((match) => match[1]);
-      const install = names.map((name) => stepBody(jobText, name)).find((body) => /^\s*run:\s*(?:[|>]\s*\n\s*)?['"]?npm ci['"]?\s*$/m.test(body));
-      assert.ok(install, `${path}: npm ci must precede Seal package directories`);
-      assert.doesNotMatch(install, /^\s*if:/m);
-      const directory = /^\s*working-directory:\s*(.+)$/m.exec(install)?.[1].trim();
-      const defaultDirectory = /^\s*working-directory:\s*(.+)$/m.exec(jobText.split('steps:')[0])?.[1].trim();
-      assert.ok([undefined, '.', './', '${{ github.workspace }}'].includes(directory ?? defaultDirectory), `${path}: npm ci must run at the workspace root`);
+describe('every workflow the readers of the suites read is written in the one form they read', () => {
+  for (const workflow of READ_WORKFLOWS) {
+    it(`${workflow} holds no line outside the form, which a reader would pass over in silence`, () => {
+      assert.deepEqual({ workflow, refusedLines: listLinesOutsideForm(readText(workflow)) }, { workflow, refusedLines: [] });
     });
   }
-  it('the CI test step on Node 22 and on Node 24 runs the suite list and names no test path', () => {
-    const ci = read('.github/workflows/ci.yml');
-    const job = ci.split(/\n(?=  [\w-]+:\s*\n)/u).find((part) => /^\s*- name: Unit tests \(tracked content\)\s*$/mu.test(part));
-    assert.ok(job, 'CI job containing the unit-test step');
-    const versions = (/node-version:\s*\[([^\]]*)\]/u.exec(job)?.[1] ?? '').split(',').map((v) => v.trim().replace(/^['"]|['"]$/gu, ''));
-    assert.ok(versions.some((v) => /^22(\.|$)/u.test(v)) && versions.some((v) => /^24(\.|$)/u.test(v)), `the test matrix: ${versions}`);
-    const step = stepBody(job, 'Unit tests (tracked content)');
-    const command = /^\s*run:\s*(?:\|\s*\n\s*)?([^\n]+)\s*$/u.exec(step)?.[1].trim();
-    assert.equal(command, `${SUITE_LIST_COMMAND} node --test`, 'CI runs only the suite list command');
-    assertNoTestPath(step);
-  });
 
-  it('the publish test step of _publish-one.yml runs the kit tree and the memory tree by one quoted recursive glob each', () => {
-    const branches = {};
-    let branch = null;
-    for (const line of stepBody(source, 'Test the package before publish').split('\n').map((l) => l.trim())) {
-      if (/^(?:if|elif) \[/u.test(line)) branch = /"agent-workflow-(kit|engine)"/u.exec(line)?.[1] ?? line;
-      else if (line === 'else') branch = 'memory';
-      else if (line.startsWith('node --test')) branches[branch] = line;
-    }
-    assert.deepEqual(Object.keys(branches).sort(), ['engine', 'kit', 'memory']);
-    for (const pkg of ['kit', 'memory']) assertOneRecursive(branches[pkg], 'references/scripts/', `_publish-one.yml (${pkg})`);
-  });
-
-  it('the unit-test gate runs the suite list and names no test path', (t) => {
-    const gates = join(REPO, 'docs', 'ai', 'gates.json');
-    // docs/ai/ is machine-local in this repository: a CI checkout carries no gate declaration to judge.
-    if (!existsSync(gates)) return t.skip('docs/ai/gates.json is machine-local and absent from this checkout');
-    const gate = JSON.parse(readFileSync(gates, 'utf8')).gates.find((g) => g.id === 'unit-tests');
-    assert.ok(gate, 'the unit-tests gate is declared');
-    assert.ok(gate.cmd.includes(SUITE_LIST_COMMAND), 'the unit-tests gate runs the suite list');
-    assertNoTestPath(gate.cmd);
-    assert.ok(!gate.cmd.includes(SHOPT_COMMAND));
-  });
-
-  it('every checkout of a workflow that runs the kit suites fetches the whole history, since script-priors reads the last flat release by git show', () => {
-    for (const rel of ['.github/workflows/ci.yml', '.github/workflows/_publish-one.yml']) {
-      const lines = read(rel).split('\n');
-      const checkouts = lines.flatMap((line, at) => (/^\s*- uses: actions\/checkout@/u.test(line) ? [at] : []));
-      assert.ok(checkouts.length > 0, `${rel}: a checkout step`);
-      for (const at of checkouts) {
-        const indent = lines[at].indexOf('-');
-        const end = lines.findIndex((line, i) => i > at && line.trim() !== '' && line.search(/\S/u) <= indent);
-        const body = lines.slice(at + 1, end === -1 ? undefined : end).map((line) => line.trim());
-        assert.ok(body.some((line) => /^fetch-depth: 0(?:\s+#.*)?$/u.test(line)), `${rel}:${at + 1}: the checkout fetches the whole history`);
-      }
-    }
-  });
-
-  it('no workflow names a flat references/scripts/*.test.mjs glob; the kit publish.yml runs its tree by references/scripts/{,*/}*.test.mjs', () => {
-    const flat = ['.github/workflows', 'agent-workflow-kit/.github/workflows'].flatMap((dir) =>
-      readdirSync(join(REPO, dir))
-        .filter((name) => /\.ya?ml$/u.test(name))
-        .flatMap((name) => flatGlobs(read(`${dir}/${name}`)).map((word) => `${dir}/${name}: ${word}`)));
-    assert.deepEqual(flat, [], 'a workflow runs only the top level of a script tree');
-    const step = stepBody(read('agent-workflow-kit/.github/workflows/publish.yml'), 'Test shipped enforcement scripts');
-    assert.deepEqual(treeWords(step, 'references/scripts/'), ['references/scripts/{,*/}*.test.mjs']);
-  });
-});
-
-const readWorkflowStep = (name) => {
-  const body = stepBody(source, name);
-  const lines = body.split('\n');
-  const indent = lines.find((line) => line.trim()).search(/\S/u);
-  const keys = Object.fromEntries(lines.filter((line) => line.search(/\S/u) === indent && !line.trim().startsWith('#'))
-    .map((line) => line.trim().match(/^([\w-]+):\s*(.*)$/u)?.slice(1)).filter(Boolean));
-  const runAt = lines.findIndex((line) => line.search(/\S/u) === indent && line.trim().startsWith('run:'));
-  assert.notEqual(runAt, -1, `${name} has a run`);
-  const run = [keys.run.replace(/^[|>][-+]?$/u, ''), ...lines.slice(runAt + 1)]
-    .map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
-  return { body, keys, run };
-};
-
-describe('spec:shipped-change/S5 the workflow judges what an already-published package ships before publishing', () => {
-  const judgeName = 'Judge an already-published package by what it ships';
-  it('the judge has its id, workspace root, sole already-published condition and no continue-on-error', () => {
-    const { keys } = readWorkflowStep(judgeName);
-    assert.equal(keys.id, 'judge');
-    assert.equal(keys['working-directory'], '${{ github.workspace }}');
-    assert.equal(keys.if.replace(/^\$\{\{\s*|\s*\}\}$/gu, '').trim(), "steps.target.outputs.already_published == 'yes'");
-    assert.equal(Object.hasOwn(keys, 'continue-on-error'), false);
-  });
-  it('the judge follows pack and precedes both Publish steps', () => {
-    stepBody(source, judgeName);
-    const names = [...source.matchAll(/^\s*- name: (.+)$/gmu)].map((match) => match[1]);
-    const order = ['Pack the tarball once', judgeName, 'Publish (dry run \u2014 pack-only, no OIDC exchange)', 'Publish (OIDC trusted publishing)'];
-    for (const name of order) assert.ok(names.includes(name), `step "${name}" exists`);
-    assert.ok(names.indexOf(order[0]) < names.indexOf(judgeName));
-    for (const name of order.slice(2)) assert.ok(names.indexOf(judgeName) < names.indexOf(name));
-  });
-  it('the judge runs exactly one script invocation with the six quoted flag values', () => {
-    const { run } = readWorkflowStep(judgeName);
-    const commands = run.join('\n').replace(/\\\n\s*/gu, ' ').split('\n');
-    assert.equal(commands.length, 1);
-    const words = commands[0].match(/"[^"]*"|'[^']*'|\S+/gu) ?? [];
-    assert.deepEqual(words.slice(0, 2), ['node', 'scripts/release/shipped-change.mjs']);
-    assert.equal(words.length, 14);
-    const pairs = words.slice(2).flatMap((word, index, rest) => index % 2 === 0 ? [[word, rest[index + 1]]] : []);
-    const expected = [
-      ['--root', '"$GITHUB_WORKSPACE"'], ['--dir', '"${{ inputs.dir }}"'], ['--to', '"$GITHUB_SHA"'],
-      ['--packed', '"$RUNNER_TEMP/pack.json"'], ['--packument', '"$RUNNER_TEMP/packument.json"'],
-      ['--github-output', '"$GITHUB_OUTPUT"'],
-    ];
-    const byFlag = ([left], [right]) => left.localeCompare(right);
-    assert.deepEqual(pairs.sort(byFlag), expected.sort(byFlag));
-  });
-  it('pack writes its JSON record and takes the filename only through the script', () => {
-    const { run } = readWorkflowStep('Pack the tarball once');
-    const text = run.join('\n');
-    assert.match(text, />\s*"\$RUNNER_TEMP\/pack\.json"/u);
-    assert.match(text, /node\s+"?(?:\$GITHUB_WORKSPACE\/)?scripts\/release\/shipped-change\.mjs"?\s+--filename\s+"\$RUNNER_TEMP\/pack\.json"/u);
-    assert.doesNotMatch(text, /JSON\.parse|d\[0\]\.filename/u);
-  });
-  it('target writes the packument file the judge reads', () => {
-    assert.match(readWorkflowStep('Show publish target').run.join('\n'), /(?:-o|>)\s*"\$RUNNER_TEMP\/packument\.json"/u);
-  });
-});
-
-describe('spec:shipped-change/S6 the Release step takes the judge no-op before repair and the tag guard', () => {
-  const releaseName = 'Create or repair the GitHub Release (draft-first, immutable-safe)';
-  const marker = 'nothing to publish, nothing to repair';
-  it('the no-op marker is a live echo immediately followed by exit 0', () => {
-    const lines = readWorkflowStep(releaseName).body.split('\n').map((line) => line.trim()).filter(Boolean);
-    const at = lines.findIndex((line) => /^echo\s/u.test(line) && line.includes(marker));
-    assert.ok(at >= 0, 'the no-op marker exists');
-    assert.equal(lines[at + 1], 'exit 0');
-  });
-  it('the nearest shell if before the no-op marker tests the judge noop against yes', () => {
-    const { run } = readWorkflowStep(releaseName);
-    const at = run.findIndex((line) => line.includes(marker));
-    assert.ok(at >= 0, 'the no-op marker exists');
-    const condition = run.slice(0, at).filter((line) => /^if \[/u.test(line)).at(-1);
-    assert.match(condition ?? '', /^if \[\s*"\$\{\{\s*steps\.judge\.outputs\.noop\s*\}\}"\s*=\s*"yes"\s*\];\s*then$/u);
-  });
-  it('the no-op marker precedes dist.tarball, which precedes the tag-move guard', () => {
-    const text = readWorkflowStep(releaseName).run.join('\n');
-    const positions = [marker, 'dist.tarball', 'refusing to move it'].map((part) => text.indexOf(part));
-    assert.ok(positions.every((position) => position >= 0));
-    assert.ok(positions[0] < positions[1] && positions[1] < positions[2]);
-  });
-  for (const command of ['diff', 'fetch']) {
-    it(`the Release step holds no git ${command}`, () => {
-      const text = readWorkflowStep(releaseName).run.join('\n');
-      assert.doesNotMatch(text, new RegExp(`\\bgit\\b[^\\n]*\\b${command}\\b`, 'u'));
-      if (command === 'fetch') assert.doesNotMatch(text, /fetch --depth/u);
+  for (const { passes, replaced, refused, before = [], after = [] } of REFUSED_FORMS) {
+    it(`the form refuses "${refused.trim()}", against a form that passes ${passes}`, () => {
+      const written = readText(CI_WORKFLOW);
+      const rewritten = written.replace(replaced, [...before, refused, ...after].join(LINE_FEED));
+      assert.notEqual(rewritten, written);
+      assert.deepEqual(listLinesOutsideForm(rewritten), [refused]);
     });
+  }
+});
+
+describe('a draft release is published by its id, never by its tag, by which gh does not find it', () => {
+  it('no gh release edit of a tag takes the draft mark away', () => {
+    assert.deepEqual(publishWorkflow.split(LINE_FEED)
+      .filter((line) => line.includes(DRAFT_EDIT_COMMAND) && line.includes(DRAFT_EDIT_OPTION)), []);
+  });
+
+  it('the helper finds the draft by its tag name and patches the release it found', () => {
+    assert.match(publishWorkflow, /undraft\(\)\s*\{/u);
+    assert.match(publishWorkflow, /draft_id\(\)\s*\{/u);
+    assert.match(publishWorkflow, /select\(\.tag_name == \\"\$1\\" and \.draft\)/u);
+    assert.match(publishWorkflow, /-X PATCH -F draft=false/u);
+  });
+
+  it('the path that creates a draft and the path that completes a stranded one both call the helper', () => {
+    const calls = publishWorkflow.split(LINE_FEED).map((line) => line.trim().slice(0, UNDRAFT_CALL.length))
+      .filter((line) => line === UNDRAFT_CALL);
+    assert.deepEqual(calls, UNDRAFT_CALLS);
+  });
+
+  it('the helper names a draft it does not find instead of ending in silence', () => {
+    assert.match(publishWorkflow, /::error::no DRAFT release found for tag/u);
+  });
+
+  it('the lookup after a creation retries, since the list of releases answers late, and waits only between attempts', () => {
+    const settledLookup = readFunction(SETTLED_LOOKUP_FUNCTION);
+    assert.match(settledLookup, /for _attempt in 1 2 3 4 5; do/u);
+    assert.match(settledLookup, /\[ "\$_attempt" = 5 \] \|\| sleep 3/u);
+    assert.match(publishWorkflow, /id="\$\(draft_id_settled "\$1"\)"/u);
+  });
+
+  it('the probe for a stranded draft reads once, since finding none is its normal answer', () => {
+    assert.match(publishWorkflow, /existing_draft="\$\(draft_id "\$tag"\)"/u);
+    assert.doesNotMatch(readFunction(LOOKUP_FUNCTION), /\bfor\b|\bsleep\b|\bwhile\b/u);
+  });
+});
+
+// spec:script-family/S10
+describe('CI, the gates of this repository and the publish job run every suite of the script family', () => {
+  for (const { workflow, jobName } of SUITE_JOBS) {
+    it(`${workflow} installs the root dependencies before the seal, with no condition and at the checkout root`, () => {
+      const job = readJob(readText(workflow), jobName);
+      const steps = readSteps(job);
+      const sealPosition = steps.findIndex((step) => step.settings.name === SEAL_STEP);
+      const installations = steps.slice(0, Math.max(sealPosition, 0))
+        .filter(({ commands }) => commands.join(LINE_FEED).replace(QUOTE, EMPTY_TEXT) === INSTALL_COMMAND);
+      assert.equal(installations.length, 1, `one step runs ${INSTALL_COMMAND} before ${SEAL_STEP}`);
+      const [{ settings }] = installations;
+      assert.equal(settings.if, undefined);
+      const [jobDefaults] = job.split(JOB_STEPS);
+      const directory = settings['working-directory'] ?? DEFAULT_DIRECTORY.exec(jobDefaults)?.[1] ?? DEFAULT_ROOT;
+      assert.ok(CHECKOUT_ROOTS.includes(directory), directory);
+    });
+
+    it(`${workflow} checks out the whole history, which the suites read by git show, not the last commit alone`, () => {
+      const checkouts = readSteps(readText(workflow)).filter((step) => step.settings.uses?.startsWith(CHECKOUT_ACTION));
+      assert.notEqual(checkouts.length, 0);
+      assert.deepEqual(checkouts.filter((step) => !wholeHistoryPattern.test(readStepInputs(step.text))), []);
+    });
+  }
+
+  it('the CI test step runs on Node 22 and on Node 24, not on one of them or on a version its one setup step fixes, and names no test path', () => {
+    const job = readJob(readText(CI_WORKFLOW), CI_JOB);
+    const versions = NODE_VERSIONS.exec(job)?.[1].replace(QUOTE, EMPTY_TEXT).split(CHOICE_SEPARATOR) ?? [];
+    assert.deepEqual(versions.map((version) => version.trim().split(VERSION_SEPARATOR)[0]), NODE_RELEASES);
+    const steps = readSteps(job);
+    const testPosition = steps.findIndex((step) => step.settings.name === CI_TEST_STEP);
+    const setups = steps.flatMap(({ text, settings }, position) => (settings.uses?.startsWith(SETUP_NODE_ACTION)
+      ? [{ condition: settings.if, version: nodeVersionPattern.exec(readStepInputs(text))?.[1], isBeforeTests: position < testPosition }] : []));
+    assert.deepEqual(setups, [{ condition: undefined, version: CELL_NODE_VERSION, isBeforeTests: true }]);
+    const { commands } = findStep(job, CI_TEST_STEP);
+    assert.notEqual(commands.length, 0);
+    assert.deepEqual(readWords(commands).filter((word) => TEST_PATH.test(word)), []);
+  });
+
+  it('the unit-tests gate asks CI for its answer directly before the coverage checker, running no suite here', { skip: gatesSkipReason }, () => {
+    const gates = readGates();
+    const position = gates.findIndex((gate) => gate.id === CI_GATE);
+    const { cmd: command, lcovProducer } = gates[position] ?? {};
+    assert.deepEqual({ command, lcovProducer }, { command: CI_GATE_COMMAND, lcovProducer: true });
+    assert.match(gates[position + 1]?.cmd ?? EMPTY_TEXT, COVERAGE_GATE_COMMAND);
+  });
+
+  it('the gate local-suites runs exactly the four suites that judge less in CI, before CI is asked', { skip: gatesSkipReason }, () => {
+    const gates = readGates();
+    const gatesBeforeCi = gates.slice(0, Math.max(gates.findIndex((gate) => gate.id === CI_GATE), 0));
+    const localGates = gatesBeforeCi.filter((gate) => gate.id === LOCAL_GATE).map(({ cmd: command, lcovProducer }) => {
+      const [program, option, ...suites] = command.split(WORD_GAP).filter((word) => !CONCURRENCY_OPTION.test(word));
+      return { words: [program, option, ...suites.sort()], lcovProducer };
+    });
+    assert.deepEqual(localGates, [{ words: LOCAL_GATE_WORDS, lcovProducer: undefined }]);
+  });
+
+  it('the publish test step runs the script tree of the kit and of memory by one quoted recursive glob, not a flat one', () => {
+    const { commands } = findStep(publishWorkflow, PUBLISH_TEST_STEP);
+    const testCommands = Object.fromEntries(commands.flatMap((command, index) =>
+      command.startsWith(NODE_TEST) ? [[readTestedPackage(commands[index - 1]), findScriptTreeWords([command])]] : []));
+    assert.deepEqual(testCommands, PUBLISHED_SCRIPT_SUITES);
+  });
+
+  it('no workflow runs only the top level of a script tree', () => {
+    const workflows = [WORKFLOW_FOLDER, KIT_WORKFLOW_FOLDER].flatMap((folder) =>
+      readdirSync(join(checkoutRoot, folder)).filter((name) => WORKFLOW_FILE.test(name)).map((name) => join(folder, name)));
+    assert.deepEqual(workflows.flatMap((workflow) => readWords(readText(workflow).split(LINE_FEED))
+      .filter(leavesModuleFoldersOut).map((word) => `${workflow}: ${word}`)), []);
+    const { commands } = findStep(readText(KIT_PUBLISH_WORKFLOW), KIT_SCRIPTS_STEP);
+    assert.deepEqual(findScriptTreeWords(commands), [KIT_SCRIPT_SUITES]);
+  });
+});
+
+// spec:shipped-change/S5
+describe('the workflow judges what an already-published package ships before publishing', () => {
+  it('the judge runs at the checkout root for a published version alone, and its failure stops the job', () => {
+    const { settings } = findStep(publishWorkflow, JUDGE_STEP);
+    assert.equal(settings.id, JUDGE_ID);
+    assert.equal(settings['working-directory'], WORKSPACE_DIRECTORY);
+    assert.equal(settings.if.replace(EXPRESSION_MARKS, EMPTY_TEXT), JUDGE_CONDITION);
+    assert.equal(settings['continue-on-error'], undefined);
+  });
+
+  for (const publishStep of [DRY_RUN_STEP, PUBLISH_STEP]) {
+    it(`the judge stands after the pack and before "${publishStep}"`, () => {
+      const expectedOrder = [PACK_STEP, JUDGE_STEP, publishStep];
+      const names = readSteps(publishWorkflow).map((step) => step.settings.name);
+      assert.deepEqual(names.filter((name) => expectedOrder.includes(name)), expectedOrder);
+    });
+  }
+
+  it('the judge is one call of the script with its six flags, each value quoted', () => {
+    const { commands } = findStep(publishWorkflow, JUDGE_STEP);
+    const calls = commands.join(LINE_FEED).replace(CONTINUED_LINE, SPACE).split(LINE_FEED);
+    assert.equal(calls.length, 1);
+    const [program, script, ...flagWords] = calls[0].match(SHELL_WORD);
+    assert.deepEqual([program, script], JUDGE_SCRIPT_WORDS);
+    assert.equal(flagWords.length, Object.entries(JUDGE_FLAGS).flat().length);
+    assert.deepEqual(Object.fromEntries(flagWords.flatMap((word, index) =>
+      index % FLAG_PAIR_LENGTH === 0 ? [[word, flagWords[index + 1]]] : [])), JUDGE_FLAGS);
+  });
+
+  it('the pack keeps its JSON record and takes the file name from the script alone', () => {
+    const script = findStep(publishWorkflow, PACK_STEP).commands.join(LINE_FEED);
+    assert.match(script, />\s*"\$RUNNER_TEMP\/pack\.json"/u);
+    assert.match(script, /node\s+"?(?:\$GITHUB_WORKSPACE\/)?scripts\/release\/shipped-change\.mjs"?\s+--filename\s+"\$RUNNER_TEMP\/pack\.json"/u);
+    assert.doesNotMatch(script, /JSON\.parse|d\[0\]\.filename/u);
+  });
+
+  it('the target step writes the packument file the judge reads', () => {
+    assert.match(findStep(publishWorkflow, TARGET_STEP).commands.join(LINE_FEED),
+      /(?:-o|>)\s*"\$RUNNER_TEMP\/packument\.json"/u);
+  });
+});
+
+// spec:shipped-change/S6
+describe('the Release step takes the judge\'s no-op before the repair and the tag guard', () => {
+  const { commands } = findStep(publishWorkflow, RELEASE_STEP);
+  const script = commands.join(LINE_FEED);
+  const markerPosition = commands.findIndex((command) => command.startsWith(PRINT_OPENING) && command.includes(NO_OPERATION_MARKER));
+
+  it('the no-op is printed and ends the step at once, not left in a comment', () => {
+    assert.notEqual(markerPosition, -1);
+    assert.equal(commands[markerPosition + 1], STEP_END);
+  });
+
+  it('the nearest condition above the no-op reads the judge\'s answer', () => {
+    const condition = commands.slice(0, Math.max(markerPosition, 0)).findLast((command) => command.startsWith(CONDITION_OPENING));
+    assert.match(condition ?? EMPTY_TEXT, /^if \[\s*"\$\{\{\s*steps\.judge\.outputs\.noop\s*\}\}"\s*=\s*"yes"\s*\];\s*then$/u);
+  });
+
+  it('the no-op stands before the tarball lookup, and that before the tag guard', () => {
+    const expectedOrder = [NO_OPERATION_MARKER, TARBALL_LOOKUP, TAG_GUARD];
+    const positions = expectedOrder.map((text) => script.indexOf(text));
+    assert.equal(positions.includes(-1), false);
+    assert.deepEqual(positions, positions.toSorted((left, right) => left - right));
+  });
+
+  for (const { title, call } of GIT_CALL_CASES) {
+    it(`the Release step ${title}`, () => assert.doesNotMatch(script, call));
   }
 });

@@ -4,6 +4,29 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.15.0 — your CI may run the whole test suite, and the commit guard accepts its answer (AD-271)
+
+Before a commit the kit runs your project's whole test suite on your machine. Where that takes half an hour, you wait half an hour for every
+commit, or go past the guard by hand. Now a project may let GitHub Actions run the suite instead, on exactly the files you are about to commit.
+
+- **One setting.** The tests gate in `docs/ai/gates.json` becomes a kit command that names your workflow and the artifact it uploads. The agent
+  writes both, the workflow's part and the gate, after your yes in the chat. A project that does not choose this meets no change.
+- **What a final run then does.** `/agent-workflow-kit gates --final` makes a commit of your staged files, pushes it to a temporary branch
+  `aw-ci/<commit>`, waits for the workflow, brings its coverage file back and deletes the branch. Your own branch and your files are not touched.
+  A run already green for the same files on the same commit is taken as it is while GitHub keeps its artifact, so asking again then costs nothing.
+- **What stays on your machine.** The check that the changed lines are covered and that every recorded proof of a fix still holds, over the file
+  CI wrote. The commit guard then accepts the commit as it did after a local run.
+- **Your other runs stay local and quick.** With a declaration valid for `--final`, a plain run and the run before a review omit
+  the CI gate and say so in one line.
+- **A red answer stops the commit** and gives the link to the run. A run with no answer, a sign-in that fails or a missing coverage file is never read as green.
+
+To choose it, install the release with `npx @sabaiway/agent-workflow-kit@latest init`, then run `/agent-workflow-kit gates` and
+ask for CI to run the tests gate. Before your yes the agent tells you what the choice costs. The main point: your code reaches the server before you approve the commit, readable by everyone who can read the
+repository, and deleting the branch does not take it back. Every run also spends the minutes of all the jobs that the push starts.
+
+What it does not do: it works with GitHub Actions on github.com alone, over `gh` with you signed in. It does not run a red job again by itself, and it judges
+your suite only on the systems your workflow names. The kit never proposes this choice on its own. No migration.
+
 ## 28.14.1 — the commit guard no longer accepts a final run made on another commit (AD-270)
 
 The commit guard promises that what you commit is exactly what the final gate run checked. It did not hold in one case. The run was green,

@@ -71,7 +71,8 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { runGitProcess } from './git-process.mjs';
+import { parseGitHubRepository } from '../../agent-workflow-kit/tools/ci-suite/index.mjs';
+import { runGitProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 import { readSmokeReceipt, candidateSmokeViolation } from './smoke-candidate.mjs';
 import { npmViewLatest } from './npm-view.mjs';
 
@@ -374,9 +375,9 @@ export const renderVerifyOnlyCommand = (opts, pkgs = null) => {
 };
 
 export const parseOriginRepo = (originUrl) => {
-  const match = originUrl.trim().match(/github\.com[:/]([^/]+\/[^/.\s]+)(\.git)?$/);
-  if (!match) throw fail(EXIT.preflight, `cannot derive owner/repo from origin url "${originUrl.trim()}" — pass --repo`);
-  return match[1];
+  const repository = parseGitHubRepository(originUrl.trim());
+  if (repository === undefined) throw fail(EXIT.preflight, 'cannot derive owner/repo from the url of origin — pass --repo');
+  return `${repository.owner}/${repository.name}`;
 };
 
 // ── the CHANGELOG stub gate (live preflight) ──────────────────────────────────────────
@@ -587,7 +588,7 @@ export const finalizeVerify = (outcomes, ctx, renderRecovery, { verifyOnly = fal
 // and `merge-base --is-ancestor` both use exit 1 as an ANSWER, and an exception cannot carry an
 // answer. That is the whole reason for the separate dependency (the lossless leaf) — every existing
 // call site keeps the throwing runGit unchanged.
-const runGitRawDefault = (args, cwd = REPO_ROOT) => runGitProcess(args, { cwd });
+const runGitRawDefault = (args, cwd = REPO_ROOT) => runGitProcess(args, { cwd, env: process.env });
 
 // `git ls-remote origin <ref>` PATTERN-matches, it does not look a ref up: `main` can return
 // `refs/heads/main`, `refs/tags/main`, `refs/heads/foo/main`, and a peeled `refs/tags/main^{}`.

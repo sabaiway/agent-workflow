@@ -125,7 +125,7 @@ describe('release receipt', () => {
       [{ live: { status: 'fail', dispatched: 'unknown' }, verify: 'fail', 'smoke-init': 'pending' }, true],
       [{ live: { status: 'fail', dispatched: 'unknown' }, 'smoke-init': 'pending' }, false],
       [{ live: { status: 'fail', resumable: true }, verify: 'fail', 'smoke-init': 'pending' }, false],
-      [{ commit: 'pass', 'preflight-remote': 'pending', push: 'pending', 'smoke-candidate': 'pending', live: 'pending', verify: 'pending', 'smoke-init': 'pending' }, true],
+      [{ commit: 'pass', 'preflight-remote': 'pending', push: 'pending', 'smoke-candidate': 'pending', 'await-ci': 'pending', live: 'pending', verify: 'pending', 'smoke-init': 'pending' }, true],
     ];
     for (const [overrides, valid] of sequenceRows) {
       const body = JSON.stringify(makeReceipt({ stages: makeStages(overrides) }));
@@ -195,6 +195,7 @@ describe('release receipt', () => {
       ['preflight', buildValidAt('preflight-remote'), 'preflight-remote', HEAD, null],
       ['push', buildValidAt('push'), 'push', HEAD, null],
       ['candidate', buildValidAt('smoke-candidate'), 'smoke-candidate', HEAD, null],
+      ['await ci', buildValidAt('await-ci'), 'await-ci', HEAD, null],
       ['live not yet dispatched', buildValidAt('live'), 'live', HEAD, null],
       ['verify after live pass', buildValidAt('verify'), 'verify', HEAD, null],
       ['verify after unknown live', buildValidAt('verify', 'unknown'), 'verify', HEAD, null],

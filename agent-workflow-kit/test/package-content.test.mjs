@@ -519,9 +519,13 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     assert.deepEqual(missing, [], 'every bridge mirror must ship service-facts.txt');
   });
 
-  it('ships exactly the plan-approval, stage-render, stage-write-guard, agent-model-report, memory-note-check and hook-writer modules without tests', () => {
-    assert.deepEqual(packed.filter((path) => ['tools/plan-approval/', 'tools/stage-render/', 'tools/stage-write-guard/', 'tools/agent-model-report/', 'tools/memory-note-check/', 'tools/hook-writer/'].some((prefix) => path.startsWith(prefix))).sort(), [
+  it('ships exactly the plan-approval, stage-render, stage-write-guard, agent-model-report, memory-note-check, hook-writer, ci-suite, ci-suite-row and git-process modules without tests', () => {
+    assert.deepEqual(packed.filter((path) => ['tools/plan-approval/', 'tools/stage-render/', 'tools/stage-write-guard/', 'tools/agent-model-report/', 'tools/memory-note-check/', 'tools/hook-writer/', 'tools/ci-suite/', 'tools/ci-suite-row/', 'tools/git-process/'].some((prefix) => path.startsWith(prefix))).sort(), [
       'tools/agent-model-report/cli.mjs', 'tools/agent-model-report/index.mjs',
+      'tools/ci-suite-row/index.mjs',
+      'tools/ci-suite/arguments.mjs', 'tools/ci-suite/artifact.mjs', 'tools/ci-suite/candidate.mjs', 'tools/ci-suite/ci-suite.mjs',
+      'tools/ci-suite/cli.mjs', 'tools/ci-suite/index.mjs', 'tools/ci-suite/preconditions.mjs', 'tools/ci-suite/runs.mjs',
+      'tools/git-process/git-process.mjs', 'tools/git-process/index.mjs',
       'tools/hook-writer/command.mjs', 'tools/hook-writer/index.mjs',
       'tools/memory-note-check/cli.mjs', 'tools/memory-note-check/index.mjs',
       'tools/plan-approval/cli.mjs', 'tools/plan-approval/entries.mjs', 'tools/plan-approval/index.mjs', 'tools/plan-approval/record.mjs',
@@ -975,7 +979,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 557 = 556 + bridges/antigravity-cli-bridge/bin/agy-catalog.sh - row AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM.
     // 561 = 557 + references/hooks/agent-model-report.mjs, tools/agent-model-report/{cli,index}.mjs and tools/hook-writer/command.mjs - the agent model report.
     // 564 = 561 + references/hooks/memory-note-check.mjs and tools/memory-note-check/{cli,index}.mjs - the memory note check.
-    const EXPECTED_PACKED_COUNT = 564;
+    // 575 = 564 + tools/ci-suite-row/index.mjs, tools/git-process/{git-process,index}.mjs and the eight files of tools/ci-suite/ - the suite run in CI.
+    const EXPECTED_PACKED_COUNT = 575;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));

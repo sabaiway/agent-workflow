@@ -12,7 +12,7 @@ import {
   GIT_HEAD, gitIdentityOptions, GIT_IGNORE_FILE, GIT_QUIET_MESSAGE_OPTION, GIT_REVISION_COMMAND, GIT_SHOW_COMMAND, makeEnvironment,
   makeRepositoryTemplate, makeTemporaryDirectory, runGit as runFixtureGit,
 } from '../testing/repository-builders/index.mjs';
-import { runGitProcess } from './git-process.mjs';
+import { runGitProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 
 const SCRIPT = './shipped-change.mjs';
 const scriptPath = convertFileAddressToPath(new URL(SCRIPT, import.meta.url));

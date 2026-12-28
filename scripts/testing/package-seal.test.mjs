@@ -1,180 +1,473 @@
-import { it } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FAMILY_DIRS } from '../release/version-sync.mjs';
-import { line } from '../../agent-workflow-kit/tools/sandbox-masks-harness.test.mjs';
+import { line as formatMountLine } from '../../agent-workflow-kit/tools/sandbox-masks-harness.test.mjs';
+import { FAMILY_DIRS as packageDirectories } from '../release/version-sync.mjs';
+import { judgeSealProbes, main as runSeal, planRestore, planSeal } from './package-seal.mjs';
+import { EMPTY_TEXT, LINE_FEED, SPACE, SUCCESS_EXIT, TEXT_ENCODING } from './process-text/index.mjs';
+import { makeTemporaryDirectory } from './repository-builders/index.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const CHECKOUT_ROOT = resolve(HERE, '..', '..');
-const PROBES = ['user', 'root', 'copy'];
-const PASSING_OUTCOMES = ['EROFS', 'EROFS', 'ok'];
-const OUTCOMES = ['ok', 'EROFS', 'EACCES', 'ENOENT', 'signal SIGKILL', 'spawn ENOENT', undefined];
-const CI_COMMAND = 'node scripts/testing/suite-list/cli.mjs -- node --test';
-const PUBLISH_RUN = `set -euo pipefail
-if [ "\${{ inputs.dir }}" = "agent-workflow-kit" ]; then
-  node --test tools/*.test.mjs tools/manifest/*.test.mjs tools/services/*.test.mjs tools/project-rules/*.test.mjs tools/source-size/*.test.mjs tools/checker-verdict/*.test.mjs tools/coverage-declared/*.test.mjs tools/checker-block/*.test.mjs tools/coverage-check/*.test.mjs tools/strict-configuration/*.test.mjs tools/release-scan/*.test.mjs tools/doc-parity/*.test.mjs tools/advisor-skip/*.test.mjs tools/plan-structure/*.test.mjs tools/plan-approval/*.test.mjs tools/stage-render/*.test.mjs tools/stage-write-guard/*.test.mjs tools/hook-writer/*.test.mjs tools/agent-model-report/*.test.mjs tools/memory-note-check/*.test.mjs tools/kit-lint-adopt/*.test.mjs tools/kit-lint-adopt/project/*.test.mjs tools/kit-lint-adopt/state/*.test.mjs tools/kit-lint-adopt/run/*.test.mjs tools/script-gate/*.test.mjs tools/procedures/*.test.mjs tools/procedures/dispatch/*.test.mjs tools/procedures/review/*.test.mjs tools/procedures/execution/*.test.mjs tools/procedures/session/*.test.mjs tools/procedures-canon/*.test.mjs tools/grounding/*.test.mjs tools/grounding/payload/*.test.mjs tools/grounding/facts/*.test.mjs tools/grounding/location/*.test.mjs tools/grounding/destination/*.test.mjs tools/core-seeds/*.test.mjs tools/script-priors/*.test.mjs tools/script-priors/release-check/*.test.mjs tools/*.test/*.test.mjs 'references/scripts/**/*.test.mjs' bin/*.test.mjs test/*.test.mjs bridges/*/bin/*.test.mjs
-elif [ "\${{ inputs.dir }}" = "agent-workflow-engine" ]; then
-  node --test test/*.test.mjs 'references/**/*.test.mjs' bin/*.test.mjs
-else
-  node --test scripts/*.test.mjs bin/*.test.mjs 'references/scripts/**/*.test.mjs' ../agent-workflow-kit/tools/script-priors/*.test.mjs ../agent-workflow-kit/tools/script-priors/release-check/*.test.mjs
-fi
-`;
+const FAILURE_EXIT = 1;
+const USAGE_EXIT = 2;
+const SEAL = 'seal';
+const CHECK = 'check';
+const RESTORE = 'restore';
+const ERROR_METHOD = 'error';
+const checkoutRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const buildSealPlan = (root) => FAMILY_DIRS.flatMap((dir) => {
-  const point = join(root, dir);
-  return [['sudo', 'mount', '--bind', point, point], ['sudo', 'mount', '-o', 'remount,bind,ro', point]];
+const CHECKOUT_WITH_SPACE = '/checkout with space';
+const ESCAPED_SPACE = '\\040';
+const MOUNT_DEVICE = '8:1';
+const MOUNT_ROOT = '/';
+const UNRELATED_MOUNT = '/unrelated';
+const LONGER_NAME = 'agent-workflow-kit-old';
+const [memoryPoint, enginePoint, kitPoint, ...bridgePoints] = packageDirectories
+  .map((directory) => join(CHECKOUT_WITH_SPACE, directory));
+
+const USER_PROBE = 'user';
+const ROOT_PROBE = 'root';
+const COPY_PROBE = 'copy';
+const PROBES = Object.freeze([USER_PROBE, ROOT_PROBE, COPY_PROBE]);
+const PASSING_OUTCOMES = Object.freeze(['EROFS', 'EROFS', 'ok']);
+const REPORTED_OUTCOMES = Object.freeze(['ok', 'EROFS', 'EACCES', 'ENOENT', 'signal SIGKILL', 'spawn ENOENT']);
+const probeOutcomes = [...REPORTED_OUTCOMES, undefined];
+const OUTCOME_TRIPLES = 343;
+const FIRST_PACKAGE = '/checkout/package-one';
+const SECOND_PACKAGE = '/checkout/package-two';
+
+const SUPERUSER_COMMAND = 'sudo';
+const BIND_COMMAND = Object.freeze([SUPERUSER_COMMAND, 'mount', '--bind']);
+const READ_ONLY_COMMAND = Object.freeze([SUPERUSER_COMMAND, 'mount', '-o', 'remount,bind,ro']);
+const UNMOUNT_COMMAND = Object.freeze([SUPERUSER_COMMAND, 'umount']);
+
+const PACKAGE_FILE = 'file.txt';
+const PACKAGE_FILE_TEXT = 'original';
+const READ_ONLY_ANSWER = Object.freeze({ status: SUCCESS_EXIT, stdout: 'EROFS\n' });
+const KILLED_ANSWER = Object.freeze({ status: null, signal: 'SIGKILL', stdout: 'EROFS\n' });
+const RUNNER_ERROR = 'runner broke';
+const BAD_ARGUMENT_LISTS = Object.freeze([Object.freeze([]), Object.freeze([SEAL, CHECK])]);
+
+const ENTRY_FILE = 'package-seal.mjs';
+const EXECUTABLE_OPTIONS = Object.freeze({ mode: 0o755 });
+const SUCCEEDING_PROGRAM = '#!/bin/sh\nexit 0\n';
+const FAILING_PROGRAM = '#!/bin/sh\necho "refused: $*" >&2\nexit 1\n';
+
+const WORKFLOW_FOLDER = '.github/workflows';
+const CI_WORKFLOW = 'ci.yml';
+const PUBLISH_WORKFLOW = '_publish-one.yml';
+const CI_TEST_JOB = 'test';
+const PUBLISH_JOB = 'publish';
+const WORKFLOW_DEPTH = 0;
+const JOB_DEPTH = 2;
+const JOB_KEY_DEPTH = 4;
+const STEP_DEPTH = 6;
+const STEP_KEY_DEPTH = 8;
+const STEP_BODY_DEPTH = 10;
+const EVENT_DEPTH = 2;
+const EVENT_KEY_DEPTH = 4;
+const BLOCK_TEXT = '|';
+const LIST_ITEM = '- ';
+const LIST_OPENING = '[';
+const EVERY_LINE_FLAGS = 'gmu';
+const LINE_FLAGS = 'mu';
+const TRAILING_COMMENT = /(?:^|\s)#.*$/u;
+const WHOLE_QUOTES = /^(['"])(.*)\1$/u;
+const QUOTED_TEXT = '$2';
+const FLOW_LIST_BRACKETS = /^\[|\]$/gu;
+const FLOW_LIST_SEPARATOR = ',';
+
+const SEALED_RUN = /package-seal\.mjs|suite-list|\bunit-tests\b|\bnode --test\b/u;
+const NODE_TEST_COMMAND = 'node --test';
+const SEAL_COMMAND = 'node scripts/testing/package-seal.mjs seal';
+const CHECK_COMMAND = 'node scripts/testing/package-seal.mjs check';
+const RESTORE_COMMAND = 'node scripts/testing/package-seal.mjs restore';
+const CI_TEST_COMMAND = 'AW_LCOV_FILE="$RUNNER_TEMP/suite.lcov" node scripts/testing/suite-list/cli.mjs -- node agent-workflow-memory/references/scripts/run.mjs unit-tests';
+const PUBLISHED_DIRECTORY = '${{ inputs.dir }}';
+const WORKSPACE_DIRECTORY = '${{ github.workspace }}';
+const KIT_TOOL_FOLDERS = Object.freeze([
+  'manifest', 'services', 'project-rules', 'source-size', 'checker-verdict', 'coverage-declared', 'checker-block',
+  'coverage-check', 'strict-configuration', 'git-process', 'ci-suite-row', 'ci-suite', 'release-scan', 'doc-parity',
+  'advisor-skip', 'plan-structure', 'plan-approval', 'stage-render', 'stage-write-guard', 'hook-writer',
+  'agent-model-report', 'memory-note-check', 'kit-lint-adopt', 'kit-lint-adopt/project', 'kit-lint-adopt/state',
+  'kit-lint-adopt/run', 'script-gate', 'procedures', 'procedures/dispatch', 'procedures/review', 'procedures/execution',
+  'procedures/session', 'procedures-canon', 'grounding', 'grounding/payload', 'grounding/facts', 'grounding/location',
+  'grounding/destination', 'core-seeds', 'script-priors', 'script-priors/release-check', '*.test',
+]);
+const kitTestPaths = [
+  'tools/*.test.mjs', ...KIT_TOOL_FOLDERS.map((folder) => `tools/${folder}/*.test.mjs`),
+  "'references/scripts/**/*.test.mjs'", 'bin/*.test.mjs', 'test/*.test.mjs', 'bridges/*/bin/*.test.mjs',
+];
+const ENGINE_TEST_PATHS = Object.freeze(['test/*.test.mjs', "'references/**/*.test.mjs'", 'bin/*.test.mjs']);
+const MEMORY_TEST_PATHS = Object.freeze([
+  'scripts/*.test.mjs',
+  'bin/*.test.mjs',
+  "'references/scripts/**/*.test.mjs'",
+  '../agent-workflow-kit/tools/script-priors/*.test.mjs',
+  '../agent-workflow-kit/tools/script-priors/release-check/*.test.mjs',
+]);
+
+const WORKING_DIRECTORY_SETTING = 'working-directory';
+const NODE_VERSION_SETTING = 'node-version';
+const WORKFLOW_SETTINGS = Object.freeze(['defaults', 'env']);
+const JOB_SETTINGS = Object.freeze(['if', 'continue-on-error', 'defaults', 'env']);
+const EXPECTED_TRIGGERS = Object.freeze({
+  events: Object.freeze(['pull_request', 'push']),
+  pushSettings: Object.freeze(['branches']),
+  branches: Object.freeze(['aw-ci/**', 'main']),
+  pullRequestSettings: Object.freeze([]),
 });
+
+const UPLOAD_ACTION = 'actions/upload-artifact';
+const ACTION_VERSION_SIGN = '@';
+
+const buildSealPlan = (root) => packageDirectories.flatMap((directory) => {
+  const point = join(root, directory);
+  return [[...BIND_COMMAND, point, point], [...READ_ONLY_COMMAND, point]];
+});
+const buildUnmountPlan = (points) => points.map((point) => [...UNMOUNT_COMMAND, point]);
 const buildMountTable = (points) => points.map((point, index) =>
-  line(index + 1, 0, '8:1', '/', point.replaceAll(' ', '\\040'))).join('\n');
-const buildProbeResults = (dir, outcomes) => PROBES.flatMap((probe, index) =>
-  outcomes[index] === undefined ? [] : [{ dir, probe, outcome: outcomes[index] }]);
-const assertFailures = (answer, expected) => {
-  assert.equal(answer.ok, expected.length === 0);
-  assert.equal(answer.failures.length, expected.length);
-  for (const [dir, probe] of expected) {
-    assert.equal(answer.failures.filter((failure) => failure.includes(dir) && failure.includes(probe)).length, 1,
-      `failure must name ${dir} and ${probe}`);
+  formatMountLine(index + 1, 0, MOUNT_DEVICE, MOUNT_ROOT, point.replaceAll(SPACE, ESCAPED_SPACE))).join(LINE_FEED);
+const buildProbeResults = (directory, outcomes) => PROBES.flatMap((probe, index) =>
+  outcomes[index] === undefined ? [] : [{ dir: directory, probe, outcome: outcomes[index] }]);
+const findFailedProbes = (directory, outcomes) => PROBES
+  .flatMap((probe, index) => outcomes[index] === PASSING_OUTCOMES[index] ? [] : [[directory, probe]]);
+const assertFailures = (verdict, expectedProbes) => {
+  assert.equal(verdict.ok, expectedProbes.length === 0);
+  assert.equal(verdict.failures.length, expectedProbes.length);
+  for (const [directory, probe] of expectedProbes) {
+    const named = verdict.failures.filter((failure) => failure.includes(directory) && failure.includes(probe));
+    assert.equal(named.length, 1, `one failure must name ${directory} and ${probe}`);
   }
 };
-const readJob = (source, name) => {
-  const jobs = [...source.matchAll(/^  ([\w-]+):\n/gmu)];
-  const index = jobs.findIndex((job) => job[1] === name);
-  assert.ok(index >= 0, `job ${name} exists`);
-  return source.slice(jobs[index].index, jobs[index + 1]?.index);
+
+const silenceErrors = (context) => context.mock.method(console, ERROR_METHOD, () => undefined);
+const [firstPoint] = packageDirectories.map((directory) => join(checkoutRoot, directory));
+const entryCases = [
+  {
+    title: 'hands its argument on and exits 0 without a word once every mount succeeds, where a lost argument answers usage',
+    argumentsList: [SEAL], program: SUCCEEDING_PROGRAM, exitCode: SUCCESS_EXIT, isSilent: true, reported: EMPTY_TEXT,
+  },
+  {
+    title: 'exits 1 on a refused mount and reports it on standard error, where a dropped exit code passes',
+    argumentsList: [SEAL], program: FAILING_PROGRAM, exitCode: FAILURE_EXIT, isSilent: false,
+    reported: `refused: mount --bind ${firstPoint} ${firstPoint}`,
+  },
+  {
+    title: 'exits 2 on an unknown argument and starts no command, where one read as another starts the failing one or passes',
+    argumentsList: ['unseal'], program: FAILING_PROGRAM, exitCode: USAGE_EXIT, isSilent: false, reported: 'usage: ',
+  },
+];
+
+const restoreCases = [
+  {
+    title: 'undoes only the package mounts, last mounted first, not a mount whose name only starts like one',
+    mounted: [CHECKOUT_WITH_SPACE, kitPoint, UNRELATED_MOUNT, memoryPoint, enginePoint,
+      join(CHECKOUT_WITH_SPACE, LONGER_NAME), ...bridgePoints],
+    unmounted: [...bridgePoints.toReversed(), enginePoint, memoryPoint, kitPoint],
+  },
+  {
+    title: 'undoes a partial seal alone, not every package directory',
+    mounted: [enginePoint, memoryPoint],
+    unmounted: [memoryPoint, enginePoint],
+  },
+  {
+    title: 'undoes a directory mounted twice both times, not once',
+    mounted: [memoryPoint, memoryPoint],
+    unmounted: [memoryPoint, memoryPoint],
+  },
+  {
+    title: 'undoes nothing a second time, not the directories it knows',
+    mounted: [CHECKOUT_WITH_SPACE, UNRELATED_MOUNT, join(CHECKOUT_WITH_SPACE, LONGER_NAME)],
+    unmounted: [],
+  },
+];
+
+const passingProbes = buildProbeResults(FIRST_PACKAGE, PASSING_OUTCOMES);
+const twoPackageCases = [
+  {
+    title: 'names the package whose probe failed, not the one that passed',
+    probes: [...passingProbes, ...buildProbeResults(SECOND_PACKAGE, ['EROFS', 'ENOENT', 'ok'])],
+    failed: [[SECOND_PACKAGE, ROOT_PROBE]],
+  },
+  {
+    title: 'refuses a probe answered twice instead of taking the first answer',
+    probes: [...passingProbes, passingProbes[0], ...buildProbeResults(SECOND_PACKAGE, PASSING_OUTCOMES)],
+    failed: [[FIRST_PACKAGE, USER_PROBE]],
+  },
+  {
+    title: 'refuses a package no probe answered for instead of leaving it out',
+    probes: passingProbes,
+    failed: PROBES.map((probe) => [SECOND_PACKAGE, probe]),
+  },
+];
+
+const readScalar = (text) => text.replace(TRAILING_COMMENT, EMPTY_TEXT).trim().replace(WHOLE_QUOTES, QUOTED_TEXT);
+const readEntries = (text, depth) => {
+  const keys = [...text.matchAll(new RegExp(`^ {${depth}}(?<quote>["']?)(?<name>[\\w-]+)\\k<quote>:(?<value>.*)$`, EVERY_LINE_FLAGS))];
+  return Object.fromEntries(keys.map((key, index) => [key.groups.name, {
+    value: readScalar(key.groups.value),
+    body: text.slice(key.index + key[0].length + LINE_FEED.length, keys[index + 1]?.index),
+  }]));
 };
-const readSteps = (job) => {
-  const starts = [...job.matchAll(/^      - [^\n]*/gmu)];
-  return starts.map((start, index) => job.slice(start.index, starts[index + 1]?.index));
+const readWorkflow = (file) =>
+  readEntries(readFileSync(join(checkoutRoot, WORKFLOW_FOLDER, file), TEXT_ENCODING), WORKFLOW_DEPTH);
+const readJobs = (workflow) => Object.fromEntries(Object.entries(readEntries(workflow.jobs.body, JOB_DEPTH))
+  .map(([name, job]) => [name, readEntries(job.body, JOB_KEY_DEPTH)]));
+const readSteps = (job) => job.steps.body.split(new RegExp(`^ {${STEP_DEPTH}}- `, LINE_FLAGS)).slice(1)
+  .map((step) => readEntries(SPACE.repeat(STEP_KEY_DEPTH) + step, STEP_KEY_DEPTH));
+const readList = ({ value, body }) => {
+  if (value.startsWith(LIST_OPENING)) {
+    return value.replace(FLOW_LIST_BRACKETS, EMPTY_TEXT).split(FLOW_LIST_SEPARATOR).map(readScalar);
+  }
+  return body.split(LINE_FEED).map((text) => text.trim()).filter((text) => text.startsWith(LIST_ITEM))
+    .map((text) => readScalar(text.slice(LIST_ITEM.length)));
+};
+const readBlockText = (body) => {
+  const margin = SPACE.repeat(STEP_BODY_DEPTH);
+  const lines = body.split(LINE_FEED);
+  const end = lines.findIndex((text) => text.trim() !== EMPTY_TEXT && !text.startsWith(margin));
+  return lines.slice(0, end === -1 ? undefined : end).map((text) => text.slice(margin.length)).join(LINE_FEED).trimEnd();
 };
 const readRun = (step) => {
-  const run = /^        run: ([^\n]*)\n/gmu.exec(step);
-  if (!run) return '';
-  if (run[1] !== '|') return `${run[1]}\n`;
-  const body = /^(?: {10}[^\n]*\n)+/u.exec(step.slice(run.index + run[0].length))?.[0] ?? '';
-  return body.replace(/^ {10}/gmu, '');
+  if (step.run === undefined) return EMPTY_TEXT;
+  return step.run.value === BLOCK_TEXT ? readBlockText(step.run.body) : step.run.value;
 };
-const findStep = (steps, predicate, label) => {
-  const matches = steps.flatMap((step, index) => predicate(readRun(step)) ? [index] : []);
-  assert.equal(matches.length, 1, `exactly one ${label} step`);
-  return matches[0];
+const listTestWords = (words) => [...NODE_TEST_COMMAND.split(SPACE), ...words].sort();
+const readCommands = (step) => readRun(step).split(LINE_FEED).map((command) => {
+  const words = command.trim().split(SPACE);
+  return command.trim().startsWith(`${NODE_TEST_COMMAND} `) ? words.sort() : command;
+});
+const readSettings = (entries, names) => Object.fromEntries(names.map((name) => [name, entries[name]?.value]));
+const readValues = (entries) => readSettings(entries, Object.keys(entries));
+
+const unconditionalAtRoot = { if: undefined, 'continue-on-error': undefined, 'working-directory': WORKSPACE_DIRECTORY };
+const ALWAYS_AT_ROOT = Object.freeze({ if: 'always()', 'working-directory': WORKSPACE_DIRECTORY });
+const sealedWorkflowCases = [
+  {
+    title: 'ci.yml runs the listed suites through the kit command with the lcov, not by a bare node --test',
+    file: CI_WORKFLOW,
+    jobName: CI_TEST_JOB,
+    testStep: {
+      commands: [CI_TEST_COMMAND],
+      settings: { if: undefined, 'continue-on-error': undefined, env: undefined, 'working-directory': undefined },
+    },
+  },
+  {
+    title: 'the publish job runs its own package lists, the kit list with the three folders of the CI suite',
+    file: PUBLISH_WORKFLOW,
+    jobName: PUBLISH_JOB,
+    testStep: {
+      commands: [
+        'set -euo pipefail',
+        `if [ "${PUBLISHED_DIRECTORY}" = "agent-workflow-kit" ]; then`,
+        listTestWords(kitTestPaths),
+        `elif [ "${PUBLISHED_DIRECTORY}" = "agent-workflow-engine" ]; then`,
+        listTestWords(ENGINE_TEST_PATHS),
+        'else',
+        listTestWords(MEMORY_TEST_PATHS),
+        'fi',
+      ],
+      settings: { 'working-directory': undefined },
+    },
+  },
+];
+
+const expectedUpload = {
+  action: UPLOAD_ACTION,
+  cells: ['24'],
+  continueOnError: undefined,
+  settings: {
+    name: 'suite-lcov',
+    path: '${{ runner.temp }}/suite.lcov',
+    overwrite: 'true',
+    'if-no-files-found': 'error',
+  },
 };
-
-it('spec:fixture-isolation/S7 seal and restore plans cover exactly the family mounts', async () => {
-  const { planSeal, planRestore, main } = await import('./package-seal.mjs');
-  const root = '/checkout with space';
-  const points = FAMILY_DIRS.map((dir) => join(root, dir));
-  assert.deepEqual(planSeal(root), buildSealPlan(root));
-  const fullTable = buildMountTable([root, points[2], '/unrelated', ...points.slice(0, 2),
-    join(root, 'agent-workflow-kit-old'), ...points.slice(3)]);
-  const fullOrder = [points[2], ...points.slice(0, 2), ...points.slice(3)];
-  assert.deepEqual(planRestore(root, fullTable), fullOrder.toReversed().map((point) => ['sudo', 'umount', point]));
-  const partial = [points[1], points[0]];
-  assert.deepEqual(planRestore(root, buildMountTable(partial)),
-    partial.toReversed().map((point) => ['sudo', 'umount', point]));
-  assert.deepEqual(planRestore(root, buildMountTable([points[0], points[0]])),
-    [['sudo', 'umount', points[0]], ['sudo', 'umount', points[0]]]);
-  const restoredTable = buildMountTable([root, '/unrelated', join(root, 'agent-workflow-kit-old')]);
-  assert.deepEqual(planRestore(root, restoredTable), []);
-  assert.deepEqual(planRestore(root, restoredTable), []);
-  const calls = [];
-  assert.equal(await main(['seal'], (args) => { calls.push(args); return { status: 0 }; }), 0);
-  assert.deepEqual(calls, planSeal(CHECKOUT_ROOT));
-  assert.deepEqual(calls, buildSealPlan(CHECKOUT_ROOT));
-  const failingCalls = [];
-  assert.equal(await main(['seal'], (args) => {
-    failingCalls.push(args);
-    return { status: failingCalls.length === 2 ? 1 : 0 };
-  }), 1);
-  assert.deepEqual(failingCalls, buildSealPlan(CHECKOUT_ROOT).slice(0, 2));
+const readAction = (step) => step.uses?.value.split(ACTION_VERSION_SIGN)[0];
+const readExpression = (setting) => setting?.value.replace(/^\$\{\{\s*|\s*\}\}$/gu, EMPTY_TEXT);
+const readMatrixAxes = (job) => readEntries(readEntries(job.strategy.body, STEP_DEPTH).matrix.body, STEP_KEY_DEPTH);
+const readUpload = (job, step) => ({
+  action: readAction(step),
+  cells: readList(readMatrixAxes(job)[NODE_VERSION_SETTING])
+    .filter((version) => readExpression(step.if) === `matrix.node-version == '${version}'`),
+  continueOnError: step['continue-on-error']?.value,
+  settings: step.with === undefined ? undefined : readValues(readEntries(step.with.body, STEP_BODY_DEPTH)),
 });
 
-it('spec:fixture-isolation/S8 the complete self-check table accepts only proven read-only mounts and writable copies', async () => {
-  const { judgeSealProbes } = await import('./package-seal.mjs');
-  const dir = '/checkout/package-one';
-  const rows = OUTCOMES.flatMap((user) => OUTCOMES.flatMap((root) => OUTCOMES.map((copy) => [user, root, copy])));
-  assert.equal(rows.length, 343);
-  for (const outcomes of rows) {
-    const expected = PROBES.flatMap((probe, index) =>
-      outcomes[index] === PASSING_OUTCOMES[index] ? [] : [[dir, probe]]);
-    assertFailures(judgeSealProbes([dir], buildProbeResults(dir, outcomes)), expected);
+// spec:fixture-isolation/S7
+describe('the seal and the restore cover exactly the package mounts', () => {
+  it('plans one read-only bind mount over itself for each package directory, not a writable one', () => {
+    assert.deepEqual(planSeal(CHECKOUT_WITH_SPACE), buildSealPlan(CHECKOUT_WITH_SPACE));
+  });
+
+  for (const { title, mounted, unmounted } of restoreCases) {
+    it(`the restore ${title}`, () => {
+      assert.deepEqual(planRestore(CHECKOUT_WITH_SPACE, buildMountTable(mounted)), buildUnmountPlan(unmounted));
+    });
   }
-  const otherDir = '/checkout/package-two';
-  const passing = buildProbeResults(dir, PASSING_OUTCOMES);
-  assertFailures(judgeSealProbes([dir, otherDir], [
-    ...passing, ...buildProbeResults(otherDir, ['EROFS', 'ENOENT', 'ok']),
-  ]), [[otherDir, 'root']]);
-  assertFailures(judgeSealProbes([dir, otherDir], [
-    ...passing, passing[0], ...buildProbeResults(otherDir, PASSING_OUTCOMES),
-  ]), [[dir, 'user']]);
-  assertFailures(judgeSealProbes([dir, otherDir], passing), PROBES.map((probe) => [otherDir, probe]));
+
+  it('the seal command runs the plan over the checkout root, not over the caller\'s folder', () => {
+    const calls = [];
+    const runCommand = (command) => {
+      calls.push(command);
+      return { status: SUCCESS_EXIT };
+    };
+    assert.equal(runSeal([SEAL], runCommand), SUCCESS_EXIT);
+    assert.deepEqual(calls, buildSealPlan(checkoutRoot));
+  });
+
+  it('the seal command stops at the first failed mount instead of going on', (context) => {
+    silenceErrors(context);
+    const [bindMount, readOnlyMount] = buildSealPlan(checkoutRoot);
+    const calls = [];
+    const failSecondCommand = (command) => {
+      calls.push(command);
+      return { status: calls.length === 1 ? SUCCESS_EXIT : FAILURE_EXIT };
+    };
+    assert.equal(runSeal([SEAL], failSecondCommand), FAILURE_EXIT);
+    assert.deepEqual(calls, [bindMount, readOnlyMount]);
+  });
 });
 
-it('the check command probes each directory under its root and names every failed probe', async (t) => {
-  const { main } = await import('./package-seal.mjs');
-  const root = mkdtempSync(join(tmpdir(), 'aw-package-seal-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const [missing, ...present] = FAMILY_DIRS;
-  for (const dir of present) {
-    mkdirSync(join(root, dir));
-    writeFileSync(join(root, dir, 'file.txt'), 'original');
-  }
-  const errors = t.mock.method(console, 'error', () => {});
-  const calls = [];
-  assert.equal(main(['check'], (args) => { calls.push(args); return { status: 0, stdout: 'EROFS\n' }; }, root), 1);
-  assert.deepEqual(calls.map((args) => dirname(args.at(-1))), FAMILY_DIRS.map((dir) => join(root, dir)));
-  const messages = errors.mock.calls.map((call) => call.arguments[0]);
-  const expected = [[missing, 'user'], [missing, 'copy'], ...present.map((dir) => [dir, 'user'])];
-  assert.equal(messages.length, expected.length, messages.join('\n'));
-  for (const [dir, probe] of expected) {
-    assert.ok(messages.some((message) => message.includes(join(root, dir)) && message.includes(`${probe} expected`)), `${dir} ${probe}`);
-  }
-  for (const dir of present) assert.deepEqual(readdirSync(join(root, dir)), ['file.txt']);
-});
-
-it('the command refuses bad arguments, fails on a runner error and restores nothing unmounted', async (t) => {
-  const { main } = await import('./package-seal.mjs');
-  const errors = t.mock.method(console, 'error', () => {});
-  for (const argv of [[], ['seal', 'check'], ['unseal']]) assert.equal(main(argv, () => assert.fail('no run')), 2);
-  assert.equal(main(['seal'], () => { throw new Error('runner broke'); }), 1);
-  assert.ok(errors.mock.calls.at(-1).arguments[0].includes('runner broke'));
-  const unsealed = mkdtempSync(join(tmpdir(), 'aw-unsealed-'));
-  t.after(() => rmSync(unsealed, { recursive: true, force: true }));
-  assert.equal(main(['restore'], () => assert.fail('no mount to restore'), unsealed), 0);
-});
-
-it('spec:fixture-isolation/S9 in ci.yml and in _publish-one.yml the seal and its self-check run from the checkout root before the test step, with no if: and no continue-on-error, the restore with if: always() is the step right after it, and the test step keeps its working directory; the test job of ci.yml carries no if:, no continue-on-error and no env:, its test step carries no if:, no continue-on-error and no env:, its run is exactly node scripts/testing/suite-list/cli.mjs -- node --test and nothing else, and it names no test path, and the test step of _publish-one.yml keeps its own package lists, with tools/strict-configuration/*.test.mjs in the kit list', () => {
-  for (const [file, jobName] of [['ci.yml', 'test'], ['_publish-one.yml', 'publish']]) {
-    const job = readJob(readFileSync(join(CHECKOUT_ROOT, '.github', 'workflows', file), 'utf8'), jobName);
-    const steps = readSteps(job);
-    const findSealCommand = (command) => findStep(steps,
-      (run) => run.split('\n').some((text) => text.trim() === `node scripts/testing/package-seal.mjs ${command}`), command);
-    const seal = findSealCommand('seal');
-    const check = findSealCommand('check');
-    const test = file === 'ci.yml'
-      ? findStep(steps, (run) => run.trim() === CI_COMMAND, CI_COMMAND)
-      : findStep(steps, (run) => /^\s*node --test\b/mu.test(run), 'node --test');
-    const restore = findSealCommand('restore');
-    assert.deepEqual([seal, check, test, restore], [seal, seal + 1, seal + 2, seal + 3], file);
-    for (const index of [seal, check, restore]) {
-      assert.match(steps[index], /^        working-directory: \$\{\{ github.workspace \}\}$/mu, file);
+// spec:fixture-isolation/S8
+describe('the self-check accepts only proven read-only mounts and writable copies', () => {
+  it('refuses every other triple of outcomes, a probe that did not run included, naming each failed probe', () => {
+    const triples = probeOutcomes.flatMap((user) =>
+      probeOutcomes.flatMap((root) => probeOutcomes.map((copy) => [user, root, copy])));
+    assert.equal(triples.length, OUTCOME_TRIPLES);
+    for (const outcomes of triples) {
+      assertFailures(judgeSealProbes([FIRST_PACKAGE], buildProbeResults(FIRST_PACKAGE, outcomes)),
+        findFailedProbes(FIRST_PACKAGE, outcomes));
     }
-    for (const index of [seal, check]) {
-      assert.doesNotMatch(steps[index], /^        (?:if|continue-on-error):/mu, file);
-    }
-    assert.match(steps[restore], /^        if: always\(\)$/mu, file);
-    assert.doesNotMatch(steps[test], /^        working-directory:/mu, file);
-    const beforeSteps = job.slice(0, job.indexOf('    steps:'));
-    if (file === 'ci.yml') {
-      assert.doesNotMatch(beforeSteps, /^    defaults:/mu);
-      assert.doesNotMatch(job, /^    (?:if|continue-on-error|env):/mu);
-      assert.doesNotMatch(steps[test], /^(?:      - |        )(?:if|continue-on-error|env):/mu);
-      assert.equal(readRun(steps[test]), `${CI_COMMAND}\n`);
-    } else {
-      assert.match(beforeSteps, /^    defaults:\n      run:\n        working-directory: \$\{\{ inputs.dir \}\}$/mu);
-      assert.equal(readRun(steps[test]), PUBLISH_RUN);
-    }
+  });
+
+  for (const { title, probes, failed } of twoPackageCases) {
+    it(title, () => assertFailures(judgeSealProbes([FIRST_PACKAGE, SECOND_PACKAGE], probes), failed));
   }
+});
+
+describe('the seal command', () => {
+  it('check probes each package directory under its root, names every failed probe, one killed after it answered among them, and leaves no file', (context) => {
+    const root = makeTemporaryDirectory(context);
+    const [missing, ...present] = packageDirectories;
+    const [killed] = present;
+    for (const directory of present) {
+      mkdirSync(join(root, directory));
+      writeFileSync(join(root, directory, PACKAGE_FILE), PACKAGE_FILE_TEXT);
+    }
+    const errors = silenceErrors(context);
+    const calls = [];
+    const answerProbe = (command) => {
+      calls.push(command);
+      return dirname(command.at(-1)) === join(root, killed) ? KILLED_ANSWER : READ_ONLY_ANSWER;
+    };
+    assert.equal(runSeal([CHECK], answerProbe, root), FAILURE_EXIT);
+    assert.deepEqual(calls.map((command) => dirname(command.at(-1))),
+      packageDirectories.map((directory) => join(root, directory)));
+    const messages = errors.mock.calls.map((call) => call.arguments[0]);
+    const failed = [
+      [missing, USER_PROBE], [missing, COPY_PROBE], [killed, ROOT_PROBE],
+      ...present.map((directory) => [directory, USER_PROBE]),
+    ];
+    assert.equal(messages.length, failed.length, messages.join(LINE_FEED));
+    for (const [directory, probe] of failed) {
+      const named = messages.filter((message) => message.includes(join(root, directory)) && message.includes(`${probe} expected`));
+      assert.equal(named.length, 1, `${directory} ${probe}`);
+    }
+    for (const directory of present) assert.deepEqual(readdirSync(join(root, directory)), [PACKAGE_FILE]);
+  });
+
+  for (const { title, argumentsList, program, exitCode, isSilent, reported } of entryCases) {
+    it(`the entry ${title}`, (context) => {
+      const programDirectory = makeTemporaryDirectory(context);
+      writeFileSync(join(programDirectory, SUPERUSER_COMMAND), program, EXECUTABLE_OPTIONS);
+      // The stand-in is the only program in reach: a real sudo here would mount over the package directories.
+      const { status, stdout, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, ENTRY_FILE), ...argumentsList],
+        { encoding: TEXT_ENCODING, env: { PATH: programDirectory } });
+      assert.deepEqual({ status, stdout, isSilent: stderr === EMPTY_TEXT }, { status: exitCode, stdout: EMPTY_TEXT, isSilent });
+      assert.ok(stderr.includes(reported), stderr);
+    });
+  }
+
+  it('refuses a missing and a second argument and runs nothing', (context) => {
+    silenceErrors(context);
+    for (const argumentsList of BAD_ARGUMENT_LISTS) {
+      assert.equal(runSeal(argumentsList, () => assert.fail('no run')), USAGE_EXIT, JSON.stringify(argumentsList));
+    }
+  });
+
+  it('reports a runner that throws and exits 1 instead of ending in a stack trace', (context) => {
+    const errors = silenceErrors(context);
+    const throwError = () => { throw new Error(RUNNER_ERROR); };
+    assert.equal(runSeal([SEAL], throwError), FAILURE_EXIT);
+    assert.ok(errors.mock.calls.at(-1).arguments[0].includes(RUNNER_ERROR));
+  });
+
+  it('restore runs nothing over a root with no mount', (context) => {
+    const root = makeTemporaryDirectory(context);
+    assert.equal(runSeal([RESTORE], () => assert.fail('no mount to restore'), root), SUCCESS_EXIT);
+  });
+});
+
+// spec:fixture-isolation/S9
+describe('the test step stands between the seal, its self-check and the restore', () => {
+  for (const { title, file, jobName, testStep } of sealedWorkflowCases) {
+    it(title, () => {
+      const steps = readSteps(readJobs(readWorkflow(file))[jobName]);
+      const expectedSteps = [
+        { commands: [SEAL_COMMAND], settings: unconditionalAtRoot },
+        { commands: [CHECK_COMMAND], settings: unconditionalAtRoot },
+        testStep,
+        { commands: [RESTORE_COMMAND], settings: ALWAYS_AT_ROOT },
+      ];
+      const positions = steps.flatMap((step, position) => SEALED_RUN.test(readRun(step)) ? [position] : []);
+      const foundSteps = positions.map((position, index) => ({
+        distance: position - positions[0],
+        commands: readCommands(steps[position]),
+        settings: readSettings(steps[position], Object.keys(expectedSteps[index]?.settings ?? {})),
+      }));
+      assert.deepEqual(foundSteps, expectedSteps.map((step, distance) => ({ distance, ...step })));
+    });
+  }
+
+  it('nothing above the test step of ci.yml skips it, softens it, moves it or sets its environment', () => {
+    const workflow = readWorkflow(CI_WORKFLOW);
+    assert.deepEqual(readSettings(workflow, WORKFLOW_SETTINGS), { defaults: undefined, env: undefined });
+    assert.deepEqual(readSettings(readJobs(workflow)[CI_TEST_JOB], JOB_SETTINGS),
+      { if: undefined, 'continue-on-error': undefined, defaults: undefined, env: undefined });
+  });
+
+  it('the publish job runs its steps in the package it publishes, not at the checkout root', () => {
+    const { defaults } = readJobs(readWorkflow(PUBLISH_WORKFLOW))[PUBLISH_JOB];
+    const { run } = readEntries(defaults.body, STEP_DEPTH);
+    assert.equal(readEntries(run.body, STEP_KEY_DEPTH)[WORKING_DIRECTORY_SETTING].value, PUBLISHED_DIRECTORY);
+  });
+});
+
+// spec:fixture-isolation/S10
+describe('ci.yml answers for a candidate branch with one lcov', () => {
+  it('runs on a push to main and to aw-ci/** alone and on every pull request, not on main alone', () => {
+    const events = readEntries(readWorkflow(CI_WORKFLOW).on.body, EVENT_DEPTH);
+    const push = readEntries(events.push.body, EVENT_KEY_DEPTH);
+    assert.deepEqual({
+      events: Object.keys(events).sort(),
+      pushSettings: Object.keys(push),
+      branches: readList(push.branches).sort(),
+      pullRequestSettings: Object.keys(readEntries(events.pull_request.body, EVENT_KEY_DEPTH)),
+    }, EXPECTED_TRIGGERS);
+  });
+
+  it('uploads the lcov once, from the Node 24 cell and after the restore, not from both cells, from the cells of a second axis or before it', () => {
+    const jobs = readJobs(readWorkflow(CI_WORKFLOW));
+    const steps = readSteps(jobs[CI_TEST_JOB]);
+    assert.deepEqual(Object.keys(readMatrixAxes(jobs[CI_TEST_JOB])), [NODE_VERSION_SETTING]);
+    const restorePosition = steps.findIndex((step) => readRun(step) === RESTORE_COMMAND);
+    assert.deepEqual(steps.slice(restorePosition + 1).map((step) => readUpload(jobs[CI_TEST_JOB], step)), [expectedUpload]);
+    const uploadingJobs = Object.entries(jobs).flatMap(([name, job]) =>
+      readSteps(job).filter((step) => readAction(step)?.startsWith(UPLOAD_ACTION)).map(() => name));
+    assert.deepEqual(uploadingJobs, [CI_TEST_JOB]);
+  });
 });

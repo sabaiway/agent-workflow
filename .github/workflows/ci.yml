@@ -4,7 +4,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'aw-ci/**']
   pull_request:
 
 permissions:
@@ -45,12 +45,22 @@ jobs:
         run: node scripts/testing/package-seal.mjs check
 
       - name: Unit tests (tracked content)
-        run: node scripts/testing/suite-list/cli.mjs -- node --test
+        run: AW_LCOV_FILE="$RUNNER_TEMP/suite.lcov" node scripts/testing/suite-list/cli.mjs -- node agent-workflow-memory/references/scripts/run.mjs unit-tests
 
       - name: Restore package directories
         if: always()
         working-directory: ${{ github.workspace }}
         run: node scripts/testing/package-seal.mjs restore
+
+      # See docs/ai/specs/kit/ci-suite/index.md.
+      - name: Upload the suite lcov
+        if: matrix.node-version == '24'
+        uses: actions/upload-artifact@v7
+        with:
+          name: suite-lcov
+          path: ${{ runner.temp }}/suite.lcov
+          overwrite: true
+          if-no-files-found: error
 
   gates:
     runs-on: ubuntu-latest

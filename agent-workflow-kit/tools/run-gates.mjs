@@ -10,7 +10,9 @@
 // gate echoes only selected diagnostics — the table + summary line are the report. `--only <id>`
 // (repeatable) re-runs a subset; an unknown id is a loud usage error. Under `--final` a gate that
 // reads as a coverage producer, the pinned coverage checker aside, is not started once a gate before it
-// failed (spec run-gates).
+// failed. A gate that asks CI for the suite is left to `--final`: in a declaration `--final` accepts,
+// every other run names it in one line and does not start it, `--only` naming it is a usage error, and a
+// final run over it is green only with coverage=certified (spec run-gates).
 //
 // The declaration names WHAT to check — never who executes it: the schema has no lane/model/
 // routing fields and rejects unknown keys loudly. Trust posture (stated in the template _README
@@ -61,6 +63,7 @@ import {
   ATTESTATION_FINGERPRINT_VARIABLE,
   ATTESTATION_BASE_VARIABLE, ATTESTATION_DECLARED_VARIABLE, ATTESTATION_VARIABLES,
 } from './coverage-check/index.mjs';
+import { CI_SUITE_LINE_OPENING, isCiSuiteCommand } from './ci-suite-row/index.mjs';
 // The declaration load/validation + the canonical checker predicate family live in the
 // gates-declaration.mjs LEAF (FLOW-READ-GRAPH-PURITY / the R10 rider: the locked subset-attempt
 // factory re-derives the pregate subset from the same home); re-exported here so every historical
@@ -69,7 +72,7 @@ import {
   GATES_REL, loadDeclaration, validateDeclaration,
   FINAL_CORE_CHECKS, matchesCanonicalCheck, canonicalCheckerGates, isFinalCapableDeclaration,
   isReviewDependentGate, unknownPregateExcludeIds, derivePregateSubsetGates, isCoverageProducerRow,
-  coverageCheckTool,
+  coverageCheckTool, isLeftToFinalRun,
 } from './gates-declaration.mjs';
 
 // The coverage vocabulary lives in a LEAF below this runner AND core-evidence (which validates the
@@ -113,8 +116,9 @@ const USAGE = [
   '',
   '--pre-review runs the DERIVED mechanical subset (#66): the full matrix minus every gate whose',
   'cmd is a canonical kit checker invocation (review-state / commit-guard / coverage-check /',
-  'flow-check --check, resolved by realpath — never by gate id) minus a validated',
-  'flow.pregateExclude from docs/ai/orchestration.json (an unknown exclude id refuses loudly).',
+  'flow-check --check, resolved by realpath — never by gate id), minus a gate that asks CI for the',
+  'suite and is left to --final (below), minus a validated flow.pregateExclude from',
+  'docs/ai/orchestration.json (an unknown exclude id refuses loudly).',
   'A failing subset gate gets the named review-dependent diagnosis. Under an ARMED flow (exactly',
   'one open adopted chain owned by this worktree) every subset run is RECORDED as a',
   'subset-attempt through the flow store\'s locked append factory; the counting context keys',
@@ -141,6 +145,12 @@ const USAGE = [
   'A gate that reads as a coverage producer, the pinned coverage checker aside, is not started once a',
   'gate before it failed: its table row says NOT RUN, the summary counts it neither passed nor failed,',
   'and the receipt is red.',
+  'A gate that asks CI for the suite (the kit\'s ci-suite command) is left to --final where --final',
+  'accepts the declaration: every other run prints one line naming it before the first gate, does not',
+  'start it and does not count it, and --only naming it is a usage error (exit 2) that starts no gate.',
+  '--final hands it the fingerprint and the parent commit of the attempt, and a run over it whose gates',
+  'all pass is still a red integrityFailure (exit 8) with any coverage= word but certified. In a',
+  'declaration --final refuses, it is started as every gate is. A green one echoes its [ci-suite] lines.',
   `--final needs one git work tree, and binds the declared coverage list ${COVERAGE_DECLARED_REL}: an`,
   'unreadable list refuses (exit 8), a list that moves under the run is a red integrityFailure, its hash',
   'rides evidenceHashes.coverageDeclared. A green coverage-check gate echoes the list lines on every run.',
@@ -152,7 +162,7 @@ const USAGE = [
   'none — no lcov, or this run does not own it), none (no canonical checker ran here), unknown (the',
   'run ended before the gates produced a signal, or the signal is unreadable). The checker\'s own',
   'table row names a withheld verdict in the same words. DETAIL only: the exit code and the status=',
-  'token are untouched by it.',
+  'token are untouched by it, but for a --final run over a gate that asks CI, green only when certified.',
   '',
   'Producer env: AW_GIT_DIR (inside a git tree) and AW_LCOV_FILE (--final only) are computed and',
   'exported to every gate child, and STRIPPED from the inherited environment first — a host-set',
@@ -201,10 +211,11 @@ export const RESERVED_PRODUCER_ENV = Object.freeze(['AW_GIT_DIR', 'AW_LCOV_FILE'
 
 // The attestation variables ride the same STRIP but are NOT producer variables: a producer variable
 // is something a gate cmd may legitimately reference, and a missing one refuses the run up front.
-// A capability is the opposite — no gate may reference it, exactly one gate is handed it, and every
-// other child (and any descendant it spawns) must see it absent, host-set copies included, or that
-// descendant could certify a foreign lcov later. Conflating the two lists made a gate that merely
-// MENTIONS the name refuse the whole run.
+// A capability is the opposite — no gate may reference it, exactly one gate is handed it whole, and
+// every other child (and any descendant it spawns) must see its nonce absent, host-set copies included,
+// or that descendant could certify a foreign lcov later. A gate that asks CI is handed the attempt's
+// fingerprint and parent alone, which certify nothing without the nonce. Conflating the two lists made
+// a gate that merely MENTIONS the name refuse the whole run.
 export const RESERVED_CAPABILITY_ENV = ATTESTATION_VARIABLES;
 
 export const spawnGateViaBash = (cmd, cwd, extraEnv = {}) => {
@@ -246,10 +257,12 @@ const formatSeconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
 const trimTrailingNewline = (text) => text.replace(/\n$/, '');
 
 // A green size or coverage check marks every-run lines with its prefix; the matrix echoes only
-// those lines under a gate running the canonical checker or a regular-file copy of it elsewhere.
+// those lines under a gate running the canonical checker or a regular-file copy of it elsewhere,
+// and under a gate that asks CI only the lines that open with its own prefix.
 const GREEN_GATE_LINE_PREFIXES = Object.freeze([
   [(cmd, cwd) => [CHECKER_CLAIM.CANONICAL, CHECKER_CLAIM.ELSEWHERE].includes(classifySourceSizeGate(cmd, cwd)), SOURCE_SIZE_WARNING_PREFIX],
   [(cmd, cwd) => matchesCanonicalCheck(FINAL_CORE_CHECKS[1], cmd, cwd) || classifyCheckerClaim(coverageCheckTool, cmd, cwd) === CHECKER_CLAIM.ELSEWHERE, DECLARED_LINE_PREFIX],
+  [isCiSuiteCommand, CI_SUITE_LINE_OPENING],
 ]);
 const selectGreenGateLines = (gate, cwd, stdout) => GREEN_GATE_LINE_PREFIXES.flatMap(([matches, prefix]) => matches(gate.cmd, cwd) ? String(stdout).split(/\r?\n/).filter((line) => line.startsWith(prefix)) : []);
 
@@ -262,8 +275,8 @@ const NOT_RUN_LABEL = 'NOT RUN';
 const isHeldBack = (gateResult) => gateResult.outcome === GATE_OUTCOMES.heldBack;
 const isFailedAttempt = (gateResult) => !gateResult.ok && !isHeldBack(gateResult);
 
-// Run the selected gates sequentially (declaration order). A green gate logs one PASS line (and a
-// source-size check its warnings); a failing gate logs FAIL + its captured stdout/stderr VERBATIM
+// Run the selected gates sequentially (declaration order). A green gate logs one PASS line (and the
+// lines selectGreenGateLines picks); a failing gate logs FAIL + its captured stdout/stderr VERBATIM
 // (triage without re-running). A gate whose index is in `producersAt` is held back, never spawned,
 // once an attempt before it failed.
 export const runGates = (gates, { cwd, spawn = spawnGateViaBash, now = Date.now, log = console.log, echoSkipAt = NO_ECHO_SKIP_INDEX, producersAt = [] }) => {
@@ -372,6 +385,14 @@ export const coverageSignal = (checkerAt, results) => {
   };
 };
 
+const formatGateIds = (gates) => gates.map(({ id }) => id).join(', ');
+
+// `null` is the record's own value for a run with no integrity failure.
+const composeUncertifiedFailure = ({ gatesLeftToFinal, coverageState }) => {
+  if (gatesLeftToFinal.length === 0 || coverageState === COVERAGE.certified) return null;
+  return `CI ran the suite for ${formatGateIds(gatesLeftToFinal)}, but the run ended with coverage=${coverageState} — a final run over a gate that asks CI is green only with coverage=${COVERAGE.certified}`;
+};
+
 // The ONE machine-readable summary line — always the LAST line printed for every non-usage
 // outcome. Schema (pinned by tests): status ∈ ok|fail|missing|empty|malformed|no-bash, plus
 // coverage ∈ the COVERAGE vocabulary. The coverage DEFAULT is `unknown`: a lane that ended before
@@ -478,10 +499,18 @@ export const runCli = (argv, deps = {}) => {
       log(composeSummaryLine({ status: 'empty' }));
       return EXIT.empty;
     }
-    let selected = selectGates(declaration.gates, opts.only);
-    // --pre-review (#66, Decision 7): the full matrix minus the DERIVED review-dependent gates
-    // minus a validated flow.pregateExclude. The orchestration config is loaded ONLY here — a
-    // plain run and --final stay byte-neutral to it.
+    const namedGates = selectGates(declaration.gates, opts.only);
+    // Decided once, before any gate starts: a gate may move the files this answer rests on.
+    const gatesLeftToFinal = declaration.gates.filter((gate) => isLeftToFinalRun({ gate, gates: declaration.gates, projectDir }));
+    const refusedByOnly = gatesLeftToFinal.filter(({ id }) => opts.only.includes(id));
+    if (refusedByOnly.length > 0) {
+      throw fail(EXIT.usage, `--only: gate id(s) left to --final, which asks CI for the answer: ${formatGateIds(refusedByOnly)} — re-run with --final and no --only; no gate was started`);
+    }
+    const gatesLeftOut = opts.final ? [] : gatesLeftToFinal;
+    let selected = namedGates.filter((gate) => !gatesLeftOut.includes(gate));
+    // --pre-review (#66, Decision 7): the full matrix minus the DERIVED review-dependent gates, minus
+    // a gate left to --final, minus a validated flow.pregateExclude. The orchestration config is
+    // loaded ONLY here — a plain run and --final stay byte-neutral to it.
     let preReviewFlow = null;
     let preReviewUnarmedCheck = null;
     if (opts.preReview) {
@@ -656,9 +685,6 @@ export const runCli = (argv, deps = {}) => {
           return EXIT.finalFailed;
         }
       }
-      // ONE lcov path for delete/check/hash/guard: the fixed git-dir file is FORCED into every
-      // gate child env — a stray host AW_LCOV_FILE can never desync the checker from the receipt.
-      gateSpawn = (cmd, cwd2) => spawn(cmd, cwd2, { AW_GIT_DIR: gitDir, AW_LCOV_FILE: join(gitDir, LCOV_BASENAME) });
     }
     const injectedEnv = [...(gitDir === null ? [] : ['AW_GIT_DIR']), ...(opts.final ? ['AW_LCOV_FILE'] : [])];
     const unmet = findUnmetProducerRefs(selected, injectedEnv);
@@ -706,15 +732,19 @@ export const runCli = (argv, deps = {}) => {
     const finalAttempt = opts.final ? composeCommitment({ nonce: finalNonce, fingerprint: finalFingerprintBefore ?? '', base: attestedBase }) : null;
     if (opts.final) {
       // ONLY the canonical checker receives the capability — the same predicate the --final preflight
-      // uses to recognise it. Every other gate gets the producer variables and nothing else.
+      // uses to recognise it. A gate that asks CI gets the identity of the attempt without the nonce,
+      // to prove which tree it asks about. Every other gate gets the producer variables and nothing else.
+      // ONE lcov path for delete/check/hash/guard: the fixed git-dir file is FORCED into every
+      // gate child env — a stray host AW_LCOV_FILE can never desync the checker from the receipt.
+      const producers = { AW_GIT_DIR: gitDir, AW_LCOV_FILE: join(gitDir, LCOV_BASENAME) };
+      const attemptIdentity = { [ATTESTATION_FINGERPRINT_VARIABLE]: finalFingerprintBefore ?? '', [ATTESTATION_BASE_VARIABLE]: attestedBase };
       gateSpawn = (cmd, cwd2) => {
-        const producers = { AW_GIT_DIR: gitDir, AW_LCOV_FILE: join(gitDir, LCOV_BASENAME) };
+        if (gatesLeftToFinal.some((gate) => gate.cmd === cmd)) return spawn(cmd, cwd2, { ...producers, ...attemptIdentity });
         if (!matchesCanonicalCheck(FINAL_CORE_CHECKS[1], cmd, projectDir)) return spawn(cmd, cwd2, producers);
         return spawn(cmd, cwd2, {
           ...producers,
+          ...attemptIdentity,
           [ATTESTATION_NONCE_VARIABLE]: finalNonce,
-          [ATTESTATION_FINGERPRINT_VARIABLE]: finalFingerprintBefore ?? '',
-          [ATTESTATION_BASE_VARIABLE]: attestedBase,
           [ATTESTATION_DECLARED_VARIABLE]: declaredAttestValue(declaredStart),
         });
       };
@@ -797,6 +827,7 @@ export const runCli = (argv, deps = {}) => {
     // The checker's position is pinned BEFORE the matrix spawns; the tree it leaves behind never
     // gets to re-decide which gate this run selected.
     const checkerAt = resolveCheckerIndex(selected, projectDir);
+    for (const { id } of gatesLeftOut) log(`[run-gates] ${id} left out: CI runs the suite, and --final asks it for the answer`);
     const producersAt = opts.final ? findProducerIndexes({ gates: selected, checkerAt, projectDir }) : [];
     const results = runGates(selected, { cwd: projectDir, spawn: gateSpawn, log, now, echoSkipAt: opts.final ? checkerAt : NO_ECHO_SKIP_INDEX, producersAt });
     // Decided once, from the checker's own machine lines, and carried to BOTH surfaces of this run:
@@ -863,8 +894,8 @@ export const runCli = (argv, deps = {}) => {
         }
       }
     }
-    // A green gate's stdout is not echoed but for a source-size check's warnings — the table IS the report. The row above
-    // now names the withheld verdict; this block adds the checker's OWN words and the remedy, so a
+    // A green gate's stdout is not echoed but for the lines selectGreenGateLines picks — the table IS
+    // the report. The row above now names the withheld verdict; this block adds the checker's OWN words and the remedy, so a
     // plain run never leaves a PASS standing for a coverage claim that was never made. Only that.
     if (!opts.final && coverage.state === COVERAGE.notRun && coverage.checkerRow?.ok) {
       log(`── ${coverage.checkerRow.id} — NO COVERAGE VERDICT (the gate passed; it did not certify)`);
@@ -945,6 +976,7 @@ export const runCli = (argv, deps = {}) => {
             if (endSha !== lcovSha256) integrityFailure = 'the lcov moved under the checker (the end re-hash differs from the checker-read bytes)';
           }
         }
+        integrityFailure ??= allGreen ? composeUncertifiedFailure({ gatesLeftToFinal, coverageState: coverage.state }) : null;
         const status = allGreen && integrityFailure === null ? 'green' : 'red';
         appendEvidenceRecord({
           path: storePath,

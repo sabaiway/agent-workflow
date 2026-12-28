@@ -7,6 +7,19 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-28 — AD-271: a project may let its CI run the whole suite before a commit (kit 28.15.0 MINOR; memory, engine and the bridges unchanged)
+
+The new **`tools/ci-suite/`** is the command a tests gate may be: it proves the tree and the remote before any network, makes a commit of the staged tree with
+a fixed message, fixed dates and the project's own git identity, takes a green run that stands or pushes the commit to `aw-ci/<sha>`, waits, puts the one uploaded lcov at `AW_LCOV_FILE` and deletes the branch.
+**`tools/ci-suite-row/`** recognises that gate by its text. **`tools/git-process/`** is the bounded process runner, moved from `scripts/release/git-process.mjs`; it takes one
+object and starts no child without a handed environment. For declarations valid for `--final`, other runs omit the CI gate. A final run over it is green only with certified coverage. When the CI gate stands directly before the trailing coverage
+checker, **`tools/gates-init.mjs`** places new gates other than coverage checkers before the CI gate. The mode texts `gates`, `coverage-check` and `worktrees` follow.
+This repository chose it: `ci.yml` runs on `aw-ci/**` and uploads its lcov, the package seal judges every commit in CI, `scripts/testing/package-census.mjs` leaves, and the release run
+gains the stage **`await-ci`** (`scripts/release/await-ci.mjs`) between `smoke-candidate` and `live`: the release runner requires a green CI answer for the
+commit in its receipt before it starts the live stage.
+Specs `kit/ci-suite` 1 (new), `kit/run-gates` 2, `kit/coverage-producer` 7, `kit/coverage-declared` 6, `kit/coverage-check` 5, `testing/suite-list` 2, `testing/fixture-isolation` 5,
+`memory/script-family` 22, `memory/kit-command` 11, `release/release-run` 6, `release/shipped-change` 3, `kit/script-priors` 2.
+
 ## 2026-12-27 — AD-270: a final run stands only for the commit it was made on (kit 28.14.1 PATCH; memory, engine and the bridges unchanged)
 
 The released guard matched a final run to the tree by the fingerprint alone, a hash of the diff against HEAD, so the same diff over a moved HEAD passed.

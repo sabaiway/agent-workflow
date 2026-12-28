@@ -27,6 +27,7 @@ import * as gatesInit from './gates-init.mjs';
 import { isKitOwnedCheckerGate, coverageProducerPrecedes } from './gates-declaration.mjs';
 import { EXPECTED_WORKFLOW_VERSION, KIT_WRITER_PREVIEW_TOOLS, UNIVERSAL_READONLY_ALLOWLIST } from './velocity-profile.mjs';
 import { matchesCoverageProducer } from './coverage-producer.mjs';
+import { CI_ROW } from './ci-suite/ci-suite-harness.test.mjs';
 import { buildForeignFixture, FOREIGN_TEST_SCRIPT, placeKitCommand } from '../../scripts/testing/foreign-fixture.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1216,6 +1217,55 @@ describe('gates-init — the coverage-check candidate is WITHHELD when nothing p
     assert.equal(matchesCoverageProducer(gates[0].cmd), true, 'the applied suite gate really produces the lcov');
     assert.deepEqual(coverageDeclarationDefects(gates, cwd), [], 'the written declaration satisfies the invariant');
   });
+});
+
+const PLACED_REVIEW_STATE = { id: 'review-state', title: 'Review state', cmd: 'node "/kit/tools/review-state.mjs" --check' };
+const PLACED_OTHER_SUITE = { id: 'own-suite', title: 'Own suite', cmd: 'pnpm vitest run --coverage', lcovProducer: true };
+const PLACED_BETWEEN = { id: 'between', title: 'Between', cmd: 'true' };
+const PLACED_FIRST = { id: 'zeta', title: 'First new entry', cmd: 'eslint .' };
+const PLACED_SECOND = { id: 'alpha', title: 'Second new entry', cmd: 'tsc --noEmit' };
+const PLACED_CHECKER = { id: 'coverage-check', title: 'Coverage check', cmd: CANONICAL_CHECKER_CMD };
+const SECOND_CHECKER = { ...PLACED_CHECKER, id: 'second-checker' };
+const PLACEMENTS = [
+  {
+    name: 'the CI row directly before the checker: the new entries stand before the row, in their order, against code that puts them between the two',
+    existing: [PLACED_REVIEW_STATE, CI_ROW, PLACED_CHECKER],
+    added: [PLACED_FIRST, PLACED_SECOND],
+    expected: [PLACED_REVIEW_STATE, PLACED_FIRST, PLACED_SECOND, CI_ROW, PLACED_CHECKER],
+  },
+  {
+    name: 'a gate between the CI row and the checker: directly before the checker, against code that looks for the row anywhere',
+    existing: [PLACED_REVIEW_STATE, CI_ROW, PLACED_BETWEEN, PLACED_CHECKER],
+    added: [PLACED_FIRST, PLACED_SECOND],
+    expected: [PLACED_REVIEW_STATE, CI_ROW, PLACED_BETWEEN, PLACED_FIRST, PLACED_SECOND, PLACED_CHECKER],
+  },
+  {
+    name: 'a marked row of another command before the checker: directly before the checker, against code that reads the marker',
+    existing: [PLACED_REVIEW_STATE, PLACED_OTHER_SUITE, PLACED_CHECKER],
+    added: [PLACED_FIRST, PLACED_SECOND],
+    expected: [PLACED_REVIEW_STATE, PLACED_OTHER_SUITE, PLACED_FIRST, PLACED_SECOND, PLACED_CHECKER],
+  },
+  {
+    name: 'the CI row last with no checker after it: at the end, against code that never asks for the checker',
+    existing: [PLACED_REVIEW_STATE, CI_ROW],
+    added: [PLACED_FIRST, PLACED_SECOND],
+    expected: [PLACED_REVIEW_STATE, CI_ROW, PLACED_FIRST, PLACED_SECOND],
+  },
+  {
+    name: 'a new checker beside a new gate: the checker alone goes to the end, against code that puts every new entry before the row',
+    existing: [PLACED_REVIEW_STATE, CI_ROW, PLACED_CHECKER],
+    added: [SECOND_CHECKER, PLACED_FIRST],
+    expected: [PLACED_REVIEW_STATE, PLACED_FIRST, CI_ROW, PLACED_CHECKER, SECOND_CHECKER],
+  },
+];
+
+// spec:ci-suite/S3
+describe('placeEntries over a declaration that holds the CI row', () => {
+  for (const { name, existing, added, expected } of PLACEMENTS) {
+    it(name, () => {
+      assert.deepEqual(gatesInit.placeEntries(existing, added, cwd), expected);
+    });
+  }
 });
 
 describe('gates-declaration — the written-declaration coverage invariant (the pure rule)', () => {

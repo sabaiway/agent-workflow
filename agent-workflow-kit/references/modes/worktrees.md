@@ -179,7 +179,8 @@ tokens, gets a neutral line naming them; orphanhood is claimed only where it is 
   unstaged/untracked path is listed and refused, so an accepted transfer cannot silently omit it.
   The binary/no-ext-diff/no-textconv transfer excludes exactly `docs/ai` and `docs/plans`, applies
   into the index, optionally runs the porcelain-visible sync adapter, then runs the main gate
-  matrix. It reports main HEAD, TRANSFER, PREPARED, and sync delta OIDs/data; the primary re-attests
+  matrix. Where `run-gates --final` accepts the declaration, the plain matrix leaves out the CI gate and
+  names it in one line. It reports main HEAD, TRANSFER, PREPARED, and sync delta OIDs/data; the primary re-attests
   that prepared tree and confirms main HEAD still equals the printed OID before the commit ask.
 - `cleanup <slug> [--branch <name>] [--abandon]` — take the same transient lock and remove a LANDED
   worktree fail-closed after live landed-verification against main HEAD. Verification uses exactly

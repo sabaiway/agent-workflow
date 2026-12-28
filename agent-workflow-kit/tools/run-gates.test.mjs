@@ -22,8 +22,12 @@ import {
   isFinalCapableDeclaration,
 } from './run-gates.mjs';
 import { COVERAGE_PRODUCER_BODY } from './coverage-producer.mjs';
-import { LCOV_BASENAME } from './coverage-check/index.mjs';
+import { ATTESTATION_BASE_VARIABLE, ATTESTATION_FINGERPRINT_VARIABLE, ATTESTATION_NONCE_VARIABLE, LCOV_BASENAME } from './coverage-check/index.mjs';
+import { main as runCommitGuard } from './commit-guard.mjs';
+import { CI_ROW_FLAGS } from './ci-suite/ci-suite-harness.test.mjs';
+import { FLOW_SCHEMA_VERSION } from './orchestration-config.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
+import { makeFixtureGit } from '../../scripts/testing/fixture-git.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KIT_TEMPLATE = join(HERE, '..', 'references', 'templates', 'gates.json');
@@ -431,6 +435,34 @@ const MOVE_HEAD_GATE = { id: 'move-head', title: 'commits while the run goes on'
 const UNREADABLE_HEAD_PART = 'HEAD could not be read';
 const composeUnreadableHeadLine = (cause) => `[run-gates] --final: ${UNREADABLE_HEAD_PART} (${cause}), so the final record could not name the commit it checked; nothing was recorded`;
 const NO_GATE_FAILURE_LINE = '[run-gates] status=fail gates=0 passed=0 failed=0 failed_ids=- coverage=unknown';
+
+// The declarations and the fixture kit of the cases over the gate that asks CI (spec run-gates).
+const CI_ROW_ID = 'remote-tests';
+const OTHER_KIT_FOLDER = '.git/another-kit';
+const CI_SUITE_FOLDER = `${OTHER_KIT_FOLDER}/tools/ci-suite`;
+const PROJECT_SUITE_FOLDER = `${OTHER_KIT_FOLDER}/scripts/ci-suite`;
+const SUITE_PROGRAM_FILE = 'cli.mjs';
+const SUITE_LCOV_FILE = 'suite.lcov';
+const HANDED_FILE = 'handed.json';
+const CI_ROW = { id: CI_ROW_ID, title: 'the tests CI runs', cmd: `node ${CI_SUITE_FOLDER}/${SUITE_PROGRAM_FILE} ${CI_ROW_FLAGS}`, lcovProducer: true };
+const ownKitCiRow = { ...CI_ROW, cmd: `node "${join(HERE, 'ci-suite', SUITE_PROGRAM_FILE)}" ${CI_ROW_FLAGS}` };
+const PROJECT_SUITE_ROW = { id: 'project-tests', title: 'the tests of the project', cmd: `node ${PROJECT_SUITE_FOLDER}/${SUITE_PROGRAM_FILE} ${CI_ROW_FLAGS}`, lcovProducer: true };
+const REVIEW_STATE_FILE = 'review-state.mjs';
+const LINKED_REVIEW_STATE = `${OTHER_KIT_FOLDER}/${REVIEW_STATE_FILE}`;
+const LINKED_REVIEW_STATE_GATE = { id: 'review-state', title: 'rs', cmd: `node ${LINKED_REVIEW_STATE} --check` };
+const LCOV_REMOVING_GATE = { id: 'remove-lcov', title: 'takes the lcov and the review-state tool away', cmd: `rm "$AW_LCOV_FILE" && mv ${LINKED_REVIEW_STATE} ${LINKED_REVIEW_STATE}.moved` };
+const CI_LINK_LINE = '[ci-suite] https://github.com/owner/repository/actions/runs/7';
+const CI_UNMARKED_LINE = 'the run named by [ci-suite] is green';
+const SUITE_PROGRAM = `import { copyFileSync, writeFileSync } from 'node:fs';
+const { AW_LCOV_FILE, ${ATTESTATION_FINGERPRINT_VARIABLE}: fingerprint, ${ATTESTATION_BASE_VARIABLE}: parent, ${ATTESTATION_NONCE_VARIABLE}: nonce } = process.env;
+writeFileSync(new URL('${HANDED_FILE}', import.meta.url), JSON.stringify({ fingerprint, parent, nonce }));
+copyFileSync(new URL('${SUITE_LCOV_FILE}', import.meta.url), AW_LCOV_FILE);
+console.log('${CI_LINK_LINE}');
+console.log('${CI_UNMARKED_LINE}');
+`;
+const CI_ROW_REFUSAL = { status: 2, stdout: '', stderr: 'ci-suite: AW_LCOV_FILE is absent\n' };
+const LEFT_OUT_LINE_PART = ' left out: ';
+const CI_ROW_LEFT_OUT_LINE = '[run-gates] remote-tests left out: CI runs the suite, and --final asks it for the answer';
 
 describe('runGates — a gate held back after a red one', () => {
   it('returns every whole result, where code that drops the outcome of an attempt or gives a held-back gate an output differs', () => {
@@ -1059,6 +1091,8 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
       rmSync(root, { recursive: true, force: true });
     }
   };
+  const selectAttemptedIds = (gates, commands) =>
+    commands.filter((command) => command !== BASH_PROBE_CMD).map((command) => gates.find(({ cmd }) => cmd === command).id);
   const selectNotRunLines = (printed) => printed.filter((line) => line.includes(NOT_RUN_LINE_PART));
   const selectLinesUnderGate = (printed, id) => {
     const afterHeader = printed.slice(printed.findIndex((line) => line.startsWith(`${GATE_HEADER_PREFIX}${id} `)) + 1);
@@ -1167,7 +1201,7 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
       const { commands, printed } = runScripted({ gates, outcomes });
       assert.deepEqual(
         {
-          attempted: commands.filter((command) => command !== BASH_PROBE_CMD).map((command) => gates.find(({ cmd }) => cmd === command).id),
+          attempted: selectAttemptedIds(gates, commands),
           notRunLines: selectNotRunLines(printed),
         },
         expected,
@@ -1266,6 +1300,237 @@ describe('run-gates --final — the ONE receipt the commit guard consumes', () =
       { code: 8, attempted: [], store: storeBefore, refusalLines: [composeUnreadableHeadLine(cause)], lastLine: NO_GATE_FAILURE_LINE },
       printed.join('\n'),
     );
+  });
+
+  // The gate that asks CI (spec run-gates).
+  const selectLeftOutLines = (printed) => printed.filter((line) => line.includes(LEFT_OUT_LINE_PART));
+
+  // spec:run-gates/S11
+  describe('a plain run leaves the CI row out and names it once before the first gate, where code that starts it, drops it silently or names it later differs', () => {
+    const plainRunRows = [
+      { name: "this kit's own row", ciRow: ownKitCiRow },
+      { name: "a row at another kit's path, where code that asks for the canonical path starts it", ciRow: CI_ROW },
+    ];
+    for (const { name, ciRow } of plainRunRows) {
+      it(name, () => {
+        const gates = [CANONICAL[0], GREEN_CHECK, ciRow, CANONICAL[1]];
+        const { code, commands, printed, lastLine } = runScripted({ gates, argv: [] });
+        assert.deepEqual(
+          {
+            code,
+            attempted: selectAttemptedIds(gates, commands),
+            beforeFirstGate: printed.slice(0, printed.findIndex((line) => line.startsWith(GATE_HEADER_PREFIX))),
+            leftOutLines: selectLeftOutLines(printed),
+            lastLine,
+          },
+          {
+            code: 0,
+            attempted: ['review-state', 'green-check', 'coverage-check'],
+            beforeFirstGate: [CI_ROW_LEFT_OUT_LINE],
+            leftOutLines: [CI_ROW_LEFT_OUT_LINE],
+            lastLine: '[run-gates] status=ok gates=3 passed=3 failed=0 failed_ids=- coverage=not-run',
+          },
+        );
+      });
+    }
+  });
+
+  describe('--pre-review names the CI row and does not start it', () => {
+    const printedOverGreenCheck = [
+      CI_ROW_LEFT_OUT_LINE,
+      '── green-check — a check that passes',
+      '   PASS (0.0s)',
+      '',
+      'gate         result',
+      'green-check  PASS',
+      '[run-gates] status=ok gates=1 passed=1 failed=0 failed_ids=- coverage=none',
+    ];
+    const preReviewRows = [
+      // spec:run-gates/S13
+      {
+        name: 'a run it leaves empty prints the line, the table head and a green summary, where code that starts the row, refuses an empty run or prints no line differs',
+        middleGates: [CI_ROW],
+        flow: { schema: FLOW_SCHEMA_VERSION },
+        attempted: [],
+        printed: [CI_ROW_LEFT_OUT_LINE, '', 'gate  result', '[run-gates] status=ok gates=0 passed=0 failed=0 failed_ids=- coverage=none'],
+      },
+      {
+        name: 'the gate beside the row runs alone, where code that knows the row in a plain run only starts it',
+        middleGates: [GREEN_CHECK, CI_ROW],
+        flow: { schema: FLOW_SCHEMA_VERSION },
+        attempted: ['green-check'],
+        printed: printedOverGreenCheck,
+      },
+      {
+        name: 'the line stands with the row in flow.pregateExclude, where code that drops the excluded ids first prints none',
+        middleGates: [GREEN_CHECK, CI_ROW],
+        flow: { schema: FLOW_SCHEMA_VERSION, pregateExclude: [CI_ROW_ID] },
+        attempted: ['green-check'],
+        printed: printedOverGreenCheck,
+      },
+    ];
+    for (const { name, middleGates, flow, ...expected } of preReviewRows) {
+      it(name, (context) => {
+        const gates = [CANONICAL[0], ...middleGates, CANONICAL[1]];
+        const root = makeRepo(gates);
+        context.after(() => rmSync(root, { recursive: true, force: true }));
+        writeFileSync(join(root, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ flow }));
+        const { code, commands, printed } = runScriptedAt(root, { gates, argv: ['--pre-review'] });
+        assert.deepEqual({ code, attempted: selectAttemptedIds(gates, commands), printed }, { code: 0, ...expected });
+      });
+    }
+  });
+
+  // spec:run-gates/S14
+  describe('--only naming the CI row is refused by its id and --final and starts nothing, where code that filters the row silently exits 0', () => {
+    const onlyRows = [
+      { name: 'beside the check, which such code runs', argv: ['--only', 'green-check', '--only', CI_ROW_ID] },
+      { name: 'alone, where such code runs nothing and says ok', argv: ['--only', CI_ROW_ID] },
+    ];
+    for (const { name, argv } of onlyRows) {
+      it(name, () => {
+        const gates = [CANONICAL[0], GREEN_CHECK, CI_ROW, CANONICAL[1]];
+        const { code, commands, printed } = runScripted({ gates, argv });
+        assert.deepEqual(
+          {
+            code,
+            attempted: selectAttemptedIds(gates, commands),
+            isRowNamedWithFinal: printed.some((line) => line.includes(CI_ROW_ID) && line.includes(FINAL_FLAG)),
+          },
+          { code: 2, attempted: [], isRowNamedWithFinal: true },
+        );
+      });
+    }
+  });
+
+  // spec:run-gates/S15
+  describe('a plain run starts the CI row where --final refuses the declaration, where code that reads the row alone leaves the suite unjudged and says ok', () => {
+    const refusedDeclarationRows = [
+      {
+        name: 'the canonical checker is absent',
+        gates: [CANONICAL[0], GREEN_CHECK, CI_ROW],
+        attempted: ['review-state', 'green-check', 'remote-tests'],
+        lastLine: '[run-gates] status=fail gates=3 passed=2 failed=1 failed_ids=remote-tests coverage=none',
+      },
+      {
+        name: 'the canonical checker is not last',
+        gates: [CANONICAL[0], CI_ROW, CANONICAL[1], GREEN_CHECK],
+        attempted: ['review-state', 'remote-tests', 'coverage-check', 'green-check'],
+        lastLine: '[run-gates] status=fail gates=4 passed=3 failed=1 failed_ids=remote-tests coverage=not-run',
+      },
+    ];
+    for (const { name, gates, ...expected } of refusedDeclarationRows) {
+      it(name, () => {
+        const { code, commands, printed, lastLine } = runScripted({ gates, outcomes: { [CI_ROW_ID]: CI_ROW_REFUSAL }, argv: [] });
+        assert.deepEqual(
+          { code, attempted: selectAttemptedIds(gates, commands), leftOutLines: selectLeftOutLines(printed), lastLine },
+          { code: 1, leftOutLines: [], ...expected },
+        );
+      });
+    }
+  });
+
+  // spec:run-gates/S16
+  describe('a final run over the CI row is green only with a certified coverage', () => {
+    // The fixture kit lies in the git dir, so a gate that moves a part of it leaves the tree of the attempt as it was.
+    const makeStagedRepoWithOtherKit = (gates) => {
+      const root = makeRepo(gates);
+      for (const folder of [CI_SUITE_FOLDER, PROJECT_SUITE_FOLDER]) {
+        mkdirSync(join(root, folder), { recursive: true });
+        writeFileSync(join(root, folder, SUITE_PROGRAM_FILE), SUITE_PROGRAM);
+        writeFileSync(join(root, folder, SUITE_LCOV_FILE), composeLcov(root, 1));
+      }
+      symlinkSync(join(TOOLS, REVIEW_STATE_FILE), join(root, LINKED_REVIEW_STATE));
+      makeFixtureGit({ environment: fixtureEnv(), home: root }).checkGit(['add', '-A'], root);
+      return root;
+    };
+    const runEveryGateAt = (root, { gates, scriptedOutcomes }) => {
+      const outcomes = Object.fromEntries(gates.map(({ id, cmd }) => [id, (...context) => spawnGateViaBash(cmd, ...context)]));
+      return runScriptedAt(root, { gates, outcomes: { ...outcomes, ...scriptedOutcomes } });
+    };
+    const readHanded = (root, folder) => JSON.parse(readFileSync(join(root, folder, HANDED_FILE), 'utf8'));
+
+    const uncertifiedRows = [
+      {
+        name: 'an lcov gone before the checker is an integrity failure the commit guard refuses, where code that decides after the gates takes the row for another command and records green',
+        suiteRow: CI_ROW,
+        code: 8,
+        guardCode: 1,
+        status: 'red',
+        failureNames: ['remote-tests', 'not-run'],
+        lastLine: '[run-gates] status=fail gates=4 passed=4 failed=0 failed_ids=- coverage=not-run',
+      },
+      {
+        name: 'under a marked row of another command it stays a green record with no digest, where code that asks every marked row to certify records red',
+        suiteRow: PROJECT_SUITE_ROW,
+        code: 0,
+        guardCode: 0,
+        status: 'green',
+        failureNames: [],
+        lastLine: '[run-gates] status=ok gates=4 passed=4 failed=0 failed_ids=- coverage=not-run',
+      },
+      {
+        name: 'a checker that attests an lcov it never read is an integrity failure too, where code that refuses the word not-run alone records green',
+        suiteRow: CI_ROW,
+        scriptedOutcomes: { 'coverage-check': createCheckerOutcome(formatCheckerOutput('none', 'yes')) },
+        code: 8,
+        guardCode: 1,
+        status: 'red',
+        failureNames: ['remote-tests', 'unknown'],
+        lastLine: '[run-gates] status=fail gates=4 passed=4 failed=0 failed_ids=- coverage=unknown',
+      },
+    ];
+    for (const { name, suiteRow, scriptedOutcomes, ...expected } of uncertifiedRows) {
+      it(name, (context) => {
+        const gates = [LINKED_REVIEW_STATE_GATE, suiteRow, LCOV_REMOVING_GATE, CANONICAL[1]];
+        const root = makeStagedRepoWithOtherKit(gates);
+        context.after(() => rmSync(root, { recursive: true, force: true }));
+        const { code, printed, lastLine } = runEveryGateAt(root, { gates, scriptedOutcomes });
+        const { status, lcovSha256, integrityFailure } = readCompletionRecord(root);
+        const guard = runCommitGuard(['--check', '--cwd', root], { env: fixtureEnv() });
+        assert.deepEqual(
+          {
+            code,
+            guardCode: guard.code,
+            status,
+            lcovSha256,
+            failureNames: ['remote-tests', 'not-run', 'unknown'].filter((part) => String(integrityFailure).includes(part)),
+            lastLine,
+          },
+          { lcovSha256: null, ...expected },
+          [...printed, guard.stdout, guard.stderr].join('\n'),
+        );
+      });
+    }
+
+    it('a certified run repeats the marked line of the row alone and hands the row alone the identity of the attempt, where code that repeats the whole output, hands the nonce or hands every producer differs', (context) => {
+      const gates = [LINKED_REVIEW_STATE_GATE, CI_ROW, PROJECT_SUITE_ROW, CANONICAL[1]];
+      const root = makeStagedRepoWithOtherKit(gates);
+      context.after(() => rmSync(root, { recursive: true, force: true }));
+      const { code, printed, lastLine } = runEveryGateAt(root, { gates });
+      const { status, fingerprintBefore } = readCompletionRecord(root);
+      assert.deepEqual(
+        {
+          code,
+          status,
+          lastLine,
+          underCiRow: selectLinesUnderGate(printed, CI_ROW_ID),
+          underProjectRow: selectLinesUnderGate(printed, PROJECT_SUITE_ROW.id),
+          handedToCiRow: readHanded(root, CI_SUITE_FOLDER),
+          handedToProjectRow: readHanded(root, PROJECT_SUITE_FOLDER),
+        },
+        {
+          code: 0,
+          status: 'green',
+          lastLine: '[run-gates] status=ok gates=4 passed=4 failed=0 failed_ids=- coverage=certified',
+          underCiRow: ['   PASS (0.0s)', CI_LINK_LINE],
+          underProjectRow: ['   PASS (0.0s)'],
+          handedToCiRow: { fingerprint: fingerprintBefore, parent: headOf(root) },
+          handedToProjectRow: {},
+        },
+        printed.join('\n'),
+      );
+    });
   });
 });
 

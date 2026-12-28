@@ -11,6 +11,7 @@ import { join, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GATES } from '../references/scripts/shared/index.mjs';
 import { CHECKER_CLAIM, checkerClaimTool, classifyCheckerClaim } from './checker-claim.mjs';
+import { isCiSuiteCommand } from './ci-suite-row/index.mjs';
 import { fail, loadConfig, CONFIG_REL } from './orchestration-config.mjs';
 import { readsAsCoverageProducer, retiredProducerFormOf } from './coverage-producer.mjs';
 import { matchesSourceSizeGate } from './source-size-core.mjs';
@@ -154,6 +155,10 @@ export const isFinalCapableDeclaration = (gates, projectDir) => {
   return matchesCanonicalCheck(FINAL_CORE_CHECKS[1], gates[gates.length - 1].cmd, projectDir);
 };
 
+// Whether every run but --final leaves this gate out (spec run-gates).
+export const isLeftToFinalRun = ({ gate, gates, projectDir }) =>
+  isCiSuiteCommand(gate.cmd) && isFinalCapableDeclaration(gates, projectDir);
+
 export const coverageCheckTool = checkerClaimTool('coverage-check.mjs', FINAL_CORE_CHECKS[1].canonical);
 
 // The per-gate producer question (specs coverage-producer, run-gates).
@@ -264,10 +269,11 @@ export const unknownPregateExcludeIds = (gates, exclude) => {
   return exclude.filter((id) => !declaredIds.has(id));
 };
 
-// The derived --pre-review subset: the full declaration minus the DERIVED review-dependent gates
-// minus a validated flow.pregateExclude — declaration order preserved.
+// The derived --pre-review subset: the full declaration minus the DERIVED review-dependent gates,
+// minus a gate left to --final, minus a validated flow.pregateExclude — declaration order preserved.
 export const derivePregateSubsetGates = (gates, exclude, projectDir) =>
-  gates.filter((gate) => !isReviewDependentGate(gate, projectDir) && !exclude.includes(gate.id));
+  gates.filter((gate) =>
+    !isReviewDependentGate(gate, projectDir) && !isLeftToFinalRun({ gate, gates, projectDir }) && !exclude.includes(gate.id));
 
 // derivePregateSubsetIds(cwd, io?) → the ordered gate-id array the subsetDigest is allowed to
 // bind, derived from <cwd>'s declaration + orchestration config (the R10 rider consumer: the

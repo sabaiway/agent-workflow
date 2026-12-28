@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHECKER_CLAIM, classifyCheckerClaim } from './checker-claim.mjs';
+import { CI_ROW } from './ci-suite/ci-suite-harness.test.mjs';
+import { FLOW_SCHEMA_VERSION } from './orchestration-config.mjs';
 
 const loaded = await import('./gates-declaration.mjs').catch(() => ({}));
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -66,5 +68,65 @@ describe('spec:checker-gates/S13 the kit-owned predicate learns the declarable c
     assert.equal(loaded.isReviewDependentGate(gate(canonicalCmd('review-state.mjs', '--check')), PROJECT), true);
     assert.deepEqual(loaded.FINAL_CORE_CHECKS.map(({ name }) => name), ['review-state', 'coverage-check']);
     assert.equal(loaded.isKitOwnedCheckerGate(gate(canonicalCmd('source-size-check.mjs', '--check')), PROJECT), true);
+  });
+});
+
+const GREEN_CHECK = { id: 'green-check', title: 'Green check', cmd: 'true' };
+const reviewState = { id: 'review-state', title: 'Review state', cmd: canonicalCmd('review-state.mjs', '--check') };
+const coverageChecker = { id: 'coverage-check', title: 'Coverage check', cmd: canonicalCmd('coverage-check.mjs', '--check') };
+const ciDeclarations = [
+  {
+    name: "a row at another kit's path is left out, against code that counts it as any gate or asks for this kit's own path",
+    gates: [reviewState, GREEN_CHECK, CI_ROW, coverageChecker], subset: [GREEN_CHECK],
+  },
+  {
+    name: 'with the coverage checker absent the row stays, against code that reads the row alone',
+    gates: [reviewState, GREEN_CHECK, CI_ROW], subset: [GREEN_CHECK, CI_ROW],
+  },
+  {
+    name: 'with the coverage checker not last the row stays, against code that asks only whether a checker is declared',
+    gates: [reviewState, CI_ROW, coverageChecker, GREEN_CHECK], subset: [CI_ROW, GREEN_CHECK],
+  },
+  {
+    name: 'with review-state absent and the coverage checker last the row stays, against code that asks only whether the last gate is the checker',
+    gates: [GREEN_CHECK, CI_ROW, coverageChecker], subset: [GREEN_CHECK, CI_ROW],
+  },
+];
+const subsetIdRows = [
+  {
+    name: 'the row is left out of the ids too, against a factory that derives a subset of its own',
+    gates: [reviewState, GREEN_CHECK, CI_ROW, coverageChecker], expectedIds: [GREEN_CHECK.id],
+  },
+  {
+    name: 'with the coverage checker absent the row stays in the ids too, against a factory that reads the row alone',
+    gates: [reviewState, GREEN_CHECK, CI_ROW], expectedIds: [GREEN_CHECK.id, CI_ROW.id],
+  },
+];
+const writeCiProject = (gates, pregateExclude) => {
+  const project = mkdtempSync(join(PROJECT, 'ci-row-'));
+  const settings = join(project, 'docs', 'ai');
+  mkdirSync(settings, { recursive: true });
+  writeFileSync(join(settings, 'gates.json'), JSON.stringify({ gates }));
+  writeFileSync(join(settings, 'orchestration.json'), JSON.stringify({ flow: { schema: FLOW_SCHEMA_VERSION, pregateExclude } }));
+  return project;
+};
+
+// spec:run-gates/S12
+describe('the gate that asks CI is left to the final run', () => {
+  for (const { name, gates, subset } of ciDeclarations) {
+    it(`derivePregateSubsetGates: ${name}`, () => {
+      assert.deepEqual(loaded.derivePregateSubsetGates(gates, [], PROJECT), subset);
+    });
+  }
+
+  for (const { name, gates, expectedIds } of subsetIdRows) {
+    it(`derivePregateSubsetIds: ${name}`, () => {
+      assert.deepEqual(loaded.derivePregateSubsetIds(writeCiProject(gates, [])), expectedIds);
+    });
+  }
+
+  it('derivePregateSubsetIds: a row flow.pregateExclude names too changes nothing, against code that takes the row out before it checks the named ids', () => {
+    const project = writeCiProject([reviewState, GREEN_CHECK, CI_ROW, coverageChecker], [CI_ROW.id]);
+    assert.deepEqual(loaded.derivePregateSubsetIds(project), [GREEN_CHECK.id]);
   });
 });

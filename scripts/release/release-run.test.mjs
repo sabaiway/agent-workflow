@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { EMPTY_TEXT, LINE_FEED, SPACE, TEXT_ENCODING } from '../testing/process-text/index.mjs';
+import { GIT_CONFIGURATION_COMMAND, makeTemporaryDirectory } from '../testing/repository-builders/index.mjs';
 import { buildReceipt, fingerprint, lockPath, readReceipt, receiptPath, RELEASE_RUN_RECEIPT_BASENAME } from './release-receipt.mjs';
 import { EXIT, STAGES } from './release-stages.mjs';
 import {
@@ -12,373 +13,565 @@ import {
   makeResumeReceipt, makeWorld,
 } from './release-run-harness.test.mjs';
 
-const EXIT_CODE_BEFORE_IMPORT = process.exitCode;
-const mod = await import('./release-run.mjs').catch(() => ({}));
-const EXIT_CODE_AFTER_IMPORT = process.exitCode;
-const parseArgs = mod.parseArgs;
-const renderPlan = mod.renderPlan;
-const runRelease = mod.runRelease;
-const USAGE = mod.USAGE;
-const ATOMIC_TIME = 123;
-const SETTLE_MS = 50;
-const RENAME_REFUSAL_CODES = new Set(['EISDIR', 'ENOTEMPTY', 'EEXIST']);
+const exitCodeBeforeImport = process.exitCode;
+const releaseRun = await import('./release-run.mjs');
+const exitCodeAfterImport = process.exitCode;
+const { parseArgs, renderPlan, runRelease, writeAtomic } = releaseRun;
+
+const COMMIT = 'commit';
+const PREFLIGHT = 'preflight-remote';
+const PUSH = 'push';
+const SMOKE_CANDIDATE = 'smoke-candidate';
+const AWAIT_CI = 'await-ci';
+const LIVE = 'live';
+const VERIFY = 'verify';
+const SMOKE_INIT = 'smoke-init';
+const PASSED = 'pass';
+const FAILED = 'fail';
+const RUNNING = 'running';
+const UNKNOWN = 'unknown';
+const UNPROVEN_LIVE_EXIT = 8;
+const FROM_FLAG = '--from';
+const PLAN_FLAG = '--plan';
+const EXPECT_FLAG = '--expect';
+const MESSAGE_FLAG = '--message-file';
+const TOKEN_FLAG = '--token-file';
+const APPROVED_FLAG = '--approved';
+const REF_FLAG = '--ref';
+const HEAD_FLAG = '--head';
+const SMOKE_LINE_FLAG = '--smoke-line';
+const SMOKE_FILE_FLAG = '--smoke-file';
+const NODE_COMMAND = 'node';
+const DIFF_COMMAND = 'diff';
+const NO_PAGER_FLAG = '--no-pager';
+const RELEASE_BRANCH = 'main';
+const RELEASE_BRANCH_REFERENCE = 'refs/heads/main';
+const RELEASE_REMOTE = 'origin';
+const OTHER_APPROVAL = 'x';
+const APPROVED_OPENING = 'approved:';
+const RESUME_LINE_OPENING = "'node' 'scripts/release/release-run.mjs' '--from'";
+const START_LINE_OPENING = "'node' 'scripts/release/release-run.mjs' '--message-file' '/repo/release message.txt' "
+  + "'--expect' 'memory=7.1.2' '--expect' 'engine=4.4.0' '--expect' 'kit=10.5.0' '--token-file' '/repo/token file' "
+  + "'--smoke-line' 'it'\\''s ready' '--smoke-file' 'state.json=ready' '--approved'";
+const AWAIT_CI_SCRIPT = 'scripts/release/await-ci.mjs';
+const AWAIT_CI_NOT_PASSED = 'stage await-ci is not pass before --from live';
+const FAILED_COMMIT_ACCOUNTING = 'release-run: 0/8 stages passed · 1s · 1 invocation(s)';
+const RED_CI_ACCOUNTING = 'release-run: 4/8 stages passed · 5s · 1 invocation(s)';
+const COMPLETED_ACCOUNTING = 'release-run: 8/8 stages passed · 8s · 1 invocation(s)';
+const SKIPPED_ENDING = ': skipped';
+const STAGES_SKIPPED_BEFORE_VERIFY = Object.freeze([
+  '1. commit: skipped', '2. preflight-remote: skipped', '3. push: skipped', '4. smoke-candidate: skipped',
+  '5. await-ci: skipped', '6. live: skipped',
+]);
+const RELATIVE_MESSAGE = 'relative message.txt';
+const RELATIVE_TOKEN = 'relative token';
+const MISSING_MESSAGE = '/repo/missing.txt';
+const SPLIT_PATH = 'bad\npath';
+const UNSTAGED_STATUS = ' M unstaged\n';
+const CHANGED_STATUS = ' M changed\n';
+const QUESTION_MARK = '?';
+const ESCAPED_QUESTION_MARK = '\\?';
+const STATUS_READS_PER_STAGE = 2;
+const OTHER_TREE = 'dddddddddddddddddddddddddddddddddddddddd';
+const SECOND_PARENT = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+const MERGE_REFERENCE = 'MERGE_HEAD';
+const SEQUENCER_REFERENCES = Object.freeze([MERGE_REFERENCE, 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD']);
+const OUTSIDE_INDEX_STATUSES = Object.freeze([UNSTAGED_STATUS, 'MM half staged\n', '?? untracked\n', 'UU conflicted\n']);
+const COMMON_DIRECTORY_QUERY = 'rev-parse --path-format=absolute --git-common-dir';
+const STATUS_QUERY = 'git:status --porcelain --untracked-files=all';
+const TREE_QUERY = 'git:write-tree';
+const DIFF_QUERY = 'git:diff --cached --binary --no-ext-diff --no-textconv --ignore-submodules=none';
+const HEAD_QUERY = 'git:rev-parse HEAD';
+const LOCK_CALL = 'lock';
+const HELD_LOCK = '{"pid":99,"startedAt":"then"}';
+const LOCATION_VARIABLE_COUNT = 8;
+const INHERITED_LOCATION = '/elsewhere';
+const CHANNEL_VARIABLES = Object.freeze(['GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']);
+const CONFIGURATION_FILE_VARIABLE = 'GIT_CONFIG';
+const CONFIGURATION_VARIABLES = Object.freeze([CONFIGURATION_FILE_VARIABLE, ...CHANNEL_VARIABLES, 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']);
+const NULL_DEVICE = '/dev/null';
+const SWITCHED_ON = '1';
+const KEPT_ENVIRONMENT = Object.freeze({ PATH: '/bin', GIT_AUTHOR_DATE: 'kept' });
+const FILE_DEPENDENCIES = Object.freeze(['writeFileAtomic', 'createLock', 'removeLock']);
+const STAGE_DEPENDENCIES = Object.freeze(['exec']);
+const STAGE_CHILD_STREAMS = Object.freeze(['ignore', 'inherit', 'inherit']);
+const ERROR_EVENT = 'error';
+const THROWN_SPAWN_ERROR = 'spawn denied';
+const EMITTED_SPAWN_ERROR = 'spawn emitted error';
+const ENTRY_FILE = 'release-run.mjs';
+const ENTRY_LINK = 'release-run-link.mjs';
+const REMOVAL_ERROR = 'unlink denied';
+const COMPLETED_WORDS = 'release itself completed';
+const CLOCK_METHOD = 'now';
+const FIXED_TIME = 123;
+const RECEIPT_NAME = 'receipt.json';
+const RECEIPT_BYTES = 'bytes';
+const OCCUPIED = 'occupied';
+const TEMPORARY_SUFFIX = '.tmp';
+const UNSUPPORTED_SYNC_CODE = 'EINVAL';
+const BROKEN_SYNC_CODE = 'EIO';
+const RENAME_REFUSAL_CODES = Object.freeze(['EISDIR', 'ENOTEMPTY', 'EEXIST']);
+
+const joinLines = (lines) => lines.join(LINE_FEED);
+const startRelease = (world, options) => runRelease(world.args(options), world.deps);
+const resumeRelease = (world, from) => startRelease(world, { from, approved: null });
+const readStage = (receiptText, name) => JSON.parse(receiptText).stages.find((stage) => stage.name === name);
+const readRecordedStage = (world, name) => readStage(world.files.get(RECEIPT_FILE), name);
+const listChildren = (world) => world.calls.exec.map(({ stage }) => stage);
+const findChild = (world, name) => world.calls.exec.find(({ stage }) => stage === name);
+const omitDependencies = (dependencies, names) =>
+  Object.fromEntries(Object.entries(dependencies).filter(([name]) => !names.includes(name)));
+const makeStartArguments = (approved) => [
+  FROM_FLAG, PREFLIGHT, ...Object.entries(EXPECT).flatMap(([name, version]) => [EXPECT_FLAG, `${name}=${version}`]),
+  TOKEN_FLAG, TOKEN_FILE, APPROVED_FLAG, approved,
+];
+const makeCleanStartArguments = () => makeStartArguments(fingerprint({
+  head: OLD_HEAD, porcelain: EMPTY_TEXT, cachedDiff: CACHED_DIFF, messageBytes: Buffer.alloc(0),
+  ref: RELEASE_BRANCH, expect: EXPECT, smoke: [], tokenFile: TOKEN_FILE,
+}));
+const makeCleanStatuses = (count) => Array(count).fill(EMPTY_TEXT);
+const makeResumedWorld = (from, options = {}) => makeWorld({ receipt: makeResumeReceipt(from), ...options });
+const placeInDirectory = (world, directory) => ({
+  ...omitDependencies(world.deps, FILE_DEPENDENCIES),
+  git: async (commandArguments, options) => commandArguments.join(SPACE) === COMMON_DIRECTORY_QUERY
+    ? { status: 0, stdout: directory, stderr: EMPTY_TEXT, error: null, signal: null }
+    : world.deps.git(commandArguments, options),
+});
+const replaceMessageFile = (commandArguments, path) =>
+  commandArguments.map((value) => value === MESSAGE_FILE ? path : value);
+
+const refusedBeforeAnyChildRows = [
+  {
+    title: 'a HEAD moved before the resumed stage, named by the head seen and not by the expected one alone,', options: { receipt: makeResumeReceipt(SMOKE_CANDIDATE), headReads: [NEW_HEAD, OLD_HEAD], statusReads: makeCleanStatuses(2) },
+    makeArguments: (world) => world.args({ from: SMOKE_CANDIDATE, approved: null }), reported: new RegExp(`HEAD.*${OLD_HEAD}`, 'u'),
+  },
+  {
+    title: 'a tree dirtied before the resumed stage, named by the status line seen,', options: { receipt: makeResumeReceipt(SMOKE_CANDIDATE), headReads: [NEW_HEAD, NEW_HEAD], statusReads: [EMPTY_TEXT, CHANGED_STATUS] },
+    makeArguments: (world) => world.args({ from: SMOKE_CANDIDATE, approved: null }), reported: /\bM changed\b/u,
+  },
+  ...SEQUENCER_REFERENCES.flatMap((sequencerRef) => [
+    {
+      title: `a committing START under ${sequencerRef}`, options: { sequencerRef },
+      makeArguments: (world) => world.args(), reported: new RegExp(`in progress \\(${sequencerRef}`, 'u'),
+    },
+    {
+      title: `a render under ${sequencerRef}`, options: { sequencerRef },
+      makeArguments: (world) => world.args({ plan: true, approved: null }), reported: new RegExp(`in progress \\(${sequencerRef}`, 'u'),
+    },
+    {
+      title: `a receipt-free START under ${sequencerRef}`, options: { sequencerRef, statusReads: makeCleanStatuses(1) },
+      makeArguments: () => makeStartArguments(OTHER_APPROVAL), reported: new RegExp(`in progress \\(${sequencerRef}`, 'u'),
+    },
+  ]),
+  {
+    title: 'a RESUME under a merge', options: { receipt: makeResumeReceipt(PUSH), sequencerRef: MERGE_REFERENCE },
+    makeArguments: (world) => world.args({ from: PUSH, approved: null }), reported: /in progress \(MERGE_HEAD/u,
+  },
+  {
+    title: 'a sequencer probe that breaks', options: { probeFails: true },
+    makeArguments: (world) => world.args(), reported: /rev-parse -q --verify/u,
+  },
+  ...OUTSIDE_INDEX_STATUSES.map((status) => ({
+    title: `a change outside the index, ${status.trim()}`, options: { statusReads: [status] },
+    makeArguments: (world) => world.args(), reported: new RegExp(status.trim().replaceAll(QUESTION_MARK, ESCAPED_QUESTION_MARK), 'u'),
+  })),
+];
 
 // spec:release-run/S10
-test('tree and commit proof failures refuse before a receipt is advanced', async () => {
-  assert.equal(typeof runRelease, 'function');
-  const moved = makeWorld({ receipt: makeResumeReceipt('smoke-candidate'), headReads: [NEW_HEAD, OLD_HEAD], statusReads: ['', ''] });
-  assert.equal(await runRelease(moved.args({ from: 'smoke-candidate', approved: null }), moved.deps), EXIT.refusal);
-  assert.match(moved.errors.join('\n'), /HEAD|head/u);
+for (const { title, options, makeArguments, reported } of refusedBeforeAnyChildRows) {
+  test(`${title} refuses before any child starts`, async () => {
+    const world = makeWorld(options);
+    assert.equal(await runRelease(makeArguments(world), world.deps), EXIT.refusal);
+    assert.match(joinLines(world.errors), reported);
+    assert.deepEqual(listChildren(world), []);
+  });
+}
 
-  const dirty = makeWorld({ receipt: makeResumeReceipt('smoke-candidate'), headReads: [NEW_HEAD, NEW_HEAD], statusReads: ['', ' M changed\n'] });
-  assert.equal(await runRelease(dirty.args({ from: 'smoke-candidate', approved: null }), dirty.deps), EXIT.refusal);
-  assert.match(dirty.errors.join('\n'), /dirty|changed/u);
+const LANDED_COMMIT = `commit ${NEW_HEAD} landed over ${OLD_HEAD}`;
+const refusedAfterCommitRows = [
+  { title: 'a tree dirtied by the commit', options: { statusReads: [PORCELAIN, CHANGED_STATUS] }, reported: /dirty after commit/u },
+  {
+    title: 'a receipt that cannot be written', options: { writeFails: true },
+    reported: new RegExp(`disk full.*${LANDED_COMMIT}.*--from preflight-remote.*render --plan --from preflight-remote again$`, 'mu'),
+  },
+  {
+    title: 'a commit with another message', options: { logMessage: 'another message\n' },
+    reported: new RegExp(`${LANDED_COMMIT}.*reset --soft ${OLD_HEAD}`, 'u'),
+  },
+  { title: 'a commit of another tree', options: { treeAfter: OTHER_TREE }, reported: /approved index/u },
+  { title: 'a commit on another parent', options: { parentAfter: NEW_HEAD }, reported: /approved index/u },
+  { title: 'a commit with two parents', options: { parentAfter: `${OLD_HEAD} ${SECOND_PARENT}` }, reported: /approved index/u },
+];
+for (const { title, options, reported } of refusedAfterCommitRows) {
+  test(`${title} refuses with no receipt left`, async () => {
+    const world = makeWorld(options);
+    assert.equal(await startRelease(world), EXIT.refusal);
+    assert.match(joinLines(world.errors), reported);
+    assert.equal(world.files.has(RECEIPT_FILE), false);
+  });
+}
 
-  const afterCommit = makeWorld({ statusReads: [PORCELAIN, ' M changed\n'] });
-  assert.equal(await runRelease(afterCommit.args(), afterCommit.deps), EXIT.refusal);
-  assert.equal(afterCommit.files.has(RECEIPT_FILE), false);
+const refusedAfterStageRows = [
+  {
+    title: 'a tree dirtied by the last stage', stage: SMOKE_INIT, status: PASSED, reported: /dirtied/u,
+    options: { statusReads: [PORCELAIN, ...makeCleanStatuses(STATUS_READS_PER_STAGE * (STAGES.length - 1)), ' M dirtied\n'] },
+  },
+  {
+    title: 'a tree that cannot be read after a stage', stage: SMOKE_CANDIDATE, status: PASSED, reported: /read failed/u,
+    options: { failReadAfter: SMOKE_CANDIDATE },
+  },
+  {
+    title: 'a tree dirtied by a failed stage', stage: PUSH, status: FAILED, reported: /leaked/u,
+    options: { exits: { [PUSH]: 1 }, statusReads: [PORCELAIN, ...makeCleanStatuses(4), ' M leaked\n'] },
+  },
+];
+for (const { title, stage, status, reported, options } of refusedAfterStageRows) {
+  test(`${title} refuses once the outcome is recorded, with no resume line`, async () => {
+    const world = makeWorld(options);
+    assert.equal(await startRelease(world), EXIT.refusal);
+    assert.match(joinLines(world.errors), reported);
+    assert.equal(readRecordedStage(world, stage).status, status);
+    assert.equal(world.logs.some((line) => line.includes(FROM_FLAG)), false);
+  });
+}
 
-  const receiptLost = makeWorld({ writeFails: true });
-  assert.equal(await runRelease(receiptLost.args(), receiptLost.deps), EXIT.refusal);
-  assert.match(receiptLost.errors.join('\n'), new RegExp(`disk full.*commit ${NEW_HEAD} landed over ${OLD_HEAD}.*--from preflight-remote.*render --plan --from preflight-remote again$`, 'mu'));
-  const wrongMessage = makeWorld({ logMessage: 'another message\n' });
-  assert.equal(await runRelease(wrongMessage.args(), wrongMessage.deps), EXIT.refusal);
-  assert.equal(wrongMessage.files.has(RECEIPT_FILE), false);
-  assert.match(wrongMessage.errors.join('\n'), new RegExp(`commit ${NEW_HEAD} landed over ${OLD_HEAD}.*reset --soft ${OLD_HEAD}`, 'u'));
-
-  const dirtiedLast = makeWorld({ statusReads: [PORCELAIN, ...Array(2 * STAGES.length - 2).fill(''), ' M dirtied\n'] });
-  assert.equal(await runRelease(dirtiedLast.args(), dirtiedLast.deps), EXIT.refusal);
-  assert.match(dirtiedLast.errors.join('\n'), /dirtied/u);
-  assert.equal(JSON.parse(dirtiedLast.files.get(RECEIPT_FILE)).stages.at(-1).status, 'pass');
-
-  const newlineHead = makeWorld({ headSuffix: '\n' });
-  assert.equal(await runRelease(newlineHead.args(), newlineHead.deps), EXIT.ok);
-  assert.equal(JSON.parse(newlineHead.files.get(RECEIPT_FILE)).head, NEW_HEAD);
-  const gitOrder = newlineHead.calls.order.filter((entry) => entry.startsWith('git:'));
-  assert.ok(gitOrder.indexOf('git:status --porcelain --untracked-files=all') < gitOrder.indexOf('git:write-tree'));
-  assert.ok(gitOrder.indexOf('git:write-tree') < gitOrder.indexOf('git:diff --cached --binary --no-ext-diff --no-textconv --ignore-submodules=none'));
-  for (const sequencerRef of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD']) {
-    const busy = makeWorld({ sequencerRef });
-    assert.equal(await runRelease(busy.args(), busy.deps), EXIT.refusal);
-    assert.match(busy.errors.join('\n'), new RegExp(`in progress \\(${sequencerRef}`, 'u'));
-    assert.equal(busy.calls.exec.length, 0);
-    assert.equal(await runRelease(busy.args({ plan: true, approved: null }), makeWorld({ sequencerRef }).deps), EXIT.refusal);
-    const preflightBusy = makeWorld({ sequencerRef, statusReads: [''] });
-    const preflightArgv = ['--from', 'preflight-remote', '--expect', `memory=${EXPECT.memory}`, '--expect', `engine=${EXPECT.engine}`, '--expect', `kit=${EXPECT.kit}`, '--token-file', TOKEN_FILE, '--approved', 'x'];
-    assert.equal(await runRelease(preflightArgv, preflightBusy.deps), EXIT.refusal);
-    assert.match(preflightBusy.errors.join('\n'), new RegExp(`in progress \\(${sequencerRef}`, 'u'));
-  }
-  const resumeBusy = makeWorld({ receipt: makeResumeReceipt('push'), sequencerRef: 'MERGE_HEAD' });
-  assert.equal(await runRelease(resumeBusy.args({ from: 'push', approved: null }), resumeBusy.deps), EXIT.refusal);
-  assert.equal(resumeBusy.calls.exec.length, 0);
-  const probeBroken = makeWorld({ probeFails: true });
-  assert.equal(await runRelease(probeBroken.args(), probeBroken.deps), EXIT.refusal);
-  assert.match(probeBroken.errors.join('\n'), /rev-parse -q --verify/u);
-  assert.equal(probeBroken.calls.exec.length, 0);
-  const readFails = makeWorld({ failReadAfter: 'smoke-candidate' });
-  assert.equal(await runRelease(readFails.args(), readFails.deps), EXIT.refusal);
-  assert.equal(JSON.parse(readFails.files.get(RECEIPT_FILE)).stages.find(({ name }) => name === 'smoke-candidate').status, 'pass');
-
-  for (const porcelain of [' M unstaged\n', 'MM half staged\n', '?? untracked\n', 'UU conflicted\n']) {
-    const guarded = makeWorld({ statusReads: [porcelain] });
-    assert.equal(await runRelease(guarded.args(), guarded.deps), EXIT.refusal);
-    assert.equal(guarded.errors.join('\n').includes(porcelain.trim()), true);
-    assert.equal(guarded.calls.exec.length, 0);
-  }
-  for (const options of [{ treeAfter: 'd'.repeat(40) }, { parentAfter: NEW_HEAD }, { parentAfter: `${OLD_HEAD} ${'e'.repeat(40)}` }]) {
-    const proof = makeWorld(options);
-    assert.equal(await runRelease(proof.args(), proof.deps), EXIT.refusal);
-    assert.match(proof.errors.join('\n'), /approved index/u);
-    assert.equal(proof.files.has(RECEIPT_FILE), false);
-  }
+test('a START reads the status, the tree and the diff in that order and binds a HEAD read with its line feed', async () => {
+  const world = makeWorld({ headSuffix: LINE_FEED });
+  assert.equal(await startRelease(world), EXIT.ok);
+  assert.equal(JSON.parse(world.files.get(RECEIPT_FILE)).head, NEW_HEAD);
+  const { order } = world.calls;
+  assert.ok(order.indexOf(STATUS_QUERY) < order.indexOf(TREE_QUERY));
+  assert.ok(order.indexOf(TREE_QUERY) < order.indexOf(DIFF_QUERY));
 });
 
 // spec:release-run/S12
 test('a plan renders every stage of the approved run without writing', async () => {
-  assert.equal(typeof renderPlan, 'function');
   const world = makeWorld();
-  const parsed = parseArgs(world.args({ plan: true, approved: null }));
-  const record = { ref: parsed.ref, expect: parsed.expect, tokenFile: parsed.tokenFile, smoke: parsed.smoke, messageFile: parsed.messageFile };
-  const lines = renderPlan({ record, from: parsed.from, approved: world.approval() });
+  const { ref, expect, tokenFile, smoke, messageFile, from } = parseArgs(world.args({ plan: true, approved: null }));
+  const record = { ref, expect, tokenFile, smoke, messageFile };
+  const lines = renderPlan({ record, from, approved: world.approval() });
   assert.equal(lines.filter((line) => /^\d+[.] /u.test(line)).length, STAGES.length);
-  assert.match(lines.join('\n'), /'it'\\''s ready'|'it'"'"'s ready'/u);
-  assert.equal(lines.at(-1), `approved: ${world.approval()}`);
-  assert.equal(renderPlan({ record, from: 'verify', approved: world.approval() }).some((line) => line.startsWith('approved:')), false);
-  assert.throws(() => parseArgs(['--plan', '--message-file', 'bad\npath']), { exitCode: EXIT.usage });
-  assert.equal(await runRelease(world.args({ plan: true, approved: null }), world.deps), EXIT.ok);
-  assert.equal(world.calls.writes.length + world.calls.locks.length, 0);
-  assert.equal(world.calls.logArgs.every((args) => args.length === 1), true);
-
-  const resume = makeWorld({ receipt: makeResumeReceipt('verify'), headReads: [NEW_HEAD], statusReads: [''] });
-  assert.equal(await runRelease(resume.args({ plan: true, from: 'verify', approved: null }), resume.deps), EXIT.ok);
-  assert.equal(resume.logs.some((line) => line.startsWith('approved:')), false);
-  assert.match(resume.logs[0], /commit: skipped/u);
-
-  const unreadable = (argv) => argv.map((value) => value === MESSAGE_FILE ? '/repo/missing.txt' : value);
-  assert.equal(await runRelease(unreadable(world.args({ plan: true, approved: null })), makeWorld().deps), EXIT.usage);
-  const unreadableRun = makeWorld();
-  assert.equal(await runRelease(unreadable(world.args()), unreadableRun.deps), EXIT.usage);
-  assert.equal(unreadableRun.logs.some((line) => line.startsWith('release-run:')), false);
-  assert.equal(await runRelease(['--plan', '--from', 'preflight-remote'], makeWorld().deps), EXIT.usage);
-  const released = makeWorld({ receipt: makeResumeReceipt('smoke-init', { stages: STAGES.map((name) => ({ name, status: 'pass', exit: 0, startedAt: null, durationS: 1 })) }) });
-  assert.equal(await runRelease(released.args({ plan: true, approved: null }), released.deps), EXIT.refusal);
-  const unstagedPlan = makeWorld({ statusReads: [' M unstaged\n'] });
-  assert.equal(await runRelease(unstagedPlan.args({ plan: true, approved: null }), unstagedPlan.deps), EXIT.refusal);
-  assert.equal([...released.logs, ...unstagedPlan.logs].some((line) => line.startsWith('approved:')), false);
-  assert.equal(await runRelease(['--plan', '--from', 'verify'], makeWorld().deps), EXIT.refusal);
-
-  const diffKill = makeWorld();
-  const diffGit = diffKill.deps.git;
-  diffKill.deps.git = (argv, options) => argv[0] === 'diff'
-    ? Promise.resolve({ status: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), error: null, signal: 'SIGTERM', killedByDeadline: true })
-    : diffGit(argv, options);
-  assert.equal(await runRelease(diffKill.args({ plan: true, approved: null }), diffKill.deps), EXIT.refusal);
-  assert.match(diffKill.errors.join('\n'), /killed at the deadline/u);
-
-  const readFailure = makeWorld();
-  readFailure.deps.git = async () => ({ status: 1, stdout: '', stderr: 'cannot read', error: null, signal: null });
-  assert.equal(await runRelease(readFailure.args({ plan: true, approved: null }), readFailure.deps), EXIT.refusal);
-  assert.match(readFailure.errors.join('\n'), /cannot read/u);
+  assert.match(joinLines(lines), /'it'\\''s ready'/u);
+  assert.equal(lines.at(-1), `${APPROVED_OPENING} ${world.approval()}`);
+  assert.equal(renderPlan({ record, from: VERIFY, approved: world.approval() }).some((line) => line.startsWith(APPROVED_OPENING)), false);
+  assert.equal(await startRelease(world, { plan: true, approved: null }), EXIT.ok);
+  assert.deepEqual([...world.calls.writes, ...world.calls.locks], []);
+  assert.equal(world.calls.logArgs.every((logged) => logged.length === 1), true);
 });
 
+test('a plan of a resume marks every stage before the cut and no other, await-ci among them, and asks for no approval', async () => {
+  const world = makeResumedWorld(VERIFY);
+  assert.equal(await startRelease(world, { plan: true, from: VERIFY, approved: null }), EXIT.ok);
+  assert.equal(world.logs.some((line) => line.startsWith(APPROVED_OPENING)), false);
+  assert.deepEqual(world.logs.filter((line) => line.endsWith(SKIPPED_ENDING)), STAGES_SKIPPED_BEFORE_VERIFY);
+});
+
+const planArguments = makeWorld().args({ plan: true, approved: null });
+const releasedStages = STAGES.map((name) => ({ name, status: PASSED, exit: 0, startedAt: null, durationS: 1 }));
+const killedDiff = Object.freeze({
+  status: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), error: null, signal: 'SIGTERM', killedByDeadline: true,
+});
+const FAILED_READ = Object.freeze({ status: 1, stdout: EMPTY_TEXT, stderr: 'cannot read', error: null, signal: null });
+const nothingRenderedRows = [
+  {
+    title: 'a render with an unreadable message', commandArguments: replaceMessageFile(planArguments, MISSING_MESSAGE),
+    exit: EXIT.usage, reported: /missing\.txt cannot be read/u,
+  },
+  {
+    title: 'a run with an unreadable message', commandArguments: replaceMessageFile(makeWorld().args(), MISSING_MESSAGE),
+    exit: EXIT.usage, reported: /missing\.txt cannot be read/u,
+  },
+  {
+    title: 'a render of a receipt-free START with no operand', commandArguments: [PLAN_FLAG, FROM_FLAG, PREFLIGHT],
+    exit: EXIT.usage, reported: /^usage: /u,
+  },
+  {
+    title: 'a render at a released HEAD', commandArguments: planArguments, exit: EXIT.refusal, reported: /already released at HEAD/u,
+    options: { receipt: makeResumeReceipt(SMOKE_INIT, { stages: releasedStages }) },
+  },
+  {
+    title: 'a render over an unstaged change', commandArguments: planArguments, exit: EXIT.refusal, reported: /outside the index/u,
+    options: { statusReads: [UNSTAGED_STATUS] },
+  },
+  {
+    title: 'a render of a resume with no receipt', commandArguments: [PLAN_FLAG, FROM_FLAG, VERIFY],
+    exit: EXIT.refusal, reported: /without a receipt/u,
+  },
+  {
+    title: 'a render whose diff is killed', commandArguments: planArguments, exit: EXIT.refusal, reported: /killed at the deadline/u,
+    replaceGit: (git) => async (gitArguments, options) => gitArguments[0] === DIFF_COMMAND ? killedDiff : git(gitArguments, options),
+  },
+  {
+    title: 'a render whose git cannot read', commandArguments: planArguments, exit: EXIT.refusal, reported: /cannot read/u,
+    replaceGit: () => async () => FAILED_READ,
+  },
+];
+for (const { title, commandArguments, exit, reported, options, replaceGit = (git) => git } of nothingRenderedRows) {
+  test(`${title} prints no line of a plan and no accounting`, async () => {
+    const world = makeWorld(options);
+    assert.equal(await runRelease(commandArguments, { ...world.deps, git: replaceGit(world.deps.git) }), exit);
+    assert.match(joinLines(world.errors), reported);
+    assert.deepEqual(world.logs, []);
+  });
+}
+
+const RESUME_LINE_ROWS = [
+  { title: 'a failed stage resumes at itself', options: { exits: { [SMOKE_CANDIDATE]: 1 } }, stage: SMOKE_CANDIDATE, from: SMOKE_CANDIDATE },
+  { title: 'an unproven live resumes at verify, where a resume at live publishes twice', options: { exits: { [LIVE]: UNPROVEN_LIVE_EXIT } }, stage: LIVE, dispatched: UNKNOWN, from: VERIFY },
+  { title: 'a live that never started resumes at itself', options: { throwStage: LIVE }, stage: LIVE, from: LIVE },
+];
 // spec:release-run/S13
-test('a failed stage prints the one safe resume command', async () => {
-  assert.equal(typeof runRelease, 'function');
-  const failed = makeWorld({ exits: { 'smoke-candidate': 1 } });
-  assert.equal(await runRelease(failed.args(), failed.deps), EXIT.failed);
-  assert.match(failed.logs.join('\n'), /'--from' 'smoke-candidate'/u);
-  const failedDirty = makeWorld({ exits: { push: 1 }, statusReads: [PORCELAIN, '', '', '', '', ' M leaked\n'] });
-  assert.equal(await runRelease(failedDirty.args(), failedDirty.deps), EXIT.refusal);
-  assert.match(failedDirty.errors.join('\n'), /leaked/u);
-  assert.equal(failedDirty.logs.some((line) => line.includes('--from')), false);
-  assert.equal(JSON.parse(failedDirty.files.get(RECEIPT_FILE)).stages.find(({ name }) => name === 'push').status, 'fail');
+for (const { title, options, stage, dispatched, from } of RESUME_LINE_ROWS) {
+  test(title, async () => {
+    const world = makeWorld(options);
+    assert.equal(await startRelease(world), EXIT.failed);
+    assert.equal(world.logs.at(-2), `${RESUME_LINE_OPENING} '${from}'`);
+    assert.equal(readRecordedStage(world, stage).dispatched, dispatched);
+  });
+}
 
-  const unknown = makeWorld({ exits: { live: 8 } });
-  assert.equal(await runRelease(unknown.args(), unknown.deps), EXIT.failed);
-  assert.match(unknown.logs.join('\n'), /'--from' 'verify'/u);
-  const denied = makeWorld({ throwStage: 'live' });
-  assert.equal(await runRelease(denied.args(), denied.deps), EXIT.failed);
-  assert.match(denied.logs.join('\n'), /'--from' 'live'/u);
-  assert.equal(JSON.parse(denied.files.get(RECEIPT_FILE)).stages.find(({ name }) => name === 'live').dispatched, undefined);
-
-  const base = makeResumeReceipt('verify');
-  const unknownReceipt = buildReceipt({ ...base, stages: base.stages.map((stage) => stage.name === 'live'
-    ? { ...stage, status: 'fail', exit: 8, dispatched: 'unknown' } : stage) });
-  const recovered = makeWorld({ receipt: unknownReceipt, headReads: [NEW_HEAD, NEW_HEAD, NEW_HEAD], statusReads: ['', '', ''] });
-  assert.equal(await runRelease(recovered.args({ from: 'verify', approved: null }), recovered.deps), EXIT.ok);
-  assert.equal(JSON.parse(recovered.files.get(RECEIPT_FILE)).stages.find(({ name }) => name === 'live').provenBy, 'verify');
-  assert.equal(readReceipt(RECEIPT_FILE, () => recovered.files.get(RECEIPT_FILE)).refusal, undefined);
-  for (const snapshot of recovered.calls.snapshots) assert.equal(readReceipt(RECEIPT_FILE, () => snapshot).refusal, undefined);
-
-  const commit = makeWorld({ exits: { commit: 1 } });
-  assert.equal(await runRelease(commit.args(), commit.deps), EXIT.failed);
-  assert.match(commit.logs.join('\n'), /--message-file/u);
-  assert.equal(commit.files.has(RECEIPT_FILE), false);
-  const staleCommit = makeWorld({ exits: { commit: 1 }, receipt: makeResumeReceipt('live'), statusReads: [PORCELAIN], headReads: [OLD_HEAD] });
-  assert.equal(await runRelease(staleCommit.args(), staleCommit.deps), EXIT.failed);
-  assert.match(staleCommit.logs.at(-1), /^release-run: 0\/7 stages passed/u);
+test('a verify that passes proves an unknown live, every receipt on the way readable', async () => {
+  const base = makeResumeReceipt(VERIFY);
+  const receipt = buildReceipt({ ...base, stages: base.stages.map((stage) => stage.name === LIVE
+    ? { ...stage, status: FAILED, exit: UNPROVEN_LIVE_EXIT, dispatched: UNKNOWN } : stage) });
+  const world = makeResumedWorld(VERIFY, { receipt });
+  assert.equal(await resumeRelease(world, VERIFY), EXIT.ok);
+  assert.equal(readRecordedStage(world, LIVE).provenBy, VERIFY);
+  for (const text of [...world.calls.snapshots, world.files.get(RECEIPT_FILE)]) {
+    assert.equal(readReceipt(RECEIPT_FILE, () => text).refusal, undefined);
+  }
 });
 
+test('a failed commit prints its whole START line again, each operand quoted, and leaves no receipt', async () => {
+  const world = makeWorld({ exits: { [COMMIT]: 1 } });
+  assert.equal(await startRelease(world), EXIT.failed);
+  assert.equal(world.logs.at(-2), `${START_LINE_OPENING} '${world.approval()}'`);
+  assert.equal(world.files.has(RECEIPT_FILE), false);
+});
+
+test('a failed commit counts no stage of the receipt it supersedes, out of eight', async () => {
+  const world = makeWorld({ exits: { [COMMIT]: 1 }, receipt: makeResumeReceipt(LIVE), statusReads: [PORCELAIN], headReads: [OLD_HEAD] });
+  assert.equal(await startRelease(world), EXIT.failed);
+  assert.equal(world.logs.at(-1), FAILED_COMMIT_ACCOUNTING);
+});
+
+// spec:release-run/S23
+test('a red CI answer stops the run before live and resumes at await-ci, where a table without the wait dispatches on a red commit', async () => {
+  const red = makeWorld({ exits: { [AWAIT_CI]: 1 } });
+  assert.equal(await startRelease(red), EXIT.failed);
+  assert.deepEqual(listChildren(red), [COMMIT, PREFLIGHT, PUSH, SMOKE_CANDIDATE, AWAIT_CI]);
+  const { command, argv } = findChild(red, AWAIT_CI);
+  assert.deepEqual([command, ...argv], [NODE_COMMAND, AWAIT_CI_SCRIPT, REF_FLAG, RELEASE_BRANCH, HEAD_FLAG, NEW_HEAD, TOKEN_FLAG, TOKEN_FILE]);
+  assert.deepEqual(red.logs, [`${RESUME_LINE_OPENING} '${AWAIT_CI}'`, RED_CI_ACCOUNTING]);
+
+  const skipped = makeResumedWorld(LIVE, { receipt: JSON.parse(red.files.get(RECEIPT_FILE)) });
+  assert.equal(await resumeRelease(skipped, LIVE), EXIT.refusal);
+  assert.deepEqual(skipped.errors, [AWAIT_CI_NOT_PASSED]);
+  assert.deepEqual(listChildren(skipped), []);
+});
+
+const startArguments = makeWorld().args();
+const kitExpectation = `kit=${EXPECT.kit}`;
+const kitExpectationAt = startArguments.indexOf(kitExpectation);
+const INVALID_REFERENCES = Object.freeze(['refs/heads/main', '/main', 'foo/.bar', '@', 'foo]bar', 'release+1', 'a;b', 'bad ref']);
+const usageErrorRows = [
+  { title: 'an inline message beside every operand', commandArguments: [...startArguments, '--message', 'inline'] },
+  { title: 'an unknown flag with a value, passed over', commandArguments: [...startArguments, '--unknown', 'word'] },
+  { title: 'an expectation left out', commandArguments: startArguments.toSpliced(kitExpectationAt - 1, 2) },
+  { title: 'an expectation given twice', commandArguments: [...startArguments, EXPECT_FLAG, kitExpectation] },
+  { title: 'an expected version of two parts', commandArguments: startArguments.with(kitExpectationAt, 'kit=1.0') },
+  ...INVALID_REFERENCES.map((reference) => ({
+    title: `the ref ${reference}`, commandArguments: [...startArguments, REF_FLAG, reference],
+  })),
+  { title: 'a resume at commit', commandArguments: [FROM_FLAG, COMMIT] },
+  { title: 'a resume at an unknown stage', commandArguments: [FROM_FLAG, 'missing'] },
+  { title: 'an operand beside a resume', commandArguments: [FROM_FLAG, VERIFY, TOKEN_FLAG, TOKEN_FILE] },
+  { title: 'an approval beside a resume', commandArguments: [FROM_FLAG, VERIFY, APPROVED_FLAG, OTHER_APPROVAL] },
+  {
+    title: 'a message file at a receipt-free START, which a parser that takes it at either START accepts',
+    commandArguments: [...makeCleanStartArguments(), MESSAGE_FLAG, MESSAGE_FILE],
+  },
+  { title: 'a START with no approval', commandArguments: makeWorld().args({ approved: null }) },
+  { title: 'a message path of two lines in a run', commandArguments: replaceMessageFile(startArguments, SPLIT_PATH) },
+  { title: 'a message path of two lines in a render', commandArguments: replaceMessageFile(planArguments, SPLIT_PATH) },
+  { title: 'a smoke file with no text', commandArguments: [...startArguments, SMOKE_FILE_FLAG, 'missing-equals'] },
+  { title: 'an empty smoke line', commandArguments: [...startArguments, SMOKE_LINE_FLAG, EMPTY_TEXT] },
+  { title: 'an absolute smoke path', commandArguments: [...startArguments, SMOKE_FILE_FLAG, '/abs/path=x'] },
+  { title: 'a smoke file with an empty text', commandArguments: [...startArguments, SMOKE_FILE_FLAG, 'a='] },
+];
 // spec:release-run/S14
 test('invalid command forms are usage errors', () => {
-  assert.equal(typeof parseArgs, 'function');
-  const world = makeWorld();
-  const valid = world.args();
-  const cases = [
-    ['--message', 'inline'], ['--unknown'],
-    valid.filter((value, index) => !(value === '--expect' && valid[index + 1]?.startsWith('kit=')) && !(valid[index - 1] === '--expect' && value.startsWith('kit='))),
-    [...valid, '--expect', `kit=${EXPECT.kit}`], valid.map((value) => value === `kit=${EXPECT.kit}` ? 'kit=1.0' : value),
-    [...valid, '--ref', 'refs/heads/main'],
-    ...['/main', 'foo/.bar', '@', 'foo]bar', 'release+1', 'a;b'].map((ref) => [...valid, '--ref', ref]),
-    [...valid, '--ref', 'bad ref'], ['--from', 'commit'], ['--from', 'missing'],
-    ['--from', 'verify', '--token-file', TOKEN_FILE], ['--from', 'verify', '--approved', 'x'], world.args({ approved: null }),
-    valid.map((value) => value === MESSAGE_FILE ? 'bad\npath' : value), [...valid, '--smoke-file', 'missing-equals'],
-    [...valid, '--smoke-line', ''], [...valid, '--smoke-file', '/abs/path=x'], [...valid, '--smoke-file', 'a='],
-  ];
-  for (const argv of cases) assert.throws(() => parseArgs(argv), { exitCode: EXIT.usage, message: /--smoke-file/u });
-  assert.equal(typeof USAGE, 'string');
-  assert.equal(USAGE.includes('\n'), false);
-  assert.equal(parseArgs(valid.map((value) => value === MESSAGE_FILE ? 'relative message.txt' : value)).messageFile, resolve('relative message.txt'));
-  assert.equal(parseArgs(valid.map((value) => value === TOKEN_FILE ? 'relative token' : value)).tokenFile, resolve('relative token'));
+  for (const { title, commandArguments } of usageErrorRows) {
+    assert.throws(() => parseArgs(commandArguments), { exitCode: EXIT.usage, message: /^usage: .*--smoke-file[^\n]*$/u }, title);
+  }
+});
+
+test('a relative message or token path is resolved where the command was typed', () => {
+  assert.equal(parseArgs(replaceMessageFile(startArguments, RELATIVE_MESSAGE)).messageFile, resolve(RELATIVE_MESSAGE));
+  assert.equal(parseArgs(startArguments.with(startArguments.indexOf(TOKEN_FILE), RELATIVE_TOKEN)).tokenFile, resolve(RELATIVE_TOKEN));
 });
 
 // spec:release-run/S15
-test('the run preserves secret paths and finishes with accounting', async () => {
-  assert.equal(typeof runRelease, 'function');
+test('the run hands on the token path unread and finishes with accounting over eight stages', async () => {
   const world = makeWorld();
-  assert.equal(await runRelease(world.args(), world.deps), EXIT.ok);
-  const live = world.calls.exec.find(({ stage }) => stage === 'live');
-  assert.equal(live.argv[live.argv.indexOf('--token-file') + 1], TOKEN_FILE);
-  assert.deepEqual(world.calls.exec.find(({ stage }) => stage === 'push').argv, ['push', 'origin', `${NEW_HEAD}:refs/heads/main`]);
-  const hostileKeys = [...mod.GIT_LOCATION_VARS, 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
-  assert.equal(mod.GIT_LOCATION_VARS.length, 8);
-  const hostile = makeWorld();
-  hostile.deps.env = { PATH: '/bin', GIT_AUTHOR_DATE: 'kept', ...Object.fromEntries(hostileKeys.map((key) => [key, '/elsewhere'])) };
-  assert.equal(await runRelease(hostile.args(), hostile.deps), EXIT.ok);
-  const clean = (env) => hostileKeys.every((key) => env[key] === undefined) && env.PATH === '/bin' && env.GIT_AUTHOR_DATE === 'kept';
-  assert.equal(hostile.calls.exec.every(({ options }) => clean(options.env)), true);
-  assert.equal(hostile.calls.gitEnvs.every((env, index) =>
-    (hostile.calls.git[index][0] === '--no-pager' && hostile.calls.git[index][1] === 'config') || clean(env)), true);
+  assert.equal(await startRelease(world), EXIT.ok);
+  const { argv } = findChild(world, LIVE);
+  assert.equal(argv[argv.indexOf(TOKEN_FLAG) + 1], TOKEN_FILE);
+  assert.deepEqual(findChild(world, PUSH).argv, [PUSH, RELEASE_REMOTE, `${NEW_HEAD}:${RELEASE_BRANCH_REFERENCE}`]);
   assert.equal(world.calls.reads.includes(TOKEN_FILE), false);
-  assert.match(world.logs.at(-1), /^release-run: 7\/7 stages passed · \d+s · 1 invocation[(]s[)]$/u);
-
-  const receipt = makeResumeReceipt('smoke-init');
-  const spawned = makeWorld({ receipt, headReads: [NEW_HEAD, NEW_HEAD], statusReads: ['', ''] });
-  delete spawned.deps.exec;
-  assert.equal(await runRelease(spawned.args({ from: 'smoke-init', approved: null }), spawned.deps), EXIT.ok);
-  assert.deepEqual(spawned.calls.spawn[0].options.stdio, ['ignore', 'inherit', 'inherit']);
-
-  const spawnFailure = makeWorld({ receipt, headReads: [NEW_HEAD, NEW_HEAD], statusReads: ['', ''] });
-  delete spawnFailure.deps.exec;
-  spawnFailure.deps.spawnImpl = () => { throw new Error('spawn denied'); };
-  assert.equal(await runRelease(spawnFailure.args({ from: 'smoke-init', approved: null }), spawnFailure.deps), EXIT.failed);
-  assert.match(spawnFailure.errors.join('\n'), /spawn denied/u);
-
-  const emittedFailure = makeWorld({ receipt, headReads: [NEW_HEAD, NEW_HEAD], statusReads: ['', ''] });
-  delete emittedFailure.deps.exec;
-  emittedFailure.deps.spawnImpl = () => {
-    const child = new EventEmitter();
-    queueMicrotask(() => child.emit('error', new Error('spawn emitted error')));
-    return child;
-  };
-  const emittedExit = await Promise.race([
-    runRelease(emittedFailure.args({ from: 'smoke-init', approved: null }), emittedFailure.deps),
-    new Promise((resolve) => setTimeout(() => resolve('unsettled'), SETTLE_MS)),
-  ]);
-  assert.equal(emittedExit, EXIT.failed);
-  const transportEnvs = hostile.calls.git.flatMap((argv, index) =>
-    argv[0] === '--no-pager' && argv[1] === 'config' ? [hostile.calls.gitEnvs[index]] : []);
-  assert.equal(transportEnvs.length, 1, 'the inherited transport config must be read exactly once');
-  const [transportEnv] = transportEnvs;
-  const channelKeys = ['GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'];
-  for (const key of channelKeys) assert.equal(transportEnv[key], hostile.deps.env[key]);
-  assert.equal(transportEnv.GIT_CONFIG_GLOBAL, '/dev/null');
-  assert.equal(transportEnv.GIT_CONFIG_NOSYSTEM, '1');
-  assert.equal(Object.hasOwn(transportEnv, 'GIT_CONFIG'), false);
-  assert.equal(mod.GIT_LOCATION_VARS.every((key) => !Object.hasOwn(transportEnv, key)), true);
+  assert.equal(world.logs.at(-1), COMPLETED_ACCOUNTING);
 });
 
-// spec:release-run/S16
-test('the entry guard is inert on import and recognizes a symlink', async () => {
-  assert.equal(typeof runRelease, 'function');
-  assert.equal(EXIT_CODE_AFTER_IMPORT, EXIT_CODE_BEFORE_IMPORT);
-
-  const dir = mkdtempSync(join(tmpdir(), 'release-run-link-'));
-  const link = join(dir, 'release-run-link.mjs');
-  try {
-    symlinkSync(join(import.meta.dirname, 'release-run.mjs'), link);
-    const stderrPath = join(dir, 'stderr.txt');
-    const stderr = openSync(stderrPath, 'w');
-    try {
-      assert.throws(
-        () => execFileSync(process.execPath, [link], { stdio: ['ignore', 'ignore', stderr] }),
-        (error) => error.status === EXIT.usage,
-      );
-    } finally { closeSync(stderr); }
-    assert.equal(readFileSync(stderrPath, 'utf8'), `${USAGE}\n`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+test('an inherited git location or configuration reaches no child, and the transport is read once', async () => {
+  assert.equal(releaseRun.GIT_LOCATION_VARS.length, LOCATION_VARIABLE_COUNT);
+  const hostileNames = [...releaseRun.GIT_LOCATION_VARS, ...CONFIGURATION_VARIABLES];
+  const env = { ...KEPT_ENVIRONMENT, ...Object.fromEntries(hostileNames.map((name) => [name, INHERITED_LOCATION])) };
+  const world = makeWorld();
+  assert.equal(await runRelease(world.args(), { ...world.deps, env }), EXIT.ok);
+  const gitReads = world.calls.git.map(([first, second], index) => ({
+    environment: world.calls.gitEnvs[index], readsTransport: first === NO_PAGER_FLAG && second === GIT_CONFIGURATION_COMMAND,
+  }));
+  const keptEnvironments = [
+    ...world.calls.exec.map(({ options }) => options.env),
+    ...gitReads.filter(({ readsTransport }) => !readsTransport).map(({ environment }) => environment),
+  ];
+  for (const environment of keptEnvironments) {
+    assert.deepEqual(hostileNames.filter((name) => environment[name] !== undefined), []);
+    assert.deepEqual({ PATH: environment.PATH, GIT_AUTHOR_DATE: environment.GIT_AUTHOR_DATE }, KEPT_ENVIRONMENT);
   }
+  const transportReads = gitReads.filter(({ readsTransport }) => readsTransport);
+  assert.equal(transportReads.length, 1);
+  const [{ environment: transport }] = transportReads;
+  for (const name of CHANNEL_VARIABLES) assert.equal(transport[name], INHERITED_LOCATION);
+  assert.equal(transport.GIT_CONFIG_GLOBAL, NULL_DEVICE);
+  assert.equal(transport.GIT_CONFIG_NOSYSTEM, SWITCHED_ON);
+  assert.deepEqual([CONFIGURATION_FILE_VARIABLE, ...releaseRun.GIT_LOCATION_VARS].filter((name) => Object.hasOwn(transport, name)), []);
+});
+
+test('a stage child gets no standard input', async () => {
+  const world = makeResumedWorld(SMOKE_INIT);
+  assert.equal(await runRelease(world.args({ from: SMOKE_INIT, approved: null }), omitDependencies(world.deps, STAGE_DEPENDENCIES)), EXIT.ok);
+  assert.deepEqual(world.calls.spawn[0].options.stdio, STAGE_CHILD_STREAMS);
+});
+
+const emitSpawnError = () => {
+  const child = new EventEmitter();
+  queueMicrotask(() => child.emit(ERROR_EVENT, new Error(EMITTED_SPAWN_ERROR)));
+  return child;
+};
+const failedSpawnRows = [
+  { title: 'thrown at once', spawnImpl: () => { throw new Error(THROWN_SPAWN_ERROR); }, reported: new RegExp(THROWN_SPAWN_ERROR, 'u') },
+  { title: 'emitted later', spawnImpl: emitSpawnError, reported: new RegExp(EMITTED_SPAWN_ERROR, 'u') },
+];
+for (const { title, spawnImpl, reported } of failedSpawnRows) {
+  test(`a spawn failure ${title} fails the stage, where an unheard one never settles the run`, async () => {
+    const world = makeResumedWorld(SMOKE_INIT);
+    const dependencies = { ...omitDependencies(world.deps, STAGE_DEPENDENCIES), spawnImpl };
+    assert.equal(await runRelease(world.args({ from: SMOKE_INIT, approved: null }), dependencies), EXIT.failed);
+    assert.match(joinLines(world.errors), reported);
+  });
+}
+
+const entryPath = join(import.meta.dirname, ENTRY_FILE);
+
+// spec:release-run/S16
+test('the entry guard is inert on import and recognizes a symlink', (context) => {
+  assert.equal(exitCodeAfterImport, exitCodeBeforeImport);
+  const link = join(makeTemporaryDirectory(context), ENTRY_LINK);
+  symlinkSync(entryPath, link);
+  const { status, stdout, stderr } = spawnSync(process.execPath, [link], { encoding: TEXT_ENCODING });
+  assert.deepEqual({ status, stdout }, { status: EXIT.usage, stdout: EMPTY_TEXT });
+  assert.match(stderr, /^usage: node scripts\/release\/release-run\.mjs [^\n]+\n$/u);
+});
+
+test('the entry hands its arguments on, where a run with none answers usage, and with no git to find it refuses at its first read', (context) => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [entryPath, PLAN_FLAG, FROM_FLAG, VERIFY],
+    { encoding: TEXT_ENCODING, env: { PATH: makeTemporaryDirectory(context) } });
+  assert.deepEqual({ status, stdout }, { status: EXIT.refusal, stdout: EMPTY_TEXT });
+  assert.ok(stderr.includes(COMMON_DIRECTORY_QUERY), stderr);
 });
 
 // spec:release-run/S18
 test('the exclusive lock surrounds every persisted stage transition', async () => {
-  assert.equal(typeof runRelease, 'function');
-  const success = makeWorld();
-  assert.equal(await runRelease(success.args(), success.deps), EXIT.ok);
-  assert.equal(success.calls.locks.length, 1);
-  assert.equal(success.calls.removes.length, 1);
-  assert.equal(success.files.has(LOCK_FILE), false);
-  const lockAt = success.calls.order.indexOf('lock');
-  assert.ok(lockAt !== -1 && lockAt < success.calls.order.indexOf(`read:${RECEIPT_FILE}`));
-  assert.ok(lockAt < success.calls.order.indexOf('git:rev-parse HEAD'));
-  for (const [index, snapshot] of success.calls.snapshots.entries()) {
-    if (index === 0) continue;
-    assert.equal(JSON.parse(snapshot).stages.find(({ name }) => name === success.calls.exec[index].stage).status, 'running');
-  }
+  const world = makeWorld();
+  assert.equal(await startRelease(world), EXIT.ok);
+  const { calls, files } = world;
+  assert.deepEqual({ locks: calls.locks, removes: calls.removes }, { locks: [LOCK_FILE], removes: [LOCK_FILE] });
+  assert.equal(files.has(LOCK_FILE), false);
+  const lockAt = calls.order.indexOf(LOCK_CALL);
+  assert.ok(lockAt !== -1 && lockAt < calls.order.indexOf(`read:${RECEIPT_FILE}`));
+  assert.ok(lockAt < calls.order.indexOf(HEAD_QUERY));
+  const [, ...stagesAfterCommit] = listChildren(world);
+  const [, ...snapshots] = calls.snapshots;
+  assert.deepEqual(snapshots.map((text, index) => readStage(text, stagesAfterCommit[index]).status), stagesAfterCommit.map(() => RUNNING));
+});
 
-  const plan = makeWorld();
-  await runRelease(plan.args({ plan: true, approved: null }), plan.deps);
-  assert.equal(plan.calls.locks.length, 0);
+test('a held lock refuses, names its holder, reads no state and stays', async () => {
+  const world = makeWorld({ lock: HELD_LOCK });
+  assert.equal(await startRelease(world), EXIT.refusal);
+  assert.match(joinLines(world.errors), /pid 99, started then/u);
+  assert.equal(world.files.has(LOCK_FILE), true);
+  assert.equal(world.calls.reads.includes(RECEIPT_FILE), false);
+  assert.equal(world.calls.order.includes(HEAD_QUERY), false);
+});
 
-  const blocked = makeWorld({ lock: '{"pid":99,"startedAt":"then"}' });
-  assert.equal(await runRelease(blocked.args(), blocked.deps), EXIT.refusal);
-  assert.match(blocked.errors.join('\n'), /99|then/u);
-  assert.equal(blocked.files.has(LOCK_FILE), true);
-  assert.equal(blocked.calls.reads.includes(RECEIPT_FILE), false);
-  assert.equal(blocked.calls.order.includes('git:rev-parse HEAD'), false);
-
-  for (const options of [{ exits: { push: 1 } }, { throwStage: 'push' }]) {
-    const failed = makeWorld(options);
-    assert.equal(await runRelease(failed.args(), failed.deps), EXIT.failed);
-    assert.equal(failed.files.has(LOCK_FILE), false);
-  }
-
-  const removal = makeWorld({ removeError: new Error('unlink denied') });
-  assert.equal(await runRelease(removal.args(), removal.deps), EXIT.ok);
-  assert.match(removal.errors.join('\n'), new RegExp(`${LOCK_FILE}.*unlink denied|unlink denied.*${LOCK_FILE}`, 'u'));
-  assert.match(removal.errors.join('\n'), /release itself completed/u);
-  const removalAfterFailure = makeWorld({ removeError: new Error('unlink denied'), exits: { push: 1 } });
-  assert.equal(await runRelease(removalAfterFailure.args(), removalAfterFailure.deps), EXIT.failed);
-  assert.doesNotMatch(removalAfterFailure.errors.join('\n'), /release itself completed/u);
-
-  const approved = fingerprint({
-    head: OLD_HEAD, porcelain: '', cachedDiff: CACHED_DIFF, messageBytes: Buffer.alloc(0),
-    ref: 'main', expect: EXPECT, smoke: [], tokenFile: TOKEN_FILE,
+for (const options of [{ exits: { [PUSH]: 1 } }, { throwStage: PUSH }]) {
+  test(`the lock is removed after a failed stage, ${Object.keys(options)}`, async () => {
+    const world = makeWorld(options);
+    assert.equal(await startRelease(world), EXIT.failed);
+    assert.equal(world.files.has(LOCK_FILE), false);
   });
-  const preflightArgs = [
-    '--from', 'preflight-remote', '--expect', `memory=${EXPECT.memory}`, '--expect', `engine=${EXPECT.engine}`,
-    '--expect', `kit=${EXPECT.kit}`, '--token-file', TOKEN_FILE, '--approved', approved,
-  ];
-  const atomicDir = mkdtempSync(join(tmpdir(), 'release-run-atomic-'));
-  const atomic = makeWorld({ statusReads: Array(STAGES.length * 2).fill('') });
-  const atomicGit = atomic.deps.git;
-  atomic.deps.git = (argv, options) => argv.join(' ') === 'rev-parse --path-format=absolute --git-common-dir'
-    ? Promise.resolve({ status: 0, stdout: atomicDir, stderr: '', error: null, signal: null }) : atomicGit(argv, options);
-  delete atomic.deps.writeFileAtomic;
-  delete atomic.deps.createLock;
-  delete atomic.deps.removeLock;
-  try {
-    assert.equal(await runRelease(preflightArgs, atomic.deps), EXIT.ok);
-    assert.equal(existsSync(receiptPath(atomicDir)), true);
-    assert.equal(existsSync(lockPath(atomicDir)), false);
-    assert.equal(JSON.parse(readFileSync(receiptPath(atomicDir), 'utf8')).stages[0].status, 'pass');
-  } finally { rmSync(atomicDir, { recursive: true, force: true }); }
+}
 
-  const fsyncDir = mkdtempSync(join(tmpdir(), 'release-run-fsync-'));
+const keptLockRows = [
+  { title: 'a completed release', options: {}, exit: EXIT.ok, completed: true },
+  { title: 'a failed release', options: { exits: { [PUSH]: 1 } }, exit: EXIT.failed, completed: false },
+];
+for (const { title, options, exit, completed } of keptLockRows) {
+  test(`a lock that cannot be removed after ${title} is named and keeps the exit`, async () => {
+    const world = makeWorld({ ...options, removeError: new Error(REMOVAL_ERROR) });
+    assert.equal(await startRelease(world), exit);
+    const reported = joinLines(world.errors);
+    assert.ok(reported.includes(`${LOCK_FILE}: ${REMOVAL_ERROR}`));
+    assert.equal(reported.includes(COMPLETED_WORDS), completed);
+  });
+}
+
+test('the receipt and the lock are real files of the common git directory', async (context) => {
+  const directory = makeTemporaryDirectory(context);
+  const world = makeWorld({ statusReads: makeCleanStatuses(STATUS_READS_PER_STAGE * STAGES.length) });
+  assert.equal(await runRelease(makeCleanStartArguments(), placeInDirectory(world, directory)), EXIT.ok);
+  assert.equal(existsSync(lockPath(directory)), false);
+  assert.equal(readStage(readFileSync(receiptPath(directory), TEXT_ENCODING), COMMIT).status, PASSED);
+});
+
+test('a temporary name already taken refuses the run, keeps what stood there and leaves no lock', async (context) => {
+  const directory = makeTemporaryDirectory(context);
+  const occupied = join(directory, `.${RELEASE_RUN_RECEIPT_BASENAME}.${process.pid}.${FIXED_TIME}${TEMPORARY_SUFFIX}`);
+  context.mock.method(Date, CLOCK_METHOD, () => FIXED_TIME);
+  writeFileSync(occupied, OCCUPIED);
+  const world = makeWorld({ statusReads: makeCleanStatuses(1) });
+  assert.equal(await runRelease(makeCleanStartArguments(), placeInDirectory(world, directory)), EXIT.refusal);
+  assert.equal(existsSync(lockPath(directory)), false);
+  assert.equal(readFileSync(occupied, TEXT_ENCODING), OCCUPIED);
+});
+
+const refuseSync = (code) => () => { throw Object.assign(new Error(code), { code }); };
+
+test('an unsupported directory sync warns over a complete receipt, and any other one refuses', (context) => {
+  const target = join(makeTemporaryDirectory(context), RECEIPT_NAME);
   const warnings = [];
-  const refusing = (code) => () => { throw Object.assign(new Error(code), { code }); };
-  try {
-    mod.writeAtomic(join(fsyncDir, 'receipt.json'), 'bytes', { warn: (line) => warnings.push(line), fsyncDirectory: refusing('EINVAL') });
-    assert.equal(readFileSync(join(fsyncDir, 'receipt.json'), 'utf8'), 'bytes');
-    assert.match(warnings.join('\n'), /EINVAL/u);
-    assert.throws(() => mod.writeAtomic(join(fsyncDir, 'other.json'), 'bytes', { warn: () => {}, fsyncDirectory: refusing('EIO') }), { code: 'EIO' });
-  } finally { rmSync(fsyncDir, { recursive: true, force: true }); }
-  const renameDir = mkdtempSync(join(tmpdir(), 'release-run-rename-'));
-  const renameTarget = join(renameDir, 'receipt.json');
-  try {
-    mkdirSync(renameTarget);
-    assert.throws(() => mod.writeAtomic(renameTarget, 'bytes', { warn: () => {} }), (error) => RENAME_REFUSAL_CODES.has(error.code));
-    assert.equal(existsSync(renameTarget), true);
-    assert.equal(readdirSync(renameDir).some((name) => name.endsWith('.tmp')), false);
-  } finally { rmSync(renameDir, { recursive: true, force: true }); }
-  const collisionDir = mkdtempSync(join(tmpdir(), 'release-run-collision-'));
-  const collision = makeWorld({ statusReads: [''] });
-  const collisionGit = collision.deps.git;
-  collision.deps.git = (argv, options) => argv.join(' ') === 'rev-parse --path-format=absolute --git-common-dir'
-    ? Promise.resolve({ status: 0, stdout: collisionDir, stderr: '', error: null, signal: null }) : collisionGit(argv, options);
-  delete collision.deps.writeFileAtomic;
-  delete collision.deps.createLock;
-  delete collision.deps.removeLock;
-  const originalNow = Date.now;
-  Date.now = () => ATOMIC_TIME;
-  writeFileSync(join(collisionDir, `.${RELEASE_RUN_RECEIPT_BASENAME}.${process.pid}.${ATOMIC_TIME}.tmp`), 'occupied');
-  try {
-    assert.equal(await runRelease(preflightArgs, collision.deps), EXIT.refusal);
-    assert.equal(existsSync(lockPath(collisionDir)), false);
-    assert.equal(readFileSync(join(collisionDir, `.${RELEASE_RUN_RECEIPT_BASENAME}.${process.pid}.${ATOMIC_TIME}.tmp`), 'utf8'), 'occupied');
-  } finally {
-    Date.now = originalNow;
-    rmSync(collisionDir, { recursive: true, force: true });
-  }
+  const warn = (line) => warnings.push(line);
+  writeAtomic(target, RECEIPT_BYTES, { warn, fsyncDirectory: refuseSync(UNSUPPORTED_SYNC_CODE) });
+  assert.equal(readFileSync(target, TEXT_ENCODING), RECEIPT_BYTES);
+  assert.match(joinLines(warnings), /EINVAL/u);
+  assert.throws(() => writeAtomic(target, RECEIPT_BYTES, { warn, fsyncDirectory: refuseSync(BROKEN_SYNC_CODE) }), { code: BROKEN_SYNC_CODE });
+});
+
+test('a refused rename throws, keeps the target and leaves no temporary file', (context) => {
+  const directory = makeTemporaryDirectory(context);
+  const target = join(directory, RECEIPT_NAME);
+  mkdirSync(target);
+  assert.throws(() => writeAtomic(target, RECEIPT_BYTES, { warn: () => {} }), ({ code }) => RENAME_REFUSAL_CODES.includes(code));
+  assert.deepEqual(readdirSync(directory), [RECEIPT_NAME]);
 });

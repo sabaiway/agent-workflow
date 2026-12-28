@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { runProcess } from './git-process.mjs';
+import { runProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 
 const mod = await import('./npm-view.mjs').catch(() => ({}));
 const { npmViewLatest, NPM_VIEW_ARGS, NPM_TRANSPORT_CODES } = mod;
@@ -15,7 +15,7 @@ const readWith = async (result, deadlineMs = DEADLINE_MS) => {
   const calls = [];
   const value = await npmViewLatest(PACKAGE_NAME, {
     deadlineMs,
-    exec: async (command, argv, options) => {
+    exec: async ({ command, args: argv, ...options }) => {
       assert.ok(argv.at(-2).startsWith('--userconfig='), `expected --userconfig= at argv[-2], got ${argv.at(-2)}`);
       assert.ok(argv.at(-1).startsWith('--globalconfig='), `expected --globalconfig= at argv[-1], got ${argv.at(-1)}`);
       const userConfigPath = argv.at(-2).slice('--userconfig='.length);
@@ -141,7 +141,7 @@ describe('npmViewLatest', () => {
     }
     let thrownCwd = null;
     await assert.rejects(
-      () => npmViewLatest(PACKAGE_NAME, { deadlineMs: DEADLINE_MS, exec: async (command, argv, options) => { thrownCwd = options.cwd; throw new Error('injected throw'); } }),
+      () => npmViewLatest(PACKAGE_NAME, { deadlineMs: DEADLINE_MS, exec: async ({ cwd }) => { thrownCwd = cwd; throw new Error('injected throw'); } }),
       /local npm failure: injected throw/,
     );
     // the temp dir (both empty configs inside it) is removed on the failure path too
@@ -153,12 +153,12 @@ describe('npmViewLatest', () => {
     const calls = [];
     await npmViewLatest(PACKAGE_NAME, {
       deadlineMs: 30_000,
-      exec: async (command, argv, options) => {
+      exec: async ({ command, args: argv, ...options }) => {
         const user = argv.at(-2);
         const global = argv.at(-1);
         // `npm config ls` loads the same config layers `npm view` does and needs no network; the
         // double-loading refusal fires here, before any request, exactly as it did at the release.
-        const real = await runProcess(command, ['config', 'ls', user, global], { cwd: options.cwd, env: options.env, deadlineMs: 30_000 });
+        const real = await runProcess({ command, args: ['config', 'ls', user, global], cwd: options.cwd, env: options.env, deadlineMs: 30_000 });
         calls.push(real);
         return { status: 0, stdout: JSON.stringify('0.0.0'), stderr: '', error: null, signal: null };
       },
@@ -170,16 +170,16 @@ describe('npmViewLatest', () => {
   });
 
   it('the default exec marks a kill as killedByDeadline only when its own deadline delivered it', async () => {
-    const killed = await runProcess(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { deadlineMs: 50, escalationMs: 50 });
+    const killed = await runProcess({ command: process.execPath, args: ['-e', 'setTimeout(() => {}, 5000)'], env: {}, deadlineMs: 50, escalationMs: 50 });
     assert.equal(killed.status, null);
     assert.equal(killed.killedByDeadline, true);
-    const exited = await runProcess(process.execPath, ['-e', 'process.exit(3)'], { deadlineMs: 5000 });
+    const exited = await runProcess({ command: process.execPath, args: ['-e', 'process.exit(3)'], env: {}, deadlineMs: 5000 });
     assert.deepEqual([exited.status, exited.killedByDeadline], [3, false]);
-    const missing = await runProcess('/nonexistent/npm-view-probe', [], { deadlineMs: 5000 });
+    const missing = await runProcess({ command: '/nonexistent/npm-view-probe', args: [], env: {}, deadlineMs: 5000 });
     assert.deepEqual([missing.status, missing.killedByDeadline], [null, false]);
-    const raw = await runProcess(process.execPath, ['-e', 'process.stdout.write(Buffer.from([0xff, 0xfe, 0x0a]))'], { deadlineMs: 5000, encoding: null });
+    const raw = await runProcess({ command: process.execPath, args: ['-e', 'process.stdout.write(Buffer.from([0xff, 0xfe, 0x0a]))'], env: {}, deadlineMs: 5000, encoding: null });
     assert.deepEqual([Buffer.isBuffer(raw.stdout), [...raw.stdout]], [true, [0xff, 0xfe, 0x0a]]);
-    const isolated = await runProcess(process.execPath, ['-e', 'process.stdout.write(`${process.env.HOME} ${process.env.NPM_CONFIG_REGISTRY}`)'], { env: { PATH: process.env.PATH, HOME: '/npm-view-home' }, deadlineMs: 5000 });
+    const isolated = await runProcess({ command: process.execPath, args: ['-e', 'process.stdout.write(`${process.env.HOME} ${process.env.NPM_CONFIG_REGISTRY}`)'], env: { PATH: process.env.PATH, HOME: '/npm-view-home' }, deadlineMs: 5000 });
     assert.equal(isolated.stdout, '/npm-view-home undefined');
   });
 });

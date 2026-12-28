@@ -17,6 +17,7 @@ const SWEPT_MODULES = Object.freeze([
   'agent-workflow-kit/tools/bridge-settings.mjs',
   'agent-workflow-kit/tools/cheap-agents.mjs',
   'agent-workflow-kit/tools/checker-gates.mjs',
+  'agent-workflow-kit/tools/ci-suite/cli.mjs',
   'agent-workflow-kit/tools/commands.mjs',
   'agent-workflow-kit/tools/commit-guard.mjs',
   'agent-workflow-kit/tools/core-evidence.mjs',
@@ -55,6 +56,7 @@ const SWEPT_MODULES = Object.freeze([
   'agent-workflow-kit/tools/uninstall.mjs',
   'agent-workflow-kit/tools/velocity-profile.mjs',
   'agent-workflow-kit/tools/worktrees.mjs',
+  'scripts/release/await-ci.mjs',
 ]);
 // Root scripts/ mirrors are absent because this committed test must run from a fresh checkout:
 // they are host-local deployed copies matched by .git/info/exclude. The authority that keeps them
@@ -90,8 +92,8 @@ const REMAINING_STANDALONE_MODULES = Object.freeze([
 test('the swept-module list is complete and duplicate-free', () => {
   // Object.freeze pins the CONTENTS, never the completeness: a dropped entry, or one replaced by a
   // duplicate, would silently narrow both arms below. These two literals are what makes that loud.
-  assert.equal(SWEPT_MODULES.length, 43, 'the frozen W1 site list is 43 files');
-  assert.equal(new Set(SWEPT_MODULES).size, 43, 'the frozen W1 site list has no duplicate entry');
+  assert.equal(SWEPT_MODULES.length, 45, 'the frozen W1 site list is 45 files');
+  assert.equal(new Set(SWEPT_MODULES).size, 45, 'the frozen W1 site list has no duplicate entry');
 });
 
 test('the standalone-module list is complete and duplicate-free', async () => {

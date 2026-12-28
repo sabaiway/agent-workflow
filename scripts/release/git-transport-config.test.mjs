@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { makeFixtureRepo } from '../testing/fixture-repo.mjs';
-import { runGitProcess } from './git-process.mjs';
+import { runGitProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 import { makeWorld, ROOT } from './release-run-harness.test.mjs';
 import { EXIT } from './release-stages.mjs';
 

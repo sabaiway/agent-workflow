@@ -117,6 +117,10 @@
       "word": "writer"
     },
     {
+      "path": "agent-workflow-kit/tools/ci-suite/cli.mjs",
+      "word": "writer"
+    },
+    {
       "path": "agent-workflow-kit/tools/commands.mjs",
       "word": "advisor"
     },

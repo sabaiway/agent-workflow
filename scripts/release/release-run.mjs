@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fail, shellQuote } from './dispatch-publish.mjs';
-import { runGitProcess } from './git-process.mjs';
+import { runGitProcess } from '../../agent-workflow-kit/tools/git-process/index.mjs';
 import { carryTransportConfig, GIT_LOCATION_VARS } from './git-transport-config.mjs';
 import { parseFileExpectation } from './smoke-init.mjs';
 import {
@@ -86,7 +86,7 @@ export const parseArgs = (argv) => {
 const renderCommand = ({ command, argv }) => [command, ...argv].map(shellQuote).join(' ');
 export const renderPlan = ({ record, from = null, approved = null }) => {
   const cut = from === null ? 0 : STAGES.indexOf(from);
-  const lines = STAGES.map((name, index) => `${index + 1}. ${name}: ${index < cut ? 'skipped' : renderCommand(stageCommand(name, record))}`);
+  const lines = STAGES.map((name, index) => `${index + 1}. ${name}: ${index < cut ? 'skipped' : renderCommand(stageCommand({ name, record }))}`);
   if (from === null || (from === START_PREFLIGHT && approved !== null)) lines.push(`approved: ${approved}`);
   return lines;
 };
@@ -295,7 +295,7 @@ export const runRelease = async (argv, overrides = {}) => {
 
     if (fromIndex === 0) {
       const stageStartedAt = deps.now();
-      const result = await runStageChild(START_COMMIT, stageCommand(START_COMMIT, state.record, deps.env));
+      const result = await runStageChild(START_COMMIT, stageCommand({ name: START_COMMIT, record: state.record, baseEnv: deps.env }));
       const stageEndedAt = deps.now();
       state.commitDuration = measureSeconds(stageStartedAt, stageEndedAt);
       const exit = Number.isInteger(result?.status) ? result.status : EXIT.failed;
@@ -329,7 +329,7 @@ export const runRelease = async (argv, overrides = {}) => {
       const stageStartedAt = deps.now();
       state.receipt = replaceStage(state.receipt, name, { name, status: STATUS.running, exit: null, startedAt: stageStartedAt, durationS: null });
       await writeReceipt();
-      const result = await runStageChild(name, stageCommand(name, state.record, deps.env));
+      const result = await runStageChild(name, stageCommand({ name, record: state.record, baseEnv: deps.env }));
       const exit = Number.isInteger(result?.status) ? result.status : EXIT.failed;
       const liveUnknown = state.receipt.stages.find((stage) => stage.name === LIVE)?.dispatched === 'unknown';
       const outcome = result?.error && result.status === null ? { status: STATUS.fail, exit, resumable: true }
