@@ -7,6 +7,15 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-29 — AD-275: the line of a pending rules merge says whose frontmatter the merged file takes (kit 28.18.0 MINOR; memory, engine and the three bridges unchanged)
+
+The `merge needed — ` line of the upgrade op `rules` said "the frontmatter is kept" with three files that have one. It now names the theme's kit file by its path, with a higher
+`maxLines` where the merged rules need more lines. No other printed word, token or command moves, and `--record` and `--check` stay as they are.
+**`agent-workflow-kit/tools/project-rules/rules-ensure-lines.mjs`** is new and holds every text the op composes, pure; **`rules-ensure.mjs`** keeps the survey, the decision per
+theme and the ordered writes, and reads no process environment: the direct run of **`ensure-configs.mjs`** hands it over. The op's suite splits by concern into
+`rules-ensure.test/`, with new cases for a seed lost to the same bytes, two themes in either order, a failure after an earlier write left its temp file, and the dry runs of a recorded merge.
+**`docs/debt.md`** loses four rows and gains one. Spec `kit/project-rules` 31.
+
 ## 2026-12-29 — AD-274: a bridge run killed by force is no longer called a run past its time cap (kit 28.17.1 PATCH, codex-cli-bridge 7.1.1 PATCH, antigravity-cli-bridge 9.1.1 PATCH; memory, engine and the judge bridge unchanged)
 
 **`codex-exec.sh`**, **`codex-review.sh`** and **`agy.sh`** took exit 124 and exit 137 for the time cap alike. `timeout(1)` gives 137 both for its own kill of a child that

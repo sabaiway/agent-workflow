@@ -2173,16 +2173,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   a typo in the documented flag passes both. Narrow fix: S25 extracts the step-10 command by pattern and spawns it on
   the S23 fixture, as `agent-workflow-kit/test/fallback-bootstrap.test.mjs:26-30` does for step 7. Raised by the S2
   spec review (lens, round 2).
-- **RULES-ENSURE-SUITE-MISSES-THREE-WRONG-WRITES** — invariant: each write decision of the rules op has a cell that
-  fails on the tempting wrong code. Origin: `agent-workflow-kit/tools/project-rules/rules-ensure.test.mjs:220-233`
-  never reads the kit file a pending run seeds or refreshes, `:274-285` loses a seed race only to other bytes, and no
-  cell injects two themes, so a skipped pending kit write, a stop on a same-bytes race and a last-theme-only token
-  pass. Narrow fix: assert the kit bytes in the non-dry pending cells, a same-bytes `loseSeed` cell for the kit and the
-  effective file, and two-theme cells (`deps.themes` plus a second template in `makeKit`) for the survey stop, the
-  cross-theme token and the one replace line. The code is correct today. Raised by the S2 diff review (lens).
 - **RULES-RECORD-NOT-UTF8-HAS-NO-WRITER** — invariant: every record the check reports as unreadable on a regular file
   has a writer that replaces it. Origin: `agent-workflow-kit/tools/fs-read-nofollow.mjs:89` answers `error` for
-  invalid UTF-8, so the upgrade fails `unexpected-error` (`agent-workflow-kit/tools/project-rules/rules-ensure.mjs:35`)
+  invalid UTF-8, so the upgrade fails `unexpected-error` (`findPathStop` in `agent-workflow-kit/tools/project-rules/rules-ensure.mjs`)
   and `--record` refuses with the false `is not a regular file` (`agent-workflow-kit/tools/project-rules/rules-record.mjs:41`).
   Narrow fix: past `wrongNode`, read an `error` record as unreadable and replace it, the message naming the reader's
   code; a spec edit to rules-ensure. Raised by the S2 diff review (lens).
@@ -3550,20 +3543,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   lines are relayed under `ADR store: `"; the byte pin in `recommendations-language-contract.test.mjs` follows.
   Residual: an omission in the agent-facing doc; the op's own lines are true. Raised during the
   DISTRIBUTION-FILES-STAY-CURRENT S10 diff review (2026-10-23).
-- **RULES-RECORDED-MERGE-ENTRY-HAS-NO-DRY-RUN-READING** — invariant: a dry run judges a recorded-merge entry as the real
-  run over the same tree does. Origin: `docs/ai/specs/kit/project-rules/rules-ensure.md` ("With a local file" bullet)
-  and project-rules S20 judge the entry against "the kit file as this run leaves it", which read literally on a dry run
-  is the edited bytes, while `planTheme` (`rules-ensure.mjs:69-72`) uses the template on both runs. Narrow fix: both
-  read "as this run leaves it or, on a dry run, would leave it", and a dry-run cell beside each S20 recorded-merge cell.
-  Residual: the code is right; only a cell written from the words could pin the wrong dry run. Raised by the
-  DISTRIBUTION-FILES-STAY-CURRENT S5 spec review (round 2).
-- **RULES-PENDING-REPLACE-NO-OTHER-PATH-UNPINNED** — invariant: a replaced kit file leaves no copy in any state. Origin:
-  project-rules S17 states "creates no other path" only with no local file, and S20's words forbid only the local and
-  effective writes, so they let a copy stand beside the kit file in the `pending` branch (an edited kit file, a local
-  file, an entry recording the edited digest). Narrow fix: S20's pending-replace clause adds "the kit file the only path
-  written or created". Residual: no code writes a copy, and the S20 pending cells already assert that the kit file is
-  the only path changed (`rules-ensure.test.mjs:243`). Raised by the DISTRIBUTION-FILES-STAY-CURRENT S5 spec review
-  (round 2).
 - **ENTRY-POINTER-OLD-LINES-NAME-SLOT-AND-FRAGMENT** — invariant: no human sentence the entry-file reconcile prints
   names a slot, marker, fragment or anchor (`agent-workflow-kit/references/shared/deploy-tail.md:15`). Origin: two
   lines that predate story S18 do: the cap error `injection would push AGENTS.md to <n> lines (cap <m>) — trim the
@@ -4054,15 +4033,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   a path only this repository has, while the index-lag refusal prints the resolved one. Narrow fix: the resolved path in that
   refusal, red first. Residual exposure: live for a user with an armed guard and no final record, who gets a refusal that is right with a
   command that is not found. Proof: the walk.
-- **THE-MERGE-LINE-DOES-NOT-SAY-WHOSE-FRONTMATTER** — invariant: a printed instruction has one reading. Origin:
-  `agent-workflow-kit/tools/project-rules/rules-ensure.mjs:149`, older than this row: the line of a pending rules merge says "the
-  frontmatter is kept", while the kit file, the local file and the old effective file each have one. Keeping the old effective file's
-  frontmatter preserves its old `maxLines`, which `rules-cli.mjs --check` accepts. Narrow fix, shipped in kit 28.16.0: the changelog's merge
-  step says whose. Direction: "use the frontmatter from the refreshed kit file, with a higher maxLines where the merged rules need it" in the
-  line, in the part rules-ensure and in the pinned test; both files of the line break several code rules, so they are brought whole to them in
-  that change. Residual exposure, not live: `docs-size` reports the path, line count and stale limit when the merge exceeds that limit; at or
-  below the stale limit, both checks can pass. Proof: a fresh agent's upgrade of a project with its own code rules (2026-12-28), which took
-  the refreshed file's.
 - **A-MEMORY-REFUSAL-COUNTS-AS-A-RED-ATTEMPT** — invariant: a run refused before it starts is no red. Origin:
   `docs/ai/specs/memory/kit-command.md` promises exit 1 for a memory refusal of `run.mjs unit-tests`
   (`agent-workflow-memory/references/scripts/run.mjs:457`), so `run-gates.mjs --pre-review` records it as a red attempt
@@ -4129,3 +4099,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `codex-cli-bridge/bin/codex-exec.test.mjs:70` writes the text of the first as a literal and `:39` holds the text of the second, `exec receipt:`, as
   `EXEC_RECEIPT_PREFIX`; that file is outside what the repair may edit. Narrow fix: the harness exports the error prefix and the receipt prefix, builds
   `RECEIPT_TAIL` from the latter, and the suite takes both. Residual exposure, NOT live: tests alone. Proof: read.
+- **A-RULES-FAILURE-NAMES-THE-RECORD-TWICE** — invariant: a failure line names each file the run already wrote once. Origin,
+  by the lines of kit 28.17.1, before the op's text moved to `rules-ensure-lines.mjs`:
+  `agent-workflow-kit/tools/project-rules/rules-ensure.mjs:214` adds the record's path once per theme whose entry it writes and
+  `:174` joins the list as it is, so a run that lays three themes with no local rules file and no record, the third one's write
+  refused, prints the path of `effective/sources.json` twice. Narrow fix: name each path once, red first. Residual exposure, not
+  live: the line is right, only longer. Proof: read at a spec review (2026-12-29).

@@ -193,7 +193,7 @@ export const main = (argv = [], ctx = {}) => {
 };
 
 if (isDirectRun(import.meta.url)) {
-  const r = main(process.argv.slice(2));
+  const r = main(process.argv.slice(2), { deps: { env: process.env } });
   if (r.stdout) console.log(r.stdout);
   if (r.stderr) console.error(r.stderr);
   process.exitCode = r.code;

@@ -4,6 +4,21 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.18.0 — a rules merge says which file's header to keep, so an upgrade done as the line says no longer ends in stopped commits (AD-275)
+
+If your project has rules of its own, an upgrade asks your agent to merge them with the kit's new rules. The line that asks for it said "the
+frontmatter is kept", but three files have a frontmatter, the header at the top. An agent that kept the one of your old merged file kept its old
+line limit too. The rules check passed, and later the check of the documents' sizes could stop your commits.
+
+- **The line now names the file.** For the code rules it reads: "the merged file takes the frontmatter of docs/ai/rules/code-rules.md, with a
+  higher maxLines where the merged rules need more lines". Each theme names its own kit file.
+
+What it does not do: no check compares the merged file's header with the kit's, the agent does the merge as before. A merge you have already
+recorded is not changed: if it carries an old limit, you hear of it when the file outgrows that limit, or you replace it at the next merge.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade` in your project. No new command or setting, and
+no migration.
+
 ## 28.17.1 — a Codex or Antigravity run killed by force is no longer blamed on the time cap (AD-274)
 
 When the system killed a Codex or Antigravity run, for example because memory ran out, the bridge said that the run had "exceeded the hard cap".
