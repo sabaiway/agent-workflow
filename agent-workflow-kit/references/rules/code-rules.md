@@ -1,10 +1,10 @@
 ---
 type: rules
-lastUpdated: 2026-12-23
+lastUpdated: 2026-12-28
 scope: permanent
 staleAfter: never
 owner: kit
-maxLines: 90
+maxLines: 102
 ---
 
 # Code rules
@@ -72,3 +72,15 @@ A rule of this theme holds in every language. A language's own rules live in its
 - An expected value does not change when that fault is introduced: what the checked module's contract states is written out in the tests, once for that module's tests, never imported from or returned by that module, while a value independent of the fault is taken from its one definition, as an input is.
 - Each kind of test shows its own proof: a test of new behaviour fails for the reason its scenario, acceptance bullet or finding states, and before the code exists a red on the absence of a name the plan adds, imported inside the test, is accepted as "the code is not there yet", beside the separating input and the assertion that rejects the wrong outcome, never in their place; a characterization pin passes and names the unintended change it catches; a rewrite that keeps the checked contract passes and shows the account the next rule asks; a scenario an existing case already catches adds only its marker to that case's file, naming the passing case and the assertion that catch its break.
 - Before a test is changed or deleted, every old assertion it touches, counted from the base of the change, those in called helpers and every table row included, stands in the session record with its input beside the quoted assertion that now catches the same break and that this input reaches, or beside the approved contract change that retires it; "covered by" is no answer.
+
+## Before the work is handed on
+
+Whoever changes a source, test or shipped text file, by laying down a given text too, reads its finished change once, within the files given to it and against their state when the work started, new, deleted and restored files included, to find what breaks it, and fixes that before handing it on:
+
+- For each new function, constant, fixture and case: search the project by the words of its purpose, the call and the literal; what already keeps the same contract is used, except a value the Tests section has a test write out.
+- For each contract sentence, scenario or acceptance line the work covers: name an input or a state that would break it, and follow it through the code or the text to the outcome; in a test, to the assertion that fails.
+- For each name, path or text removed or reworded: search by the old wording; every reader the change makes wrong is fixed.
+- Read each first-level file whole against the project's rules; a dependent file, or in a fix of a review finding a file already read whole, only where it changed.
+- Read a fix of a review finding against the whole rule or promise it restores and the settled findings on that text.
+
+A break counts only with the rule or contract sentence it breaks, or with the input and the wrong outcome; a wish for something better is none, and finding none is a normal end. A fix touches only the break and leaves what is right as it is; the suites named for the work run again after it, and the work is handed on. A break whose fix lies outside the files or the role given, or in an exact text someone else gave, is named with its place, the rule or sentence it breaks or the input and the wrong outcome, and why it was left. No list of what was checked is written.

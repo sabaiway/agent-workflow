@@ -43,11 +43,11 @@
     },
     "tests": {
       "title": "Tests session",
-      "goal": "Write only the plan's tests, made in the order the code rules' Tests section sets.",
+      "goal": "Write only the plan's tests by the project's rules, made in the order the code rules' Tests section sets.",
       "steps": [{ "activity": "plan-execution", "part": null, "from": 1, "to": 4 }],
       "doNot": ["Write code.", "Write a prototype.", "Write a test of new behaviour that passes before its code exists.", "Write the handover or show the start prompt where the next stage runs in this session, as planning.md, The story flow, states: there write only its slot file through the writer and render it at once. The close applies at a session's end alone."],
       "output": "The plan's tests, staged, each with the proof its kind shows, and the session record.",
-      "done": "Every test shows the proof the code rules' Tests section sets for its kind.",
+      "done": "Every test shows the proof the code rules' Tests section sets for its kind, and the self-review leaves no rule break in a first-level file neither fixed nor reasoned.",
       "next": ["tests", "code", "pause"],
       "slots": { "plan": "plan" }
     },

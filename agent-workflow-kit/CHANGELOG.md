@@ -4,6 +4,28 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.16.0 — whoever writes the code checks the finished change before handing it on (AD-272)
+
+Mistakes the writer could have seen still reached the review: a second copy of a helper the project already had, a promise that breaks on one
+input, a text elsewhere that kept the old name. Now the agent that makes a change reads it once more before handing it on, and fixes what is
+really broken. The aim is fewer serious findings at the review. The review itself stays, and a smaller number of review rounds is not promised.
+
+- **Five concrete questions, asked once.** The project's code rules gain a section, *Before the work is handed on*: does the project already
+  have this function, constant or check; which input would break each promise; who still relies on the old name or text; does every file
+  changed for the work itself keep the project's rules; does a fix hold the whole rule it restores.
+- **Only a real break counts.** It names the rule or promise it breaks, or the input and the wrong outcome. Finding none is a normal end, and
+  no list of what was checked is written.
+- **What the writer may not fix is not lost.** The kit's executor agent returns it with its place and the reason, and the agent that leads the
+  work settles it.
+- **The tests stage of a story ends, like the code stage, only once no broken project rule is left there without a reason.**
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, start a new agent session in the project, then run `/agent-workflow-kit upgrade`
+and say yes in the chat. The upgrade brings the new rules and, where the kit's agents are in use, the executor's new text. If your project has its own
+rules for either theme, in `docs/ai/rules/local/code-rules.md` or `docs/ai/rules/local/story-sessions.md`, the upgrade reports that merge as pending:
+have the agent merge your rules with the new text and record it. The merged file takes the frontmatter of the refreshed kit file, with a higher
+`maxLines` where your merged rules need more lines; for the code rules the kit's number is 102. Your local files stay as they are. No new command or
+setting, and no migration.
+
 ## 28.15.0 — your CI may run the whole test suite, and the commit guard accepts its answer (AD-271)
 
 Before a commit the kit runs your project's whole test suite on your machine. Where that takes half an hour, you wait half an hour for every

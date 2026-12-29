@@ -31,12 +31,13 @@ council), so a council round costs two bridge runs.
   which kind it is, and every test that asserts what the story retires rewritten.
   Maker: the orchestrator, or the carrier `task.execute` resolves to, in one prompt per row, a bridge
   only for a row whose tests are new. Check: running them; each test the session makes or binds shows
-  the proof that section sets for its kind, and the other tests pass. A file that gains only a
-  scenario's marker is first-level, read whole. The session records the staged tree its run judged and
-  copies, beside the session record, the git-excluded paths its tests read and those a hand-out copies;
-  the tree and the copies are recorded once, before any code of the story stands, and no return to the
-  stage replaces them. Cost: session 2; one bridge run per row handed to a bridge, plus every repair
-  run that reaches a CLI.
+  the proof that section sets for its kind, the other tests pass, and the self-review leaves no rule
+  break in a first-level file neither fixed nor reasoned. A file that gains only a scenario's marker
+  is first-level, read whole. The session records the staged tree its run judged and copies, beside
+  the session record, the git-excluded paths its tests read and those a hand-out copies; the tree and
+  the copies are recorded once, before any code of the story stands, and no return to the stage
+  replaces them. Cost: session 2; one bridge run per row handed to a bridge, plus every repair run
+  that reaches a CLI.
 - **Code** — Result: code that passes the new tests, the existing suites and the pre-review gates.
   Maker: the orchestrator, or the carrier `task.execute` resolves to, in one prompt per row, a bridge
   only for a row whose code is new. Check: the suites and `run-gates --pre-review` pass, and the
@@ -362,10 +363,21 @@ renderer prints, and the run leaves its exec receipt; the executor vehicle gets 
 new or resumed task prompt quotes its ledger rows verbatim, their overflow declarations (the declared
 edge of the governing contract or the *Goal and boundary* line that holds what a row could not) and the
 applicable scenario lines or, where no spec governs, the Verification lines. It lists the paths of any
-governing contract, the reused modules, the test harnesses and every other file it must read, and it
-names the suites and gates to run for each file the writer may change, a code file's paired suite where
-no other is named and one exists. Before editing directly, the orchestrator reads those same rows,
-declarations, lines and files.
+governing contract, the applicable effective rules files the project's root `AGENTS.md` names, the code
+rules among them for a shipped text too, the reused modules, the test harnesses and every other file it
+must read, and it names the suites and gates to run for each file the writer may change, a code file's
+paired suite where no other is named and one exists. A prompt that carries a fold also quotes the
+settled findings on the text it changes. Before editing directly, the orchestrator reads those same
+rows, declarations, lines, files and findings.
+
+**What every run returns.** Beside its result a run returns each break its closing check, the code
+rules' *Before the work is handed on*, found and could not fix, with its `file:line`, the rule or
+sentence it breaks or the input and the wrong outcome, and the reason. The orchestrator settles each,
+and each test a run returns as wrong, before the stage ends, or before it accepts a slice of `routine`,
+as a finding of its own self-review: a writer the conditions of *The story flow* permit fixes it, or it
+is left with a reason the project's rules allow; one neither fixed nor so left keeps the stage open.
+Where a text below states a route for a wrong test, that route is followed in the cases it covers. A
+changed text that a review member gave or accepted takes the fold ask again before it is laid.
 
 A hand-out starts with the story's changes staged: the orchestrator stages its own changes in the story's
 scope and keeps the listing `git status --porcelain --untracked-files=all` prints; a path that listing

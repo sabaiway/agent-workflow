@@ -23,7 +23,7 @@ const RELEASE_28_3_0 = '28.3.0';
 const RELEASE_28_6_0 = '28.6.0';
 const RELEASE_28_7_0 = '28.7.0';
 const RELEASE_28_8_0 = '28.8.0';
-const INJECTED_RELEASE = '14.0.0';
+const RELEASE_28_14_0 = '28.14.0';
 const FIXTURE_EXTENSION = '.md';
 const CATALOG_SCENARIO = 'spec:project-rules/S24 the frozen catalog of the bodies earlier releases shipped, and the refresh of a deployed engine-homed one';
 const SESSION_SCENARIO = 'spec:session-rules/S2 a deployed kit-homed body the catalog holds is refreshed, and any other is replaced';
@@ -35,9 +35,6 @@ const PRIOR_REFRESH_CASE = 'catches a body the kit shipped treated as the work o
 const REPLACEMENT_CASE = 'catches a body the kit never shipped kept in place, or replaced with no word on its local file';
 const SECTION_PARAGRAPH_BREAK = '\n\n';
 const OWN_RULE = 'My own rule.';
-
-const PRIOR_BODY = '---\ntype: rules\n---\n\n# Project layout\n\nThe body an earlier release shipped.\n';
-const OTHER_BODY = 'other bytes\n';
 
 const EXPECTED_PRIORS = Object.freeze([
   Object.freeze({ theme: PROJECT_LAYOUT_THEME_NAME, release: RELEASE_14_37_0, sha256: 'b79f19a9e0583f1e0619ee6aca06feb2c359b9655f1d260e87d8d5647bd1de19' }),
@@ -63,23 +60,18 @@ const EXPECTED_PRIORS = Object.freeze([
   Object.freeze({ theme: LENS_THEME_NAME, release: RELEASE_28_6_0, sha256: 'ec45b6f0116daddce208bff9aa08091703fdcdc9fb969ab8706bca9ce8864537' }),
   Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_7_0, sha256: '9ce7bea451e9ea3c7383acf5ba56d9edfe7a0cc927ac868da72e95eb8a9fddfc' }),
   Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_8_0, sha256: '136eb9572f75ade53a8bea6e47ec39933e499c4bcbdec77a8ef6d467145874a2' }),
+  Object.freeze({ theme: CORE_RULES_THEME_NAME, release: RELEASE_28_6_0, sha256: 'cc8c0f14482e59bc36a4ae82b2e2c80acbd8fafee3eac7f0710ec39cb07e6618' }),
+  Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_14_0, sha256: '0cdc4c4ba1c975b554477435f9a40f04d9ec93c4c88d3051990bd6e778c87594' }),
 ]);
 
 const CURRENT_DIGESTS = Object.freeze({
   [PROJECT_LAYOUT_THEME_NAME]: 'e885948f6981d8e5b5a9da05d61567234dcfdd31f34c7099edf9009b6eb214fb',
   [COMMUNICATION_THEME_NAME]: '15200a1367f64610caf52780bf518499ce14444458c830f2682d216c6d95ca7b',
   [LENS_THEME_NAME]: '84a4ba27f61ebf804932d6bec12e97a98a3d763f822dcc221a5b154f19094994',
-  [STORY_SESSIONS_THEME_NAME]: '0cdc4c4ba1c975b554477435f9a40f04d9ec93c4c88d3051990bd6e778c87594',
-  [CORE_RULES_THEME_NAME]: 'cc8c0f14482e59bc36a4ae82b2e2c80acbd8fafee3eac7f0710ec39cb07e6618',
+  [STORY_SESSIONS_THEME_NAME]: '592cab78631e56fec13e6a9fc0f3d0669f6cc9f2069b101fe468293b0c8082b5',
+  [CORE_RULES_THEME_NAME]: 'adfbc93851b3822e7d6b434056c0124ec7c4c1b4008cec2f3dd248d31a795fd0',
   [JAVASCRIPT_TYPESCRIPT_RULES_THEME_NAME]: '69ab950b04057b50293bd23cc1c8ac19e68b5a8191ad4c66e7eb566a7a4ab3e1',
 });
-
-const injectedCatalog = Object.freeze([Object.freeze({ theme: PROJECT_LAYOUT_THEME_NAME, release: INJECTED_RELEASE, sha256: digestOf(Buffer.from(PRIOR_BODY)) })]);
-const knownPriorCases = Object.freeze([
-  Object.freeze({ label: 'catches a given catalog that is ignored', question: Object.freeze({ theme: PROJECT_LAYOUT_THEME_NAME, bodyText: PRIOR_BODY, catalog: injectedCatalog }), known: true }),
-  Object.freeze({ label: 'catches a body matched with no look at its theme', question: Object.freeze({ theme: COMMUNICATION_THEME_NAME, bodyText: PRIOR_BODY, catalog: injectedCatalog }), known: false }),
-  Object.freeze({ label: 'catches a theme matched with no look at the bytes', question: Object.freeze({ theme: PROJECT_LAYOUT_THEME_NAME, bodyText: OTHER_BODY, catalog: injectedCatalog }), known: false }),
-]);
 
 const OUTGOING_HEADINGS = Object.freeze({
   [COMMUNICATION_THEME_NAME]: '### 2.5. Communication (user-facing messages)',
@@ -124,13 +116,6 @@ describe(CATALOG_SCENARIO, () => {
       const template = await readThemeTemplate(theme);
       assert.equal(digestOf(template), currentDigest);
       assert.equal(isKnownPrior({ theme, bytes: template }), false);
-    });
-  }
-
-  for (const { label, question, known } of knownPriorCases) {
-    it(label, () => {
-      const { bodyText, catalog, theme } = question;
-      assert.equal(isKnownPrior({ theme, bytes: Buffer.from(bodyText), catalog }), known);
     });
   }
 

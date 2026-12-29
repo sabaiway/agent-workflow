@@ -4,6 +4,20 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.8.0 — every writer gets the project's rules first and returns the breaks it could not fix (AD-272)
+
+The planning text follows kit 28.16.0, whose code rules ask whoever changes a file to check the finished change once before handing it on. MINOR:
+no activity, step, slot or stage is added or removed. Update the kit with it: run `npx @sabaiway/agent-workflow-kit@latest init`, start a new agent
+session in the project, then run `/agent-workflow-kit upgrade` and say yes in the chat. The upgrade brings the rule itself into the project.
+
+- `references/planning.md`, The task, what every writer has before the first edit: the prompt also lists the rules files that apply, the code
+  rules among them for a shipped text too, and a prompt that carries a fix of a review finding quotes the settled findings on the text it changes.
+- `references/planning.md`, The task, what every run returns: each break its closing check found and could not fix, with its place, the rule or
+  sentence it breaks or the input and the wrong outcome, and the reason. The orchestrator settles each before the stage ends, or before it
+  accepts a slice of routine work; one neither fixed nor left with a reason the project's rules allow keeps the stage open.
+- `references/planning.md`, The story flow: the tests stage, like the code stage, ends only once the self-review leaves no rule break in a file
+  changed for the work itself neither fixed nor reasoned.
+
 ## 8.7.0 — a story runs in two sessions, and the second goes from your yes to the release (AD-269)
 
 After the yes on a plan, one session now carries the tests, the code, the diff review and the release, where three did. MINOR: no

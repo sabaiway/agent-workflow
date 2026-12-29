@@ -633,7 +633,7 @@ describe('spec:story-flow/S26 each outcome is decided in the contract before the
   ]);
 });
 
-const WRITER_LIST_PATTERN = /overflow declarations?|reused modules?|test harness(?:es)?|scenario lines|rows? verbatim|paired suite/iu;
+const WRITER_LIST_PATTERN = /overflow declarations?|reused modules?|test harness(?:es)?|scenario lines|rows? verbatim|paired suite|rules files?|settled findings?/iu;
 const SLICE_ACCEPTANCE_PATTERN = /suite map|mapped suite|reconcil\w+ (?:its|the) changed|actual outcome|current stage requires/iu;
 
 describe('spec:story-flow/S27 what a row names reaches every writer, and a returned slice is accepted by its checks', () => {
@@ -647,9 +647,10 @@ describe('spec:story-flow/S27 what a row names reaches every writer, and a retur
     { catches: 'a name dropped because the row has no bytes left for it', sentence: "What does not fit the row's bytes stands as a declared edge of the governing contract or, with no governing spec, as a line of *Goal and boundary*." },
   ]);
   declareSentenceCases(theTask, [
-    { catches: 'a writer left to find the contract, the modules, the harness or the suite to run', sentence: "It lists the paths of any governing contract, the reused modules, the test harnesses and every other file it must read, and it names the suites and gates to run for each file the writer may change, a code file's paired suite where no other is named and one exists." },
+    { catches: 'a writer left to find the contract, the rules files, the modules, the harness or the suite to run, or a shipped text written without the code rules', sentence: "It lists the paths of any governing contract, the applicable effective rules files the project's root `AGENTS.md` names, the code rules among them for a shipped text too, the reused modules, the test harnesses and every other file it must read, and it names the suites and gates to run for each file the writer may change, a code file's paired suite where no other is named and one exists." },
     { catches: 'Reads that are a second list beside those paths', sentence: "The orchestrator writes one prompt file from one ledger row, whatever `task.author` resolves to, as scratch under the plans directory (`EXECUTE-PROMPT-<plan stem>-<row id>.md`, deleted with the plan at Cleanup): what every writer has, stated below, the paths listed there being the prompt's Reads; its Files, the paths the carrier may write, none ignored or excluded by git; the other commands the carrier must run and those it must not; and, for a row tagged `robust:`, the generated robustness-literals block." },
-    { catches: 'a direct edit made without the reads a brief would give', sentence: 'Before editing directly, the orchestrator reads those same rows, declarations, lines and files.' },
+    { catches: 'a fold handed out without the settled findings on the text it changes', sentence: 'A prompt that carries a fold also quotes the settled findings on the text it changes.' },
+    { catches: 'a direct edit made without the reads or the settled findings a brief would give', sentence: 'Before editing directly, the orchestrator reads those same rows, declarations, lines, files and findings.' },
     { catches: 'a rollback after which only the tests of the remaining runs are repeated', sentence: 'A run whose tests answer otherwise, that fails another check plan-execution step 2 asks for, or that was interrupted or returned no edit, is not accepted: its Files are restored the same way, and after each such rollback every required check of the remaining runs, their tests included, is repeated on the restored tree and its outcome recorded.' },
   ]);
   declareSentenceCases(executionDispatch, [

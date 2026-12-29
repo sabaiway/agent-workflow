@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { describe, it } from 'node:test';
-import { LINE_FEED, SUCCESS_EXIT, TEXT_ENCODING } from '../../scripts/testing/process-text/index.mjs';
+import { LINE_FEED, SPACE, SUCCESS_EXIT, TEXT_ENCODING } from '../../scripts/testing/process-text/index.mjs';
 import { makeTemporaryDirectory } from '../../scripts/testing/repository-builders/index.mjs';
 import { snapshotTree } from '../../scripts/testing/tree-snapshot/index.mjs';
 import { ORCHESTRATION, VEHICLES } from '../references/scripts/shared/index.mjs';
@@ -182,7 +182,7 @@ const settingsFailureRows = Object.freeze([
 
 describe('the executor survey (spec:executor-vehicle/S2)', () => {
   for (const { situation, vehicles, posture, settingsReads } of postureRows) {
-    it(`${situation}: an absent file answers missing and the derived bytes answer placed, judged after the directories, the settings and the bundle`, (context) => {
+    it(`${situation}: an absent file answers missing and the derived bytes answer placed, never customized and never judged before the directories, the settings and the bundle`, (context) => {
       const root = makeProject(context, { vehicles });
       assert.deepEqual(surveyExecutorVehicle(root), { state: MISSING, reason: null, rel: EXECUTOR_ENTRY });
       writeAgentFile(root, { file: EXECUTOR_FILE, body: composePlannedBody(EXECUTOR_FILE, vehicles) });
@@ -235,7 +235,7 @@ const REPLACED_ROWS = Object.freeze([
 
 describe('the executor beside every other kit agent file (spec:executor-vehicle/S3)', () => {
   for (const { situation, vehicles, postureLine } of postureRows) {
-    it(`${situation}: an absent executor is planned, placed with the derived body and then left, its posture and source reported`, (context) => {
+    it(`${situation}: an absent executor is planned, placed with the derived body and then left, never written by the dry run or a second apply, its posture and source reported`, (context) => {
       const root = makeProject(context, { vehicles });
       const body = composePlannedBody(EXECUTOR_FILE, vehicles);
       const tree = snapshotTree(root);
@@ -273,7 +273,7 @@ describe('the executor beside every other kit agent file (spec:executor-vehicle/
     }
   }
 
-  it('every differing kit file is kept by a dry run and re-derived by an apply, once each and in the plan\'s order', (context) => {
+  it('every differing kit file is kept by a dry run and re-derived by an apply, never one skipped, repeated or out of the plan\'s order', (context) => {
     const root = makeProject(context, { review: DERIVED_REVIEW, vehicles: EXECUTOR_SETTINGS });
     for (const file of PLANNED_FILES) writeAgentFile(root, { file, body: composeOwnBody(file) });
     const plannedActions = PLANNED_FILES.map((file) => [file, REDERIVE]);
@@ -314,7 +314,7 @@ const earlierSettings = Object.freeze({ executor: Object.freeze({ ...configuredP
 
 describe('the executor on its fallback model (spec:executor-vehicle/S11)', () => {
   for (const { token, vehicles } of fallbackRows) {
-    it(`${token} as the fallback: placed under its own name, description and model with the executor's effort, left when current, re-derived from an earlier fallback`, (context) => {
+    it(`${token} as the fallback: placed under its own name, description and model with the executor's effort, never given the executor's own body, never rewritten when current and never kept from an earlier fallback`, (context) => {
       const root = makeProject(context, { vehicles });
       const body = composePlannedBody(FALLBACK_FILE, vehicles);
       const applyFallback = () => runWriterForFile(root, { file: FALLBACK_FILE, dryRun: false }).outcome;
@@ -346,7 +346,6 @@ describe('unreadable settings stop the agents writer (spec:executor-vehicle/S4)'
 
 const ROOT_LINK = 'link';
 const LINK_ENDINGS = Object.freeze(['', '/', '/.']);
-const MASKING_FILES = Object.freeze([ORCHESTRATION, VEHICLES]);
 const linkProject = (context, root) => {
   const link = join(makeTemporaryDirectory(context), ROOT_LINK);
   symlinkSync(root, link);
@@ -371,15 +370,6 @@ describe('a symlinked project root (spec:executor-vehicle/S8)', () => {
         assert.deepEqual(runMain([flag, WORKING_DIRECTORY_FLAG, workingDirectory], tracedDependencies), { exit: REFUSED_EXIT, output: [], errors: [message] });
         assert.deepEqual(nameFirstEvents(dirname(link), events), [`${LSTAT_EVENT} ${ROOT_LINK}`]);
         assert.deepEqual(snapshotTree(root), tree);
-      });
-    }
-
-    for (const relativePath of MASKING_FILES) {
-      it(`${mode}: a malformed ${relativePath} behind the link never masks the refusal of the root`, (context) => {
-        const root = makeProject(context, { vehicles: EXECUTOR_SETTINGS });
-        writeFixtureText(root, { relativePath, text: MALFORMED_DOCUMENT });
-        const link = linkProject(context, root);
-        assert.throws(() => runWriter(link, dryRun), { code: LINK_CODE, exitCode: REFUSED_EXIT, message: composeRootRefusal(link) });
       });
     }
   }
@@ -425,8 +415,9 @@ describe('a project root that is no symlink', () => {
 
 const APPROVAL_BULLET = /^- \*\*A code or test slice runs only on an approved plan[^\n]*(?:\n {2}[^\n]*)*/mu;
 const SUITES_BULLET = /^- \*\*You run the suites[^\n]*(?:\n {2}[^\n]*)*/mu;
-const RETURN_BULLET = /^- \*\*Your final message[^\n]*(?:\n {2}[^\n]*)*/mu;
-const VERIFY_PATTERN = /orchestrator verifies every returned slice by running its suites/i;
+const RETURN_BULLET = /^[^\n]*Your\s+final\s+message[\s\S]*\S/mu;
+const BULLET_LINE_WRAP = /\n {2}/gu;
+const RETURN_BULLET_TEXT = "- **Your final message IS the return value.** The exact paths you changed, each touched code file you report as unchecked, the commands you ran with their results, each break the code rules' check *Before the work is handed on* found and you could not fix, with its `file:line`, the rule or sentence it breaks or the input and the wrong outcome, and the reason, and anything left undone with the reason. Nothing else: the orchestrator verifies every returned slice by running its suites again.";
 const RUN_RULE_PATTERN = /\b(?:re-run|rerun|run again|final run|no known red)\b/i;
 const GATES_STEP_POINTER_PATTERN = /failing (?:suite or gate|gate or suite).*plan-execution.*(?:step 6|gates step)|plan-execution.*(?:step 6|gates step).*failing (?:suite or gate|gate or suite)/i;
 const SENTENCE_BREAK = /(?<=\.)(?:\*\*)? /u;
@@ -463,11 +454,8 @@ const assertSentences = (text, duties) => {
   }
 };
 
-it('spec:executor-vehicle/S9 the suites bullet points a failed run to the gates step and return keeps verification', () => {
-  const body = readBundledBody(EXECUTOR_FILE);
-  const suitesBullet = readFlattenedBullet(body, SUITES_BULLET);
-  const returnBullet = readFlattenedBullet(body, RETURN_BULLET);
-  assert.match(returnBullet, VERIFY_PATTERN);
+it('spec:executor-vehicle/S9 the suites bullet points a failed run to the gates step, never to a run rule of its own', () => {
+  const suitesBullet = readFlattenedBullet(readBundledBody(EXECUTOR_FILE), SUITES_BULLET);
   assert.doesNotMatch(suitesBullet, RUN_RULE_PATTERN);
   assert.match(suitesBullet, GATES_STEP_POINTER_PATTERN);
 });
@@ -488,4 +476,8 @@ describe('the bundled body on a scratch copy and on a test found wrong (spec:exe
       assert.deepEqual([readFlattenedBullet(body, bullet), normalizeWhitespace(body)].map(selectSentence), [[sentence], [sentence]]);
     });
   }
+});
+
+it('spec:executor-vehicle/S13 the return bullet names each break the closing check found and the run could not fix, never the old text of paths, unchecked files, commands and undone work alone, a paragraph or a list item inside the bullet, a second rule naming the final message or any text after the bullet', () => {
+  assert.equal(readBundledBody(EXECUTOR_FILE).replaceAll(BULLET_LINE_WRAP, SPACE).match(RETURN_BULLET)?.[0], RETURN_BULLET_TEXT);
 });

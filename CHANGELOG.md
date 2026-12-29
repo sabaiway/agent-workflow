@@ -7,6 +7,17 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-28 — AD-272: whoever changes a file checks the finished change once before handing it on (kit 28.16.0 MINOR, engine 8.8.0 MINOR; memory and the bridges unchanged)
+
+The kit's **`references/rules/code-rules.md`** ends with the section *Before the work is handed on*, the one home of the check, its
+`maxLines` rising from 90 to 102 so that a project's merged rules keep the room they had, and
+**`references/rules/story-sessions.md`** ends the tests stage on the self-review. **`tools/project-rules/rules-priors.mjs`** catalogues the digests of two
+outgoing rule files, code-rules from 28.6.0 and story-sessions from 28.14.0, so an upgrade refreshes an untouched copy with no question. **`tools/stage-render/stages.json`**: the goal and the done of stage
+`tests`. **`references/agents/executor.md`**: the return names each break the check found and the run could not fix. The engine's **`references/planning.md`**
+lists the applicable rules files for every writer, quotes the settled findings on the text a fold changes, and states what a run returns and who settles it.
+**`docs/debt.md`** gains six rows and one sentence in each of two rows.
+Specs `kit/project-rules` 30, `kit/tier/story-flow` 20, `kit/stage-render` 12, `kit/executor-vehicle` 15.
+
 ## 2026-12-28 — AD-271: a project may let its CI run the whole suite before a commit (kit 28.15.0 MINOR; memory, engine and the bridges unchanged)
 
 The new **`tools/ci-suite/`** is the command a tests gate may be: it proves the tree and the remote before any network, makes a commit of the staged tree with

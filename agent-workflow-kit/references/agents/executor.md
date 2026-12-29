@@ -46,5 +46,7 @@ plan, the review and the commit; you own ONE slice of it, end to end, and nothin
   your slice, or a finding that the brief itself is wrong: you stop and report it. You never
   improvise around it and never widen your own scope to repair it.
 - **Your final message IS the return value.** The exact paths you changed, each touched code file
-  you report as unchecked, the commands you ran with their results, and anything left undone with the
-  reason. Nothing else: the orchestrator verifies every returned slice by running its suites again.
+  you report as unchecked, the commands you ran with their results, each break the code rules' check
+  *Before the work is handed on* found and you could not fix, with its `file:line`, the rule or
+  sentence it breaks or the input and the wrong outcome, and the reason, and anything left undone with
+  the reason. Nothing else: the orchestrator verifies every returned slice by running its suites again.

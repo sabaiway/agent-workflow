@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   EMPTY, LINE_FEED, MAINTAINER_OR_USER_PATTERN, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING,
-  ROUND_LIMIT_PATTERN, SECTION_MARKER, SENTENCE_BOUNDARY, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readBetween, readLastSection, readNamedBullet, readNormalizedSection, referencesRoot, splitBullets,
+  ROUND_LIMIT_PATTERN, SECTION_MARKER, SENTENCE_BOUNDARY, SINGLE_OCCURRENCE, UTF8, declareClauseGroups, listHeadings, normalize, readBetween, readLastSection, readNamedBullet, readNormalizedSection, readTextsAfter, referencesRoot, splitBullets,
 } from './canon-text.test.mjs';
 
 const CODE_FENCE = '```';
@@ -15,6 +15,12 @@ const HAND_OUT_REFUSAL = 'A run whose tests answer otherwise';
 const CHECK_FIELD = ' Check: ';
 const COST_FIELD = ' Cost: ';
 const COST_BREAK = ';';
+const MARKER_ONLY_LEAD = " A file that gains only a scenario's marker";
+const TESTS_CHECK = 'running them; each test the session makes or binds shows the proof that section sets for its kind, the other tests pass, and the self-review leaves no rule break in a first-level file neither fixed nor reasoned.';
+const WRITER_LEAD = '**What every writer has before the first edit.**';
+const RETURN_LEAD = '**What every run returns.**';
+const CLOSING_CHECK_PATTERN = /\bBefore the work is handed on\b|\bclosing check\b/iu;
+const CLOSING_CHECK_POINTER = 'See *Before the work is handed on*.';
 const DIFF_REVIEW_CHECK = 'the diff review has ended as plan-execution step 5 states, the review obligations for the current tree satisfied.';
 const DIFF_REVIEW_COST = 'one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5 requires.';
 const COUNT_QUESTION = 'When a plan exceeds a count, ask whether every part is needed, whether the work belongs in one plan and whether the plan is logical and optimal.';
@@ -90,12 +96,22 @@ const repairParagraphs = [
   ].join(EMPTY),
 ];
 
+const returnParagraph = [
+  `${RETURN_LEAD} Beside its result a run returns each break its closing check, the code rules' *Before the work is handed on*, found and could not fix, with its \`file:line\`, the rule or sentence it breaks or the input and the wrong outcome, and the reason. `,
+  "The orchestrator settles each, and each test a run returns as wrong, before the stage ends, or before it accepts a slice of `routine`, as a finding of its own self-review: a writer the conditions of *The story flow* permit fixes it, or it is left with a reason the project's rules allow; one neither fixed nor so left keeps the stage open. ",
+  'Where a text below states a route for a wrong test, that route is followed in the cases it covers. ',
+  'A changed text that a review member gave or accepted takes the fold ask again before it is laid.',
+].join(EMPTY);
+
 const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
 const normalizedPlanning = normalize(planning);
 const tierHeadings = [PLANNING_HEADING.epic, PLANNING_HEADING.task, PLANNING_HEADING.queue];
 const paragraphs = planning.split(PARAGRAPH_BREAK);
+const normalizedParagraphs = paragraphs.map(normalize);
 const readSection = (heading) => readNormalizedSection(planning, heading);
-const readParagraph = (lead) => normalize(paragraphs.find((paragraph) => paragraph.startsWith(lead)) ?? EMPTY);
+const readParagraph = (lead) => normalizedParagraphs.find((paragraph) => paragraph.startsWith(lead)) ?? EMPTY;
+const readSectionParagraphs = (heading) => readLastSection(planning, heading).trim().split(PARAGRAPH_BREAK).map(normalize);
+const tellsWhatRunReturns = (paragraph) => paragraph.startsWith(RETURN_LEAD) || (paragraph !== CLOSING_CHECK_POINTER && CLOSING_CHECK_PATTERN.test(paragraph));
 const readFlowStep = (name) => readNamedBullet(paragraphs.flatMap(splitBullets), name);
 
 const sections = {
@@ -123,7 +139,8 @@ const readStepSession = (step) => {
   const [session] = readStepCost(step).split(COST_BREAK);
   return session;
 };
-const flowParagraphs = readLastSection(planning, PLANNING_HEADING.storyFlow).trim().split(PARAGRAPH_BREAK).map(normalize);
+const flowParagraphs = readSectionParagraphs(PLANNING_HEADING.storyFlow);
+const taskParagraphs = readSectionParagraphs(PLANNING_HEADING.task);
 const splitParagraph = flowParagraphs.find((paragraph) => paragraph.includes(SPLIT_DEFINITION)) ?? EMPTY;
 const handOutRead = readBetween(sections.task, { start: HAND_OUT_READ, end: HAND_OUT_REFUSAL });
 const amendment = readParagraph(AMENDMENT_LEAD);
@@ -283,7 +300,6 @@ const clauseGroups = [
     name: 'spec:story-flow/S23 the Tests step, the un-run syntax trigger and the read after a hand-out make each test in the one order, its proof named by pointer',
     rows: [
       { wrongText: 'a scenario has no test, a test another order, or a kind the plan does not name', text: flowSteps.tests, clause: "Result: a test per scenario the story binds (or per acceptance bullet of a plan that governs no spec), made in the order the code rules' Tests section sets, the plan naming per scenario which kind it is," },
-      { wrongText: 'a bound test shows no proof of its kind', text: flowSteps.tests, clause: 'Check: running them; each test the session makes or binds shows the proof that section sets for its kind, and the other tests pass.' },
       { wrongText: 'the tests stage records no tree or keeps no copy of its excluded inputs, or a return to it replaces them (S41)', text: flowSteps.tests, clause: 'The session records the staged tree its run judged and copies, beside the session record, the git-excluded paths its tests read and those a hand-out copies; the tree and the copies are recorded once, before any code of the story stands, and no return to the stage replaces them.' },
       { wrongText: 'a file that gains only a marker is not read whole', text: flowSteps.tests, clause: "A file that gains only a scenario's marker is first-level, read whole." },
       { wrongText: 'un-run syntax triggers a test in another order or session', text: sections.unrunSyntax, clause: "A finding that wants one is the trigger for a test found or made in the order the code rules' Tests section sets, in the tests session instead." },
@@ -333,18 +349,35 @@ describe('planning.md: the quota retry of The task', () => {
   });
 });
 
+describe('planning.md: what a run returns beside its result', () => {
+  it('spec:story-flow/S46 catches a run that returns no unfixed break, one nobody settles before the stage ends, a changed text laid with no new ask, and the return paragraph lost, reworded, moved from its place in The task right after what every writer has, given a second under its lead or told again elsewhere', () => {
+    const writerIndex = taskParagraphs.findIndex((paragraph) => paragraph.startsWith(WRITER_LEAD));
+    assert.equal(taskParagraphs[writerIndex + 1], returnParagraph);
+    assert.deepEqual(normalizedParagraphs.filter(tellsWhatRunReturns), [returnParagraph]);
+  });
+});
+
 describe('planning.md: what a scenario keeps out of a place', () => {
   for (const { wrongText, text, pattern } of forbiddenWords) {
     it(`catches a text where ${wrongText}`, () => assert.doesNotMatch(text, pattern));
   }
 });
 
-describe('planning.md: the check and the cost of the Diff review step (S34)', () => {
-  it('catches a check of its own beside the end step 5 states', () => {
-    assert.equal(readBetween(flowSteps.diffReview, { start: CHECK_FIELD, end: COST_FIELD }), DIFF_REVIEW_CHECK);
-  });
+const listStepChecks = (step, end) => readTextsAfter(step, CHECK_FIELD).map((text) => {
+  const [check] = text.split(end);
+  return check;
+});
+const stepChecks = [
+  { wrongText: 'a Tests step whose check drops the run, the proof of a bound test, the other tests or the self-review, or a second check beside it (S23)', step: flowSteps.tests, end: MARKER_ONLY_LEAD, check: TESTS_CHECK },
+  { wrongText: 'a Diff review step with a check of its own beside the end step 5 states (S34)', step: flowSteps.diffReview, end: COST_FIELD, check: DIFF_REVIEW_CHECK },
+];
 
-  it('catches a cost that has every member read the whole change each round', () => {
+describe('planning.md: the check and the cost of a step', () => {
+  for (const { wrongText, step, end, check } of stepChecks) {
+    it(`catches ${wrongText}`, () => assert.deepEqual(listStepChecks(step, end), [check]));
+  }
+
+  it('catches a Diff review step (S34) with a cost that has every member read the whole change each round', () => {
     const [, ...costParts] = readStepCost(flowSteps.diffReview).split(COST_BREAK);
     assert.equal(costParts.join(COST_BREAK).trim(), DIFF_REVIEW_COST);
   });

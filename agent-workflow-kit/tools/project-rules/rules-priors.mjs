@@ -15,6 +15,7 @@ const RELEASE_28_3_0 = '28.3.0';
 const RELEASE_28_6_0 = '28.6.0';
 const RELEASE_28_7_0 = '28.7.0';
 const RELEASE_28_8_0 = '28.8.0';
+const RELEASE_28_14_0 = '28.14.0';
 
 export const RULES_PRIORS = Object.freeze([
   Object.freeze({ theme: PROJECT_LAYOUT_THEME_NAME, release: RELEASE_14_37_0, sha256: 'b79f19a9e0583f1e0619ee6aca06feb2c359b9655f1d260e87d8d5647bd1de19' }),
@@ -40,6 +41,8 @@ export const RULES_PRIORS = Object.freeze([
   Object.freeze({ theme: LENS_THEME_NAME, release: RELEASE_28_6_0, sha256: 'ec45b6f0116daddce208bff9aa08091703fdcdc9fb969ab8706bca9ce8864537' }),
   Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_7_0, sha256: '9ce7bea451e9ea3c7383acf5ba56d9edfe7a0cc927ac868da72e95eb8a9fddfc' }),
   Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_8_0, sha256: '136eb9572f75ade53a8bea6e47ec39933e499c4bcbdec77a8ef6d467145874a2' }),
+  Object.freeze({ theme: CORE_RULES_THEME_NAME, release: RELEASE_28_6_0, sha256: 'cc8c0f14482e59bc36a4ae82b2e2c80acbd8fafee3eac7f0710ec39cb07e6618' }),
+  Object.freeze({ theme: STORY_SESSIONS_THEME_NAME, release: RELEASE_28_14_0, sha256: '0cdc4c4ba1c975b554477435f9a40f04d9ec93c4c88d3051990bd6e778c87594' }),
 ]);
 
 export const isKnownPrior = ({ theme, bytes, catalog = RULES_PRIORS }) => {

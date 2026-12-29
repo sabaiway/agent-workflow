@@ -2819,6 +2819,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `tools/`; the read core and the suites `cheap-agents.test.mjs`, `cheap-agents-review-lens.test.mjs`, `review-roster.test.mjs` and
   `cheap-agents-executor.test.mjs` (its second one is the wording of the bundled body, flat in `tools/` too, left on the yes of 2026-12-27) hold several
   concerns; exported names such as `executorTemplate`, `lensMembersOf`, `readFsDeps`, `CHEAP_AGENTS_CONFIG`, `CHEAP_AGENTS_VEHICLES`, `rel` and `deps` stay.
+  `cheap-agents-executor.test.mjs` also imports `tools/cheap-agents.test/harness.test.mjs` past an index, until the split gives that folder one.
   Narrow fix: none. Direction: one split session that makes the module folders and rewrites every importer. Residual exposure, not live: names and
   places alone, no behaviour. Proof: read.
 - **UNREADABLE-STAMP-READS-AS-NO-STAMP** — invariant: an error names what failed and on which input. Origin: `readStamp` of
@@ -4000,6 +4001,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   deeper indentation of the publish test block both pass the form check and fail its assertions, so the spelling used in
   the live workflows is kept. The form check also rejects valid double-quoted values containing a
   backslash, including workflow input descriptions, and valid single-quoted values containing doubled single quotes.
+  An inline comment after an unquoted step name passes the form check, but `publish-workflow.test.mjs` treats the
+  comment as part of the name and fails to find the step.
   Further differences are recorded here, and any false pass is assessed against the contract or project rule it
   defeats. Narrow fix: none. Direction: one reader in the shared test layer. Residual exposure, NOT live: each suite
   judges the live files and goes red on the step it owns.
@@ -4037,3 +4040,47 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   count as passed where the shell is absent. Found by the search of A-PROJECT-MAY-RUN-ITS-FULL-SUITE-IN-CI
   (2026-12-28), which touches neither file; this host has neither shell, so moving the suite to CI lost nothing. Narrow
   fix: the runner's own skip. Residual exposure, NOT live: tests alone.
+- **THE-CI-CHOICE-TEXT-LEAVES-THE-USER-TO-FIND-OUT** — invariant: a text that asks for a yes tells the user what the yes does and
+  what to run. Origin: the live walk of the kit user's CI route (2026-12-28, the kit of 28.15.0) over
+  `agent-workflow-kit/references/modes/gates.md`, "The suite may run in CI": it names no command for arming the commit guard; it
+  does not ask to name the owner, the repository and its visibility; it does not say that plain runs leave the suite out,
+  that a tracked declaration publishes the kit's path, or what a git-ignored `docs/ai` changes;
+  "signed in" is not "may push", and git and `gh` may use two accounts; it has no workflow example; its probe does not show that
+  the row is recognised, while a plain run's `left out` line does. Narrow fix: those sentences and one workflow example in that
+  section. Residual exposure, not live: the choice is never recommended, and a declaration that does not work ends red at the final
+  run. Proof: the walk.
+- **THE-COMMIT-GUARD-PRINTS-A-PATH-NO-PROJECT-HAS** — invariant: a printed command runs where it is printed. Origin: the same walk;
+  older than the CI choice: `agent-workflow-kit/tools/commit-guard.mjs:270` prints `node agent-workflow-kit/tools/run-gates.mjs --final`,
+  a path only this repository has, while the index-lag refusal prints the resolved one. Narrow fix: the resolved path in that
+  refusal, red first. Residual exposure: live for a user with an armed guard and no final record, who gets a refusal that is right with a
+  command that is not found. Proof: the walk.
+- **THE-MERGE-LINE-DOES-NOT-SAY-WHOSE-FRONTMATTER** — invariant: a printed instruction has one reading. Origin:
+  `agent-workflow-kit/tools/project-rules/rules-ensure.mjs:149`, older than this row: the line of a pending rules merge says "the
+  frontmatter is kept", while the kit file, the local file and the old effective file each have one. Keeping the old effective file's
+  frontmatter preserves its old `maxLines`, which `rules-cli.mjs --check` accepts. Narrow fix, shipped in kit 28.16.0: the changelog's merge
+  step says whose. Direction: "use the frontmatter from the refreshed kit file, with a higher maxLines where the merged rules need it" in the
+  line, in the part rules-ensure and in the pinned test; both files of the line break several code rules, so they are brought whole to them in
+  that change. Residual exposure, not live: `docs-size` reports the path, line count and stale limit when the merge exceeds that limit; at or
+  below the stale limit, both checks can pass. Proof: a fresh agent's upgrade of a project with its own code rules (2026-12-28), which took
+  the refreshed file's.
+- **A-MEMORY-REFUSAL-COUNTS-AS-A-RED-ATTEMPT** — invariant: a run refused before it starts is no red. Origin:
+  `docs/ai/specs/memory/kit-command.md` promises exit 1 for a memory refusal of `run.mjs unit-tests`
+  (`agent-workflow-memory/references/scripts/run.mjs:457`), so `run-gates.mjs --pre-review` records it as a red attempt
+  (`agent-workflow-kit/tools/run-gates.mjs:863-880`). Narrow fix: none. Direction: the refusal has an outcome of its own, handed over
+  explicitly and never by a bare exit code, its recognition covering a command with a variable prefix and flags; `--pre-review` stays not
+  green and leaves the attempt unrecorded only when every gate that is not green was refused for memory, an ordinary red beside it being
+  recorded as today; `--final` stays red. Residual exposure: live on a host short of memory with an armed flow, where refusals can use up
+  the red attempts. Proof: read.
+- **LOCAL-SUITES-RUN-OUTSIDE-THE-ADMISSION** — invariant: a test run on this host passes the memory admission first. Origin: `local-suites`
+  of `docs/ai/gates.json` is a bare `node --test`. Narrow fix: the command
+  `AW_LCOV_FILE= node scripts/agent-workflow/run.mjs unit-tests --test-concurrency=2 <the four suites>`, with the sentence of
+  `docs/ai/specs/testing/suite-list.md`; before the switch it is shown that a refusal comes before any test starts, that the final lcov
+  comes from CI alone and that the CI run's file survives. Residual exposure: this repository alone, four short suites. Proof: read.
+- **A-WRONG-TEST-RETURNED-IN-A-REVIEW-FOLD-MEETS-TWO-TEXTS** — invariant: one case has one route. Origin: the spec review of
+  A-WRITER-CHECKS-ITS-OWN-WORK (2026-12-28), older than that story, shipped with story-flow revision 19: a fold handed out in
+  `diff-review` whose run returns a wrong test meets two texts of `agent-workflow-engine/references/planning.md`, *The task*: the
+  paragraph that corrects it on a copy of the `tests` tree and the one that proves a test a fold asks for on the staged tree. Part
+  task-run of story-flow (its bullet on a test the writer of code finds wrong) and part review-loop (its bullet Red proofs without
+  records or parking) say the same two things. Narrow fix: the first sentence of the paragraph and of the bullet names the `code`
+  stage, and the staged-tree sentence names a test a run returns as wrong in `diff-review`, as does the exception in part review-loop.
+  Residual exposure, not live: the orchestrator settles it either way, and the final gate judges the tree. Proof: read.
