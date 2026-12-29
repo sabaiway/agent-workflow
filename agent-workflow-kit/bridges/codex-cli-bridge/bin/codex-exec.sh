@@ -526,11 +526,13 @@ CHATGPT_LOGIN_GUARD="Logged in using ChatGPT"
 # receipt this wrapper mints; scripts/release/version-sync.mjs bumps it under the one-anchor-per-file
 # rule, so a release can never leave it behind (the AD-053 drift class).
 AW_RECEIPT_BACKEND="codex"
-AW_BRIDGE_VERSION="7.1.0"  # aw-version-anchor
+AW_BRIDGE_VERSION="7.1.1"  # aw-version-anchor
 # The kill grace handed to timeout(1) as --kill-after, and recorded in the receipt as killGraceS:
 # ONE constant, so the number the ledger checks against the dispatch deadline is the number the run
 # actually applied.
 CODEX_KILL_GRACE_S=15
+CODEX_CAP_EXIT=124
+CODEX_FORCED_KILL_EXIT=137
 
 if [[ "${CODEX_PROBE:-}" == "1" ]]; then
   echo "warning: CODEX_PROBE=1 — THROWAWAY PROBE MODE. Quality guards relaxed; do NOT use this run's" >&2
@@ -1835,9 +1837,12 @@ AW_JS
 # trace) would kill the wrapper BEFORE the terminal publication, stranding the reservation with no
 # recovery status at all — the diagnostics are the least important thing here and must never be the
 # thing that decides whether the run gets accounted.
-if [[ $rc -eq 124 || $rc -eq 137 ]]; then
-  echo "error: codex exec exceeded the hard cap CODEX_HARD_TIMEOUT=${CODEX_HARD_TIMEOUT}s and was terminated." >&2
+if [[ $rc -eq $CODEX_CAP_EXIT ]]; then
+  echo "error: codex exec exceeded the hard cap CODEX_HARD_TIMEOUT=${CODEX_HARD_TIMEOUT}s and was terminated (exit $CODEX_CAP_EXIT)." >&2
   echo "       Raise CODEX_HARD_TIMEOUT for a known-healthy slow run, or narrow the task, then re-dispatch." >&2
+elif [[ $rc -eq $CODEX_FORCED_KILL_EXIT ]]; then
+  echo "error: codex exec was killed by force (exit $CODEX_FORCED_KILL_EXIT): by the time cap, where the run had one, or by the system," >&2
+  echo "       for example for lack of memory. The exit code does not tell which." >&2
 elif [[ $rc -ne 0 && $profile_refused -eq 0 ]]; then
   echo "error: codex exec failed (exit $rc). Last lines of the run trace:" >&2
   tail -n 40 "$trace" >&2 || true

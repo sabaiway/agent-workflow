@@ -198,7 +198,9 @@ EVIDENCE posture as a fresh run — `-o` for the final message, `--json` into th
 
 A backgrounded/hung run survives otherwise, so both wrappers wrap codex in `timeout`/`gtimeout`
 (`--kill-after=15s`): `CODEX_HARD_TIMEOUT` defaults to **3600s (exec)** / **1800s (review)**, sized for a
-slow run at the host posture's effort. Exit 124/137 ⇒ "exceeded the hard cap" (raise the cap or narrow the task). If neither
+slow run at the host posture's effort. Exit 124 ⇒ "exceeded the hard cap" (raise the cap or narrow the task).
+Exit 137 ⇒ "killed by force": by the cap, where the run had one, or by the system, for example for lack of
+memory; the exit code does not tell which. If neither
 `timeout` nor `gtimeout` is on `PATH`, `codex-exec` **warns loudly and runs uncapped** — never a silent
 no-op — while `codex-review` **refuses pre-spend** (the fail-closed hard-timeout preflight).
 
@@ -260,8 +262,10 @@ exec` over the precomputed diff instead, keeping every invariant intact.
   `codex login status` → `Logged in using ChatGPT`.
 - **`must run inside a git working tree` / `no root AGENTS.md`** (wrapper preflight): run the wrapper
   from the target project root.
-- **`exceeded the hard cap`** (exit 124/137): the run hit `CODEX_HARD_TIMEOUT` — raise it for a
+- **`exceeded the hard cap`** (exit 124): the run hit `CODEX_HARD_TIMEOUT` — raise it for a
   known-healthy slow run, or narrow the task, then re-dispatch.
+- **`killed by force`** (exit 137): the time cap, where the run had one, or the system, for example for
+  lack of memory, killed the run; the exit code does not tell which.
 - **codex wants to install a dependency**: it can't (exec reaches only the run hosts its service-facts.txt lists) — install it by hand, then re-dispatch.
 - **exit 72**: codex refused the permissions profile `jev` (the message is on stderr). A refused profile
   key, codex's error item before the first turn, is recorded for that wrapper's profile digest when the

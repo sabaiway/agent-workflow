@@ -4096,3 +4096,36 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   walk of the same story (2026-12-29). Narrow fix: with no kit-lint record and only kit paths among the tracked files the
   answer is `no-files`, `docs/ai/specs/kit/kit-lint-adopt/advisor.md` and its S16 revised with it. Residual exposure, not
   live: a wrong word in the advisor's text, nothing is written. Proof: the advisor's output of that walk.
+- **OLD-RULE-BREAKS-IN-CODEX-EXEC** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `codex-cli-bridge/bin/codex-exec.sh`, edited 2026-12-29 by the repair of the bridges' forced-kill message (kit 28.17.1),
+  whose approved plan leaves the old breaks of its unmoved text and layout as they are; judged by a read, no lint covers
+  shell: short names (`rc`, `src`, `dir`, `k`, `v`, `n`), comments that tell history or cite a decision id, several
+  concerns in one file (settings, preflight, shim, run, receipt), Node programs held as text with no lint.
+  Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that edits this file for its
+  own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour.
+- **OLD-RULE-BREAKS-IN-CODEX-REVIEW** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `codex-cli-bridge/bin/codex-review.sh`, edited 2026-12-29 by the repair of the bridges' forced-kill message (kit 28.17.1),
+  whose approved plan leaves the old breaks of its unmoved text and layout as they are; judged by a read, no lint covers
+  shell: short names (`rc`, `src`, `dir`, `k`, `v`, `n`), comments that tell history or cite a decision id, several
+  concerns in one file (settings, preflight, change set, run, receipt), Node programs held as text with no lint.
+  Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that edits this file for its
+  own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour.
+- **OLD-RULE-BREAKS-IN-AGY-RUN** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `antigravity-cli-bridge/bin/agy.sh`, edited 2026-12-29 by the repair of the bridges' forced-kill message (kit 28.17.1),
+  whose approved plan leaves the old breaks of its unmoved text and layout as they are; judged by a read, no lint covers
+  shell: short names (`rc`, `src`, `dir`, `k`, `v`, `n`), comments that tell history or cite a decision id, settings,
+  preflight and run in one file.
+  Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that edits this file for its
+  own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour.
+- **OLD-RULE-BREAKS-IN-AGY-RUN-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `antigravity-cli-bridge/bin/agy.test.mjs`, edited 2026-12-29 by the repair of the bridges' forced-kill message (kit 28.17.1),
+  whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (9), a name in the wrong case (8), `let` (2),
+  a block nested past two (4), more than two parameters (3), a name used before its declaration (2); by a read: short names (`r`).
+  Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that edits this file for its
+  own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour.
+- **CODEX-SUITES-WRITE-THE-ERROR-PREFIX-TWICE** — invariant: one definition per constant. Origin: the bridges' forced-kill repair (kit
+  28.17.1, 2026-12-29) gave `codex-cli-bridge/bin/codex-wrapper-harness.test.mjs` the constants `WRAPPER_ERROR_PREFIX` and `RECEIPT_TAIL`, while
+  `codex-cli-bridge/bin/codex-exec.test.mjs:70` writes the text of the first as a literal and `:39` holds the text of the second, `exec receipt:`, as
+  `EXEC_RECEIPT_PREFIX`; that file is outside what the repair may edit. Narrow fix: the harness exports the error prefix and the receipt prefix, builds
+  `RECEIPT_TAIL` from the latter, and the suite takes both. Residual exposure, NOT live: tests alone. Proof: read.

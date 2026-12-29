@@ -427,9 +427,11 @@ aw_scrub_billing_keys() {
 # Review-receipt identity (AD-038). AW_BRIDGE_VERSION mirrors this bridge's SKILL.md/capability.json
 # version (drift-guarded by codex-review.test.mjs against capability.json).
 AW_RECEIPT_BACKEND="codex"
-AW_BRIDGE_VERSION="7.1.0"  # aw-version-anchor
+AW_BRIDGE_VERSION="7.1.1"  # aw-version-anchor
 # Generous hard cap for a slow review at the host posture's effort (subscription latency varies).
 CODEX_HARD_TIMEOUT="${CODEX_HARD_TIMEOUT:-1800}"
+CODEX_CAP_EXIT=124
+CODEX_FORCED_KILL_EXIT=137
 # Above this assembled-payload size (bytes), the diff goes via a git-dir-local temp
 # file instead of inline — never truncated.
 CODEX_REVIEW_MAX_TOTAL_BYTES="${CODEX_REVIEW_MAX_TOTAL_BYTES:-1500000}"
@@ -1445,7 +1447,7 @@ codex_cmd=("${codex_flags[@]}" -)
 review_started_at="$(date +%s)"
 invoke_codex
 
-# Raw-text fallback: if the structured-findings run failed (not a timeout), retry
+# Raw-text fallback: if the structured-findings run failed (neither the cap nor a forced kill), retry
 # once WITHOUT the schema rather than lose the review — loud, never silent. The verdict parse
 # tracks the run that actually SUCCEEDED: a fallback run emits the TEXT verdict line, so parsing
 # it in schema mode would read every fallback as verdict-less (a guaranteed D4 failure).
@@ -1463,9 +1465,14 @@ if [[ -n "$schema_file" && $rc -ne 0 && $rc -ne 124 && $rc -ne 137 ]]; then
   invoke_codex
 fi
 
-if [[ $rc -eq 124 || $rc -eq 137 ]]; then
-  echo "error: codex review exceeded the hard cap CODEX_HARD_TIMEOUT=${CODEX_HARD_TIMEOUT}s and was terminated." >&2
+if [[ $rc -eq $CODEX_CAP_EXIT ]]; then
+  echo "error: codex review exceeded the hard cap CODEX_HARD_TIMEOUT=${CODEX_HARD_TIMEOUT}s and was terminated (exit $CODEX_CAP_EXIT)." >&2
   echo "       Raise CODEX_HARD_TIMEOUT for a known-healthy slow review, or narrow the focus, then retry." >&2
+  exit $rc
+fi
+if [[ $rc -eq $CODEX_FORCED_KILL_EXIT ]]; then
+  echo "error: codex review was killed by force (exit $CODEX_FORCED_KILL_EXIT): by the time cap, where the run had one, or by the system," >&2
+  echo "       for example for lack of memory. The exit code does not tell which." >&2
   exit $rc
 fi
 if [[ $rc -ne 0 ]]; then

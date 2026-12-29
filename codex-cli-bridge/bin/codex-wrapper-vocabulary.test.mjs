@@ -137,6 +137,7 @@ export const formatExecTimeoutBannerPattern = (timeout) => new RegExp(`^${EXEC_R
 export const uncappedExecBanner = formatExecTimeoutBannerPattern('uncapped');
 export const REFUSED_EXIT = 2;
 export const TIMEOUT_EXIT = 124;
+export const FORCED_KILL_EXIT = 137;
 export const EXEC_DEFAULT_TIMEOUT_SECONDS = 3600;
 export const SESSION_SIDECAR = '.codex-last-session';
 export const AGENTS_FILE = 'AGENTS.md';

@@ -13,7 +13,7 @@ import {
   THREAD_STARTED, TURN_COMPLETED, USAGE_DIAGNOSTIC, LUNA_MODEL,
   TASK_FILE, COMMAND_NOT_FOUND_EXIT, hideReasoningArgument,
   HARD_TIMEOUT_SETTING, HIGH_EFFORT, WORKSPACE_WRITE_SANDBOX, PROBE_SETTING, PROBE_RELAXABLE,
-  uncappedExecBanner, REFUSED_EXIT, SESSION_SIDECAR, AGENTS_FILE, NESTED_WARNING, MODEL_FLAG, SKIP_GIT_REPO_CHECK_FLAG,
+  uncappedExecBanner, REFUSED_EXIT, FORCED_KILL_EXIT, EXEC_ROLE, SESSION_SIDECAR, AGENTS_FILE, NESTED_WARNING, MODEL_FLAG, SKIP_GIT_REPO_CHECK_FLAG,
   SANDBOX_FLAG, READ_ONLY_SANDBOX, approvalPolicyArgument, CONFIGURATION_FLAG, LONG_CONFIGURATION_FLAG, LONG_MODEL_FLAG, OUTPUT_SCHEMA_FLAG, EPHEMERAL_FLAG,
   LAST_FLAG, ENABLE_FLAG, DISABLE_FLAG, SANDBOX_BYPASS_FLAG, HOOK_TRUST_BYPASS_FLAG, IGNORE_USER_CONFIGURATION_FLAG, PROBE_DIRECTORY_OPERAND, SPACED_IDENTIFIER, commonPreflightRows,
   JSON_FLAG, COLOR_FLAG, OUTPUT_LAST_MESSAGE_FLAG, CODEX_FAKE_EXIT_ENV, CODEX_FAKE_GIT_PROBE_ENV, CODEX_FAKE_GIT_RESULT_ENV, CODEX_FAKE_NO_OUT_ENV, CODEX_FAKE_NO_THREAD_ENV, EXEC_FAILURE_TEXT, OUTPUT_FLAG, SANDBOX_MODE_KEY, JEV_PREFIX, formatUnreachableJev,
@@ -24,7 +24,7 @@ import {
 import {
   DEFAULT_SESSION, EMPTY, EXPLICIT_RESUME_ARGUMENTS,
   formatResumeSessionPattern, RESUME_SESSION, serviceTierArgument,
-  SIDECAR_SESSION, assertDelegationTimeout, assertSuccess, buildSandboxPath, codexManifest,
+  SIDECAR_SESSION, assertDelegationTimeout, assertForcedKill, assertSuccess, buildSandboxPath, codexManifest,
   configureDelegationTimeout, createWrapperSuite, execWrapperPath, finalMessagePattern, PRIORITY_ENVIRONMENT,
   describeTemporaryFallback, joinPath, readOptionalFile, resolveHostBinary, runExec, writeExecutable, formatExecShim,
   escapeRegex,
@@ -244,6 +244,11 @@ describe('codex-exec.sh — hard timeout (1.3)', () => {
     const environment = configureDelegationTimeout(fixture);
     const execution = runExec(fixture, { environment: { ...environment, [HARD_TIMEOUT_SETTING]: HARD_TIMEOUT_FOR_TEST } });
     assertDelegationTimeout(execution, { environment, duration: HARD_TIMEOUT_FOR_TEST });
+  });
+
+  it('a codex that ends with 137 keeps 137 and prints only the forced-kill lines: a wrapper that still names the cap is caught', () => {
+    const execution = runExec(makeSandbox(), { environment: { [CODEX_FAKE_EXIT_ENV]: String(FORCED_KILL_EXIT) } });
+    assertForcedKill(execution, EXEC_ROLE);
   });
 
   it('warns and runs uncapped when neither timeout nor gtimeout is on PATH', () => {

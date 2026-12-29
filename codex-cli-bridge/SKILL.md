@@ -2,7 +2,7 @@
 name: codex-cli-bridge
 description: Delegate work to the OpenAI Codex CLI (`codex`) under a ChatGPT subscription — run plan/instruction EXECUTION in a sandboxed workspace, or get a read-only ADVISORY review of a plan or working-tree diff — as a second delegated-execution backend beside Antigravity. Use when the user wants to hand a bounded coding task or plan to `codex exec`, get a second-opinion review from codex, install or authenticate Codex CLI, understand its sandbox/network/approval policy, drive codex efficiently from the main agent (exec vs review, resume, the commit boundary), bridge project context (`AGENTS.md`) into codex, or troubleshoot codex flags, models, auth, or its no-TTY headless behaviour.
 metadata:
-  version: '7.1.0'
+  version: '7.1.1'
 ---
 
 # codex-cli-bridge
@@ -187,7 +187,7 @@ anything that would defeat a policy is guarded — see [§ Models](#models-the-h
 |---|---|---|
 | `CODEX_MODEL` | the setting, else `gpt-6.2-sol` | model; off the host posture REFUSED unless `CODEX_PROBE=1` |
 | `CODEX_EFFORT` | the setting, else `high` | reasoning effort; off the host posture REFUSED unless `CODEX_PROBE=1` |
-| `CODEX_HARD_TIMEOUT` | `3600` (exec) / `1800` (review) | hard wall-clock cap (seconds) via `timeout`/`gtimeout`; exit 124/137 ⇒ "exceeded hard cap". No `timeout` binary ⇒ a nonce-less exec warns loudly + runs uncapped, a **nonced** exec REFUSES pre-spend (an accounted dispatch that cannot be capped can never honour the terminal-exit rule), and `codex-review` REFUSES pre-spend (fail-closed preflight). |
+| `CODEX_HARD_TIMEOUT` | `3600` (exec) / `1800` (review) | hard wall-clock cap (seconds) via `timeout`/`gtimeout`; exit 124 ⇒ "exceeded the hard cap" (raise it for a known-healthy slow run, or narrow the task); exit 137 ⇒ "killed by force", by the cap, where the run had one, or by the system, and the exit code does not tell which. No `timeout` binary ⇒ a nonce-less exec warns loudly + runs uncapped, a **nonced** exec REFUSES pre-spend (an accounted dispatch that cannot be capped can never honour the terminal-exit rule), and `codex-review` REFUSES pre-spend (fail-closed preflight). |
 | `CODEX_SERVICE_TIER` | unset (standard tier) | **SPEND knob**: `priority` (catalog name "Fast") = "2x speed, **increased usage**" in the codex catalog's own words for gpt-6.2-sol (cache fetched 2026-11-18); it states no credit-rate figure — quality-neutral (same model). codex accepts any `-c service_tier` string silently (probe-verified), so the wrapper validates: an unsupported value warns and runs standard. Env or settings file. |
 | `CODEX_SESSION_FILE` | `./.codex-last-session` | where `codex-exec` records the session id and where `--resume-last` reads it |
 | `CODEX_REVIEW_MAX_TOTAL_BYTES` | `1500000` | `codex-review code`: above this the assembled diff goes via a git-dir temp file instead of inline — never truncated |
@@ -340,11 +340,12 @@ The wrappers work in any git repo where `codex` is installed and authenticated. 
 - **`resume` resets the posture** — `codex exec resume` rejects `-s`/`--add-dir`/`-C` and forgets the
   original sandbox/approval/network policy. The `codex-exec --resume`/`--resume-last` entrypoint
   restates it via `-c`; only a *raw* `codex exec resume` (bypassing the wrapper) loses the posture.
-- **Hard timeout** — a hung run is killed at `CODEX_HARD_TIMEOUT` (exec 3600s / review 1800s) and
-  reported (exit 124/137); raise it for a known-healthy slow run. If neither `timeout` nor `gtimeout`
-  is on `PATH`, a nonce-less `codex-exec` warns loudly and runs uncapped, a **nonced** one refuses
-  pre-spend, and `codex-review` refuses pre-spend (the fail-closed preflight — an uncapped review run
-  no longer exists).
+- **Hard timeout** — at `CODEX_HARD_TIMEOUT` (exec 3600s / review 1800s), `timeout` sends TERM. Exit 124 is
+  reported as "exceeded the hard cap". Raise the cap for a known-healthy slow run. A run that ignores
+  TERM can be killed by force 15 seconds later (exit 137). Exit 137, "killed by force", does not tell
+  its cause: the cap, where the run had one, or the system, for example for lack of memory. If neither
+  `timeout` nor `gtimeout` is on `PATH`, a nonce-less `codex-exec` warns loudly and runs uncapped, a
+  **nonced** one refuses pre-spend, and `codex-review` refuses pre-spend (the fail-closed preflight — an uncapped review run no longer exists).
 - **The wrapper cannot enforce an ABSOLUTE deadline** — it applies its own cap from ITS start and
   never reads the ledger, so a dispatch started long after `dispatch open` is caught at absorb time
   (the return refuses a late receipt), not pre-spend. Keeping that window small is the

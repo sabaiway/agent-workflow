@@ -8,7 +8,7 @@ import {
   NON_LINUX_SYSTEM, PROBE_ENVIRONMENT, sessionLineDiagnostic, TURN_COMPLETED,
   USAGE_DIAGNOSTIC, COMMAND_NOT_FOUND_EXIT, DEFAULT_CODEX_HOME_DIRECTORY,
   HARD_TIMEOUT_SETTING, NODE_COMMAND, PLAN_MODE, CODE_MODE, NONCE_OPTION, REVIEW_ROLE,
-  VERDICT_REFUSED_EXIT, PROBE_NOTICE, REFUSED_EXIT,
+  VERDICT_REFUSED_EXIT, PROBE_NOTICE, REFUSED_EXIT, FORCED_KILL_EXIT,
   FAKE_UNAME_ENV,
   cleanOutputArgument, jsonArgument, hideReasoningArgument, THREAD_STARTED, SESSION_SIDECAR, EFFORT_SETTING, LOW_EFFORT,
   CODEX_HOME_ENV, commonPreflightRows,
@@ -20,7 +20,7 @@ import {
 } from './codex-wrapper-vocabulary.test.mjs';
 import {
   EMPTY, ENCODING, REVIEW_PLAN_ARGUMENTS, SUCCESS,
-  assertDelegationTimeout, assertPreSpendRefusal, configureDelegationTimeout, createWrapperSuite, finalMessagePattern, joinPath,
+  assertDelegationTimeout, assertForcedKill, assertPreSpendRefusal, configureDelegationTimeout, createWrapperSuite, finalMessagePattern, joinPath,
   readCapturedEnvironment, reviewWrapperPath, runReview, writeExecutable,
   missingAgentsDiagnostic, assertSuccess, BILLING_CAPTURE_KEYS, BILLING_KEYS, captureKeyUnset,
   FAKE_DELEGATION_FAILURE_EXIT, PREFLIGHT_KIND, readReviewReceipts, escapeRegex,
@@ -91,6 +91,11 @@ describe('codex-review.sh — hard timeout (1.3)', () => {
     const environment = configureDelegationTimeout(fixture);
     const execution = runReview(fixture, { environment: { ...environment, [HARD_TIMEOUT_SETTING]: HARD_TIMEOUT_FOR_TEST, [FAKE_UNAME_ENV]: NON_LINUX_SYSTEM } });
     assertDelegationTimeout(execution, { environment, duration: HARD_TIMEOUT_FOR_TEST, role: REVIEW_ROLE });
+  });
+
+  it('a codex that ends with 137 keeps 137 and prints only the forced-kill lines: a wrapper that still names the cap is caught', () => {
+    const execution = runReview(makeReviewSandbox(), { environment: { [CODEX_FAKE_EXIT_ENV]: String(FORCED_KILL_EXIT) } });
+    assertForcedKill(execution, REVIEW_ROLE);
   });
 
   it('fails CLOSED when neither timeout nor gtimeout is on PATH — refuses by name, codex never runs', () => {

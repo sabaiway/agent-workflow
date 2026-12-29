@@ -4,6 +4,21 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.17.1 — a Codex or Antigravity run killed by force is no longer blamed on the time cap (AD-274)
+
+When the system killed a Codex or Antigravity run, for example because memory ran out, the bridge said that the run had "exceeded the hard cap".
+For Codex it also told you to raise that cap, which does not help and lets the next run go on longer.
+
+- **Exit 137 is now called what it is.** The message says that the run was killed by force, by the time cap or by the system, for example for lack of
+  memory, and that the exit code does not tell which. It gives no advice to raise the cap.
+- **Exit 124 stays the time cap**, with the same advice as before. The message now names the exit code too.
+- **The Codex bridge's documents say the same**, and its troubleshooting list has an entry for the new message.
+
+What it does not do: it does not find out who killed the run, and it sets no memory limit. Exit codes, receipts and retries are unchanged.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`: it refreshes the bridges you have placed, codex-cli-bridge 7.1.1 and
+antigravity-cli-bridge 9.1.1. No new command or setting, and no migration.
+
 ## 28.17.0 — each Codex and Antigravity run says which model was asked for and what its CLI reports back (AD-273)
 
 OpenAI can move a Codex request to another model while it runs. Codex says so in its own output, but the bridge passed nothing on, and its texts

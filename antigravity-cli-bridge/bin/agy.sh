@@ -369,6 +369,8 @@ AGY_TIMEOUT="$(aw_effective_timeout AGY_TIMEOUT 5m)"
 # unbounded, and once a caller backgrounds it nothing kills it. Raise only for a known-healthy run.
 AGY_HARD_TIMEOUT="${AGY_HARD_TIMEOUT:-$AGY_TIMEOUT}"
 AGY_HARD_TIMEOUT="$(aw_effective_timeout AGY_HARD_TIMEOUT "$AGY_TIMEOUT")"
+AGY_CAP_EXIT=124
+AGY_FORCED_KILL_EXIT=137
 
 if [[ $# -lt 1 ]]; then
   echo "usage: $0 <prompt | - | @file> [-- extra agy flags...]" >&2
@@ -500,10 +502,13 @@ set +e
 "$timeout_bin" --kill-after=10s "$AGY_HARD_TIMEOUT" "${agy_cmd[@]}"
 rc=$?
 set -e
-if [[ $rc -eq 124 || $rc -eq 137 ]]; then
-  echo "error: agy exceeded the hard cap AGY_HARD_TIMEOUT=$AGY_HARD_TIMEOUT and was terminated." >&2
+if [[ $rc -eq $AGY_CAP_EXIT ]]; then
+  echo "error: agy exceeded the hard cap AGY_HARD_TIMEOUT=$AGY_HARD_TIMEOUT and was terminated (exit $AGY_CAP_EXIT)." >&2
   echo "       This usually means a heavy '--add-dir' agentic run, or a run looping." >&2
   echo "       Retry with a narrower, self-contained prompt without --add-dir. Raise AGY_HARD_TIMEOUT" >&2
   echo "       only if the run is healthy." >&2
+elif [[ $rc -eq $AGY_FORCED_KILL_EXIT ]]; then
+  echo "error: agy was killed by force (exit $AGY_FORCED_KILL_EXIT): by the time cap, where the run had one, or by the system," >&2
+  echo "       for example for lack of memory. The exit code does not tell which." >&2
 fi
 exit $rc

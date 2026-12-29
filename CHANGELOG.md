@@ -7,6 +7,15 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-29 — AD-274: a bridge run killed by force is no longer called a run past its time cap (kit 28.17.1 PATCH, codex-cli-bridge 7.1.1 PATCH, antigravity-cli-bridge 9.1.1 PATCH; memory, engine and the judge bridge unchanged)
+
+**`codex-exec.sh`**, **`codex-review.sh`** and **`agy.sh`** took exit 124 and exit 137 for the time cap alike. `timeout(1)` gives 137 both for its own kill of a child that
+ignored TERM and for a child killed from outside, so 137 now has a message of its own, a forced kill whose cause the exit code does not tell, with no advice
+to raise the cap; 124 keeps its text and advice and names its code. The exit status, the receipts and the schema retry of `codex-review` do not move.
+The codex bridge's `SKILL.md`, `references/sandbox-and-flags.md` and `references/driving-codex.md` follow. One new case per wrapper; the shared hard-timeout
+check of the codex suites and the main hard-cap case of `agy-run` now compare the whole message.
+**`docs/debt.md`** gains five rows. Spec `bridges/bridge-model-report` 2, a corrected value.
+
 ## 2026-12-29 — AD-273: each Codex and Antigravity run says which model was asked for and what its CLI reports back (kit 28.17.0 MINOR, codex-cli-bridge 7.1.0 MINOR, antigravity-cli-bridge 9.1.0 MINOR; memory, engine and the judge bridge unchanged)
 
 The new **`codex-cli-bridge/bin/codex-model-report.sh`** holds the scan of one Codex stream and its three report forms; **`codex-exec.sh`** and **`codex-review.sh`**

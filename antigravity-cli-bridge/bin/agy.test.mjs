@@ -47,21 +47,48 @@ const runWrapperAsync = (home, env, prompt = 'hello') =>
     }, (error, stdout, stderr) => done({ status: error ? (error.code ?? 1) : 0, stdout, stderr }));
   });
 
+const HARD_CAP_ERROR = `error: agy exceeded the hard cap AGY_HARD_TIMEOUT=2s and was terminated (exit 124).
+       This usually means a heavy '--add-dir' agentic run, or a run looping.
+       Retry with a narrower, self-contained prompt without --add-dir. Raise AGY_HARD_TIMEOUT
+       only if the run is healthy.
+`;
+const HARD_CAP_EXIT = 124;
+const FORCED_KILL_EXIT = 137;
+const FORCED_KILL_ERROR = `error: agy was killed by force (exit 137): by the time cap, where the run had one, or by the system,
+       for example for lack of memory. The exit code does not tell which.
+`;
+const SELF_KILLING_STUB = '#!/usr/bin/env bash\nkill -KILL $$\n';
+const UNREACHED_CAP = '10s';
+const UNREACHED_CAP_ENVIRONMENT = { AGY_HARD_TIMEOUT: UNREACHED_CAP, AGY_TIMEOUT: UNREACHED_CAP, AGY_MODEL: '' };
+const WRAPPER_ERROR_PREFIX = 'error: ';
+
+const wrapperErrorStart = new RegExp('^.*?' + WRAPPER_ERROR_PREFIX, 'm');
+const getWrapperError = (stderr) => stderr.slice(stderr.search(wrapperErrorStart));
+
 describe('agy.sh — hard wall-clock cap (timeout(1))', { concurrency: true }, () => {
-  it('kills a hung agy at AGY_HARD_TIMEOUT and reports it (non-zero + actionable guidance)', async () => {
+  it('kills a hung agy at AGY_HARD_TIMEOUT, leaves 124 and prints exactly the cap lines (another non-zero status or message passed as the cap)', async () => {
     const home = makeSandbox('#!/usr/bin/env bash\nsleep 30\n');
     const started = Date.now();
     const r = await runWrapperAsync(home, { AGY_HARD_TIMEOUT: '2s', AGY_TIMEOUT: '2s', AGY_MODEL: '' });
     const elapsed = Date.now() - started;
     rmSync(home, { recursive: true, force: true });
     assert.ok(elapsed < 13000, `wrapper must return well under the kill-after window, took ${elapsed}ms`);
-    assert.notEqual(r.status, 0, 'a timed-out run must exit non-zero');
+    assert.equal(r.status, HARD_CAP_EXIT, r.stderr);
     assert.ok(/exceeded the hard cap/.test(r.stderr) && !/faster model/i.test(r.stderr), `must explain the hard-cap kill and never send the run to a faster model: ${r.stderr}`);
+    assert.equal(getWrapperError(r.stderr), HARD_CAP_ERROR);
+  });
+
+  it('keeps the status of an agy killed by force and never blames the cap for it (137 read as 124)', async (context) => {
+    const home = makeSandbox(SELF_KILLING_STUB);
+    context.after(() => rmSync(home, REMOVE_SANDBOX));
+    const forcedKill = await runWrapperAsync(home, UNREACHED_CAP_ENVIRONMENT);
+    assert.equal(forcedKill.status, FORCED_KILL_EXIT, forcedKill.stderr);
+    assert.equal(getWrapperError(forcedKill.stderr), FORCED_KILL_ERROR);
   });
 
   it('passes a fast agy run through unchanged (exit 0, stdout preserved)', async () => {
     const home = makeSandbox('#!/usr/bin/env bash\necho "OK reply"\nexit 0\n');
-    const r = await runWrapperAsync(home, { AGY_HARD_TIMEOUT: '10s', AGY_TIMEOUT: '10s', AGY_MODEL: '' });
+    const r = await runWrapperAsync(home, UNREACHED_CAP_ENVIRONMENT);
     rmSync(home, { recursive: true, force: true });
     assert.equal(r.status, 0, `expected clean exit, got ${r.status}; stderr=${r.stderr}`);
     assert.match(r.stdout, /OK reply/);
@@ -69,7 +96,7 @@ describe('agy.sh — hard wall-clock cap (timeout(1))', { concurrency: true }, (
 
   it('propagates a non-timeout agy failure code verbatim (no false hard-cap message)', async () => {
     const home = makeSandbox('#!/usr/bin/env bash\necho "boom" >&2\nexit 3\n');
-    const r = await runWrapperAsync(home, { AGY_HARD_TIMEOUT: '10s', AGY_TIMEOUT: '10s', AGY_MODEL: '' });
+    const r = await runWrapperAsync(home, UNREACHED_CAP_ENVIRONMENT);
     rmSync(home, { recursive: true, force: true });
     assert.equal(r.status, 3, 'a genuine agy failure code must pass through');
     assert.doesNotMatch(r.stderr, /exceeded the hard cap/, 'must not mislabel a non-timeout failure');

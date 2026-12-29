@@ -3,7 +3,7 @@
   "schema": 1,
   "name": "antigravity-cli-bridge",
   "kind": "execution-backend",
-  "version": "9.1.0",
+  "version": "9.1.1",
   "provides": ["review", "probe"],
   "posture": { "model": "gemini-helium-medium" },
   "roles": {

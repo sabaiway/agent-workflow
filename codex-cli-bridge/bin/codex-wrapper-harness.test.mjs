@@ -20,7 +20,7 @@ import {
   DISPATCH_CONTRACT_HEADER, EXEC_FINAL_MESSAGE_FILE, HARD_TIMEOUT_SETTING, JEV_MINIMUM_VERSION, EXEC_NAME, REVIEW_NAME, REVIEW_ROLE, EXEC_ROLE, RESUME, CODEX_EXEC_SUBCOMMAND, CATALOG_SUBCOMMAND, CATALOG_TARGET, STANDARD_INPUT, PLAN_FILE, PLAN_MODE, CODE_MODE,
   APPROVED_PLAN, FLAG_ENABLED, NETWORK_ACCESS_KEY, NETWORK_ACCESS_OFF, SERVICE_TIER_KEY, WAITING_CHANGE_FILE, CAPABILITY_FILE, SETTINGS_FILE,
   HIGH_EFFORT, MEDIUM_EFFORT, PROBE_NONCE, TASK_FILE, WORKSPACE_WRITE_SANDBOX, COMPLETED_ITEM, PRECOMPUTED_DIFF_PREFIX,
-  SHIP_VERDICT, SESSION_SIDECAR, CODEX, TIER_SETTING, REFUSED_EXIT, TIMEOUT_EXIT, AGENTS_FILE, HOST_PROFILE_MODEL, DELEGATION_KILL_GRACE_SECONDS, PRIORITY_TIER,
+  SHIP_VERDICT, SESSION_SIDECAR, CODEX, NONCE_OPTION, TIER_SETTING, REFUSED_EXIT, TIMEOUT_EXIT, FORCED_KILL_EXIT, AGENTS_FILE, HOST_PROFILE_MODEL, DELEGATION_KILL_GRACE_SECONDS, PRIORITY_TIER,
   API_KEY_LOGIN, EXEC_DEFAULT_TIMEOUT_SECONDS, REVIEW_DEFAULT_TIMEOUT_SECONDS, LARGE_REVIEW_FILE,
   LOW_EFFORT, MODEL_FLAG, FAKE_DIFF_PATH_ENV, CONFIGURATION_DIRECTORY_ENV, TEMPORARY_DIRECTORY_ENV, REAL_GIT_ENV,
   FAKE_UNAME_ENV, FAKE_VERSION_LINE_ENV, FAKE_PRE_TURN_EVENTS_ENV, FAKE_POST_TURN_EVENTS_ENV, FAKE_FINAL_MESSAGE_ENV,
@@ -616,7 +616,7 @@ const runWrapper = ({ wrapper: canonicalWrapper, fixture, defaults }, { argument
     cwd: workingDirectory, input, encoding: ENCODING, maxBuffer: CAPTURE_BUFFER_BYTES, env: environment,
   }));
   const phaseLog = readOptionalFile(phaseFile);
-  return { status, signal, stdout, stderr, phaseLog, ...readWrapperCaptures(phaseLog, environment) };
+  return { argumentsList, status, signal, stdout, stderr, phaseLog, ...readWrapperCaptures(phaseLog, environment) };
 };
 
 const runExec = (fixture, options) => runWrapper({
@@ -640,7 +640,24 @@ const configureDelegationTimeout = (fixture) => ({
 });
 
 const delegationInvocationPart = [EMPTY, CODEX, CODEX_EXEC_SUBCOMMAND, EMPTY].join(' ');
-const formatHardCapPattern = (duration) => new RegExp(`exceeded the hard cap ${HARD_TIMEOUT_SETTING}=${duration}s`);
+const WRAPPER_ERROR_PREFIX = 'error: ';
+const HARD_CAP_ADVICE = {
+  [EXEC_ROLE]: 'a known-healthy slow run, or narrow the task, then re-dispatch.',
+  [REVIEW_ROLE]: 'a known-healthy slow review, or narrow the focus, then retry.',
+};
+const formatHardCapError = (role, duration) => [
+  `${WRAPPER_ERROR_PREFIX}${CODEX} ${role} exceeded the hard cap ${HARD_TIMEOUT_SETTING}=${duration}s and was terminated (exit ${TIMEOUT_EXIT}).`,
+  `       Raise ${HARD_TIMEOUT_SETTING} for ${HARD_CAP_ADVICE[role]}`,
+  EMPTY,
+].join(NEWLINE);
+const formatForcedKillError = (role) => [
+  `${WRAPPER_ERROR_PREFIX}${CODEX} ${role} was killed by force (exit ${FORCED_KILL_EXIT}): by the time cap, where the run had one, or by the system,`,
+  '       for example for lack of memory. The exit code does not tell which.',
+  EMPTY,
+].join(NEWLINE);
+const wrapperErrorStart = new RegExp('^.*?' + WRAPPER_ERROR_PREFIX, 'm');
+const getWrapperError = (stderr) => stderr.slice(stderr.search(wrapperErrorStart));
+const RECEIPT_TAIL = /\nexec receipt: [^\n]*\n$/;
 const formatDelegationFailurePattern = (text, prefix = EMPTY) => new RegExp(String.raw`${escapeRegex(prefix + text)} \(exit ${FAKE_DELEGATION_FAILURE_EXIT}\)`);
 
 const execFinalMessagePathPattern = new RegExp(String.raw`^\/(?:\\.|[^\s])*\/${escapeRegex(EXEC_FINAL_MESSAGE_FILE)}$`);
@@ -657,7 +674,13 @@ const assertDelegationTimeout = (execution, { environment, duration, role = EXEC
   assert.ok(invocation.endsWith(expectedSuffix), invocation);
   const outputPath = invocation.slice(expectedPrefix.length, -expectedSuffix.length);
   assert.match(outputPath, role === REVIEW_ROLE ? /^\/(?:\\.|[^\s])+$/ : execFinalMessagePathPattern);
-  assert.match(execution.stderr, formatHardCapPattern(duration));
+  const errorText = getWrapperError(execution.stderr);
+  const hasReceipt = role === EXEC_ROLE && execution.argumentsList[0] === NONCE_OPTION;
+  assert.equal(hasReceipt ? errorText.replace(RECEIPT_TAIL, NEWLINE) : errorText, formatHardCapError(role, duration));
+};
+const assertForcedKill = ({ status, stderr }, role) => {
+  assert.equal(status, FORCED_KILL_EXIT, stderr);
+  assert.equal(getWrapperError(stderr), formatForcedKillError(role));
 };
 
 export {
@@ -676,7 +699,7 @@ export {
   REMOVE_TREE, RESUME_SESSION,
   REVIEW_DEFAULT_ARGUMENTS, REVIEW_PLAN_ARGUMENTS, REVIEW_SCHEMA_ENV,
   SIDECAR_SESSION, STANDARD_INPUT_TASK, SUCCESS,
-  assertDelegationTimeout, assertPreSpendRefusal, assertReviewReceiptKeys, assertSameMembers, assertSuccess, buildFixtureEnvironment, buildSandboxPath, configureDelegationTimeout,
+  assertDelegationTimeout, assertForcedKill, assertPreSpendRefusal, assertReviewReceiptKeys, assertSameMembers, assertSuccess, buildFixtureEnvironment, buildSandboxPath, configureDelegationTimeout,
   codexManifest, createWrapperSuite, execWrapperPath, finalMessagePattern, formatCommandItem, formatPostureBanner, formatCatalogLog,
   buildPathFarm, joinPath, listExecArtifacts, readManifest, readOptionalFile, requireSpawnOutcome, TURN_STARTED_EVENT, PRIORITY_ENVIRONMENT, describeTemporaryFallback, resolveTimeoutCalls,
   readCapturedEnvironment, readReviewReceipts, resolveHostBinary, resolveReviewCodexHome, resolveSettingsFile,

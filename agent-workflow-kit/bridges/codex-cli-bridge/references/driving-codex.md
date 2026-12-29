@@ -131,8 +131,10 @@ iterating on the same task; start a fresh `codex-exec` when the task changes.
   var). `git config` is read-only too (blocked on a write flag or a `<name> <value>` set form). The
   orchestrator commits after review.
 - **New dependencies / network installs** are done by hand (exec reaches only the run hosts its service-facts.txt lists), then codex is re-dispatched.
-- **A hung run** is killed at `CODEX_HARD_TIMEOUT` (exec 3600s / review 1800s) and reported (exit
-  124/137); raise it for a known-healthy slow run.
+- **A hung run**: at `CODEX_HARD_TIMEOUT` (exec 3600s / review 1800s), `timeout` sends TERM. Exit 124
+  is reported as "exceeded the hard cap". Raise the cap for a known-healthy slow run. A run that ignores
+  TERM can be killed by force 15 seconds later (exit 137). Exit 137, "killed by force", does not tell
+  its cause: the cap, where the run had one, or the system, for example for lack of memory.
 
 ## Prompt shapes (for ad-hoc `codex-exec -` instructions)
 
