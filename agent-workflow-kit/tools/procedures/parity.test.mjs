@@ -8,9 +8,12 @@ import { parityCases } from './parity-fixture.test.mjs';
 
 const TEXT_ENCODING = 'utf8';
 const REPOSITORY_FROM_HERE = '../../../';
-const agyManifest = JSON.parse(readFileSync(new URL(`${REPOSITORY_FROM_HERE}${AGY_MANIFEST_PATH}`, import.meta.url), TEXT_ENCODING));
-const agyReviewContract = agyManifest.roles.review.contract;
-const [agyTransportNote, , agyBannerNote] = agyReviewContract.notes;
+const CODEX_MANIFEST_PATH = 'codex-cli-bridge/capability.json';
+const BANNER_DUTY_OPENING = 'quote the posture banner verbatim';
+const readManifest = (path) => JSON.parse(readFileSync(new URL(`${REPOSITORY_FROM_HERE}${path}`, import.meta.url), TEXT_ENCODING));
+const agyManifest = readManifest(AGY_MANIFEST_PATH);
+const agyReviewRole = agyManifest.roles.review;
+const { execute: codexExecuteRole, review: codexReviewRole } = readManifest(CODEX_MANIFEST_PATH).roles;
 const agyRetiredSetting = agyManifest.settings.find((setting) => setting.retired);
 
 const CAPTURED_TEXT_REPLACEMENTS = Object.freeze([
@@ -18,12 +21,23 @@ const CAPTURED_TEXT_REPLACEMENTS = Object.freeze([
   ["the orchestrator's own shell form is ONE plain pipeline", 'a command an allow rule approves is issued as ONE plain pipeline'],
   ['(each write is its own prompt)', '(each gated write is its own prompt)'],
 ]);
-const agyLineReplacements = [
-  { beginning: 'grounded review — agy reads', incoming: agyReviewContract.grounding },
-  { beginning: 'transport: every review dispatch', incoming: agyTransportNote },
-  { beginning: 'the review posture banner appends a banner-only source=model:<s> field', incoming: agyBannerNote },
-  { beginning: 'the --add-dir offload is retired', incoming: agyRetiredSetting.retired },
+const contractTextOpenings = [
+  { role: codexExecuteRole, openings: ['side effect — a NONCED run', 'exec posture banner:', 'the exec posture banner states', BANNER_DUTY_OPENING] },
+  { role: codexReviewRole, openings: ['side effect — a successful review', 'the review posture banner states', BANNER_DUTY_OPENING] },
+  { role: agyReviewRole, openings: ['side effect — a successful review', 'transport: every review dispatch', 'the review posture banner appends', BANNER_DUTY_OPENING] },
 ];
+const findContractText = ({ receipt, notes }, opening) => {
+  const contractText = [receipt, ...notes].find((text) => text.startsWith(opening));
+  assert.ok(contractText, `no receipt or note of the manifest contract opens with: ${opening}`);
+  return contractText;
+};
+const lineReplacements = [
+  { command: agyReviewRole.cmd, beginning: 'grounded review — agy reads', incoming: agyReviewRole.contract.grounding },
+  { command: agyReviewRole.cmd, beginning: 'the --add-dir offload is retired', incoming: agyRetiredSetting.retired },
+  ...contractTextOpenings.flatMap(({ role, openings }) => openings.map((opening) =>
+    ({ command: role.cmd, beginning: opening, incoming: findContractText(role.contract, opening) }))),
+];
+const CONTRACT_COMMAND = /^\s+(?:"cmd": ")?(?<command>[a-z-]+)(?:",$| — driving contract )/u;
 const COMMAND_TOKEN = 'node <command> ';
 const NEW_COMMAND = `node ${RELATIVE_COMMAND} `;
 const RULES_BRIEF_ACTIVITIES = Object.freeze([AUTHORING, EXECUTION]);
@@ -44,8 +58,12 @@ const expectedReviewLoops = Object.freeze({
 
 const isStructured = (parityCase) => parityCase.arguments.includes(JSON_FLAG);
 
-const replaceAgyLine = (line, structured) => {
-  const replacement = agyLineReplacements.find(({ beginning }) => line.includes(beginning));
+const findContractCommand = (precedingLines) =>
+  precedingLines.findLast((line) => CONTRACT_COMMAND.test(line))?.match(CONTRACT_COMMAND).groups.command;
+
+const replaceContractLine = ({ line, precedingLines, structured }) => {
+  const replacement = lineReplacements.find(({ command, beginning }) =>
+    line.includes(beginning) && command === findContractCommand(precedingLines));
   if (!replacement) return line;
   const prefix = line.slice(0, line.indexOf(replacement.beginning));
   if (!structured) return `${prefix}${replacement.incoming}`;
@@ -53,11 +71,14 @@ const replaceAgyLine = (line, structured) => {
   return `${prefix}${JSON.stringify(replacement.incoming).slice(JSON_QUOTE.length)}${suffix}`;
 };
 
-const reviseCapturedText = (parityCase) => CAPTURED_TEXT_REPLACEMENTS
-  .reduce((stdout, [outgoing, incoming]) => stdout.replaceAll(outgoing, incoming), parityCase.answer.stdout)
-  .split(LINE_END)
-  .map((line) => replaceAgyLine(line, isStructured(parityCase)))
-  .join(LINE_END);
+const reviseCapturedText = (parityCase) => {
+  const lines = CAPTURED_TEXT_REPLACEMENTS
+    .reduce((stdout, [outgoing, incoming]) => stdout.replaceAll(outgoing, incoming), parityCase.answer.stdout)
+    .split(LINE_END);
+  return lines
+    .map((line, index) => replaceContractLine({ line, precedingLines: lines.slice(0, index), structured: isStructured(parityCase) }))
+    .join(LINE_END);
+};
 
 const readPairedEnvelope = (parityCase) => {
   const pairedId = parityCase.id.replace(HUMAN_SUFFIX, JSON_SUFFIX);

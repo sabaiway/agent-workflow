@@ -146,7 +146,7 @@ Receipt:
   factsHash null); probe = whether the run relaxed the quality guards (CODEX_PROBE=1), written on
   EVERY receipt so it self-declares — the kit's review-state gate rejects a probe-marked receipt (a
   probe review never attests) and equally rejects an unmarked one (silence is not a declaration);
-  posture = the ACTUAL run posture {model, effort, tier} (tier null on the standard tier), written
+  posture = the posture asked for {model, effort, tier} (tier null on the standard tier), written
   on EVERY receipt (D5) — the gate rejects a receipt with an absent/invalid posture (a pre-D5
   wrapper minted it; re-run the review), one stderr banner line states the same posture, and a
   posture value carrying control bytes refuses pre-spend in every mode; a run whose final message
@@ -182,16 +182,20 @@ Notes:
   review run can no longer happen), and none of the three fields enters the receipt posture or the
   D5 banner↔receipt parity
   quote the posture banner verbatim when labeling this dispatch — the banner is the machine-stated
-  posture; a prose re-type drifts
+  posture; a prose re-type drifts; the banner names the model asked for; whenever the agent model
+  report line names a change of model, tell the user so in plain words, in the message that reports
+  the verdict or the work
 
 Honesty + posture (D4/D5):
   a run whose final message carries NO recognized 'Verdict: <ship|revise|rethink>' line — empty or
   missing output included — exits 4 with NO receipt: a FAILED review to RE-RUN, never a fatal
-  session error. One stderr banner line states the ACTUAL run posture (review posture: model=…
+  session error. One stderr banner line states the posture asked for (review posture: model=…
   effort=… tier=… jev=… source=… timeout=…) and the receipt records the same posture {model, effort, tier} (tier
   null on the standard tier; the jev= and timeout= fields are banner-only — never a receipt field). Quote the
-  posture banner verbatim when labeling this dispatch. A posture value carrying control bytes
-  refuses pre-spend in every mode.
+  posture banner verbatim when labeling this dispatch: the banner names the model asked for; whenever
+  the agent model report line names a change of model, tell the user so in plain words, in the message
+  that reports the verdict or the work. A posture value carrying control bytes refuses pre-spend in
+  every mode.
 
 Environment: CODEX_REVIEW_SCHEMA=1 (structured JSON findings), CODEX_HARD_TIMEOUT (seconds, default 1800), CODEX_PROBE=1 (throwaway probe only), AW_REVIEW_RECEIPTS (receipt file override), AW_REVIEW_NONCE (dispatch nonce — mints the finding manifest beside the receipt; the --nonce <n> flag is its plain-argument equivalent).
 Requires at run time: the codex CLI on PATH, a ChatGPT-subscription login, Node >= 22.21, a git work tree with a root AGENTS.md (--help needs none of these).
@@ -199,6 +203,13 @@ HELP
     exit 0
     ;;
 esac
+
+MODEL_REPORT_SCRIPT="$HERE/codex-model-report.sh"
+if [[ ! -f "$MODEL_REPORT_SCRIPT" || ! -r "$MODEL_REPORT_SCRIPT" ]]; then
+  printf 'error: %s is not a readable regular file. Refresh the placed bridges: /agent-workflow-kit setup --refresh-placed\n' "$MODEL_REPORT_SCRIPT" >&2
+  exit 127
+fi
+source "$MODEL_REPORT_SCRIPT"
 
 # This wrapper's applied settings-file subset (see the shared reader block below).
 AW_SETTINGS_APPLIED="CODEX_SERVICE_TIER CODEX_HARD_TIMEOUT CODEX_REVIEW_MAX_TOTAL_BYTES"
@@ -416,7 +427,7 @@ aw_scrub_billing_keys() {
 # Review-receipt identity (AD-038). AW_BRIDGE_VERSION mirrors this bridge's SKILL.md/capability.json
 # version (drift-guarded by codex-review.test.mjs against capability.json).
 AW_RECEIPT_BACKEND="codex"
-AW_BRIDGE_VERSION="7.0.1"  # aw-version-anchor
+AW_BRIDGE_VERSION="7.1.0"  # aw-version-anchor
 # Generous hard cap for a slow review at the host posture's effort (subscription latency varies).
 CODEX_HARD_TIMEOUT="${CODEX_HARD_TIMEOUT:-1800}"
 # Above this assembled-payload size (bytes), the diff goes via a git-dir-local temp
@@ -468,7 +479,7 @@ CHATGPT_LOGIN_GUARD="Logged in using ChatGPT"
 # --- Subscription-only guard (see codex-exec.sh): the shared key rule, before the first spawn of codex ---
 aw_scrub_billing_keys
 
-# --- D5 banner (one line, the ACTUAL run posture) -------------------------------------------
+# --- D5 banner (one line, the posture asked for) --------------------------------------------
 # The control-byte screen already ran above (BEFORE tier validation); the banner states the
 # EFFECTIVE posture (post tier validation) and the receipt records the same fields — except
 # `timeout`, a BANNER-ONLY informational field (AD-061): it prints exactly the duration handed
@@ -964,8 +975,8 @@ json_string_escape() {
   printf '%s' "$s"
 }
 
-# The D5 posture object this wrapper writes into EVERY receipt: the ACTUAL {model, effort, tier}
-# of the run (tier null on the standard tier — the validated CODEX_SERVICE_TIER is the one source).
+# The D5 posture object this wrapper writes into EVERY receipt: the {model, effort, tier} the run
+# asked for (tier null on the standard tier — the validated CODEX_SERVICE_TIER is the one source).
 posture_json() {
   local tier_json='null'
   if [[ -n "${CODEX_SERVICE_TIER:-}" ]]; then tier_json="\"$(json_string_escape "$CODEX_SERVICE_TIER")\""; fi
@@ -1423,6 +1434,7 @@ invoke_codex() {
     | "${fence_env[@]}" "$timeout_bin" --kill-after=15s "$CODEX_HARD_TIMEOUT" "${codex_cmd[@]}" >"$trace" 2>&1
   rc=$?
   set -e
+  report_codex_model codex-review "$CODEX_MODEL" "$trace" || true
   if (( profile_on )) && aw_profile_scan "$trace"; then
     aw_profile_refusal_report
     exit 72

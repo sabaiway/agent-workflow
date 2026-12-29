@@ -152,11 +152,11 @@ read out of the JSON envelope on a **successful** run. (When its single dispatch
 exits non-zero, `agy-review` publishes that captured stdout unchanged — never an intermediate feed
 turn's; see the transport bullet above.)
 
-**`--output-format stream-json` is deliberately NOT adopted.** Its two measured gains are queued as
-follow-ups rather than built: its `init` event names the **resolved** model (neither the plain `json`
-envelope nor the stream's own `result` event carries one), which would let the receipt record what
-actually ran; and its live `step_update` events would make a stalled run visible (Issue-001). The
-seam built here makes the FLAG easy to switch, but neither gain is free: `bin/agy-envelope.mjs`
+**`--output-format stream-json` is deliberately NOT adopted.** Its one measured gain is queued as a
+follow-up rather than built: its live `step_update` events would make a stalled run visible (Issue-001).
+It does not say which model ran: its `init` event repeats the `--model` flag, and neither the plain `json`
+envelope nor the stream's own `result` event carries a model. The
+seam built here makes the FLAG easy to switch, but the gain is not free: `bin/agy-envelope.mjs`
 parses ONE JSON object and refuses anything else, so NDJSON needs a stream-aware reader, and live
 progress needs an event relay rather than a captured file.
 

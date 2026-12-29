@@ -6,6 +6,9 @@ readonly AGY_UNOFFERED_MODEL_EXIT=2
 readonly AGY_PROMPT_CEILING_EXIT=2
 readonly AGY_CATALOG_SEPARATOR=$'\t'
 readonly AGY_CATALOG_LINE_END=$'\r'
+readonly AGY_REPORT_VALUE_BYTES=200
+readonly AGY_REPORT_BYTE_MARK='?'
+readonly AGY_REPORT_CUT_MARK=...
 # The whitespace in the manifest's posture validator, matched as UTF-8 under LC_ALL=C.
 readonly AGY_WHITESPACE_PATTERN=$'[[:space:]]|\xc2\xa0|\xe1\x9a\x80|\xe2\x80[\x80-\x8a\xa8\xa9\xaf]|\xe2\x81\x9f|\xe3\x80\x80|\xef\xbb\xbf'
 
@@ -63,7 +66,7 @@ has_agy_control_byte() {
   [[ "$1" == *[$'\x01'-$'\x1f'$'\x7f']* ]]
 }
 
-aw_agy_remedy() {
+print_agy_remedy() {
   if [[ -z "$1" ]]; then
     echo "       remedy: unset AGY_MODEL in the environment (the host posture then decides)." >&2
     return 0
@@ -73,7 +76,7 @@ aw_agy_remedy() {
   echo "       and unset AGY_MODEL in the environment." >&2
 }
 
-aw_agy_shown_model() {
+print_agy_shown_model() {
   if [[ -z "$AGY_MODEL" ]]; then
     printf '%s' "AGY_MODEL= (explicitly empty)"
     return 0
@@ -97,14 +100,14 @@ warn_unreadable_agy_catalog() {
 
 refuse_unoffered_agy_model() {
   local offered="$1" remedy="$2"
-  echo "error: $(aw_agy_shown_model) ($AGY_MODEL_SOURCE) is not a model the installed agy offers — refusing before any run is spent." >&2
+  echo "error: $(print_agy_shown_model) ($AGY_MODEL_SOURCE) is not a model the installed agy offers — refusing before any run is spent." >&2
   echo "       offered: $offered" >&2
-  aw_agy_remedy "$remedy"
+  print_agy_remedy "$remedy"
   echo "       To choose another offered model: /agent-workflow-kit bridge-settings" >&2
   exit "$AGY_UNOFFERED_MODEL_EXIT"
 }
 
-aw_agy_catalog_check() {
+check_agy_catalog() {
   local timeout_binary="$1" default_model="$2" LC_ALL=C
   local probe_output="" catalog_line identifier display_name remedy="" offered=""
   local posture_edge_pattern="^(${AGY_WHITESPACE_PATTERN})|(${AGY_WHITESPACE_PATTERN})$"
@@ -136,3 +139,24 @@ aw_agy_catalog_check() {
   fi
   refuse_unoffered_agy_model "$offered" "$remedy"
 }
+
+# LC_ALL=C makes the length, the cut and the replacement count bytes, not characters.
+print_agy_report_value() {
+  local LC_ALL=C
+  local shown_value="${1:0:AGY_REPORT_VALUE_BYTES}"
+  shown_value="${shown_value//[! -~]/$AGY_REPORT_BYTE_MARK}"
+  if (( ${#1} > AGY_REPORT_VALUE_BYTES )); then shown_value+="$AGY_REPORT_CUT_MARK"; fi
+  printf '%s' "$shown_value"
+}
+
+# The body is a subshell that ignores a broken pipe, so a standard error whose reader has gone cannot end the caller's
+# shell. A failed print returns nonzero, so a caller that stops on any failing command has to admit it.
+report_agy_model() (
+  trap '' PIPE
+  local wrapper_name="$1" requested_model="$2"
+  local request="no --model flag given (agy's own settings decide)"
+  if [[ -n "$requested_model" ]]; then
+    request="asked for $(print_agy_report_value "$requested_model")"
+  fi
+  printf '%s\n' "agent model report: $wrapper_name, $request; the CLI reports no model it runs on"
+) >&2

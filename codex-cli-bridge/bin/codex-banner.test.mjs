@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { DELETE_BYTE } from './codex-fixtures-harness.test.mjs';
 import {
   EFFORT_SETTING, FLAG_ENABLED, INVALID_TIER_DIAGNOSTIC, PROBE_ENVIRONMENT, HARD_TIMEOUT_SETTING, HIGH_EFFORT, MODEL_SETTING,
   REVIEW_ROLE, TIER_SETTING,
@@ -24,12 +25,12 @@ const defaultExecTimeoutBanner = formatExecTimeoutBannerPattern(`${EXEC_DEFAULT_
 const invalidTimeoutDiagnostic = formatInvalidSettingPattern(INVALID_TIMEOUT_VALUE, HARD_TIMEOUT_SETTING);
 const defaultReviewTimeoutSuffix = new RegExp(`${TIMEOUT_PREFIX}${REVIEW_DEFAULT_TIMEOUT_SECONDS}s$`);
 
+const HOSTILE_MODEL = 'we"ird \\ mo"del';
 const CONTROL_MODEL = 'gpt-6.1-sol';
 const CONTROL_START_BYTE = 1;
 const CONTROL_EFFORT_BYTE = 2;
 const CONTROL_TIER_BYTE = 3;
 const CONTROL_TIMEOUT_BYTE = 4;
-const DELETE_BYTE = 127;
 const CONTROL_DIAGNOSTIC = /control/i;
 const execControlFields = [
   [MODEL_SETTING, CONTROL_MODEL, CONTROL_START_BYTE],
@@ -120,12 +121,11 @@ describe('codex-review.sh — dispatch-posture labeling (D5)', () => {
   });
 
   it('a HOSTILE model string (quotes + backslash) rides the receipt strictly JSON-encoded (probe lane)', () => {
-    const model = 'we"ird \\ mo"del';
     const fixture = makeReviewSandbox();
-    const execution = runReview(fixture, { environment: { ...PROBE_ENVIRONMENT, [MODEL_SETTING]: model, [CODEX_FAKE_NO_CATALOG_ENV]: FLAG_ENABLED } });
+    const execution = runReview(fixture, { environment: { ...PROBE_ENVIRONMENT, [MODEL_SETTING]: HOSTILE_MODEL, [CODEX_FAKE_NO_CATALOG_ENV]: FLAG_ENABLED } });
     assertSuccess(execution);
     const [receipt] = readReviewReceipts(fixture);
-    assert.equal(receipt.posture.model, model);
+    assert.equal(receipt.posture.model, HOSTILE_MODEL);
     assert.equal(receipt.probe, true);
   });
 

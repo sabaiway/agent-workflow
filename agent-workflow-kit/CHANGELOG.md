@@ -4,6 +4,27 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.17.0 — each Codex and Antigravity run says which model was asked for and what its CLI reports back (AD-273)
+
+OpenAI can move a Codex request to another model while it runs. Codex says so in its own output, but the bridge passed nothing on, and its texts
+called the model you had asked for the "actual" one. Now every run of the two bridges says on standard error which model was asked for and what its
+CLI reports back, so a change of model that Codex names is no longer silent.
+
+- **Codex, after every run of its CLI.** `agent model report: codex-review, asked for gpt-6.2-sol; the CLI reports a change of model: …` when
+  Codex names a change, one line for each. Otherwise the line says that the CLI reports no model it ran on and no change of model, or that the
+  run's output could not be read.
+- **Antigravity, once before the run starts.** Its CLI never says which model it ran, and the line says exactly that beside the model asked for.
+- **You hear of a change in the chat.** The texts the agent works from now tell it to say so in plain words, in the message that brings you the
+  verdict or the work.
+- **No text claims more than is known.** The posture banner and the receipts are now described as the posture asked for, not the actual one.
+
+What it does not do: it does not prove that the model you asked for is the one that answered, since both CLIs can stay silent about that. It
+stops no run, and a review whose model was changed still counts as a review. Agents that Codex or Antigravity start themselves get no line. We
+could not cause a real change of model, so that case is proved by a test that replays the message in the form Codex 0.180.0 writes it.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`: it refreshes the bridges you have placed, codex-cli-bridge 7.1.0 and
+antigravity-cli-bridge 9.1.0. No new command or setting, and no migration.
+
 ## 28.16.0 — whoever writes the code checks the finished change before handing it on (AD-272)
 
 Mistakes the writer could have seen still reached the review: a second copy of a helper the project already had, a promise that breaks on one

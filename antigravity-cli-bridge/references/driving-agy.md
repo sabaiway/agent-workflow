@@ -98,14 +98,22 @@ What it does for you, and what YOU must supply:
   per run against `agy models`; an `AGY_MODEL` environment value off it is a one-off, refused pre-spend
   unless `AGY_PROBE=1` (a probe review never attests). The service can still **stall on large/substantive prompts**
   (Issue-001) — keep reviews **focused**; the hard timeout is the guard.
-- **Posture banner — quote it verbatim.** Every review states its ACTUAL posture on ONE stderr line
+- **Posture banner — quote it verbatim.** Every review states the posture asked for on ONE stderr line
   (`review posture: model=… source=… timeout=…`). When you label a dispatch for a user or a record,
   **quote the posture banner verbatim** — the banner is the machine-stated posture; a prose re-type
-  drifts. The `source=` field (`model:<s>`, `default`, `setting` or `environment`) and the `timeout=`
+  drifts; the banner names the model asked for; whenever the agent model report line names a change of
+  model, tell the user so in plain words, in the message that reports the verdict or the work.
+  The `source=` field (`model:<s>`, `default`, `setting` or `environment`) and the `timeout=`
   field are **banner-only** (`timeout=` is the duration `agy-run` hands to `timeout(1)`, and for a
   review fed in parts the budget all its turns share;
   without a capping binary `agy-review` fails CLOSED pre-spend, so an uncapped review banner no
   longer exists) — informational, never part of the receipt posture.
+- **Model report line — what it says and cannot say.** Right after the banner a review prints one stderr line,
+  `agent model report: agy-review, asked for <model>; the CLI reports no model it runs on`, once for all its
+  turns; a direct `agy-run` prints the same line under its own name right before the CLI starts. With an
+  explicitly empty `AGY_MODEL` the middle reads `no --model flag given (agy's own settings decide)`. `agy`
+  never says which model it ran, so the line neither confirms the model asked for nor shows a change of it,
+  and a model named inside `--settings` after `--` is not read.
 
 ## Escalation policy (edits, network, git)
 

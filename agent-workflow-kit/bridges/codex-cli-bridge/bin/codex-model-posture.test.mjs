@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  openSuiteScopes, NEWLINE,
+  escapeByte, openSuiteScopes, NEWLINE,
 } from './codex-fixtures-harness.test.mjs';
 import { composeBashSource, extractFunction, extractHereDocument, readWrapperSource, runExtractedBash, runExtractedNode } from './codex-source-extract.test.mjs';
 import {
@@ -33,8 +33,6 @@ const UNKNOWN_SETTING_DIAGNOSTIC = /unknown key/;
 const ONE_OFF_REFUSAL = /one-off/;
 const NONCED_PROBE_REFUSAL = /cannot carry a dispatch nonce/;
 
-const ESCAPE_BYTE_CODE = 27;
-const escapeByte = String.fromCharCode(ESCAPE_BYTE_CODE);
 const EXPECTED_DEFAULT_MODEL = 'gpt-6.2-sol';
 const builtInModel = codexManifest.posture.model;
 const UNKNOWN_MODEL = 'gpt-unknown';

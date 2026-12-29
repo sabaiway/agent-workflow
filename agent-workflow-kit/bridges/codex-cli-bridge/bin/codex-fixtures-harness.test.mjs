@@ -28,6 +28,10 @@ export const CANONICAL_BINARY_DIRECTORY = 'codex-cli-bridge/bin';
 export const MIRROR_BINARY_DIRECTORY = 'agent-workflow-kit/bridges/codex-cli-bridge/bin';
 export const REMOVE_TREE = { recursive: true, force: true };
 export const NEWLINE = '\n';
+export const NUL_BYTE = 0;
+export const ESCAPE_BYTE = 27;
+export const DELETE_BYTE = 127;
+export const escapeByte = String.fromCharCode(ESCAPE_BYTE);
 export const EMPTY = '';
 export const hostPath = process.env[PATH_ENV] ?? EMPTY;
 export const RECURSIVE = { recursive: true };
@@ -137,6 +141,10 @@ export const judgeTestRepositoriesRoot = async ({ here = hereDirectory, environm
   if (isInside(checkoutRoot, realTemporaryDirectory)) return { ok: false, fact: `Temporary directory ${realTemporaryDirectory} lies inside checkout` };
   return { ok: true, top: checkoutRoot, root, underPosixTemporaryDirectory: isInside(realpathSync(POSIX_TEMPORARY_DIRECTORY), realRoot) };
 };
+
+export const NO_FILE_ACCESS = 0o000;
+const ROOT_USER_ID = 0;
+export const isRoot = process.getuid?.() === ROOT_USER_ID;
 
 export const openSuiteScopes = async (name, options = {}) => {
   const judgment = await judgeTestRepositoriesRoot(options);

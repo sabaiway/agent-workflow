@@ -181,7 +181,9 @@ Notes:
   review run can no longer happen), and neither field enters the receipt posture or the D5
   banner↔receipt parity
   quote the posture banner verbatim when labeling this dispatch — the banner is the machine-stated
-  posture; a prose re-type drifts
+  posture; a prose re-type drifts; the banner names the model asked for; whenever the agent model
+  report line names a change of model, tell the user so in plain words, in the message that reports
+  the verdict or the work
 
 Round-2 / resume:
   agy-review --continue [--decided @f] [--focus "…"] [--nonce <n>]
@@ -209,7 +211,7 @@ Receipt:
   folded tree); probe = whether the run relaxed the quality guards (AGY_PROBE=1), written on EVERY
   receipt so it self-declares — the kit's review-state gate rejects a probe-marked receipt (a probe
   review never attests) and equally rejects an unmarked one (silence is not a declaration);
-  posture = the ACTUAL run posture {model} (agy has no tier), written on EVERY receipt (D5) — the
+  posture = the posture asked for {model} (agy has no tier), written on EVERY receipt (D5) — the
   gate rejects a receipt with an absent/invalid posture (a pre-D5 wrapper minted it; re-run the
   review), one stderr banner line states the same posture, a one-off model (an explicitly empty
   AGY_MODEL included) refuses pre-spend unless AGY_PROBE=1, and a model string carrying control
@@ -241,9 +243,11 @@ Settings file (KEY=VALUE, parsed never sourced; env wins over file, file wins ov
 Honesty + posture (D4/D5):
   a run whose output carries NO recognized '### Verdict' section — empty output included — exits 4
   with NO receipt: a FAILED review to RE-RUN, never a fatal session error. One stderr banner line
-  states the ACTUAL run posture (review posture: model=… source=… timeout=…) and the receipt records the
+  states the posture asked for (review posture: model=… source=… timeout=…) and the receipt records the
   same posture {model} (agy has no tier; the timeout field is banner-only — never a receipt
-  field). Quote the posture banner verbatim when labeling this dispatch. A one-off model — an
+  field). Quote the posture banner verbatim when labeling this dispatch: the banner names the model
+  asked for; whenever the agent model report line names a change of model, tell the user so in plain
+  words, in the message that reports the verdict or the work. A one-off model — an
   AGY_MODEL differing from the host posture, an explicitly empty one included — refuses pre-spend
   unless AGY_PROBE=1, and a model string carrying control bytes refuses pre-spend in every
   mode.
@@ -480,7 +484,7 @@ aw_scrub_billing_keys() {
 # Review-receipt identity (AD-038). AW_BRIDGE_VERSION mirrors this bridge's SKILL.md/capability.json
 # version (drift-guarded by agy-review.test.mjs against capability.json).
 AW_RECEIPT_BACKEND="agy"
-AW_BRIDGE_VERSION="9.0.0"  # aw-version-anchor
+AW_BRIDGE_VERSION="9.1.0"  # aw-version-anchor
 # D5 control-byte screen — IMMEDIATELY after resolution, BEFORE any interpolation can echo raw
 # newline/ESC bytes into stderr/the terminal (round-2 fold).
 if [[ "$AGY_MODEL" == *[$'\x01'-$'\x1f'$'\x7f']* ]]; then
@@ -806,12 +810,13 @@ fi
 # dispatch and every fed turn) skip its own read, whatever this read's outcome or its absence.
 export AW_AGY_CATALOG_READ=1
 # A child prints no passed-variables line: that line speaks of the user's own agy permissions, and a review
-# passes its own run settings (spec bridges/jev-every-run).
+# passes its own run settings (spec bridges/jev-every-run). It prints no model report line either: the review
+# prints one for all its turns.
 export AW_AGY_REVIEW_CHILD=1
-if [[ -n "$AGY_MODEL" ]]; then aw_agy_catalog_check "$aw_review_timeout_bin" "$DEFAULT_AGY_MODEL"; fi
+if [[ -n "$AGY_MODEL" ]]; then check_agy_catalog "$aw_review_timeout_bin" "$DEFAULT_AGY_MODEL"; fi
 if [[ "$AGY_MODEL" != "$HOST_AGY_MODEL" && "$AGY_PROBE" != "1" ]]; then
-  echo "error: $(aw_agy_shown_model) is a one-off — the host posture is '$HOST_AGY_MODEL', and only a probe (AGY_PROBE=1) runs a one-off; refusing before any run is spent." >&2
-  aw_agy_remedy "$AGY_MODEL"
+  echo "error: $(print_agy_shown_model) is a one-off — the host posture is '$HOST_AGY_MODEL', and only a probe (AGY_PROBE=1) runs a one-off; refusing before any run is spent." >&2
+  print_agy_remedy "$AGY_MODEL"
   exit 2
 fi
 
@@ -2258,7 +2263,7 @@ else
   fi
 fi
 
-# --- D5 banner (one line, the ACTUAL run posture) ------------------------------------------
+# --- D5 banner (one line, the posture asked for) ------------------------------------------
 # An explicitly empty AGY_MODEL reaches here only as a probe (the one-off rule above); its receipt
 # records model null.
 # The timeout field is BANNER-ONLY (AD-061): it prints the duration agy-run hands to timeout(1),
@@ -2268,6 +2273,8 @@ fi
 # dispatch cannot exist on either stage.
 aw_timeout_banner="$(aw_timeout_label "$aw_review_timeout_bin" "$AGY_HARD_TIMEOUT")"
 echo "review posture: model=${AGY_MODEL:-<agy settings default>} source=model:$AGY_MODEL_SOURCE timeout=$aw_timeout_banner" >&2
+# A line that cannot be made or printed never stops the review.
+report_agy_model agy-review "$AGY_MODEL" || true
 
 # --- Execute via agy-run (single home of timeout + subscription + byte ceiling) ---
 # The dispatch is captured PRIVATELY as an envelope and its `response` becomes both the

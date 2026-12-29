@@ -33,18 +33,31 @@ the one route to a one-off — never use its output as real work; its review rec
 
 ## Posture banners — quote them verbatim
 
-Every dispatch states its ACTUAL posture on ONE stderr line: `codex-exec` emits
+Every dispatch states the posture asked for on ONE stderr line: `codex-exec` emits
 `exec posture: model=… effort=… tier=… sandbox=jev-profile|workspace-write session=fresh|resume:<id> jev=… source=… timeout=…`
 (fresh and resume alike, only after the resume id is resolved and validated), `codex-review` emits
 `review posture: model=… effort=… tier=… jev=… source=… timeout=…`. When you label a dispatch for a user or a
 record, **quote the posture banner verbatim** — the banner is the machine-stated posture; a prose
-re-type drifts. The `jev=` field says what the run reaches: the run hosts its service-facts.txt lists under
-the permissions profile `jev`, else `jev=unreachable (<reason>)` on today's flags (`codex-exec`:
+re-type drifts; the banner names the model asked for; whenever the agent model report line names a change of
+model, tell the user so in plain words, in the message that reports the verdict or the work. The `jev=`
+field says what the run reaches: the run hosts its service-facts.txt lists under the permissions profile
+`jev`, else `jev=unreachable (<reason>)` on today's flags (`codex-exec`:
 `sandbox=workspace-write`, network off; `codex-review`: `--sandbox read-only`); a run whose codex refuses
 the profile exits 72. The `jev=`, `source=` (`model:<s>,effort:<s>`, each `default`, `setting` or
 `environment`) and `timeout=` fields are **banner-only** (`timeout=` is exactly the duration handed
 to `timeout(1)`; on exec `uncapped` when no capping binary is on PATH, while `codex-review` fails
 CLOSED pre-spend there) — informational, never part of a receipt or the banner↔receipt parity.
+
+**The agent model report line.** After each run of the CLI, a retry without the schema included, both wrappers
+print on stderr what the CLI itself reported about its model, in one of three forms:
+
+- `agent model report: <wrapper>, asked for <model>; the CLI reports a change of model: <its message>`, one
+  line per change codex reported;
+- `agent model report: <wrapper>, asked for <model>; the CLI reports no model it ran on, and no change of model`;
+- `agent model report: <wrapper>, asked for <model>; the run's stream could not be read`.
+
+The second form confirms nothing: codex names a model only when it reports a change, and it can stay silent on
+one. The line changes neither the exit status nor the receipt: a review with a reported change still attests.
 
 ## Exec vs review
 

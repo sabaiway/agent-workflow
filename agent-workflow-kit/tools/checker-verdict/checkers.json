@@ -1171,6 +1171,10 @@
       "word": "bridge"
     },
     {
+      "path": "codex-cli-bridge/bin/codex-model-report.sh",
+      "word": "bridge"
+    },
+    {
       "path": "codex-cli-bridge/bin/codex-review.sh",
       "word": "bridge"
     },

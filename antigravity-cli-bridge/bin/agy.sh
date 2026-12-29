@@ -442,7 +442,7 @@ fi
 # it once for the whole run (its marker), and when AGY_MODEL is explicitly empty (no model string).
 timeout_bin="$(aw_resolve_timeout_bin)"
 if [[ -n "$AGY_MODEL" && -z "${AW_AGY_CATALOG_READ:-}" ]]; then
-  aw_agy_catalog_check "$timeout_bin" "$DEFAULT_AGY_MODEL"
+  check_agy_catalog "$timeout_bin" "$DEFAULT_AGY_MODEL"
 fi
 
 model_flag=()
@@ -452,8 +452,18 @@ fi
 
 agy_cmd=(agy ${model_flag[@]+"${model_flag[@]}"} --print-timeout "$AGY_TIMEOUT" ${passthrough[@]+"${passthrough[@]}"} -p "$prompt")
 
+is_review_child() {
+  [[ "${AW_AGY_REVIEW_CHILD:-}" == "1" ]]
+}
+
+# A review prints its own line for all its turns. A line that cannot be made or printed never stops the run.
+report_direct_run() {
+  if is_review_child; then return 0; fi
+  report_agy_model agy-run "$AGY_MODEL" || true
+}
+
 aw_passed_names=""
-if [[ "${AW_AGY_REVIEW_CHILD:-}" != "1" ]]; then
+if ! is_review_child; then
   for aw_name in ${AW_FACT_PASSED_VARIABLE[@]+"${AW_FACT_PASSED_VARIABLE[@]}"}; do
     if [[ -n "${!aw_name:-}" ]]; then aw_passed_names+="${aw_passed_names:+, }$aw_name"; fi
   done
@@ -479,9 +489,11 @@ if [[ -z "$timeout_bin" ]]; then
   fi
   echo "warning: no 'timeout'/'gtimeout' on PATH — running agy WITHOUT a hard wall-clock cap" >&2
   echo "         (install coreutils to enable AGY_HARD_TIMEOUT=$AGY_HARD_TIMEOUT)." >&2
+  report_direct_run
   exec "${agy_cmd[@]}"
 fi
 
+report_direct_run
 # --kill-after: if agy ignores the initial TERM, SIGKILL it 10s later. Capture rc (don't `exec`) so
 # we can turn a timeout into an explicit, actionable error instead of a silent non-zero.
 set +e

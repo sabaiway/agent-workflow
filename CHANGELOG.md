@@ -7,6 +7,17 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-29 — AD-273: each Codex and Antigravity run says which model was asked for and what its CLI reports back (kit 28.17.0 MINOR, codex-cli-bridge 7.1.0 MINOR, antigravity-cli-bridge 9.1.0 MINOR; memory, engine and the judge bridge unchanged)
+
+The new **`codex-cli-bridge/bin/codex-model-report.sh`** holds the scan of one Codex stream and its three report forms; **`codex-exec.sh`** and **`codex-review.sh`**
+source it after `--help`, refuse with exit 127 before any run where it is missing, and report once per attempt of the CLI, right after its exit status is taken.
+**`antigravity-cli-bridge/bin/agy-catalog.sh`** holds the two agy forms; **`agy.sh`** prints its line before the CLI starts, **`agy-review.sh`** one for the whole
+review after its banner. The report changes no exit status, standard output or receipt, and a line that cannot be printed stops no run.
+Both manifests, `SKILL.md` files, help texts and driving references, and the kit's registry **`tools/detect-backends.mjs`**, say the posture asked for in place of the
+actual one and tell the agent to pass a reported change on to the user; `references/models-and-flags.md` no longer says that agy's `init` event names the resolved model.
+No live change of model could be caused: a stub stream in the form Codex 0.180.0 writes proves that branch.
+Specs `bridges/bridge-model-report` 1 (new), `bridges/bridge-model` 10, `kit/agent-model-report` 3, `kit/procedures` 8.
+
 ## 2026-12-28 — AD-272: whoever changes a file checks the finished change once before handing it on (kit 28.16.0 MINOR, engine 8.8.0 MINOR; memory and the bridges unchanged)
 
 The kit's **`references/rules/code-rules.md`** ends with the section *Before the work is handed on*, the one home of the check, its

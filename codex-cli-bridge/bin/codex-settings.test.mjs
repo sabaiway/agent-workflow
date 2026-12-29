@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
-  NEWLINE, RECURSIVE,
+  isRoot, NEWLINE, NO_FILE_ACCESS, RECURSIVE,
 } from './codex-fixtures-harness.test.mjs';
 import { composeBashSource, extractAssignment, extractFunction, readWrapperSource, runExtractedBash } from './codex-source-extract.test.mjs';
 import {
@@ -16,7 +16,7 @@ import {
 } from './codex-wrapper-vocabulary.test.mjs';
 import {
   EMPTY, precomputedDiffPattern, serviceTierArgument, SUCCESS, assertDelegationTimeout,
-  assertSameMembers, buildFixtureEnvironment, codexManifest, configureDelegationTimeout, createWrapperSuite,
+  assertSameMembers, buildFixtureEnvironment, codexManifest, configureDelegationTimeout, createWrapperSuite, PRIORITY_ENVIRONMENT,
   escapeRegex, execWrapperPath, readManifest, readReviewReceipts, resolveSettingsFile, reviewWrapperPath, runExec,
   runReview, writeFifo, writeLargeReviewFile, writeSettings,
 } from './codex-wrapper-harness.test.mjs';
@@ -41,7 +41,6 @@ const SETTINGS_FUNCTIONS = [
 const INVALID_TIMEOUT_VALUES = ['abc', '0', '999999999'];
 const UNKNOWN_SETTING_TEXT = 'TOTALLY_UNKNOWN=1\nTOTALLY_UNKNOWN=2\n';
 const MALFORMED_SETTING_TEXT = '# a comment\n\nNOT A KEY VALUE LINE\n';
-const OWNER_UNREADABLE = 0o000;
 const UNKNOWN_WARNING = /unknown key 'TOTALLY_UNKNOWN'/g;
 const MALFORMED_WARNING = /malformed line/g;
 const appliedSettingsPattern = new RegExp(`^${APPLIED}="([^"]*)"$`);
@@ -50,7 +49,6 @@ const VALIDATION_ARM = /^    ([A-Z][A-Z0-9_]*)\)/gm;
 const JEV_MODEL_SETTING = 'JEV_MODEL';
 const OTHER_SETTING_TEXT = `${PAYLOAD_LIMIT_SETTING}=${SMALL_REVIEW_PAYLOAD_LIMIT}\nAGY_HARD_TIMEOUT=30m\nAGY_REVIEW_ALLOW_ADDDIR=1\n`;
 const LARGE_PAYLOAD_LIMIT = '5000000';
-const ROOT_USER_ID = 0;
 const AGY_BRIDGE_PATH = '../antigravity-cli-bridge';
 const JEV_BRIDGE_PATH = '../typesafe-jev-bridge';
 const SUBSTITUTION_FILE = 'substitution';
@@ -77,7 +75,6 @@ const appliedAssignment = extractAssignment(execWrapperSource, APPLIED);
 const settingsSource = composeBashSource(execWrapperSource, [
   appliedAssignment, ...SETTINGS_FUNCTIONS.map((name) => extractFunction(execWrapperSource, name)),
 ]);
-const isRoot = typeof process.getuid === 'function' && process.getuid() === ROOT_USER_ID;
 const allSettings = [codexManifest, readManifest(AGY_BRIDGE_PATH), readManifest(JEV_BRIDGE_PATH)]
   .flatMap((manifest) => manifest.settings ?? []);
 const validatedSettings = allSettings.filter((setting) => setting.kind !== POSTURE_KEY);
@@ -101,7 +98,7 @@ const writeInertSettings = (fixture) => {
   return [substitution, backticks];
 };
 
-const writeUnreadableSettings = (fixture) => chmodSync(writeSettings(fixture, prioritySetting), OWNER_UNREADABLE);
+const writeUnreadableSettings = (fixture) => chmodSync(writeSettings(fixture, prioritySetting), NO_FILE_ACCESS);
 const writeSettingsDirectory = (fixture) => mkdirSync(resolveSettingsFile(fixture), RECURSIVE);
 const writeSettingsFifo = (fixture) => {
   const file = resolveSettingsFile(fixture);
@@ -203,7 +200,6 @@ describe('codex-exec.sh — bridge settings file semantics (bridges 2.3.0)', () 
 
 const assertPriorityArgument = (argumentsText) => assert.match(argumentsText, serviceTierArgument);
 const assertNoTierArgument = (argumentsText) => assert.doesNotMatch(argumentsText, anyTierArgument);
-const PRIORITY_ENVIRONMENT = { [TIER_SETTING]: PRIORITY_TIER };
 const EMPTY_TIER_ENVIRONMENT = { [TIER_SETTING]: EMPTY };
 const execPriorityBanner = new RegExp(`^${EXEC_ROLE}${POSTURE_BANNER_PREFIX}.*${TIER_PREFIX}${PRIORITY_TIER} .*$`, MULTILINE);
 const reviewPriorityBanner = new RegExp(`^${REVIEW_ROLE}${POSTURE_BANNER_PREFIX}${MODEL_PREFIX}${escapeRegex(codexManifest.posture.model)}${EFFORT_PREFIX}${HIGH_EFFORT}${TIER_PREFIX}${PRIORITY_TIER}\\b`, MULTILINE);

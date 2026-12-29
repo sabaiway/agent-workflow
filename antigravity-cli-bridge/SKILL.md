@@ -2,7 +2,7 @@
 name: antigravity-cli-bridge
 description: Delegate work to Google's Antigravity CLI (`agy`) — the successor to Gemini CLI — to reach the models `agy models` lists for a Google AI Pro/Ultra subscription from the terminal. Use when the user wants to run a headless `agy` prompt, hand a focused task or second-opinion review to `agy`, install or authenticate Antigravity CLI, check or economise its quota/models, bridge project context into `agy`, set up a second delegated-execution backend beside Codex, or troubleshoot `agy` flags, models, auth, conversations, or its headless behaviour.
 metadata:
-  version: '9.0.0'
+  version: '9.1.0'
 ---
 
 # antigravity-cli-bridge
@@ -64,6 +64,9 @@ two spellings of one model are still two values, so one in the setting beside th
 environment is a one-off. **`/agent-workflow-kit bridge-settings`** shows the model in effect and the models the installed
 `agy` offers, in its own order, and sets the host posture (checked against that list before it writes; an unreadable list leaves the value unchecked, and
 the command says so).
+
+Where a text says which model or posture a run is on, runs on or uses, the host posture included, it
+says what the wrapper hands to the CLI, never which model the vendor then ran.
 
 ## Usage
 
@@ -165,14 +168,28 @@ billed turn restating the model's own prose (16,585 → 33,446 tokens on a match
 included — **exits 4 with NO receipt**: treat it as a *failed review to re-run*, never a fatal
 session error. The verdict vocabulary is closed (SHIP / SHIP WITH NITS / REWORK), and a
 ship-class verdict arriving beside a numbered `### Blocking` finding is a verdict-body
-contradiction: the same exit 4, NO receipt, both halves named. One stderr banner states the actual posture (`review posture: model=… source=… timeout=…`)
+contradiction: the same exit 4, NO receipt, both halves named. One stderr banner states the posture asked for (`review posture: model=… source=… timeout=…`)
 and the receipt records the same `posture {model}`; a one-off model — an `AGY_MODEL` differing from
 the host posture, an explicitly empty one included — refuses pre-spend unless `AGY_PROBE=1`, and
 control bytes in a model string refuse pre-spend in every mode. The `source=` field (`model:<s>`,
 `default`, `setting` or `environment`) and the `timeout=` field are **banner-only** (`timeout=` is
 the duration `agy-run` hands to `timeout(1)`, and for a review fed in parts the budget all its turns share; without a capping binary `agy-review` fails
 CLOSED pre-spend) — informational, never a receipt field. **Quote the posture banner verbatim** when labeling a
-dispatch.
+dispatch: the banner names the model asked for; whenever the agent model report line names a change of
+model, tell the user so in plain words, in the message that reports the verdict or the work.
+
+**The model report line.** Right after the banner, `agy-review` prints one more stderr line for the whole
+review, however many turns feed it. A direct `agy-run`, which has no banner, prints its own right before
+the CLI starts:
+
+```text
+agent model report: <wrapper>, asked for <model>; the CLI reports no model it runs on
+agent model report: <wrapper>, no --model flag given (agy's own settings decide); the CLI reports no model it runs on
+```
+
+The second form is for an explicitly empty `AGY_MODEL`. `agy` never says which model it ran, so the line
+cannot confirm that the model asked for is the one that answered, nor show that it was changed. It speaks of
+the `--model` flag alone: a model named inside `--settings` after `--` is not read.
 
 Every successful review receipt carries integer `durationS` and `blocking`; the wrapper prints
 `review duration: <n>s`. A plan or diff receipt also carries `artifactPath`, normalized to a

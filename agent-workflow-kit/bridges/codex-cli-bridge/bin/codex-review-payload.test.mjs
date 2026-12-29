@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { MISSING_FILE, NEWLINE, RECURSIVE, makeFixtureRepo } from './codex-fixtures-harness.test.mjs';
+import { MISSING_FILE, NEWLINE, NUL_BYTE, RECURSIVE, makeFixtureRepo } from './codex-fixtures-harness.test.mjs';
 import {
   PAYLOAD_LIMIT_SETTING, JEV_PREFIX, formatUnreachableJev,
   INLINE_CHANGE_SET, PLAN_FILE, PRECOMPUTED_DIFF_PREFIX, SMALL_REVIEW_PAYLOAD_LIMIT,
@@ -116,7 +116,6 @@ it('a review fallback labels Jev unreachable and delegates with a read-only sand
 });
 
 const BINARY_MARKER = 'BINARY_UNTRACKED_BODY';
-const NUL_BYTE = 0;
 const BINARY_FILE = 'blob.bin';
 const OUTSIDE_LINK = 'link-to-outside';
 const OUTSIDE_MARKER = 'TOP_SECRET_LEAK_MARKER';

@@ -41,6 +41,7 @@ const formatJevCommand = (output, { exitCode, status }) => formatCommandItem({ c
 const LINKED_BRIDGE_DIRECTORY = 'bridge';
 const LINKED_WRAPPER_FILE = 'linked-wrapper';
 const JEV_SKILLS_FILE = 'jev-skills';
+const MODEL_REPORT_SCRIPT = 'codex-model-report.sh';
 
 const copyLinkedWrapper = (fixture, { wrapper, transformFacts }) => {
   const directory = join(fixture.root, LINKED_BRIDGE_DIRECTORY);
@@ -48,6 +49,7 @@ const copyLinkedWrapper = (fixture, { wrapper, transformFacts }) => {
   const sourceFacts = readFileSync(join(bridgeRoot, SERVICE_FACTS_FILE), ENCODING).trimEnd().split(NEWLINE);
   mkdirSync(binaryDirectory, RECURSIVE);
   cpSync(wrapper, join(binaryDirectory, basename(wrapper)));
+  cpSync(join(bridgeRoot, BINARY_DIRECTORY, MODEL_REPORT_SCRIPT), join(binaryDirectory, MODEL_REPORT_SCRIPT));
   cpSync(join(bridgeRoot, CAPABILITY_FILE), join(directory, CAPABILITY_FILE));
   writeFileSync(join(directory, SERVICE_FACTS_FILE), [...transformFacts(sourceFacts), EMPTY].join(NEWLINE));
   const link = join(binaryDirectory, LINKED_WRAPPER_FILE);
@@ -224,7 +226,7 @@ export {
   FALLBACK_VERSION_LINE, fallbackVersionReason, injectedHostText, INJECTED_JEV_HOST_LIST,
   NEWER_CODEX_VERSION, NON_LINUX_REASON, jevApiKeyInputs, jevKeyReport,
   assertFallback, assertInjectedJevFacts, assertJevKeyInputs, assertJevProfile, assertNoShippedJevHosts, clearedKeyReport, copyLinkedWrapper, formatUnrecognizedFilesystemPath, formatExecHostEscalation, formatJevCommand, formatNetworkDomains, formatReviewHostFence, injectJevFacts, readArgumentOverrides, readJevState, readProfileKeys,
-  readRunKeys, runJev,
-  DEFAULT_PERMISSIONS_KEY, JEV_FILESYSTEM_KEY, JEV_NETWORK_DOMAINS_KEY, JEV_NETWORK_ENABLED_KEY, isProfileKey, readOverrideKey,
+  readRunKeys, runJev, MODEL_REPORT_SCRIPT,
+  DEFAULT_PERMISSIONS_KEY, JEV_PROFILE_NAME, JEV_FILESYSTEM_KEY, JEV_NETWORK_DOMAINS_KEY, JEV_NETWORK_ENABLED_KEY, isProfileKey, readOverrideKey,
   PROFILE_REFUSAL_STATE_DIAGNOSTIC, PASSED_VARIABLE_PREFIX, RUN_HOST_PREFIX, SHIPPED_HOST_DIAGNOSTIC,
 };

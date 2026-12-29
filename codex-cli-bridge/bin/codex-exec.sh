@@ -205,7 +205,7 @@ Notes:
   nested inside a harness sandbox (the FS turns read-only) — route it OUTSIDE the harness sandbox
   (excludedCommands / a per-run consented bypass) on the OBSERVED bwrap/EPERM failure, never a
   preemptive blanket
-  exec posture banner: ONE stderr line before dispatch states the ACTUAL run posture — exec
+  exec posture banner: ONE stderr line before dispatch states the posture asked for — exec
   posture: model=… effort=… tier=… sandbox=jev-profile|workspace-write session=fresh|resume:<id>
   jev=… source=… timeout=… — from RESOLVED post-validation values; the resume id is validated
   pre-spend, control bytes in a model, effort, tier or timeout value refuse pre-spend, and a jev=
@@ -227,7 +227,9 @@ Notes:
   timeout/gtimeout binary caps the run; INFORMATIONAL only: none of the three is persisted in a
   receipt or session sidecar
   quote the posture banner verbatim when labeling this dispatch — the banner is the machine-stated
-  posture; a prose re-type drifts
+  posture; a prose re-type drifts; the banner names the model asked for; whenever the agent model
+  report line names a change of model, tell the user so in plain words, in the message that reports
+  the verdict or the work
   every-run nested-sandbox scan (DUAL policy, deliberately two different rules): the scan runs on
   EVERY completed run, not only a failed one, because a run that SURVIVES the nested-sandbox
   failure exits 0 with an ungrounded answer and nothing said so. Failed run (rc != 0): the
@@ -253,6 +255,13 @@ HELP
     exit 0
     ;;
 esac
+
+MODEL_REPORT_SCRIPT="$HERE/codex-model-report.sh"
+if [[ ! -f "$MODEL_REPORT_SCRIPT" || ! -r "$MODEL_REPORT_SCRIPT" ]]; then
+  printf 'error: %s is not a readable regular file. Refresh the placed bridges: /agent-workflow-kit setup --refresh-placed\n' "$MODEL_REPORT_SCRIPT" >&2
+  exit 127
+fi
+source "$MODEL_REPORT_SCRIPT"
 
 # This wrapper's applied settings-file subset (see the shared reader block below).
 AW_SETTINGS_APPLIED="CODEX_SERVICE_TIER CODEX_HARD_TIMEOUT"
@@ -517,7 +526,7 @@ CHATGPT_LOGIN_GUARD="Logged in using ChatGPT"
 # receipt this wrapper mints; scripts/release/version-sync.mjs bumps it under the one-anchor-per-file
 # rule, so a release can never leave it behind (the AD-053 drift class).
 AW_RECEIPT_BACKEND="codex"
-AW_BRIDGE_VERSION="7.0.1"  # aw-version-anchor
+AW_BRIDGE_VERSION="7.1.0"  # aw-version-anchor
 # The kill grace handed to timeout(1) as --kill-after, and recorded in the receipt as killGraceS:
 # ONE constant, so the number the ledger checks against the dispatch deadline is the number the run
 # actually applied.
@@ -1412,7 +1421,7 @@ if [[ "$CODEX_MODEL" != "$HOST_CODEX_MODEL" || "$CODEX_EFFORT" != "$HOST_CODEX_E
   fi
 fi
 
-# --- D5 exec banner (one line, the ACTUAL run posture; AD-061) -----------------
+# --- D5 exec banner (one line, the posture asked for; AD-061) ------------------
 # Emitted from RESOLVED post-validation values, AFTER the resume id is resolved and validated,
 # BEFORE the dispatch. The timeout field is banner-only (never a receipt/sidecar field): it
 # prints exactly the duration handed to timeout(1), or `uncapped` without a capping binary.
@@ -1653,6 +1662,7 @@ else
 fi
 rc=$?
 set -e
+report_codex_model codex-exec "$CODEX_MODEL" "$trace" || true
 
 # --- The loud failure (spec jev-every-run): codex refusing the profile, before any receipt or final message ---
 # Exit 72 is a status no other arm uses; a nonced run's terminal receipt then records transport-failure.

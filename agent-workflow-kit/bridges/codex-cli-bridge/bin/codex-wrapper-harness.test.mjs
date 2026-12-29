@@ -20,7 +20,7 @@ import {
   DISPATCH_CONTRACT_HEADER, EXEC_FINAL_MESSAGE_FILE, HARD_TIMEOUT_SETTING, JEV_MINIMUM_VERSION, EXEC_NAME, REVIEW_NAME, REVIEW_ROLE, EXEC_ROLE, RESUME, CODEX_EXEC_SUBCOMMAND, CATALOG_SUBCOMMAND, CATALOG_TARGET, STANDARD_INPUT, PLAN_FILE, PLAN_MODE, CODE_MODE,
   APPROVED_PLAN, FLAG_ENABLED, NETWORK_ACCESS_KEY, NETWORK_ACCESS_OFF, SERVICE_TIER_KEY, WAITING_CHANGE_FILE, CAPABILITY_FILE, SETTINGS_FILE,
   HIGH_EFFORT, MEDIUM_EFFORT, PROBE_NONCE, TASK_FILE, WORKSPACE_WRITE_SANDBOX, COMPLETED_ITEM, PRECOMPUTED_DIFF_PREFIX,
-  SHIP_VERDICT, CODEX, REFUSED_EXIT, TIMEOUT_EXIT, AGENTS_FILE, HOST_PROFILE_MODEL, DELEGATION_KILL_GRACE_SECONDS, PRIORITY_TIER,
+  SHIP_VERDICT, SESSION_SIDECAR, CODEX, TIER_SETTING, REFUSED_EXIT, TIMEOUT_EXIT, AGENTS_FILE, HOST_PROFILE_MODEL, DELEGATION_KILL_GRACE_SECONDS, PRIORITY_TIER,
   API_KEY_LOGIN, EXEC_DEFAULT_TIMEOUT_SECONDS, REVIEW_DEFAULT_TIMEOUT_SECONDS, LARGE_REVIEW_FILE,
   LOW_EFFORT, MODEL_FLAG, FAKE_DIFF_PATH_ENV, CONFIGURATION_DIRECTORY_ENV, TEMPORARY_DIRECTORY_ENV, REAL_GIT_ENV,
   FAKE_UNAME_ENV, FAKE_VERSION_LINE_ENV, FAKE_PRE_TURN_EVENTS_ENV, FAKE_POST_TURN_EVENTS_ENV, FAKE_FINAL_MESSAGE_ENV,
@@ -115,6 +115,7 @@ const LOGIN_PHASE = 'login';
 const VERSION_PHASE = 'version';
 const CATALOG_PHASE = 'catalog';
 const TRACE_ITEM_IDENTIFIER = 'item_0';
+const TURN_STARTED_EVENT = '{"type":"turn.started"}';
 const COMMAND_ITEM_IDENTIFIER = 'item_1';
 const COMMAND_EXECUTION_ITEM_TYPE = 'command_execution';
 const AGGREGATED_OUTPUT_KEY = 'aggregated_output';
@@ -125,6 +126,7 @@ const LARGE_REVIEW_FILL = 'x';
 const EMPTY_AGENTS_FILE = '# AGENTS\n';
 const DELEGATION_PHASE = 'delegation';
 const NO_CAPPING_BINARIES = [TIMEOUT, 'gtimeout'];
+const PRIORITY_ENVIRONMENT = { [TIER_SETTING]: PRIORITY_TIER };
 const serviceTierArgument = formatArgumentLinePattern(SERVICE_TIER_KEY + '=' + PRIORITY_TIER);
 const buildArgumentPrefix = ({ sandbox, network = [] }) => [
   IGNORE_USER_CONFIGURATION_FLAG, SANDBOX_FLAG, sandbox, CONFIGURATION_FLAG, APPROVAL_POLICY_CONFIGURATION, ...network,
@@ -146,6 +148,7 @@ const formatExecReceiptName = (nonce) => formatExecArtifactName({ kind: 'receipt
 const readExecReceipt = (directory, nonce) => JSON.parse(readFileSync(join(directory, formatExecReceiptName(nonce)), ENCODING));
 const missingAgentsDiagnostic = new RegExp('no root ' + escapeRegex(AGENTS_FILE));
 const precomputedDiffPattern = new RegExp(escapeRegex(PRECOMPUTED_DIFF_PREFIX));
+const writeSession = (fixture, sessionIdentifier) => writeFileSync(join(fixture.repository, SESSION_SIDECAR), `${sessionIdentifier}\n`);
 const assertSuccess = (execution) => assert.equal(execution.status, SUCCESS, execution.stderr);
 const listExecArtifacts = (directory) => readdirSync(directory).filter((name) => name.startsWith(EXEC_ARTIFACT_PREFIX)).sort();
 const assertPreSpendRefusal = (execution, { status = REFUSED_EXIT, diagnostic, directory } = {}) => {
@@ -321,7 +324,7 @@ const fakeCodex = [
   '  fi',
   `  if [[ -n "\${${FAKE_PRE_TURN_EVENTS_ENV}:-}$preTurnEvents" ]]; then printf "%s\\n" "\${${FAKE_PRE_TURN_EVENTS_ENV}:-}$preTurnEvents"; fi`,
   '  cat <<EOF',
-  '{"type":"turn.started"}',
+  TURN_STARTED_EVENT,
   `{"type":"${ITEM_COMPLETED}","item":{"id":"${TRACE_ITEM_IDENTIFIER}","type":"${AGENT_MESSAGE_ITEM_TYPE}","text":"${FINAL_MESSAGE}"}}`,
   'EOF',
   `  if [[ -n "\${${CODEX_FAKE_EVENT_ENV}:-}" ]]; then echo "$${CODEX_FAKE_EVENT_ENV}"; fi`,
@@ -675,8 +678,8 @@ export {
   SIDECAR_SESSION, STANDARD_INPUT_TASK, SUCCESS,
   assertDelegationTimeout, assertPreSpendRefusal, assertReviewReceiptKeys, assertSameMembers, assertSuccess, buildFixtureEnvironment, buildSandboxPath, configureDelegationTimeout,
   codexManifest, createWrapperSuite, execWrapperPath, finalMessagePattern, formatCommandItem, formatPostureBanner, formatCatalogLog,
-  buildPathFarm, joinPath, listExecArtifacts, readManifest, readOptionalFile, requireSpawnOutcome, describeTemporaryFallback, resolveTimeoutCalls,
+  buildPathFarm, joinPath, listExecArtifacts, readManifest, readOptionalFile, requireSpawnOutcome, TURN_STARTED_EVENT, PRIORITY_ENVIRONMENT, describeTemporaryFallback, resolveTimeoutCalls,
   readCapturedEnvironment, readReviewReceipts, resolveHostBinary, resolveReviewCodexHome, resolveSettingsFile,
   reviewWrapperPath, runExec, runFixtureGit, runReview,
-  writeExecutable, writeFakeCommands, writeFakeTimeout, writeFifo, writeLargeReviewFile, writeSettings,
+  writeExecutable, writeFakeCommands, writeFakeTimeout, writeFifo, writeLargeReviewFile, writeSession, writeSettings,
 };

@@ -2,7 +2,7 @@
 name: codex-cli-bridge
 description: Delegate work to the OpenAI Codex CLI (`codex`) under a ChatGPT subscription — run plan/instruction EXECUTION in a sandboxed workspace, or get a read-only ADVISORY review of a plan or working-tree diff — as a second delegated-execution backend beside Antigravity. Use when the user wants to hand a bounded coding task or plan to `codex exec`, get a second-opinion review from codex, install or authenticate Codex CLI, understand its sandbox/network/approval policy, drive codex efficiently from the main agent (exec vs review, resume, the commit boundary), bridge project context (`AGENTS.md`) into codex, or troubleshoot codex flags, models, auth, or its no-TTY headless behaviour.
 metadata:
-  version: '7.0.1'
+  version: '7.1.0'
 ---
 
 # codex-cli-bridge
@@ -58,6 +58,9 @@ effort against the installed CLI's catalog (`codex debug models`, the entries of
 model or effort it does not offer is refused (exit 2) with the offered list and the settings-file lines
 that set an offered posture. An unreadable catalog is one stderr warning and the run proceeds — codex
 itself then refuses a model it does not serve.
+
+Where a text says which model or posture a run is on, runs on or uses, the host posture included, it says
+what the wrapper hands to the CLI, never which model the vendor then ran.
 
 The environment overrides the host posture for one run. A run on anything other than the host posture
 is a **one-off**, whatever set it, and only a probe runs one: without `CODEX_PROBE=1` the wrappers refuse
@@ -119,7 +122,7 @@ codex-review code "focus on the new reducer"     # review with extra focus
 **Honesty + posture (D4/D5):** a run whose final message has no recognized
 `Verdict: <ship|revise|rethink>` line — empty or missing output included — **exits 4 with NO
 receipt**: treat it as a *failed review to re-run*, never a fatal session error. One stderr banner
-states the actual posture (`review posture: model=… effort=… tier=… jev=… source=… timeout=…`) and the
+states the posture asked for (`review posture: model=… effort=… tier=… jev=… source=… timeout=…`) and the
 receipt records the same `posture {model, effort, tier}` (tier `null` on the standard tier); control
 bytes in a posture value refuse pre-spend in every mode. `codex-exec` states its posture the same way —
 ONE `exec posture: model=… effort=… tier=… sandbox=jev-profile|workspace-write session=fresh|resume:<id>
@@ -135,7 +138,20 @@ can be written, so the next run of that wrapper on that version and digest takes
 each `default`, `setting` or `environment`) and `timeout=` fields
 are **banner-only** (`timeout=` is exactly the duration handed to `timeout(1)`; on exec `uncapped`
 without a capping binary, while `codex-review` **fails CLOSED pre-spend** there) — informational,
-never a receipt field. **Quote the posture banner verbatim** when labeling a dispatch.
+never a receipt field. **Quote the posture banner verbatim** when labeling a dispatch: the banner names the
+model asked for; whenever the agent model report line names a change of model, tell the user so in plain
+words, in the message that reports the verdict or the work.
+
+**The agent model report line.** After each run of the CLI, a retry without the schema included, both wrappers
+print on stderr what the CLI itself reported about its model, in one of three forms:
+
+- `agent model report: <wrapper>, asked for <model>; the CLI reports a change of model: <its message>`, one
+  line per change codex reported;
+- `agent model report: <wrapper>, asked for <model>; the CLI reports no model it ran on, and no change of model`;
+- `agent model report: <wrapper>, asked for <model>; the run's stream could not be read`.
+
+The second form confirms nothing: codex names a model only when it reports a change, and it can stay silent on
+one. The line changes neither the exit status nor the receipt: a review with a reported change still attests.
 
 Every successful review receipt carries integer `durationS` and `blocking`; the wrapper prints
 `review duration: <n>s`. A plan receipt also carries `artifactPath`, normalized to a repo-relative

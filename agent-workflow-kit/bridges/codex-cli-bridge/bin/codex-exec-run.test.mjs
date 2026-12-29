@@ -11,9 +11,9 @@ import {
   HARD_TIMEOUT_FOR_TEST, HELP, IGNORE_RULES_FLAG, ignoreUserConfiguration, jsonArgument, MISSING_FINAL_MESSAGE,
   PROBE_ENVIRONMENT, RESUME, RESUME_LAST, sessionLineDiagnostic, SHORT_HELP, STANDARD_INPUT,
   THREAD_STARTED, TURN_COMPLETED, USAGE_DIAGNOSTIC, LUNA_MODEL,
-  TASK_FILE, COMMAND_NOT_FOUND_EXIT, TIER_SETTING, hideReasoningArgument,
+  TASK_FILE, COMMAND_NOT_FOUND_EXIT, hideReasoningArgument,
   HARD_TIMEOUT_SETTING, HIGH_EFFORT, WORKSPACE_WRITE_SANDBOX, PROBE_SETTING, PROBE_RELAXABLE,
-  uncappedExecBanner, REFUSED_EXIT, SESSION_SIDECAR, AGENTS_FILE, PRIORITY_TIER, NESTED_WARNING, MODEL_FLAG, SKIP_GIT_REPO_CHECK_FLAG,
+  uncappedExecBanner, REFUSED_EXIT, SESSION_SIDECAR, AGENTS_FILE, NESTED_WARNING, MODEL_FLAG, SKIP_GIT_REPO_CHECK_FLAG,
   SANDBOX_FLAG, READ_ONLY_SANDBOX, approvalPolicyArgument, CONFIGURATION_FLAG, LONG_CONFIGURATION_FLAG, LONG_MODEL_FLAG, OUTPUT_SCHEMA_FLAG, EPHEMERAL_FLAG,
   LAST_FLAG, ENABLE_FLAG, DISABLE_FLAG, SANDBOX_BYPASS_FLAG, HOOK_TRUST_BYPASS_FLAG, IGNORE_USER_CONFIGURATION_FLAG, PROBE_DIRECTORY_OPERAND, SPACED_IDENTIFIER, commonPreflightRows,
   JSON_FLAG, COLOR_FLAG, OUTPUT_LAST_MESSAGE_FLAG, CODEX_FAKE_EXIT_ENV, CODEX_FAKE_GIT_PROBE_ENV, CODEX_FAKE_GIT_RESULT_ENV, CODEX_FAKE_NO_OUT_ENV, CODEX_FAKE_NO_THREAD_ENV, EXEC_FAILURE_TEXT, OUTPUT_FLAG, SANDBOX_MODE_KEY, JEV_PREFIX, formatUnreachableJev,
@@ -25,12 +25,12 @@ import {
   DEFAULT_SESSION, EMPTY, EXPLICIT_RESUME_ARGUMENTS,
   formatResumeSessionPattern, RESUME_SESSION, serviceTierArgument,
   SIDECAR_SESSION, assertDelegationTimeout, assertSuccess, buildSandboxPath, codexManifest,
-  configureDelegationTimeout, createWrapperSuite, execWrapperPath, finalMessagePattern,
+  configureDelegationTimeout, createWrapperSuite, execWrapperPath, finalMessagePattern, PRIORITY_ENVIRONMENT,
   describeTemporaryFallback, joinPath, readOptionalFile, resolveHostBinary, runExec, writeExecutable, formatExecShim,
   escapeRegex,
   BILLING_CAPTURE_KEYS, BILLING_KEYS, captureKeyUnset, KEY_UNSET, FAKE_DELEGATION_FAILURE_EXIT, assertPreSpendRefusal, PREFLIGHT_KIND, SHELL_HEAD, STANDARD_INPUT_TASK, writeSettings,
   sessionDiagnostic, GIT_STATUS_PROBE, GIT_DIFF_PROBE, GIT_DIRECTORY_READ_PROBE, GIT_CONFIGURATION_READ_PROBE, GIT_BARE_PROBE, GIT_COMMIT_PROBE, GIT_ADD_PROBE, GIT_CHECKOUT_PROBE, GIT_UNKNOWN_PROBE, GIT_CONFIG_READ_PROBE, GIT_CONFIG_LIST_PROBE, GIT_CONFIG_BARE_PROBE, GIT_CONFIG_WRITE_PROBE, GIT_CONFIG_BYPASS_PROBE, GIT_SYMBOLIC_REFERENCE_WRITE_PROBE, GIT_REFLOG_WRITE_PROBE, CD_AWAY_PROBE, REAL_GIT_PROBE,
-  formatDelegationFailurePattern,
+  formatDelegationFailurePattern, writeSession,
 } from './codex-wrapper-harness.test.mjs';
 
 const { makeSandbox, buildUncappedPath, preparePreflight } = createWrapperSuite();
@@ -87,7 +87,6 @@ const wireTierRows = [
 ];
 const RESUME_LAST_ARGUMENTS = [RESUME_LAST, STANDARD_INPUT];
 const resumePositional = formatArgumentLinePattern(RESUME_SESSION);
-const TIER_PRIORITY = { [TIER_SETTING]: PRIORITY_TIER };
 const CUSTOM_SESSION = 'mysess';
 const CUSTOM_SESSION_IDENTIFIER = 'sess-custom';
 const SESSION_FORBIDDEN = /session id/i;
@@ -140,8 +139,6 @@ const assertResumePolicy = (capturedArgumentText) => {
   assert.ok(capturedArgumentText.split(NEWLINE).includes(codexManifest.posture.model), capturedArgumentText);
   for (const pattern of resumePolicy) assert.match(capturedArgumentText, pattern);
 };
-
-const writeSession = (fixture, sessionIdentifier) => writeFileSync(join(fixture.repository, SESSION_SIDECAR), `${sessionIdentifier}\n`);
 
 const passthroughRows = [
   ...ALWAYS_BLOCKED.flatMap((tokens) => [
@@ -360,7 +357,7 @@ describe('codex-exec.sh — resume entrypoint restates every invariant (3.1)', (
   });
 
   it('resume keeps the FULL restated policy plus the tier when set (2.3.0)', () => {
-    const execution = runExec(makeSandbox(), { argumentsList: EXPLICIT_RESUME_ARGUMENTS, environment: TIER_PRIORITY });
+    const execution = runExec(makeSandbox(), { argumentsList: EXPLICIT_RESUME_ARGUMENTS, environment: PRIORITY_ENVIRONMENT });
     assertSuccess(execution);
     assertResumePolicy(execution.capturedArgumentText);
     assert.match(execution.capturedArgumentText, serviceTierArgument);

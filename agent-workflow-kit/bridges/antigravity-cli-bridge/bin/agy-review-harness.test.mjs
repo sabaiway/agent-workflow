@@ -12,7 +12,11 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync, execFile } from 'node:child_process';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DEFAULT_MODEL = JSON.parse(readFileSync(join(HERE, '..', 'capability.json'), 'utf8')).posture.model;
+export const DEFAULT_MODEL = JSON.parse(readFileSync(join(HERE, '..', 'capability.json'), 'utf8')).posture.model;
+export const OFFERED_MODEL = 'gemini-3.7-flash-low';
+export const REVIEW_ARGUMENTS = ['code', '--facts', 'a verified fact'];
+const ESCAPE_BYTE = 27;
+export const escapeCharacter = String.fromCharCode(ESCAPE_BYTE);
 export const WRAPPER = join(HERE, 'agy-review.sh');
 export const REMOVE_SANDBOX = { recursive: true, force: true };
 export const EXECUTABLE_MODE = 0o755;
@@ -59,7 +63,7 @@ export const FAKE_AGY = [
   '  models)',
   '    printf "models %s %s\\n" "${FOO_API_KEY:-unset}" "${ANTIGRAVITY_API_KEY:-unset}" >> "${AGY_FAKE_MODELS_LOG:-/dev/null}"',
   '    if [[ -n "${AGY_FAKE_MODELS+x}" ]]; then printf "%s" "$AGY_FAKE_MODELS"; else',
-  `      printf "%s\\t%s\\n" '${fakeDefaultModel}' '${fakeDefaultModel}' gemini-3.7-flash-low "Gemini 3.7 Flash (Low)" claude-opus-4-6-thinking "Claude Opus 4.6 (Thinking)"`,
+  `      printf "%s\\t%s\\n" '${fakeDefaultModel}' '${fakeDefaultModel}' ${OFFERED_MODEL} "Gemini 3.7 Flash (Low)" claude-opus-4-6-thinking "Claude Opus 4.6 (Thinking)"`,
   '    fi',
   '    exit "${AGY_FAKE_MODELS_STATUS:-0}" ;;',
   'esac',

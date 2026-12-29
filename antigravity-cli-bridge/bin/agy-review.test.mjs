@@ -2970,14 +2970,14 @@ describe('agy-review.sh — wrapper honesty: a verdict-less run is a FAILED revi
 });
 
 describe('agy-review.sh — dispatch-posture labeling (D5)', { concurrency: 2 }, () => {
-  it('ONE banner line carries the ACTUAL model and the receipt carries the SAME posture (agy has no tier)', async () => {
+  it('ONE banner line carries the posture asked for and the receipt carries the SAME posture (agy has no tier)', async () => {
     const sb = makeSandbox();
     const r = await run(sb, { args: ['code', '--facts', 'a tiny fact'] });
     const receipts = readReceipts(sb.repo);
     rmSync(sb.home, { recursive: true, force: true });
     assert.equal(r.status, 0, r.stderr);
     const modelPattern = MANIFEST.posture.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    assert.match(r.stderr, new RegExp(`^review posture: model=${modelPattern} source=`, 'm'), 'the banner states the actual run posture');
+    assert.match(r.stderr, new RegExp(`^review posture: model=${modelPattern} source=`, 'm'), 'the banner states the posture asked for');
     assert.deepEqual(receipts[0].posture, { model: MANIFEST.posture.model }, 'banner ↔ receipt parity');
     assert.deepEqual(Object.keys(receipts[0]), Object.keys(RECEIPT_FIXTURE), 'fixture key set + order');
   });

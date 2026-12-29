@@ -1618,8 +1618,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Origin: `codex-cli-bridge/bin/codex-exec.sh` and `codex-review.sh`, whose `$(timeout …)` waits for the pipe to close;
   raised by the review lens at the S2 diff council. The kit's reader and both agy wrappers no longer wait
   (bridge-settings S22, bridge-model S26). Narrow fix: the two codex wrappers write the read to a private file, as
-  `antigravity-cli-bridge/bin/agy-catalog.sh` does, at codex's next real release. Residual exposure, not live: no codex
-  descendant that outlives `codex debug models` is known.
+  `antigravity-cli-bridge/bin/agy-catalog.sh` does, in the story that generates codex's default. Residual exposure, not
+  live: no codex descendant that outlives `codex debug models` is known.
 - **AGY-RUN-SETTINGS-CAN-NAME-A-MODEL** — invariant: the model of a run is the one the wrapper checked. Origin:
   `antigravity-cli-bridge/bin/agy.sh`, its passthrough refusals: `--model*` and `--effort*` after `--` are refused, a caller's
   `--settings` that itself names a model goes on unchanged. Raised in the spec review of
@@ -1633,7 +1633,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Narrow fix: the comment about a removed probe goes whole. Residual exposure, not live: a comment. Proof: a read.
 - **AGY-CATALOG-SCRIPT-STANDS-IN-THE-WRAPPER-FOLDER** — invariant: a file's place is decided by its meaning, and a file
   holds one concern. Origin: `antigravity-cli-bridge/bin/agy-catalog.sh` holds what both agy wrappers share: the catalog
-  check, the probe capture, the whitespace pattern and the `AGY_MAX_PROMPT_BYTES` check. It stands beside the two wrappers
+  check, the probe capture, the whitespace pattern, the `AGY_MAX_PROMPT_BYTES` check and the model report line. It stands beside the two wrappers
   that source it from their own folder, and it is one file because a second required file would change the load contract
   (bridge-model S25): both named exceptions of AGY-BRIDGE-CURRENT-AND-DEFAULT-IS-HELIUM-MEDIUM, approved by the user
   (2026-12-23). The two literals of the prompt ceiling stay in both wrappers, since `docs/ai/specs/kit/grounding/index.md`
@@ -4084,3 +4084,15 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   records or parking) say the same two things. Narrow fix: the first sentence of the paragraph and of the bullet names the `code`
   stage, and the staged-tree sentence names a test a run returns as wrong in `diff-review`, as does the exception in part review-loop.
   Residual exposure, not live: the orchestrator settles it either way, and the final gate judges the tree. Proof: read.
+- **STAGE-RENDER-SUITES-DEFINE-STAGE-IDS-AGAIN** — invariant: one definition per constant. Origin: the stage ids, the gated
+  list and the kit and engine roots stand in `agent-workflow-kit/tools/stage-render/harness.test.mjs` and again in
+  `cli.test.mjs:44-52,119-120` and `index.test.mjs:17-18` beside it; found by the self-review of A-WRITER-CHECKS-ITS-OWN-WORK
+  (2026-12-28). Narrow fix: both suites import them from the harness. Residual exposure, not live: tests alone. Proof: read.
+- **KIT-LINT-ITEM-CALLS-AN-EMPTY-FILE-SET-A-FAILED-PROBE** — invariant: a skip names its real reason. Origin: in a project
+  whose only JS and TS files are the kit's own under `scripts/agent-workflow/`, the advisor prints "skipped item kit-lint —
+  probe failed: the run file set is empty", and its verdict says "optimality NOT attested" on every run until the project has
+  a JS or TS file. `judgeProject` of `agent-workflow-kit/tools/kit-lint-adopt/probe.mjs` answers `no-files` only when the
+  tracked files are empty too; `agent-workflow-kit/tools/advisor-skip/index.mjs:15` adds "probe failed". Seen on the upgrade
+  walk of the same story (2026-12-29). Narrow fix: with no kit-lint record and only kit paths among the tracked files the
+  answer is `no-files`, `docs/ai/specs/kit/kit-lint-adopt/advisor.md` and its S16 revised with it. Residual exposure, not
+  live: a wrong word in the advisor's text, nothing is written. Proof: the advisor's output of that walk.

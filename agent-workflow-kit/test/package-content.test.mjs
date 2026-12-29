@@ -480,6 +480,7 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       // bridge missing this file could only fail AFTER a paid subscription run
       'bridges/antigravity-cli-bridge/bin/agy-envelope.mjs',
       'bridges/antigravity-cli-bridge/bin/agy-catalog.sh',
+      'bridges/codex-cli-bridge/bin/codex-model-report.sh',
     ];
     const missing = required.filter((p) => !packed.includes(p));
     assert.deepEqual(missing, [], 'a runtime payload file or entry point was dropped from the tarball');
@@ -980,7 +981,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 561 = 557 + references/hooks/agent-model-report.mjs, tools/agent-model-report/{cli,index}.mjs and tools/hook-writer/command.mjs - the agent model report.
     // 564 = 561 + references/hooks/memory-note-check.mjs and tools/memory-note-check/{cli,index}.mjs - the memory note check.
     // 575 = 564 + tools/ci-suite-row/index.mjs, tools/git-process/{git-process,index}.mjs and the eight files of tools/ci-suite/ - the suite run in CI.
-    const EXPECTED_PACKED_COUNT = 575;
+    // 578 = 575 + bridges/codex-cli-bridge/bin/codex-model-report.{sh,test.mjs} and bridges/antigravity-cli-bridge/bin/agy-model-report.test.mjs - the bridges' model report line.
+    const EXPECTED_PACKED_COUNT = 578;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));
