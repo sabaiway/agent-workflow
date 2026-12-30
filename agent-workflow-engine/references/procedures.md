@@ -200,10 +200,12 @@ staged diff, so no row commits before the diff review.
    below): the orchestrator writes the prompt, whatever `task.author` resolves to, the `task.execute`
    carrier runs it, and the read after the hand-out and the row's tests verify it before it is
    accepted as above; the row's fold and the story's review and gates stay here. Every execution brief and every prompt gives its writer what
-   [`planning.md`](planning.md)'s *The task* states.
+   [`planning.md`](planning.md)'s *The task* states. The slices this step's `execute` carrier takes are a
+   hand-out: each takes its check turn, as *The task* states, before you accept it.
 3. **Implement / integrate** — your own edits or the reviewed delegated diff; a spec row lands its
    approved draft or revision WITH the code ([`specs.md`](specs.md)). Before you edit directly, read
-   what *The task* gives every writer.
+   what *The task* gives every writer. Before you stage a change of your own, a row you carry, a fold or a
+   text you lay down, make the code rules' check *Before the work is handed on* on it as a step of its own.
 4. **Self-review** — the change against its [`planning.md`](planning.md) ledger row and the plan's
    Verification, under the project's reuse and clean-code rules; fold by code (cite the
    `file:line`); **characterize-first** and **test-as-spec** follow the order the code rules' Tests
@@ -321,8 +323,9 @@ staged diff, so no row commits before the diff review.
    one text does not cover a changed one. Settle which decision was missing or wrong, in its own home,
    before a fold is made or handed out. Before the ask, search the files the approved plan names by the
    call, the literal or, in a text, the wording the finding is about, and list in the ask every place
-   found. The findings of one round are folded together. A new or resumed prompt that carries a fold
-   carries its decision, beside what *The task* gives every writer. Code that breaks a closing outcome
+   found. The findings of one round are folded together. A fold you make or lay down yourself takes the
+   check of step 3 before you stage it. A new or resumed prompt that carries a fold carries its decision,
+   beside what *The task* gives every writer. Code that breaks a closing outcome
    the contract states is fixed with the contract unchanged, by the route the bullet of
    [`specs.md`](specs.md) on the outcomes a contract decides gives a state found late; a contract
    sentence that is itself wrong takes the route for a contract change that
@@ -546,12 +549,12 @@ review of its own — the row's tests are its one check, and the story commits a
    other writer, the resolved `execute` carrier runs
    the prompt inside its Files. Delegated: `codex-exec --nonce <n> <prompt file>`; Subagent: the executor
    vehicle with the same file; Solo: the orchestrator edits the Files itself.
-3. **Verify** — the read after the hand-out, once every run has stopped: a path written outside the out
-   rows' Files is restored from the index and each copied path from its copy, and only then does the
-   orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run
-   by plan-execution step 2; a run not accepted is restored the same way and retried in the next
-   hand-out, and a run of the executor vehicle refused for its model's quota is handled as *The task*
-   states.
+3. **Verify** — the read after the hand-out, once every run and its check turn (*The task*) have stopped: a
+   path written outside the out rows' Files is restored from the index and each copied path from its
+   copy, and only then does the orchestrator run the row's tests itself (for the runs, see plan-execution
+   step 6) and accept a run by plan-execution step 2; a run not accepted is restored the same way and
+   retried in the next hand-out, and a run of the executor vehicle refused for its model's quota is
+   handled as *The task* states.
 4. **Return** — an accepted run's Files are staged and are the story's row from plan-execution step 3
    onward; a fold of code a bridge wrote resumes that run's session with `--resume`, its session id read
    from the run's exec receipt.

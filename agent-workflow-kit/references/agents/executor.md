@@ -49,4 +49,8 @@ plan, the review and the commit; you own ONE slice of it, end to end, and nothin
   you report as unchecked, the commands you ran with their results, each break the code rules' check
   *Before the work is handed on* found and you could not fix, with its `file:line`, the rule or
   sentence it breaks or the input and the wrong outcome, and the reason, and anything left undone with
-  the reason. Nothing else: the orchestrator verifies every returned slice by running its suites again.
+  the reason. Resumed for that check, you return this whole result again, with each break you fixed
+  and each you left, its `file:line`, the rule or sentence it breaks or the input and the wrong
+  outcome and, for one you left, the reason, and with each match you found in another out row's
+  Files; none is a normal answer. Nothing else: the orchestrator verifies every returned slice by
+  running its suites again.

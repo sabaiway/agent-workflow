@@ -7,6 +7,17 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-30 — AD-276: each writer's run is sent back once to check its finished change (kit 28.19.0 MINOR, engine 8.9.0 MINOR; memory and the bridges unchanged)
+
+The engine's **`references/planning.md`** gains the check turn between how a hand-out starts and its read, what the turn returns, its cost and a brief's word on the
+files other writers hold; **`references/procedures.md`** gives it to the slices of plan-execution, starts the task's read after it and has the orchestrator check its own
+change before staging it. The kit's **`references/rules/code-rules.md`** words the opening and the five items of *Before the work is handed on* more exactly, its closing
+paragraph unchanged, and **`tools/project-rules/rules-priors.mjs`** catalogues the outgoing body, code-rules from 28.16.0, so an upgrade refreshes an untouched copy with no
+question. **`references/agents/executor.md`** says what a resumed run returns.
+In the engine's suites the pattern that finds a text naming the check lives once, in **`references/canon-text.test.mjs`**.
+**`docs/debt.md`** gains three rows, and one row's invariant follows the new wording.
+Specs `kit/project-rules` 32, `kit/tier/story-flow` 21, `kit/executor-vehicle` 16.
+
 ## 2026-12-29 — AD-275: the line of a pending rules merge says whose frontmatter the merged file takes (kit 28.18.0 MINOR; memory, engine and the three bridges unchanged)
 
 The `merge needed — ` line of the upgrade op `rules` said "the frontmatter is kept" with three files that have one. It now names the theme's kit file by its path, with a higher

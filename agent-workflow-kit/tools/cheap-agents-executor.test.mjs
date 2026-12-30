@@ -415,9 +415,11 @@ describe('a project root that is no symlink', () => {
 
 const APPROVAL_BULLET = /^- \*\*A code or test slice runs only on an approved plan[^\n]*(?:\n {2}[^\n]*)*/mu;
 const SUITES_BULLET = /^- \*\*You run the suites[^\n]*(?:\n {2}[^\n]*)*/mu;
-const RETURN_BULLET = /^[^\n]*Your\s+final\s+message[\s\S]*\S/mu;
+const RETURN_BULLET = /^[^\n]*\bfinal\s+message[\s\S]*\S/imu;
 const BULLET_LINE_WRAP = /\n {2}/gu;
-const RETURN_BULLET_TEXT = "- **Your final message IS the return value.** The exact paths you changed, each touched code file you report as unchecked, the commands you ran with their results, each break the code rules' check *Before the work is handed on* found and you could not fix, with its `file:line`, the rule or sentence it breaks or the input and the wrong outcome, and the reason, and anything left undone with the reason. Nothing else: the orchestrator verifies every returned slice by running its suites again.";
+const RETURN_BULLET_TEXT = "- **Your final message IS the return value.** The exact paths you changed, each touched code file you report as unchecked, the commands you ran with their results, each break the code rules' check *Before the work is handed on* found and you could not fix, with its `file:line`, the rule or sentence it breaks or the input and the wrong outcome, and the reason, and anything left undone with the reason."
+  + ' Resumed for that check, you return this whole result again, with each break you fixed and each you left, its `file:line`, the rule or sentence it breaks or the input and the wrong outcome and, for one you left, the reason, and with each match you found in another out row\'s Files; none is a normal answer.'
+  + ' Nothing else: the orchestrator verifies every returned slice by running its suites again.';
 const RUN_RULE_PATTERN = /\b(?:re-run|rerun|run again|final run|no known red)\b/i;
 const GATES_STEP_POINTER_PATTERN = /failing (?:suite or gate|gate or suite).*plan-execution.*(?:step 6|gates step)|plan-execution.*(?:step 6|gates step).*failing (?:suite or gate|gate or suite)/i;
 const SENTENCE_BREAK = /(?<=\.)(?:\*\*)? /u;
@@ -478,6 +480,6 @@ describe('the bundled body on a scratch copy and on a test found wrong (spec:exe
   }
 });
 
-it('spec:executor-vehicle/S13 the return bullet names each break the closing check found and the run could not fix, never the old text of paths, unchecked files, commands and undone work alone, a paragraph or a list item inside the bullet, a second rule naming the final message or any text after the bullet', () => {
+it('spec:executor-vehicle/S13 the return bullet names each break the closing check left and has a run resumed for that check return its whole result again with each break fixed or left and each match in another out row\'s Files, never the old text with no word on a resumed run, a paragraph or a list item inside the bullet, a second rule naming the final message or any text after the bullet', () => {
   assert.equal(readBundledBody(EXECUTOR_FILE).replaceAll(BULLET_LINE_WRAP, SPACE).match(RETURN_BULLET)?.[0], RETURN_BULLET_TEXT);
 });

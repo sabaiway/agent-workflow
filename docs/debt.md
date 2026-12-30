@@ -1591,11 +1591,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   remind of it. Proof: read, not run.
 - **ONE-CHECK-SENTENCE-OMITS-THE-UNMAPPED-PATH-CHECK** — invariant: every sentence on a task's acceptance names each check that decides
   it. Origin: the lens and codex, the same round: "the row's tests are its one check" stands in
-  `agent-workflow-engine/references/planning.md:351`, `agent-workflow-engine/references/procedures.md:539`, the contracts
+  `agent-workflow-engine/references/planning.md:352`, `agent-workflow-engine/references/procedures.md:542`, the contracts
   `docs/ai/specs/kit/tier/story-flow/task-run.md:16` and `docs/ai/specs/kit/carriers/activity-tiers.md:27`, and the pin
-  `agent-workflow-engine/test/task-wave-canon.test.mjs:63-64`; `task-run.md:55-57` has only the tests repeated after a rollback. Narrow
+  `agent-workflow-engine/test/task-wave-canon.test.mjs:63-64`; `task-run.md:68-70` has only the tests repeated after a rollback. Narrow
   fix: "the row's tests, and the check plan-execution step 2 asks for a path without a mapped suite, are its only checks" ("a task's
-  only checks" in `activity-tiers.md`), and `task-run.md:55-57` worded as `planning.md` *The task* now words a rollback. Residual
+  only checks" in `activity-tiers.md`), and `task-run.md:68-70` worded as `planning.md` *The task* now words a rollback. Residual
   exposure, not live: task step 3 and *The task* point to the acceptance rule of plan-execution step 2, which names every check.
   Proof: read from the texts, not run.
 - **FOLD-ASK-SAYS-SAME-CHECK-NOT-A-GAP-IN-THE-BULLET** — invariant: a reviewer is asked for a replacement invariant only where the check
@@ -2988,10 +2988,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **RULES-TEMPLATE-ASKS-AT-EACH-PHASE** — invariant: no shipped text asks for a start or a yes the story flow does not have. Origin: the same read: `agent-workflow-kit/references/templates/agent_rules.md:65,73` and
   `agent-workflow-memory/references/templates/agent_rules.md:67,75` tell a project to split a change that touches test and source files into sessions and to get a yes before the next phase. Narrow fix: line 65 points to the Story sessions rule, and
   line 73 asks before the commit alone; both templates are twins, so it takes a memory release and an answer for the files already deployed. Residual exposure: an agent may stop between two stages of the second session for a needless yes. Proof: read, not run.
-- **TASK-TEMPLATE-LACKS-THE-WORDS-ON-A-WRONG-TEST** — invariant: every code prompt says a test found wrong is returned and that writers send each other no message (`planning.md`, *The task*). Origin: the same read:
+- **TASK-TEMPLATE-LACKS-THE-WORDS-ON-A-WRONG-TEST** — invariant: every code prompt but a check turn's says a test found wrong is returned and that writers send each other no message (`planning.md`, *The task*). Origin: the same read:
   `agent-workflow-kit/references/authoring/TASK_TEMPLATE.md:14-18` holds neither, and a bridge has no agent body that says it. Narrow fix: both sentences for a code row, with the revision of the tier-templates contract that holds the closed list of
   keys. Residual exposure, not live: *The task* gives the orchestrator both to write into the prompt. Proof: read, not run.
-- **REVIEW-BRIEF-DIFF-HIDES-A-TEST-UNDER-A-NO-DIFF-ATTRIBUTE** — invariant: the brief of a diff review holds the text of every changed test. Origin: codex, the diff review of kit 28.14.0, 2026-12-27: `agent-workflow-engine/references/procedures.md:267`
+- **REVIEW-BRIEF-DIFF-HIDES-A-TEST-UNDER-A-NO-DIFF-ATTRIBUTE** — invariant: the brief of a diff review holds the text of every changed test. Origin: codex, the diff review of kit 28.14.0, 2026-12-27: `agent-workflow-engine/references/procedures.md:269`
   names `git diff --cached --no-renames <base> -- <those paths>`; where a project's `.gitattributes` sets `-diff` on its tests, the file is not empty yet holds "Binary files ... differ" in place of the text. Named fact: the approved contract states that
   command (story-flow, part review-loop, and S12). Narrow fix, with the next revision of that part: `git --literal-pathspecs diff --cached --no-renames --no-ext-diff --no-textconv --text <base> -- <those paths>` there, in step 5 and in its case. Residual
   exposure, not live: the reader sees at that path that the text is absent, and the step has a required read whose bytes could not be given stated. Proof: read, not run.
@@ -4105,3 +4105,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `:174` joins the list as it is, so a run that lays three themes with no local rules file and no record, the third one's write
   refused, prints the path of `effective/sources.json` twice. Narrow fix: name each path once, red first. Residual exposure, not
   live: the line is right, only longer. Proof: read at a spec review (2026-12-29).
+- **A-CHECK-TURN-SENT-BEFORE-A-COMPACTION-LEAVES-NO-TRACE** — invariant: a check turn is never given twice. Origin: the review lens, round 2 of the spec review of A-WRITER-CHECKS-ITS-OWN-WORK's second change,
+  2026-12-29: part task-run of story-flow (revision 21, its bullet *What every run returns* and the table of *The check turn*) has the session record name the end of a check turn, never its dispatch. Input: the session is compacted after a turn was
+  sent and before its end was written; the record then reads as if no turn was given. Narrow fix: the record names the turn's dispatch before it goes out; a dispatched turn is waited for and never given again, and one whose return cannot be had broke off.
+  Residual exposure: one check made twice after a compaction in that short span. Proof: read.
+- **SPLIT-EDITS-STAGE-NAMES-NO-CHECK-OF-THE-ORCHESTRATORS-OWN-CHANGE** — invariant: whoever renders a stage sees the check it owes. Origin: the same review: `agent-workflow-kit/tools/stage-render/stages.json:87` renders steps 3 and 4 of the
+  Split part alone, so neither plan-execution step 3 nor its pointer in step 5 is shown. Narrow fix: step 3 of the Split part (`agent-workflow-engine/references/procedures.md:451-455`) ends on "Your own change takes the check of
+  plan-execution step 3 before you stage it.", with its case. Residual exposure, not live: the code-rules theme gives the check to whoever changes a file, and the diff review stands behind it. Proof: read.
+- **TIER-GUIDE-WALKS-A-ROW-PAST-ITS-CHECK** — invariant: a printed walk of a row leaves out no step the canon puts between its writing and its staging. Origin: the review lens, the diff review of kit 28.19.0, 2026-12-30:
+  `agent-workflow-kit/tools/tier-guide-facts.mjs:202-203` prints carry, run and stage, with no word on the check turn of a handed row or on the check of a row carried by hand (`planning.md`, *The check turn*; `procedures.md`, plan-execution step 3).
+  Narrow fix: end the carry action on "; before you run its commands, give a handed row its check turn as the engine's The task states, and make the code rules' check *Before the work is handed on* yourself on a row you wrote", with the same clause in
+  `docs/ai/specs/kit/tier/tier-guide/guide-stages.md:132-134`. Residual exposure, not live: the canon binds whoever carries the row; the guide only does not remind of it. Proof: read, not run.

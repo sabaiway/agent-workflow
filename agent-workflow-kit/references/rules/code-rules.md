@@ -1,6 +1,6 @@
 ---
 type: rules
-lastUpdated: 2026-12-28
+lastUpdated: 2026-12-29
 scope: permanent
 staleAfter: never
 owner: kit
@@ -75,12 +75,12 @@ A rule of this theme holds in every language. A language's own rules live in its
 
 ## Before the work is handed on
 
-Whoever changes a source, test or shipped text file, by laying down a given text too, reads its finished change once, within the files given to it and against their state when the work started, new, deleted and restored files included, to find what breaks it, and fixes that before handing it on:
+Whoever changes a source, test or shipped text file, by laying down a given text too, goes through its finished change once, as a step of its own, within the files given to it and against their state when the work started, new, deleted and restored files included, to find what breaks it, and fixes that before handing it on:
 
-- For each new function, constant, fixture and case: search the project by the words of its purpose, the call and the literal; what already keeps the same contract is used, except a value the Tests section has a test write out.
-- For each contract sentence, scenario or acceptance line the work covers: name an input or a state that would break it, and follow it through the code or the text to the outcome; in a test, to the assertion that fails.
-- For each name, path or text removed or reworded: search by the old wording; every reader the change makes wrong is fixed.
-- Read each first-level file whole against the project's rules; a dependent file, or in a fix of a review finding a file already read whole, only where it changed.
-- Read a fix of a review finding against the whole rule or promise it restores and the settled findings on that text.
+- Each new function, constant, literal, fixture and case: search, in the change itself first and then in the project, by its literal, its call and the words of its purpose, each that it has; only a case's name, an empty value, 0 and 1 need no search. A literal the rules want named gets its name; a second place that keeps the same contract takes the one definition, except a value the Tests section has a test write out.
+- Each new or changed assertion: take away what it guards (the value absent, null or empty, the line or the field gone, the error of another kind, a search that answers "not found") and name the assertion that then fails. Where none does, follow the Tests section.
+- Each contract sentence, scenario or acceptance line the work covers, each promise that something stays as it was and, in a fix of a review finding, the whole rule or promise it restores with the settled findings on that text: name an input or a state that breaks it, each kind of input the sentence names in turn, and follow it through the code or the text to the outcome; in a test, to the assertion that fails.
+- Each name, path or text removed or reworded: search by the old wording; every reader the change makes wrong is fixed.
+- Each first-level file: read it whole against the project's rules; a dependent file, or in a fix of a review finding a file already read whole, only where it changed.
 
 A break counts only with the rule or contract sentence it breaks, or with the input and the wrong outcome; a wish for something better is none, and finding none is a normal end. A fix touches only the break and leaves what is right as it is; the suites named for the work run again after it, and the work is handed on. A break whose fix lies outside the files or the role given, or in an exact text someone else gave, is named with its place, the rule or sentence it breaks or the input and the wrong outcome, and why it was left. No list of what was checked is written.

@@ -4,6 +4,20 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.9.0 — a writer's run is resumed once to check its finished change, and the orchestrator checks its own (AD-276)
+
+The planning text follows kit 28.19.0. MINOR: no activity, step, slot or stage is added or removed. Update the kit with it: run
+`npx @sabaiway/agent-workflow-kit@latest init`, start a new agent session in the project, then run `/agent-workflow-kit upgrade` and say yes in the chat.
+
+- `references/planning.md`, The task, the check turn: when every run of a hand-out has stopped, and before the orchestrator reads the result, each run
+  that wrote a file, was not interrupted, returned no test as wrong, stopped on no red line and can be resumed is resumed once, with the code rules'
+  check of a finished change as its one task. The run and its turn are judged as one run. Where a run cannot be resumed nothing is added.
+- The same section, what every run returns: the check turn returns the whole result again, with each break it fixed and each it left.
+- The same section, what every writer has: a brief names the files other writers hold at that moment, so nothing in them is taken as a dependency.
+- `references/procedures.md`: the slices of plan-execution step 2 take the check turn too, the task activity reads a result only after it, and the
+  orchestrator makes the same check on its own change before staging it.
+- The cost of the tests and the code step counts the turn: one more bridge run for each check turn that reaches a bridge.
+
 ## 8.8.0 — every writer gets the project's rules first and returns the breaks it could not fix (AD-272)
 
 The planning text follows kit 28.16.0, whose code rules ask whoever changes a file to check the finished change once before handing it on. MINOR:

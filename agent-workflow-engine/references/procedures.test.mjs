@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ACTIVITY, EMPTY, LINE_FEED, MAINTAINER_OR_USER_PATTERN, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, NOT_FOUND, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, PROOF_BAR, REPLACEMENT_BAR, ROUND_LIMIT_PATTERN,
+  ACTIVITY, CLOSING_CHECK_PATTERN, EMPTY, LINE_FEED, MAINTAINER_OR_USER_PATTERN, NO_ORDER_RESTATEMENT, NO_PROOF_RESTATEMENT, NOT_FOUND, PARAGRAPH_BREAK, PLANNING_FILE, PLANNING_HEADING, PROOF_BAR, REPLACEMENT_BAR, ROUND_LIMIT_PATTERN,
   SECTION_LEAD, SENTENCE_BOUNDARY,
-  UTF8, extractBlock, listHeadings, normalize, readBetween, readLastSection, referencesRoot,
+  UTF8, extractBlock, listHeadings, listMatchingSentences, matchesPattern, normalize, readBetween, readLastSection, readSearchText, referencesRoot,
 } from './canon-text.test.mjs';
 
 const PROCEDURES_FILE = 'procedures.md';
@@ -33,11 +33,15 @@ const AMENDMENTS_MARK = '`amendments:`';
 const RULES_BRIEF_SENTENCE = "Every member's brief, for every recipe, carries the procedures tool's rules brief.";
 const NO_EARLIER_NOTE_SENTENCE = 'If it prints none, drop the earlier note.';
 const PLAN_ROUNDS_ENDING = 'the plan has no rounds of its own.';
+const SPEC_REVIEW_SENTENCE = `**review {recipe}** — the spec review: it reads the spec and every contract the story creates or revises (a live sibling's revision as the new contract states it) and the plan's ledger with its Goal and boundary and Verification, in the same rounds, at most two rounds; ${PLAN_ROUNDS_ENDING}`;
 const REPAIR_SKIP_SENTENCE = "A repair's plan and its contract rows skip this step and step 5, and with them all that the stage asks of a review, as [`planning.md`](planning.md), *The story flow*, states.";
 const DIRECT_IMPLEMENTATION_SENTENCE = 'Otherwise implement directly.';
 const DISPATCH_ORDER_SENTENCE = "Before a row's dispatch, and before `flow-writer adoption` on an armed flow, run `node <kit>/tools/robustness-brief.mjs --plan <plan> --coverage`, fix the tags, run `node <kit>/tools/plan-structure/cli.mjs <plan>`, and only then generate the brief.";
 const ROBUSTNESS_BLOCK_SENTENCE = 'The dispatch brief — Delegated or Subagent — carries the generated robustness-literals block for every tagged row.';
-const WRITER_LIST_SENTENCE = '**What every writer has before the first edit.** Every Delegated or Subagent execution brief and every new or resumed task prompt quotes its ledger rows verbatim, their overflow declarations (the declared edge of the governing contract or the *Goal and boundary* line that holds what a row could not) and the applicable scenario lines or, where no spec governs, the Verification lines.';
+const WRITER_LIST_SENTENCE = "**What every writer has before the first edit.** Every Delegated or Subagent execution brief and every new or resumed task prompt but a check turn's quotes its ledger rows verbatim, their overflow declarations (the declared edge of the governing contract or the *Goal and boundary* line that holds what a row could not) and the applicable scenario lines or, where no spec governs, the Verification lines.";
+const WRITER_PATHS_SENTENCE = "It lists the paths of any governing contract, the applicable effective rules files the project's root `AGENTS.md` names, the code rules among them for a shipped text too, the reused modules, the test harnesses and every other file it must read, and it names the suites and gates to run for each file the writer may change, a code file's paired suite where no other is named and one exists.";
+const SLICE_CHECK_TURN_SENTENCE = "The slices this step's `execute` carrier takes are a hand-out: each takes its check turn, as *The task* states, before you accept it.";
+const OWN_CHECK_SENTENCE = "Before you stage a change of your own, a row you carry, a fold or a text you lay down, make the code rules' check *Before the work is handed on* on it as a step of its own.";
 const FILE_READ_WHOLE_AGAIN_SENTENCE = "A file is read whole again, once each time, only where that member's earlier whole read does not cover it: a fold makes it first-level, a fold rewrites it whole, or a rule that applies to it changed.";
 const NO_JUDGED_TREE_SENTENCE = 'A member with no judged tree, one that has given no complete answer in this review, reads the whole change as its first read; one that returns after a degrade reads from the tree it last judged.';
 const REVIEW_END_SENTENCE = '**The end** — the review ends when every member the recipe names has shipped the current tree by these reads or carries a degrade record the gate admits for it, and no finding is open, with no limit of rounds and no finding sent to the maintainer.';
@@ -69,7 +73,7 @@ const pointedPlanningHeadings = [
 ];
 const EXECUTION_ONLY_WORDS = [/Finding scope/u, /SUBTRACTION/u, /REPLACEMENT invariant/u];
 const RETIRED_ROUND_WORDS = [/round render/u, /review-rounds/u, /ARMED flow/u, /consult-attestation/u, /internal-attestation/u, /--proposed-fix-digest/u, /round-open/u];
-const RETIRED_TRIAGE_WORDS = [/fixable-bug/u, /inherent-layer-residual/u, /\*\*escalate\*\*/u];
+const RETIRED_TRIAGE_WORDS = [/fixable-bug/u, /inherent-layer-residual/u, /\bescalate\b/iu];
 const RETIRED_FLOW_WORDS = [
   /--walk\b/u, /owes a walk/u, /custody-lost/u, /cap reached/u, /core-evidence red-proof/u, /red-proofs/u, /`queued`/u, /`escalated`/u, /`rejected`/u,
 ];
@@ -84,9 +88,11 @@ const PROJECT_PATH_PATTERN = /docs\/|agent-workflow-kit\/|agent-workflow-engine\
 const WHOLE_READ_PATTERN = /\bwhole\b/iu;
 const RUN_PATTERN = /\b(?:runs?|running|suites?|gates?)\b/iu;
 const SCENARIO_LINES_PATTERN = /\bscenario lines\b/iu;
+const CHECK_TURN_PATTERN = /\bcheck turns?\b|\bresum(?:e[ds]?|ing)\b/iu;
 const COMMIT_PATTERN = /\bcommit\b/iu;
 const BUDGET_PATTERN = /\bbudgets?\b|\bbackstops?\b/iu;
 const AMENDMENT_SIZE_PATTERN = /\b(?:budgets?|(?:size|tolerance) bands?|rais(?:e[sd]?|ing))\b|--write-baseline/iu;
+const SENTENCE_END = /[.!?]$/u;
 const STEP_LINE = /^(?<number>\d+)\. /u;
 const STEP_TITLE = /^(?<number>\d+\.) \*\*(?<title>.+?)\*\*/u;
 const partBoundary = new RegExp(`${LINE_FEED}(?=${PART_MARKER})`);
@@ -96,7 +102,7 @@ const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
 
 const readStepNumber = (line) => STEP_LINE.exec(line)?.groups.number;
 const getStepNumbers = (section) => section.split(LINE_FEED).map(readStepNumber).filter((number) => number !== undefined).map(Number);
-const getStepTitles = (section) => section.split(LINE_FEED).map((line) => STEP_TITLE.exec(line)?.groups).filter(Boolean).map(({ number, title }) => `${number} ${title}`);
+const getStepTitles = (section) => section.split(LINE_FEED).filter((line) => STEP_LINE.test(line)).map((line) => STEP_TITLE.exec(line)?.groups ?? { number: line, title: EMPTY }).map(({ number, title }) => `${number} ${title}`);
 const getContentLines = (text) => text.split(LINE_FEED).map((line) => line.trim()).filter(Boolean);
 const readSection = (activity, part) => {
   const [main, ...parts] = readLastSection(proceduresText, activity).split(partBoundary);
@@ -125,9 +131,19 @@ const declareSentenceCases = (place, rows) => {
     it(`${place.name} rules out ${catches}`, () => assert.deepEqual(place.sentences.filter((placeSentence) => placeSentence === sentence), [sentence]));
   }
 };
+const containsSentence = (text, sentence) => readSearchText(text).toLowerCase().includes(readSearchText(sentence).toLowerCase().replace(SENTENCE_END, EMPTY));
+const declareFollowingSentenceCase = ({ name, sentences }, { catches, lead, sentence, anchor = lead, before = [] }) => {
+  it(`${name} rules out ${catches}`, () => {
+    const followers = sentences.flatMap((text, index) => containsSentence(text, anchor) ? [[...sentences.slice(index - before.length, index), text, sentences[index + 1]]] : []);
+    const copies = sentences.filter((text) => containsSentence(text, sentence));
+    assert.deepEqual({ followers, copies }, { followers: [[...before, lead, sentence]], copies: [sentence] });
+  });
+};
+const declareLastSentenceCase = ({ name, sentences }, { catches, sentence }) => {
+  it(`${name} rules out ${catches}`, () => assert.deepEqual(sentences.slice(sentences.indexOf(sentence)), [sentence]));
+};
 const declareWholeTextCase = (place, { catches, text }) => it(`${place.name} rules out ${catches}`, () => assert.equal(place.text, text));
-const listMatchedPatterns = ({ text }, patterns) => patterns.filter((pattern) => pattern.test(text));
-const listMatchingSentences = ({ sentences }, pattern) => sentences.filter((sentence) => pattern.test(sentence));
+const listMatchedPatterns = ({ text }, patterns) => patterns.filter((pattern) => matchesPattern(text, pattern));
 
 const [preambleText] = proceduresText.split(SECTION_LEAD);
 const preamble = composePlace('the start of a session', preambleText);
@@ -265,8 +281,10 @@ describe('spec:plan-review-loop/S18 the readers sweep, one fold ask per member p
   ]);
 });
 
-it("spec:story-flow/S36 plan-authoring step 4 rules out a repair's plan sent to the spec review, or its exception put elsewhere in the step", () => {
-  assert.equal(readBetween(authoringReview.text, { start: `${PLAN_ROUNDS_ENDING} `, end: SENTENCE_BOUNDARY }), REPAIR_SKIP_SENTENCE);
+describe("spec:story-flow/S36 a repair's plan takes no spec review", () => {
+  declareFollowingSentenceCase(authoringReview, {
+    catches: "a repair's plan sent to the spec review, or its exception put elsewhere in the step", lead: SPEC_REVIEW_SENTENCE, sentence: REPAIR_SKIP_SENTENCE, anchor: PLAN_ROUNDS_ENDING,
+  });
 });
 
 describe("the spec review's walk-around lens (spec story-flow, part review-loop)", () => {
@@ -306,7 +324,7 @@ describe('spec:plan-structure/S9 the order from coverage to brief, and the amend
 
   it('planning.md Module ledger rules out a second amendment paragraph and a budget, a size band or a raise in the one it has', () => {
     const amendmentParagraphs = readLastSection(planning, PLANNING_HEADING.moduleLedger).split(PARAGRAPH_BREAK).filter((paragraph) => paragraph.includes(AMENDMENTS_MARK));
-    assert.deepEqual(amendmentParagraphs.map((paragraph) => AMENDMENT_SIZE_PATTERN.test(normalize(paragraph))), [false]);
+    assert.deepEqual(amendmentParagraphs.map((paragraph) => matchesPattern(normalize(paragraph), AMENDMENT_SIZE_PATTERN)), [false]);
   });
 });
 
@@ -592,8 +610,8 @@ describe('spec:story-flow/S24 plan-execution step 6 holds the runs and every oth
     { catches: 'a chore with a run rule or an acceptance rule of its own', sentence: 'For the runs, see plan-execution step 6; accept the slice by plan-execution step 2.' },
   ]);
   declareWholeTextCase(taskVerify, {
-    catches: 'a run rule, an acceptance rule or a quota retry of its own, in place of its pointer or beside it, or tests run before the read restores the tree',
-    text: "**Verify** — the read after the hand-out, once every run has stopped: a path written outside the out rows' Files is restored from the index and each copied path from its copy, and only then does the orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run by plan-execution step 2; a run not accepted is restored the same way and retried in the next hand-out, and a run of the executor vehicle refused for its model's quota is handled as *The task* states.",
+    catches: 'a run rule, an acceptance rule or a quota retry of its own, in place of its pointer or beside it, tests run before the read restores the tree, or a read begun before a check turn has stopped or with more of the turn told than its pointer (S48)',
+    text: "**Verify** — the read after the hand-out, once every run and its check turn (*The task*) have stopped: a path written outside the out rows' Files is restored from the index and each copied path from its copy, and only then does the orchestrator run the row's tests itself (for the runs, see plan-execution step 6) and accept a run by plan-execution step 2; a run not accepted is restored the same way and retried in the next hand-out, and a run of the executor vehicle refused for its model's quota is handled as *The task* states.",
   });
 });
 
@@ -633,7 +651,7 @@ describe('spec:story-flow/S26 each outcome is decided in the contract before the
   ]);
 });
 
-const WRITER_LIST_PATTERN = /overflow declarations?|reused modules?|test harness(?:es)?|scenario lines|rows? verbatim|paired suite|rules files?|settled findings?/iu;
+const WRITER_LIST_PATTERN = /overflow declarations?|reused modules?|test harness(?:es)?|scenario lines|rows? verbatim|paired suite|rules files?|settled findings?|\bout rows?'s? Files\b|exclusions? from reuse|return instructions|every match in those Files/iu;
 const SLICE_ACCEPTANCE_PATTERN = /suite map|mapped suite|reconcil\w+ (?:its|the) changed|actual outcome|current stage requires/iu;
 
 describe('spec:story-flow/S27 what a row names reaches every writer, and a returned slice is accepted by its checks', () => {
@@ -647,12 +665,17 @@ describe('spec:story-flow/S27 what a row names reaches every writer, and a retur
     { catches: 'a name dropped because the row has no bytes left for it', sentence: "What does not fit the row's bytes stands as a declared edge of the governing contract or, with no governing spec, as a line of *Goal and boundary*." },
   ]);
   declareSentenceCases(theTask, [
-    { catches: 'a writer left to find the contract, the rules files, the modules, the harness or the suite to run, or a shipped text written without the code rules', sentence: "It lists the paths of any governing contract, the applicable effective rules files the project's root `AGENTS.md` names, the code rules among them for a shipped text too, the reused modules, the test harnesses and every other file it must read, and it names the suites and gates to run for each file the writer may change, a code file's paired suite where no other is named and one exists." },
     { catches: 'Reads that are a second list beside those paths', sentence: "The orchestrator writes one prompt file from one ledger row, whatever `task.author` resolves to, as scratch under the plans directory (`EXECUTE-PROMPT-<plan stem>-<row id>.md`, deleted with the plan at Cleanup): what every writer has, stated below, the paths listed there being the prompt's Reads; its Files, the paths the carrier may write, none ignored or excluded by git; the other commands the carrier must run and those it must not; and, for a row tagged `robust:`, the generated robustness-literals block." },
     { catches: 'a fold handed out without the settled findings on the text it changes', sentence: 'A prompt that carries a fold also quotes the settled findings on the text it changes.' },
     { catches: 'a direct edit made without the reads or the settled findings a brief would give', sentence: 'Before editing directly, the orchestrator reads those same rows, declarations, lines, files and findings.' },
     { catches: 'a rollback after which only the tests of the remaining runs are repeated', sentence: 'A run whose tests answer otherwise, that fails another check plan-execution step 2 asks for, or that was interrupted or returned no edit, is not accepted: its Files are restored the same way, and after each such rollback every required check of the remaining runs, their tests included, is repeated on the restored tree and its outcome recorded.' },
   ]);
+  declareFollowingSentenceCase(theTask, {
+    catches: "a writer left to find the contract, the rules files, the modules, the harness or the suite to run, a shipped text written without the code rules, another out row's Files reused, a match there never returned, a bridge given no return instructions, that sentence put anywhere but right after the paths, or the list of paths cut off from the sentence that says whose it is",
+    before: [WRITER_LIST_SENTENCE],
+    lead: WRITER_PATHS_SENTENCE,
+    sentence: "Separately from Reads, it names the other out rows' Files as exclusions from reuse and gives a bridge the return instructions of *What every run returns* and *The check turn*, including every match in those Files even where nothing breaks.",
+  });
   declareSentenceCases(executionDispatch, [
     { catches: 'an execution brief that names no list to follow', sentence: "Every execution brief and every prompt gives its writer what [`planning.md`](planning.md)'s *The task* states." },
     { catches: 'a slice accepted before its changed code paths are reconciled', sentence: "Before you accept a returned slice, reconcile its changed code paths with the brief's suite map and with the return." },
@@ -665,6 +688,18 @@ describe('spec:story-flow/S27 what a row names reaches every writer, and a retur
   declareSentenceCases(taskPrompt, [
     { catches: 'a task prompt that names no list to follow', sentence: '**Prompt** — the orchestrator writes one prompt file from ONE ledger row, whatever `author` resolves to: what every writer has, its Files and the commands, as *The task* states them; a bridge prompt adds a fresh nonce in its contract block.' },
   ]);
+});
+
+describe('spec:story-flow/S48 a returned slice takes its check turn, and the orchestrator checks its own change before staging it', () => {
+  declareLastSentenceCase(executionDispatch, { catches: 'a slice accepted with no check turn, or that sentence put anywhere but the end of the step', sentence: SLICE_CHECK_TURN_SENTENCE });
+  declareLastSentenceCase(executionImplement, {
+    catches: 'a change, a carried row, a fold or a laid text of the orchestrator staged with no check step of its own, or that sentence put anywhere but the end of the step', sentence: OWN_CHECK_SENTENCE,
+  });
+  declareFollowingSentenceCase(executionReview, {
+    catches: 'a fold the orchestrator makes or lays down staged unchecked, or that sentence put anywhere but right after the one that folds a round together',
+    lead: 'The findings of one round are folded together.',
+    sentence: 'A fold you make or lay down yourself takes the check of step 3 before you stage it.',
+  });
 });
 
 const LATE_STATE_ROUTE_PATTERN = /closing outcome|state found late|contract sentence[^.;]*\bwrong\b/iu;
@@ -721,6 +756,8 @@ const sentenceLimits = [
   { place: authoringFold, wrongText: 'a rule break or an unread fold let through after the last round, a finding of the spec review sent to the maintainer or the user, or either named by any other sentence (S11)', pattern: MAINTAINER_OR_USER_PATTERN, allowedSentences: [LAST_ROUND_SETTLED_SENTENCE] },
   { place: epicActivity, wrongText: 'a finding of the epic review sent to the maintainer or the user, or either named by any other sentence (S15)', pattern: MAINTAINER_OR_USER_PATTERN, allowedSentences: [EPIC_DEGRADE_SENTENCE, EPIC_ROUNDS_SENTENCE] },
   { place: designConsult, wrongText: 'anything but a fork left open sent to the maintainer or the user (S15)', pattern: MAINTAINER_OR_USER_PATTERN, allowedSentences: [OPEN_FORK_SENTENCE] },
+  { place: executionDispatch, wrongText: 'any more of the check turn told than its one sentence (S48)', pattern: CHECK_TURN_PATTERN, allowedSentences: [SLICE_CHECK_TURN_SENTENCE] },
+  { place: wholeCanon, wrongText: "the closing check told by any sentence but the orchestrator's own of plan-execution step 3 (S48)", pattern: CLOSING_CHECK_PATTERN, allowedSentences: [OWN_CHECK_SENTENCE] },
   { place: executionDispatch, wrongText: 'a commit at the dispatch (S13)', pattern: COMMIT_PATTERN, allowedSentences: [] },
   { place: authoringDraft, wrongText: 'a budget and a backstop (S22)', pattern: BUDGET_PATTERN, allowedSentences: [] },
   { place: theTask, wrongText: 'a new or resumed prompt sent without the row, its declarations or its lines, and an older list of reads left beside the one list of a writer (S27)', pattern: SCENARIO_LINES_PATTERN, allowedSentences: [WRITER_LIST_SENTENCE] },

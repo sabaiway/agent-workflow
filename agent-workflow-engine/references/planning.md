@@ -37,7 +37,7 @@ council), so a council round costs two bridge runs.
   the session record, the git-excluded paths its tests read and those a hand-out copies; the tree and
   the copies are recorded once, before any code of the story stands, and no return to the stage
   replaces them. Cost: session 2; one bridge run per row handed to a bridge, plus every repair run
-  that reaches a CLI.
+  that reaches a CLI, and one more for each check turn that does.
 - **Code** — Result: code that passes the new tests, the existing suites and the pre-review gates.
   Maker: the orchestrator, or the carrier `task.execute` resolves to, in one prompt per row, a bridge
   only for a row whose code is new. Check: the suites and `run-gates --pre-review` pass, and the
@@ -45,7 +45,7 @@ council), so a council round costs two bridge runs.
   is changed only back to what its scenario states and, run on a scratch copy of the tree the tests
   session recorded, shows the proof the code rules' Tests section sets for its kind. *The task* states
   who corrects it. The diff review's brief lists it. Cost: session 2; one bridge run per row handed to a
-  bridge, plus every repair run that reaches a CLI.
+  bridge, plus every repair run that reaches a CLI, and one more for each check turn that does.
 - **Diff review** — Result: the review of the staged diff ended as plan-execution step 5 states, every
   committable output of the story (package changelogs, version bumps, release notes, tracked records)
   staged before it; a member the recipe names but cannot run takes the routes step 5 states, never a
@@ -360,24 +360,30 @@ included (`codex-exec --nonce <n> <prompt file>`), beside the `aw-plan-approval`
 renderer prints, and the run leaves its exec receipt; the executor vehicle gets the same file.
 
 **What every writer has before the first edit.** Every Delegated or Subagent execution brief and every
-new or resumed task prompt quotes its ledger rows verbatim, their overflow declarations (the declared
-edge of the governing contract or the *Goal and boundary* line that holds what a row could not) and the
-applicable scenario lines or, where no spec governs, the Verification lines. It lists the paths of any
-governing contract, the applicable effective rules files the project's root `AGENTS.md` names, the code
-rules among them for a shipped text too, the reused modules, the test harnesses and every other file it
-must read, and it names the suites and gates to run for each file the writer may change, a code file's
-paired suite where no other is named and one exists. A prompt that carries a fold also quotes the
-settled findings on the text it changes. Before editing directly, the orchestrator reads those same
-rows, declarations, lines, files and findings.
+new or resumed task prompt but a check turn's quotes its ledger rows verbatim, their overflow
+declarations (the declared edge of the governing contract or the *Goal and boundary* line that holds what
+a row could not) and the applicable scenario lines or, where no spec governs, the Verification lines. It
+lists the paths of any governing contract, the applicable effective rules files the project's root
+`AGENTS.md` names, the code rules among them for a shipped text too, the reused modules, the test
+harnesses and every other file it must read, and it names the suites and gates to run for each file the
+writer may change, a code file's paired suite where no other is named and one exists. Separately from
+Reads, it names the other out rows' Files as exclusions from reuse and gives a bridge the return
+instructions of *What every run returns* and *The check turn*, including every match in those Files even
+where nothing breaks. A prompt that carries a fold also quotes the settled findings on the text it
+changes. Before editing directly, the orchestrator reads those same rows, declarations, lines, files and
+findings.
 
 **What every run returns.** Beside its result a run returns each break its closing check, the code
 rules' *Before the work is handed on*, found and could not fix, with its `file:line`, the rule or
-sentence it breaks or the input and the wrong outcome, and the reason. The orchestrator settles each,
-and each test a run returns as wrong, before the stage ends, or before it accepts a slice of `routine`,
-as a finding of its own self-review: a writer the conditions of *The story flow* permit fixes it, or it
-is left with a reason the project's rules allow; one neither fixed nor so left keeps the stage open.
-Where a text below states a route for a wrong test, that route is followed in the cases it covers. A
-changed text that a review member gave or accepted takes the fold ask again before it is laid.
+sentence it breaks or the input and the wrong outcome, and the reason. Its check turn returns the run's
+whole result again, with each break it fixed and each it left, its `file:line`, the rule or sentence it
+breaks or the input and the wrong outcome and, for one it left, the reason; none is a normal answer. The
+orchestrator settles each break left, and each test a run returns as wrong, before the stage ends, or
+before it accepts a slice of `routine`, as a finding of its own self-review: a writer the conditions of
+*The story flow* permit fixes it, or it is left with a reason the project's rules allow; one neither
+fixed nor so left keeps the stage open. Where a text below states a route for a wrong test, that route is
+followed in the cases it covers. A changed text that a review member gave or accepted takes the fold ask
+again before it is laid.
 
 A hand-out starts with the story's changes staged: the orchestrator stages its own changes in the story's
 scope and keeps the listing `git status --porcelain --untracked-files=all` prints; a path that listing
@@ -387,24 +393,39 @@ run could write that the flow keeps there (in a hidden deployment `docs/ai`, the
 included): the excluded paths' pre-run tree. A copy that cannot be made whole stops the hand-out before
 its first dispatch. From the hand-out until its read no other session or person writes a path git lists
 or the copy holds, and the orchestrator writes only the Files of a row it carries itself and its records
-outside the copied paths — the orchestrator's precondition, stated so the choice is owned. The rows of
-one hand-out have pairwise disjoint Files and no row's Reads names another out row's Files; hand-outs
-never overlap, so a row that reads what an out row writes, and a retry, go out in the next one. Where
-one session carries both stages, the test rows go out first, side by side as far as they are
-independent, then the code rows; no code is written while a test of the story is being written.
+outside the copied paths, the prompt of a bridge's check turn among them — the orchestrator's
+precondition, stated so the choice is owned. The rows of one hand-out have pairwise disjoint Files and
+no row's Reads names another out row's Files; hand-outs never overlap, so a row that reads what an out
+row writes, and a retry, go out in the next one. Where one session carries both stages, the test rows go
+out first, side by side as far as they are independent, then the code rows; no code is written while a
+test of the story is being written.
 
-When every run has stopped, each path the listing shows outside the union of the out rows' Files, other
-than one it showed unstaged or untracked before the hand-out, is restored from the index (deleted when the
-index lacks it), each copied path is restored wholesale from its pre-run copy, entries the copy lacks
-deleted, and only then does the orchestrator run each row's tests on that tree: in the tests
-session each new or rewritten test, a marker-only binding included, shows the proof the code rules' Tests
-section sets for its kind, each of the kind the plan names for its scenario; in the code session they
-pass. A run whose tests answer otherwise, that fails another check plan-execution step 2 asks for, or that
-was interrupted or returned no edit, is not accepted: its Files are restored the same way, and after each
-such rollback every required check of the remaining runs, their tests included, is repeated on the restored
-tree and its outcome recorded. The Files of the remaining runs are staged only once every one of those runs
-meets what the stage requires on that tree. A run not accepted is retried by a new prompt with a fresh nonce, a resume of its session, or the
-orchestrator's own edit, in the next hand-out. A run of the executor vehicle refused for its model's quota
+**The check turn.** When every run of a hand-out has stopped, and before the read that follows, each run
+that wrote a file, was not interrupted, returned no test as wrong, stopped on no red line and can be
+resumed is resumed once, in the same hand-out and inside its own Files, with one task: make the code
+rules' check *Before the work is handed on* now, on its finished change as it stands, whatever it checked
+before its return. The turn goes on under the run's own brief, its Reads, commands and settled findings
+included; its prompt carries only that task and what its carrier needs for an invocation, in place of
+what a resumed prompt quotes. A match found in another out row's Files is returned, never taken as a new
+dependency. The read starts when these turns have stopped and judges a run and its turn as one run: a
+turn that changes nothing is no run without an edit, one that breaks off makes its run an interrupted
+one, and one refused before it started counts as a run that cannot be resumed. A test the turn returns as
+wrong takes the route of one a run returns. Where a run cannot be resumed nothing is added: its own check
+and the stage's self-review stand.
+
+When every run and its check turn have stopped, each path the listing shows outside the union of the out
+rows' Files, other than one it showed unstaged or untracked before the hand-out, is restored from the
+index (deleted when the index lacks it), each copied path is restored wholesale from its pre-run copy,
+entries the copy lacks deleted, and only then does the orchestrator run each row's tests on that tree: in
+the tests session each new or rewritten test, a marker-only binding included, shows the proof the code
+rules' Tests section sets for its kind, each of the kind the plan names for its scenario; in the code
+session they pass. A run whose tests answer otherwise, that fails another check plan-execution step 2
+asks for, or that was interrupted or returned no edit, is not accepted: its Files are restored the same
+way, and after each such rollback every required check of the remaining runs, their tests included, is
+repeated on the restored tree and its outcome recorded. The Files of the remaining runs are staged only
+once every one of those runs meets what the stage requires on that tree. A run not accepted is retried by
+a new prompt with a fresh nonce, a resume of its session, or the orchestrator's own edit, in the next
+hand-out. A run of the executor vehicle refused for its model's quota
 is retried once, in the next hand-out, by a new prompt to the `executor-fallback` vehicle, on that file's
 model unless the user names another, and the session record names the model asked for and the outcome; a
 second refusal stops the story. Where the agents writer's preview does not show
@@ -415,13 +436,13 @@ session (`codex-exec --resume <session id> --nonce <n> <prompt file>`), the sess
 `sessionId` of the run's exec receipt.
 
 A writer of code that finds a test wrong never edits it: it finishes what that test does not decide,
-stops and returns the scenario or contract sentence the test breaks. Every code prompt says so, and says
-that writers send each other no message. A run that returns such a test is not accepted, but its work is
-kept: before any restore the orchestrator copies the Files of every such run beside the session record,
-and where a copy cannot be made, nothing is restored. Once the start of that row's next code hand-out is
-recorded, the orchestrator lays the copied Files back into the work tree, unstaged, for that row alone,
-and the row's whole change against that start tree is what is judged and, on acceptance alone, staged; a
-row whose copy was lost is written anew.
+stops and returns the scenario or contract sentence the test breaks. Every code prompt but a check turn's
+says so, and says that writers send each other no message. A run that returns such a test is not
+accepted, but its work is kept: before any restore the orchestrator copies the Files of every such run
+beside the session record, and where a copy cannot be made, nothing is restored. Once the start of that
+row's next code hand-out is recorded, the orchestrator lays the copied Files back into the work tree,
+unstaged, for that row alone, and the row's whole change against that start tree is what is judged and,
+on acceptance alone, staged; a row whose copy was lost is written anew.
 
 The orchestrator settles the dispute by the contract or, where the contract does not decide it, by the
 route for a contract change; a test found right stays, and the next code prompt carries that decision.

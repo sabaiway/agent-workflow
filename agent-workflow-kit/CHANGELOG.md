@@ -4,6 +4,28 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.19.0 — each agent that wrote code is sent back once to check its own finished work (AD-276)
+
+Since 28.16.0 the code rules ask whoever writes a change to check it once before handing it on. We read the eleven runs made since then: the rule was
+in front of each of them, yet after the first draft all eleven together made at most three searches for something they had just added. So the check
+now gets a moment of its own, and its text says more exactly what to look for.
+
+- **Each writer goes back once.** When the agents your main agent sent out have stopped, each one that finished its change and can be resumed is
+  resumed with a single task: check your finished change and fix what is broken. The way of working comes with engine 8.9.0, which the install command
+  below brings too.
+- **The check is sharper.** For each new function, constant, literal, fixture and case, the writer searches the change first and then the project.
+  Case names, empty values, 0 and 1 need no search. For each new or changed check in a test the agent takes away what it guards and names what then
+  fails. Each promise is tried with every kind of input it names.
+- **The executor returns its whole result again** after that check, with what it fixed, what it left and why.
+
+What it costs: at most one more short run per writer. What it does not do: it adds no tool, no gate and no list of what was checked, and the reviews
+stay as they are. An agent that cannot be resumed, for example when its quota has run out, is judged as before. Whether it catches enough is
+not proven yet: we count it on our next two stories that have such a run, and the extra run goes if it does not pay.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, start a new agent session, then run `/agent-workflow-kit upgrade` in your project and say
+yes in the chat. If your project has code rules of its own in `docs/ai/rules/local/code-rules.md`, the upgrade asks your agent to merge them once
+with the new text. No migration.
+
 ## 28.18.0 — a rules merge says which file's header to keep, so an upgrade done as the line says no longer ends in stopped commits (AD-275)
 
 If your project has rules of its own, an upgrade asks your agent to merge them with the kit's new rules. The line that asks for it said "the
