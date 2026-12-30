@@ -2477,16 +2477,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   three mirror files red before the fix (`ERR_MODULE_NOT_FOUND`, 3/3), green after (130/130 with the canon copies).
   Residual exposure, NOT live: `git grep "from '../../"` over both canon bridge folders is empty after the fix.
 
-- **JUDGE-LANE-SETTINGS-NAMED-AFTER-THEIR-REVERSE** — invariant: a sibling epic's first judge story scopes the restore
-  of S3's mechanism (the `judge` section of `docs/ai/vehicles.json`, its reader, its resolver and the consent copies)
-  with its own lane and consent text. Origin: JEV S6 reversed `8fb9cac` before any release shipped it, while
-  `docs/ai/epics/SEMANTIC-NOTES-ON-PROSE-RULES-AND-RESTATEMENTS.md:44`,
-  `docs/ai/epics/COUNCIL-FINDINGS-JUDGED-BEFORE-THE-ORCHESTRATOR-READS.md:36` and
-  `docs/ai/specs/kit/jev-judge/index.md:85` still name S3's lane settings, or S5 and S6, as live. Narrow fix: none in
-  code; that story's spec session rewrites those sentences and states the old meaning of S5 and S6 in jev-judge's
-  next revision. Proof: a read of those three places after that session. Residual exposure, NOT live: no sibling
-  story is planned, and no release shipped the section.
-
+- **JUDGE-LANE-SETTINGS-NAMED-AFTER-THEIR-REVERSE** — invariant: a live contract names no story as holding what was taken back.
+  Origin: JEV S6 reversed `8fb9cac` before any release shipped it, while `docs/ai/specs/kit/jev-judge/index.md:85-86` still names
+  S3's opt-in and the old meaning of S5 and S6. The two sibling epics that named it too are closed (AD-277). Narrow fix: the next
+  revision of that contract rewrites the sentence. Proof: a read of it. Residual exposure, NOT live: no release shipped the section.
 - **SIZE-JUDGE-READS-AN-INHERITED-MEMBER-AS-A-PROJECTED-RECORD** — invariant: every lookup of a size record map keyed
   by a project-named path or root is an own-key lookup. Origin: `directoryFindings` read `projected[dir] ?? {}`
   (`agent-workflow-kit/tools/source-size-judge.mjs:139` before story S2), so a directory named `constructor` is projected as
@@ -4116,3 +4110,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `agent-workflow-kit/tools/tier-guide-facts.mjs:202-203` prints carry, run and stage, with no word on the check turn of a handed row or on the check of a row carried by hand (`planning.md`, *The check turn*; `procedures.md`, plan-execution step 3).
   Narrow fix: end the carry action on "; before you run its commands, give a handed row its check turn as the engine's The task states, and make the code rules' check *Before the work is handed on* yourself on a row you wrote", with the same clause in
   `docs/ai/specs/kit/tier/tier-guide/guide-stages.md:132-134`. Residual exposure, not live: the canon binds whoever carries the row; the guide only does not remind of it. Proof: read, not run.
+- **OLD-RULE-BREAKS-IN-CODEX-MODEL-POSTURE-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `codex-cli-bridge/bin/codex-model-posture.test.mjs`, edited 2026-12-30 by the repair of the killed catalog read (kit 28.19.1),
+  whose approved plan leaves the old breaks of its unmoved text and layout as they are; the lint counts none; by a read: the exit
+  code `'3'` of the row "a failing read" has no name and is written again inside its reason; the check of the S10 table keeps only
+  the lines of standard error that hold "catalog", so a second warning line without that word would pass, though S10 allows one line;
+  patterns and membership checks stand where the whole refusal text is known.
+  Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that edits this file for its
+  own work brings the whole file to the rules. Residual exposure, NOT live: both wrappers print one line today.

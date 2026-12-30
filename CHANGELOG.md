@@ -7,6 +7,13 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-30 — AD-278: a read of the Codex model list killed by force is no longer called a timeout (kit 28.19.1 PATCH, codex-cli-bridge 7.1.2 PATCH; memory, engine and the other two bridges unchanged)
+
+The catalog check of **`codex-cli-bridge/bin/codex-exec.sh`** and **`codex-review.sh`** gave exits 124 and 137 one reason, "it exceeded 15s". It now
+gives 137 a reason of its own: killed by force, by the read's time limit or by the system, the exit code not telling which. Exit 124 keeps its text, the
+warning stays one line and the run goes on. **`codex-model-posture.test.mjs`** gains one row, run on both wrappers. The kit's copies are synced.
+**`docs/debt.md`** gains one row, and one row is reworded for the two epics that AD-277 closed. No spec changes.
+
 ## 2026-12-30 — AD-276: each writer's run is sent back once to check its finished change (kit 28.19.0 MINOR, engine 8.9.0 MINOR; memory and the bridges unchanged)
 
 The engine's **`references/planning.md`** gains the check turn between how a hand-out starts and its read, what the turn returns, its cost and a brief's word on the

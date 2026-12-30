@@ -11,7 +11,7 @@ import {
   HIGH_EFFORT, MEDIUM_EFFORT, LOW_EFFORT, LUNA_MODEL, PROBE_NONCE, TASK_FILE, PROBE_SETTING,
   EFFORT_SETTING, MODEL_SETTING, REVIEW_ROLE, EXEC_ROLE, CATALOG_SUBCOMMAND, CATALOG_TARGET,
   TEMPORARY_DIRECTORY_ENV,
-  CODEX, PROBE_NOTICE, uncappedExecBanner, REFUSED_EXIT, HOST_PROFILE_MODEL,
+  CODEX, PROBE_NOTICE, uncappedExecBanner, REFUSED_EXIT, FORCED_KILL_EXIT, HOST_PROFILE_MODEL,
   CODEX_HOME_ENV, CODEX_HOME_DIRECTORY, MODEL_PROVIDER_KEY, BUILT_IN_PROVIDER_OVERRIDE, MODEL_KEY, STRING_TYPE, SETTINGS_FILE_FUNCTION, READ_POSTURE_FUNCTION, CONFIGURATION_FLAG,
   DISPATCH_NONCE_ENV, CODEX_FAKE_CATALOG_ENV, CODEX_FAKE_CATALOG_EXIT_ENV, CODEX_FAKE_CATALOG_LOG_ENV, CODEX_FAKE_TIMEOUT_PHASE_ENV,
   CODEX_FAKE_USER_CATALOG_ENV, CODEX_CONFIGURATION_FILE,
@@ -309,6 +309,8 @@ describe('an unreadable catalog is one stderr line and the run proceeds — spec
   const catalogFailures = [
     { label: 'a failing read', environment: { [CODEX_FAKE_CATALOG_EXIT_ENV]: '3' }, reason: `${CODEX} ${CATALOG_COMMAND} exited 3` },
     { label: 'a timed-out read', environment: { [CODEX_FAKE_TIMEOUT_PHASE_ENV]: CATALOG_PHASE }, reason: `it exceeded ${CATALOG_TIMEOUT_SECONDS}s` },
+    { label: 'a read killed by force, not called a timeout,', environment: { [CODEX_FAKE_CATALOG_EXIT_ENV]: String(FORCED_KILL_EXIT) },
+      reason: `it was killed by force (exit ${FORCED_KILL_EXIT}): by its time limit, where it had one, or by the system; the exit code does not tell which` },
   ];
   for (const wrapperMode of wrapperModes) {
     for (const { label, environment, reason } of catalogFailures) {

@@ -427,7 +427,7 @@ aw_scrub_billing_keys() {
 # Review-receipt identity (AD-038). AW_BRIDGE_VERSION mirrors this bridge's SKILL.md/capability.json
 # version (drift-guarded by codex-review.test.mjs against capability.json).
 AW_RECEIPT_BACKEND="codex"
-AW_BRIDGE_VERSION="7.1.1"  # aw-version-anchor
+AW_BRIDGE_VERSION="7.1.2"  # aw-version-anchor
 # Generous hard cap for a slow review at the host posture's effort (subscription latency varies).
 CODEX_HARD_TIMEOUT="${CODEX_HARD_TIMEOUT:-1800}"
 CODEX_CAP_EXIT=124
@@ -724,8 +724,12 @@ aw_codex_catalog_check() {
   else
     raw="$("${catalog_env[@]}" codex debug models -c model_provider=openai </dev/null 2>/dev/null)" || rc=$?
   fi
-  if (( rc == 124 || rc == 137 )); then
-    verdict="unreadable"$'\t'"it exceeded ${CODEX_CATALOG_TIMEOUT_S}s"
+  local stop_reason="it exceeded ${CODEX_CATALOG_TIMEOUT_S}s"
+  if (( rc == CODEX_FORCED_KILL_EXIT )); then
+    stop_reason="it was killed by force (exit $CODEX_FORCED_KILL_EXIT): by its time limit, where it had one, or by the system; the exit code does not tell which"
+  fi
+  if (( rc == CODEX_CAP_EXIT || rc == CODEX_FORCED_KILL_EXIT )); then
+    verdict="unreadable"$'\t'"$stop_reason"
   elif (( rc != 0 )); then
     verdict="unreadable"$'\t'"codex debug models exited $rc"
   elif ! command -v node >/dev/null 2>&1; then

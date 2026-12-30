@@ -4,6 +4,20 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.19.1 — when the read of Codex's model list is killed by force, the warning no longer says it ran out of time (AD-278)
+
+Before each run the Codex bridge reads the list of models your Codex offers. When that read was killed, for example because memory ran out, the
+warning said "it exceeded 15s", and you could go looking for a slow network that was never the cause.
+
+- **Exit 137 of that read is now called what it is.** The warning says that the read was killed by force, by its time limit or by the system, and that
+  the exit code does not tell which. `codex-exec` and `codex-review` say the same.
+- **A read that did run out of time** (exit 124) keeps its old text.
+
+What it does not do: it does not find out who killed the read. It is still one warning line, and the run still goes on without the check of the model.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`: it refreshes the Codex bridge you have placed to 7.1.2. No new command or setting, and
+no migration.
+
 ## 28.19.0 — each agent that wrote code is sent back once to check its own finished work (AD-276)
 
 Since 28.16.0 the code rules ask whoever writes a change to check it once before handing it on. We read the eleven runs made since then: the rule was

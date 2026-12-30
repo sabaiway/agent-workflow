@@ -526,7 +526,7 @@ CHATGPT_LOGIN_GUARD="Logged in using ChatGPT"
 # receipt this wrapper mints; scripts/release/version-sync.mjs bumps it under the one-anchor-per-file
 # rule, so a release can never leave it behind (the AD-053 drift class).
 AW_RECEIPT_BACKEND="codex"
-AW_BRIDGE_VERSION="7.1.1"  # aw-version-anchor
+AW_BRIDGE_VERSION="7.1.2"  # aw-version-anchor
 # The kill grace handed to timeout(1) as --kill-after, and recorded in the receipt as killGraceS:
 # ONE constant, so the number the ledger checks against the dispatch deadline is the number the run
 # actually applied.
@@ -1356,8 +1356,12 @@ aw_codex_catalog_check() {
   else
     raw="$("${catalog_env[@]}" codex debug models -c model_provider=openai </dev/null 2>/dev/null)" || rc=$?
   fi
-  if (( rc == 124 || rc == 137 )); then
-    verdict="unreadable"$'\t'"it exceeded ${CODEX_CATALOG_TIMEOUT_S}s"
+  local stop_reason="it exceeded ${CODEX_CATALOG_TIMEOUT_S}s"
+  if (( rc == CODEX_FORCED_KILL_EXIT )); then
+    stop_reason="it was killed by force (exit $CODEX_FORCED_KILL_EXIT): by its time limit, where it had one, or by the system; the exit code does not tell which"
+  fi
+  if (( rc == CODEX_CAP_EXIT || rc == CODEX_FORCED_KILL_EXIT )); then
+    verdict="unreadable"$'\t'"$stop_reason"
   elif (( rc != 0 )); then
     verdict="unreadable"$'\t'"codex debug models exited $rc"
   elif ! command -v node >/dev/null 2>&1; then
