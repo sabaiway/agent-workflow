@@ -6,7 +6,7 @@ import { DELETE_BYTE, escapeByte, isRoot, NEWLINE, NO_FILE_ACCESS, NUL_BYTE, ope
 import { runExtractedBash } from './codex-source-extract.test.mjs';
 import {
   CODE_MODE, CODEX_FAKE_EXIT_ENV, COMMAND_NOT_FOUND_EXIT, COMPLETED_ITEM, ERROR_LABEL, EXEC_NAME, EXEC_ROLE, FAKE_POST_TURN_EVENTS_ENV, FAKE_PRE_TURN_EVENTS_ENV,
-  FAKE_SCHEMA_FAILURE_ENV, FAKE_SCHEMA_PRE_TURN_EVENTS_ENV, FAKE_UNAME_ENV, FLAG_ENABLED, HELP, HIGH_EFFORT, HOST_PROFILE_MODEL, LOCALE_OVERRIDE_ENV,
+  FAKE_SCHEMA_FAILURE_ENV, FAKE_SCHEMA_PRE_TURN_EVENTS_ENV, FAKE_UNAME_ENV, FLAG_ENABLED, HELP, HIGH_EFFORT, HOST_PROFILE_MODEL, ITEM_COMPLETED, LOCALE_OVERRIDE_ENV,
   MODEL_FLAG, MODEL_SETTING, NONCE_OPTION, NON_LINUX_SYSTEM, PROBE_NONCE, REVIEW_NAME, REVIEW_ROLE, SANDBOX_FLAG, SESSION_SIDECAR,
   SHIP_VERDICT, SHIP_VERDICT_VALUE, TASK_FILE, TIMEOUT_EXIT, WAITING_CHANGE_FILE,
 } from './codex-wrapper-vocabulary.test.mjs';
@@ -21,7 +21,8 @@ import {
   ROOT_PERMISSION, runJev,
 } from './codex-jev-harness.test.mjs';
 
-const { repositoryScope, temporaryDirectory, profileSkip } = await openSuiteScopes('codex-model-report');
+const SCOPE_NAME = 'codex-model-report';
+const { repositoryScope, temporaryDirectory, profileSkip } = await openSuiteScopes(SCOPE_NAME);
 const { makeSandbox, makeReviewSandbox } = createWrapperSuite();
 
 const REPORT_PREFIX = 'agent model report: ';
@@ -32,14 +33,17 @@ const formatReport = ({ wrapper = EXEC_NAME, model = ASKED_MODEL, outcome }) => 
 const formatChange = (message) => `the CLI reports a change of model: ${message}`;
 
 const REROUTE_WORDS = 'model rerouted: ';
-const REROUTE_MESSAGE = 'model rerouted: gpt-asked -> gpt-other (HighRiskCyberActivity)';
-const QUOTED_MESSAGE = 'model rerouted: gpt-other -> \\"gpt-third\\" \\\\';
-const ITEM_OPENING = '{"type":"item.completed","item":{"type":"error","message":"';
+const REROUTE_ARROW = ' -> ';
+const OTHER_MODEL = 'gpt-other';
+const REROUTE_MESSAGE = `${REROUTE_WORDS}${ASKED_MODEL}${REROUTE_ARROW}${OTHER_MODEL} (HighRiskCyberActivity)`;
+const QUOTED_MESSAGE = `${REROUTE_WORDS}${OTHER_MODEL}${REROUTE_ARROW}\\"gpt-third\\" \\\\`;
+const ITEM_OPENING = `{"type":"${ITEM_COMPLETED}","item":{"type":"${ERROR_LABEL}","message":"`;
 const ITEM_END = '"}}';
 const formatRawItem = (message) => ITEM_OPENING + message + ITEM_END;
 const formatErrorItem = (message) => formatItem({ id: TRACE_ITEM_IDENTIFIER, type: ERROR_LABEL, message });
 const formatStream = (...lines) => lines.map((line) => line + NEWLINE).join(EMPTY);
 const rerouteItem = formatErrorItem(REROUTE_MESSAGE);
+const extendItemIdentifier = (ending) => rerouteItem.replace(TRACE_ITEM_IDENTIFIER, TRACE_ITEM_IDENTIFIER + ending);
 
 const ACCENTED_LETTER_CODE = 233;
 const nulByte = String.fromCharCode(NUL_BYTE);
@@ -71,17 +75,17 @@ const callReportOver = (content, options) => {
 };
 const assertReported = (execution, lines) => assert.deepEqual(execution, { status: SUCCESS, stdout: CALLER_WENT_ON + NEWLINE, stderr: formatStream(...lines) });
 
+const changedRows = [
+  { title: 'a scan that stops at turn.started, drops a repeat, needs an id or ends a message at an escaped quote',
+    content: formatStream(rerouteItem, TURN_STARTED_EVENT, formatRawItem(QUOTED_MESSAGE), rerouteItem), messages: [REROUTE_MESSAGE, QUOTED_MESSAGE, REROUTE_MESSAGE] },
+  { title: 'a scan that refuses a DEL byte, which JSON lets stand raw, in the id',
+    content: formatStream(extendItemIdentifier(deleteByte)), messages: [REROUTE_MESSAGE] },
+];
+
 describe('every reroute item of a codex stream gives its change line — spec:bridge-model-report/S1', () => {
-  it('a scan that stops at turn.started, drops a repeat, needs an id or ends a message at an escaped quote is caught', () => {
-    const execution = callReportOver(formatStream(
-      rerouteItem, TURN_STARTED_EVENT, formatRawItem(QUOTED_MESSAGE), rerouteItem,
-    ));
-    assertReported(execution, [REROUTE_MESSAGE, QUOTED_MESSAGE, REROUTE_MESSAGE].map((message) => formatReport({ outcome: formatChange(message) })));
-  });
-  it('a scan that refuses a DEL byte, which JSON lets stand raw, in the id is caught', () => {
-    const execution = callReportOver(formatStream(rerouteItem.replace(TRACE_ITEM_IDENTIFIER, TRACE_ITEM_IDENTIFIER + deleteByte)));
-    assertReported(execution, [formatReport({ outcome: formatChange(REROUTE_MESSAGE) })]);
-  });
+  for (const { title, content, messages } of changedRows) {
+    it(`${title} is caught`, () => assertReported(callReportOver(content), messages.map((message) => formatReport({ outcome: formatChange(message) }))));
+  }
 });
 
 const LOG_PREFIX = '2026-12-29T00:00:00Z WARN codex_core: ';
@@ -92,8 +96,8 @@ const unchangedRows = [
   ['a match away from the start of a line', formatStream(LOG_PREFIX + rerouteItem)],
   ['a match of the words later in an error message', formatStream(formatErrorItem(`the server said ${REROUTE_MESSAGE}`))],
   ['a reader that drops a NUL byte from the opening', formatStream(rerouteItem.replace(ERROR_LABEL, `err${nulByte}or`))],
-  ['a reader that marks a NUL byte inside the id', formatStream(rerouteItem.replace(TRACE_ITEM_IDENTIFIER, TRACE_ITEM_IDENTIFIER + nulByte))],
-  ['a reader that takes a NUL byte after a backslash inside the id', formatStream(rerouteItem.replace(TRACE_ITEM_IDENTIFIER, `${TRACE_ITEM_IDENTIFIER}\\${nulByte}`))],
+  ['a reader that marks a NUL byte inside the id', formatStream(extendItemIdentifier(nulByte))],
+  ['a reader that takes a NUL byte after a backslash inside the id', formatStream(extendItemIdentifier(`\\${nulByte}`))],
   ['a match of a part of the opening', ITEM_OPENING + REROUTE_WORDS.trimEnd()],
   ['a match of any error item', formatStream(formatErrorItem(FALLBACK_WARNING))],
   ['an empty stream taken for an unreadable one', EMPTY],
@@ -109,20 +113,20 @@ const VALUE_LIMIT = 200;
 const CUT_MARK = '...';
 const FILL = 'x';
 const UNPRINTABLE_MODEL_START = '??';
-const UNPRINTABLE_MESSAGE_START = 'model rerouted: ???';
+const UNPRINTABLE_MESSAGE_START = `${REROUTE_WORDS}???`;
 const modelFill = FILL.repeat(VALUE_LIMIT - UNPRINTABLE_MODEL_START.length);
 const messageFill = FILL.repeat(VALUE_LIMIT - UNPRINTABLE_MESSAGE_START.length);
 const wholeModel = accentedLetter + modelFill;
 const wholeMessage = REROUTE_WORDS + nulByte + accentedLetter + messageFill;
 const shownModel = UNPRINTABLE_MODEL_START + modelFill;
 const shownMessage = UNPRINTABLE_MESSAGE_START + messageFill;
-const CUT_MESSAGE = 'model rerouted: gpt-asked -> gpt-\\';
+const CUT_MESSAGE = `${REROUTE_WORDS}${ASKED_MODEL}${REROUTE_ARROW}gpt-\\`;
 const valueRows = [
   { title: 'a scan that needs a line end, a closing quote or a finished escape', content: ITEM_OPENING + CUT_MESSAGE,
     model: ASKED_MODEL, expected: { model: ASKED_MODEL, message: CUT_MESSAGE } },
   { title: 'a raw control byte, one mark per letter or a dropped NUL byte', model: `gpt-${accentedLetter}${escapeByte}~`,
     content: formatStream(formatRawItem(`${REROUTE_WORDS}a${escapeByte}b${deleteByte}c${accentedLetter}d${nulByte}e ~`)),
-    expected: { model: 'gpt-???~', message: 'model rerouted: a?b?c??d?e ~' } },
+    expected: { model: 'gpt-???~', message: `${REROUTE_WORDS}a?b?c??d?e ~` } },
   { title: 'a cut one byte early', model: wholeModel, content: formatStream(formatRawItem(wholeMessage)),
     expected: { model: shownModel, message: shownMessage } },
   { title: 'a cut one byte late or a length that counts letters or skips a NUL byte', model: wholeModel + FILL, content: formatStream(formatRawItem(wholeMessage + FILL)),
@@ -137,8 +141,9 @@ describe('how a model and a message are printed — spec:bridge-model-report/S3'
   }
 });
 
+const writeRerouteStream = (file) => writeFileSync(file, formatStream(rerouteItem));
 const makeUnreadable = (file) => {
-  writeFileSync(file, formatStream(rerouteItem));
+  writeRerouteStream(file);
   chmodSync(file, NO_FILE_ACCESS);
 };
 // Bash hands every external command to this hook, so whichever one reads the stream gives its output and then fails.
@@ -159,15 +164,15 @@ const unreadableRows = [
   { title: 'an absent stream taken for one that names no change' },
   { title: 'a folder taken for a stream', prepare: (file) => mkdirSync(file) },
   { title: 'a refused read taken for an empty stream', prepare: makeUnreadable, skip: isRoot },
-  { title: 'a change line printed before the read has reached its end', prepare: (file) => writeFileSync(file, formatStream(rerouteItem)), setup: failStreamReaders },
+  { title: 'a change line printed before the read has reached its end', prepare: writeRerouteStream, setup: failStreamReaders },
 ];
 const readableRows = [
-  { prepare: (file) => writeFileSync(file, formatStream(rerouteItem, rerouteItem)) },
-  { prepare: (file) => writeFileSync(file, EMPTY) },
+  { title: 'a stream that names a change twice', prepare: (file) => writeFileSync(file, formatStream(rerouteItem, rerouteItem)) },
+  { title: 'an empty stream', prepare: (file) => writeFileSync(file, EMPTY) },
 ];
 const lostOutputRows = [
   ['a print that fails on a closed standard error', 'exec 2>&-'],
-  ['a print that is killed on a pipe whose reader has gone', ['exec 2> >(:)', 'wait "$!"'].join(NEWLINE)],
+  ['a print that is killed on a pipe whose reader has gone', ['exec 2> >(:)', 'wait "$!" 2>/dev/null || :'].join(NEWLINE)],
 ];
 const callOverRow = ({ prepare, setup = EMPTY }, loseOutput = EMPTY) => {
   const stream = makeStreamPath();
@@ -180,9 +185,9 @@ describe('a codex stream that cannot be read never stops the caller — spec:bri
     it(`${row.title} is caught`, { skip: row.skip }, () => assertReported(callOverRow(row), [formatReport({ outcome: UNREADABLE_STREAM })]));
   }
   for (const [title, loseOutput] of lostOutputRows) {
-    it(`${title} is caught in each of the three forms`, () => {
-      for (const row of [...unreadableRows, ...readableRows].filter(({ skip }) => !skip)) assertReported(callOverRow(row, loseOutput), []);
-    });
+    for (const row of [...unreadableRows, ...readableRows]) {
+      it(`${title} is caught over ${row.title}`, { skip: row.skip }, () => assertReported(callOverRow(row, loseOutput), []));
+    }
   }
 });
 
