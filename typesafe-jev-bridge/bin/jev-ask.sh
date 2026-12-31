@@ -248,7 +248,7 @@ aw_scrub_billing_keys() {
   return 0
 }
 
-AW_BRIDGE_VERSION="1.1.0"  # aw-version-anchor
+AW_BRIDGE_VERSION="1.2.0"  # aw-version-anchor
 case "${1:-}" in
   --help|-h)
     printf '%s\n' "jev-ask — judge notes through typesafe-jev-bridge $AW_BRIDGE_VERSION." '' \

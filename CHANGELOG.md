@@ -7,6 +7,14 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-31 — AD-281: the judge bridge asks jev-1.16.0 by default (kit 28.22.0 MINOR, typesafe-jev-bridge 1.2.0 MINOR; memory 12.5.0, engine 8.10.0, codex-cli-bridge 7.1.3 and antigravity-cli-bridge 9.1.2 unchanged)
+
+**`typesafe-jev-bridge/capability.json`** moves `posture.model` and the default of `JEV_MODEL` from `jev-1.13.0` to `jev-1.16.0`, the one version the vendor promises to support, at
+least to 2028-12-16, and offers `jev-1.16.0`, `jev-1.14.0`, `jev-1.13.0`, in that order; a saved version goes on running as itself. **`SKILL.md`** says that the calibrated mark tells
+only whether a run is on the default version and rests on no measurement, and its description loses the inner colon that broke its YAML. The client does not change, and the
+wrapper changes only by its version line. **`detect-backends.test.mjs`** expects the new manifest; **`bridge-settings-read.test.mjs`** takes the default from the bridge's own manifest, and the fixture judge of
+**`bridge-settings-model.test.mjs`** has a default of its own. Specs `bridges/typesafe-jev-bridge` 5, `kit/jev-judge` 8 and `bridges/bridge-model` 11.
+
 ## 2026-12-31 — AD-280: no writer's run is sent back to check its finished change (kit 28.21.0 MINOR, engine 8.10.0 MINOR; memory and the bridges unchanged)
 
 The check turn of AD-276 leaves the flow by the rule set with it: on two stories five turns caught 0 serious breaks and missed 6. The engine's **`references/planning.md`** loses the

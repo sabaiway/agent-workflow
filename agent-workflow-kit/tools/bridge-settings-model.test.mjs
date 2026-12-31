@@ -103,14 +103,16 @@ const sandbox = ({ codex = 'ok', agy = 'ok', settings } = {}) => {
 const calls = (sb) => (existsSync(sb.log) ? readFileSync(sb.log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 const bridgeOf = (json, name) => json.bridges.find((b) => b.bridge === name);
 const JUDGE = 'typesafe-jev-bridge'; const JUDGE_OFFERED = ['jev-1.14.0', 'jev-1.13.0'];
+const JUDGE_FIXTURE_DEFAULT = 'jev-1.13.0';
 const makeJudgeBundle = (catalog = { offered: JUDGE_OFFERED }, defaults = {}) => {
+  const modelDefaults = { [JUDGE]: JUDGE_FIXTURE_DEFAULT, ...defaults };
   const bundleRoot = mkdtempSync(join(SHARED, 'bundle-'));
   for (const name of ['codex-cli-bridge', 'antigravity-cli-bridge', JUDGE]) {
     const manifest = JSON.parse(readFileSync(join(REPO, name, 'capability.json'), 'utf8'));
-    if (name === JUDGE) manifest.settings = [{ key: 'JEV_MODEL', kind: 'posture', default: manifest.posture.model, appliesTo: ['jev-ask'], effect: 'Selects the judge model.', ...catalog }];
-    if (name in defaults) {
-      manifest.posture.model = defaults[name];
-      manifest.settings.find((entry) => entry.kind === 'posture' && entry.key.endsWith('_MODEL')).default = defaults[name];
+    if (name === JUDGE) manifest.settings = [{ key: 'JEV_MODEL', kind: 'posture', appliesTo: ['jev-ask'], effect: 'Selects the judge model.', ...catalog }];
+    if (name in modelDefaults) {
+      manifest.posture.model = modelDefaults[name];
+      manifest.settings.find((entry) => entry.kind === 'posture' && entry.key.endsWith('_MODEL')).default = modelDefaults[name];
     }
     mkdirSync(join(bundleRoot, name)); writeFileSync(join(bundleRoot, name, 'capability.json'), JSON.stringify(manifest));
   }

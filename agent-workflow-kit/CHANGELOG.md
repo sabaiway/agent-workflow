@@ -4,6 +4,22 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.22.0 — the Jev judge asks Jev 1.16 by default, the one version its vendor promises to keep (AD-281)
+
+If you use the Jev judge (`jev-ask`) and never chose a version, it has been asking `jev-1.13.0`. Its vendor promises support for one version only,
+`jev-1.16.0`, at least to 2028-12-16. That is now the default.
+
+- **No version set: you move to `jev-1.16.0`.** Answers and their probabilities can shift between versions, so check any threshold you tuned on the old one.
+- **A saved version stays.** The upgrade does not touch your `JEV_MODEL`. The judge offers `jev-1.16.0`, `jev-1.14.0` and `jev-1.13.0`.
+- **To keep the old default,** set `JEV_MODEL=jev-1.13.0` through `/agent-workflow-kit bridge-settings`.
+- **To follow the default,** unset `JEV_MODEL` there. The judge then moves to `jev-1.16.0` now and to each later default with its release.
+- **If `JEV_MODEL` stands in your environment,** it beats the saved setting, even when it is empty: unset it there first, or neither change takes effect.
+- **The mark `calibrated` moves with the default.** It says only that a run is on the default version; no measurement stands behind it, and the judge's own
+  text now says so. A saved `jev-1.13.0`, marked calibrated until now, is marked uncalibrated.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`: it refreshes a judge bridge you already have, to 1.2.0, and places none you do not. No
+migration.
+
 ## 28.21.0 — agents that wrote code are no longer sent back to check their own finished work: it caught nothing serious (AD-280)
 
 Starting with 28.19.0, the main agent sent eligible agents back for one more run to check their finished code or tests a second time. We said we would

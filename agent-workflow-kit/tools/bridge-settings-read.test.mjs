@@ -1,9 +1,12 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { settingsSnapshot, effectiveOf } from './bridge-settings-read.mjs';
+
+const TEXT_ENCODING = 'utf8';
+const canonJudgeManifestUrl = new URL('../../typesafe-jev-bridge/capability.json', import.meta.url);
 
 // Real temp XDG_CONFIG_HOME → the read core resolves + reads the real host path against the real
 // bundled-manifest registry (CODEX_*/AGY_* knobs).
@@ -227,12 +230,13 @@ describe('effectiveOf — kind posture mirrors the wrappers host-posture reader 
   it('the snapshot carries one posture row per model key and never lists one as active', () => {
     seedConf('CODEX_MODEL=gpt-6-luna\n');
     const snap = settingsSnapshot(ctx({ AGY_MODEL: '' }));
+    const canonJudgeManifest = JSON.parse(readFileSync(canonJudgeManifestUrl, TEXT_ENCODING));
     const rows = Object.fromEntries(snap.posture.map((r) => [r.key, [r.bridge, r.value, r.source]]));
     assert.deepEqual(rows, {
       CODEX_MODEL: ['codex-cli-bridge', 'gpt-6-luna', 'setting'],
       CODEX_EFFORT: ['codex-cli-bridge', 'high', 'default'],
       AGY_MODEL: ['antigravity-cli-bridge', null, 'environment'],
-      JEV_MODEL: ['typesafe-jev-bridge', 'jev-1.13.0', 'default'],
+      JEV_MODEL: ['typesafe-jev-bridge', canonJudgeManifest.posture.model, 'default'],
     });
     assert.deepEqual(snap.active, []);
   });
