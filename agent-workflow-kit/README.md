@@ -315,7 +315,7 @@ agent-workflow-kit  —  the composition root (installed via npx … init)
 - **Writes** one **kit block** into the deployed `AGENTS.md`, between the
   `<!-- workflow:kit:start -->` and `<!-- workflow:kit:end -->` comment lines, current on every run
   with no question and no copy kept — the read order, what belongs in the agent's own memory and
-  where everything else goes, the workflow **methodology**, the
+  where everything else goes, how an agent follows a kit command itself, the workflow **methodology**, the
   **orchestration recipes** (Solo / Reviewed / Council / Delegated / Subagent), the **autonomy
   policy** (the `docs/ai/autonomy.json` read contract), a table of the rules themes
   (`docs/ai/rules/effective/<theme>.md`), then one `@` import line per session-start file (the

@@ -1874,9 +1874,9 @@ REQUIRED (the target project is explicit, never inferred from the shell's curren
 section renders present-even-when-empty ("${RECOMMENDATIONS_EMPTY_LINE}"); a probe failure is a
 stated skipped-item line, its whole reason below it whenever that line lost anything.
 Apply lines are cwd-independent (absolute tool paths, a pinned --cwd;
-the doctor item pins via a cd prefix; the ONE exception is the set-autonomy item — a
-conversational skill invocation labeled "run IN the target project") and preserve each writer's
-own consent semantics. The consented velocity-profile --bridge-tier seeds used bridges' code-mode
+the doctor item pins via a cd prefix; the ONE exception is the set-autonomy item — one whose mode
+file the agent follows, labeled "run IN the target project") and preserve each writer's own consent
+semantics. The consented velocity-profile --bridge-tier seeds used bridges' code-mode
 allow rules, <wrapper> * exclusions (codex-exec * where an execute slot delegates), hosts in
 sandbox.network.allowedDomains and state dirs in sandbox.filesystem.allowWrite. Where the host
 honors the settings sandbox keys, an excluded wrapper runs outside the sandbox, every sandboxed

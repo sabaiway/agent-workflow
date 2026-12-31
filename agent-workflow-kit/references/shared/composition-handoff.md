@@ -16,10 +16,11 @@
 **The kit block (the kit is the ONLY writer of it).** After `AGENTS.md` exists, run ONE command —
 `node ${CLAUDE_SKILL_DIR}/tools/inject-methodology.mjs reconcile <project>/AGENTS.md` — which writes
 the kit block between its two `workflow:kit` comment lines in a single atomic write: the precedence
-line, the read line, the private memory line, the **workflow-methodology**, **orchestration-recipes**
-and **autonomy-policy** texts, the rules-themes table, one row per theme, then one `@` import line per session-start file
-(the handover, the agent rules and each rules theme) and the fallback sentence telling an agent to
-read those files from disk when their content is not in its context. The block is written current
+line, the read line, the private memory line, the kit commands line, the **workflow-methodology**,
+**orchestration-recipes** and **autonomy-policy** texts, the rules-themes table, one row per theme, then
+one `@` import line per session-start file (the handover, the agent rules and each rules theme) and the
+fallback sentence telling an agent to read those files from disk when their content is not in its
+context. The block is written current
 with no question and no copy kept, its line naming the route — text of your own goes outside the two
 workflow:kit comment lines; a change to a kit rule goes in its theme's file under docs/ai/rules/local/.
 A file with no block gains it at its start; with a valid installed engine supplying every text, a

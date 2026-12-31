@@ -1151,11 +1151,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   plan's yes (2026-12-01), re-pointed to S2 and corrected on 2026-12-03.
 
 - **KIT-TIER-TOOL-PATHS-HAVE-TWO-DEFINITIONS** — invariant: each kit tool path the read-only tier seeds is defined
-  once. Origin: `agent-workflow-kit/tools/procedures/tool-paths.mjs:6-16` holds the procedures render's tool paths and
-  `agent-workflow-kit/tools/velocity-profile.mjs:153,166,173,176` spells the same four as tier literals; the
+  once. Origin: `agent-workflow-kit/tools/procedures/tool-paths.mjs:7-16` holds the procedures render's tool paths and
+  `agent-workflow-kit/tools/velocity-profile.mjs:154,167,174,177` spells the same four as tier literals; the
   read-only module may not import that write module (`agent-workflow-kit/test/read-graph-purity.test.mjs:30`), and
-  S1's edit of the tier was `:153` alone (the dependent-file ruling). A cell keeps each pair equal
-  (`agent-workflow-kit/tools/procedures/tool-paths.test.mjs:56`). Narrow fix: S2 of PROMPTING-COMMAND-REACHES-THE-USER, which cleans
+  S1's edit of the tier was `:154` alone (the dependent-file ruling). A cell keeps each pair equal
+  (`agent-workflow-kit/tools/procedures/tool-paths.test.mjs:74`). Narrow fix: S2 of PROMPTING-COMMAND-REACHES-THE-USER, which cleans
   `velocity-profile.mjs` whole, takes the tier's paths from one read-only definition both import. Proof: that cell
   rewritten to one import. Residual exposure, not live: a drift fails the cell; decided at the plan's yes (2026-12-01).
 
@@ -3558,12 +3558,44 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   filled — nothing to do (zero-diff).`, moving the machine key `isFillCapRefusal` and the chained lanes read
   (`injection would push`, `(cap `) with the words, and the cells that pin both lines. Raised by the
   DISTRIBUTION-FILES-STAY-CURRENT S18 spec review (round 1).
-- **ENTRY-POINTER-TEMP-CLEANUP-FAILURE-UNREPORTED** — invariant: no failure of the entry-file reconcile's write is
-  silent. Origin: a failed write or rename removes the temporary file with `rm(tmp, { force: true }).catch(() => {})`
-  (`agent-workflow-kit/tools/inject-methodology.mjs:385`), so a failed removal leaves the temporary file beside
-  `AGENTS.md` with no line; spec entry-pointers states it as a limit. Narrow fix: on a failed removal, reject with the
-  write's error carrying the temporary path, and one cell where the write and the removal both fail. Raised by the
-  DISTRIBUTION-FILES-STAY-CURRENT S18 spec review (round 1).
+- **KIT-BLOCK-WRITER-IS-A-FLAT-FILE** — invariant: a module is a directory with one index as its door. Origin:
+  `agent-workflow-kit/tools/inject-methodology.mjs` stands flat beside its suites' folder
+  `agent-workflow-kit/tools/inject-methodology.test/`. Left by AD-283 by the approval of its
+  plan: spec entry-pointers keeps the module's name, and the upgrade's run list and
+  `agent-workflow-kit/references/shared/composition-handoff.md:17` call it by that path. Lifted by a revision of that
+  spec that names a new command path and moves both callers. Residual not live: the layout alone, no behaviour.
+- **KIT-BLOCK-WRITER-COPIES-THE-FENCE-RULES** — invariant: the fence opener and closer rules have one definition. Origin:
+  `agent-workflow-kit/tools/inject-methodology.mjs:50-63` spells the rules of
+  `agent-workflow-kit/references/scripts/shared/markdown-blocks.mjs`, whose door exports no fence predicate. Left by
+  AD-283 by the approval of its plan: memory owns the shared module, and opening its door is a
+  release of memory. Lifted by the next memory release that exports them. Residual not live: S1 and S15 of spec
+  entry-pointers pin the copy's answers over open and closed fences.
+- **THE-ENGINE-HOME-OF-A-THEME-IS-SPELLED-BY-ITS-READERS** — invariant: a value has one definition. Origin: the home
+  `engine` of a rules theme is a private constant of `agent-workflow-kit/tools/project-rules/themes.mjs:16`, spelled
+  again at `agent-workflow-kit/tools/project-rules/rules-check.mjs:316` and `agent-workflow-kit/tools/inject-methodology.mjs:185`.
+  Left by AD-283 with a named fact: S15 of spec project-rules fixes the six exports of that
+  module's index, the only door the writer may import, and its plan revises no such contract. Lifted by a revision that
+  exports it. Residual not live: S5 of spec entry-pointers fails where the two values part.
+- **A-FAMILY-MEMBER-IS-LOOKED-UP-IN-EACH-READER** — invariant: a family member is looked up by name, and its install command
+  composed, in one place that every reader takes. Origin: the lookup stands at
+  `agent-workflow-kit/tools/inject-methodology.mjs:18-21`, `agent-workflow-kit/tools/project-rules/rules-ensure-lines.mjs:20`,
+  `agent-workflow-kit/tools/uninstall.mjs:341,668,751`, `agent-workflow-kit/tools/family-registry.mjs:702` and
+  `agent-workflow-kit/bin/install.mjs:159,251`; the command is composed at `rules-ensure-lines.mjs:114`, `family-registry.mjs:714` and
+  `bin/install.mjs:285,286,484,509`, and written whole at `agent-workflow-kit/tools/engine-source.mjs:124`,
+  `agent-workflow-kit/tools/migration-blocks.mjs:13`, `agent-workflow-kit/tools/recommendations.mjs:1371,1379`,
+  `agent-workflow-kit/tools/setup-backends.mjs:256`, `agent-workflow-kit/tools/transition/index.mjs:22`,
+  `agent-workflow-kit/tools/write-lanes.mjs:201`,
+  `family-registry.mjs:190-193,209,211,254` and `bin/install.mjs:275,357,364,413,527,558`. Left by AD-283 with a named fact: the package
+  name has one definition, `FAMILY_MEMBERS`, and only a one-expression read of that table repeats. Lifted by a finder and
+  a command composer beside the table. Residual not live: each lookup reads the one table; the commands written as whole
+  literals would go stale only if a package were renamed.
+- **KIT-BLOCK-TAKES-A-MARKER-FROM-A-FRAGMENT** — invariant: a composed kit block holds its two marker lines and no other. Origin:
+  `composeKitBlock` of `agent-workflow-kit/tools/inject-methodology.mjs` takes an engine fragment as it is, so a fragment with a line
+  that is a `workflow:kit` marker is written, and the next run refuses the file as malformed. Left by AD-283 by the
+  contract's text: spec entry-pointers gives STOP three causes, and this is none of them. Lifted by a revision that adds the
+  cause, with a case over such an engine. Residual not live: the S16 case of
+  `agent-workflow-kit/tools/inject-methodology.test/block.test.mjs` finds no marker line in the three fragments this family ships,
+  and an engine of another origin is no supported install.
 - **RULES-MODE-ZERO-DIFF-OMITS-THE-CAP** — invariant: every zero-diff sentence about the entry file is true of an
   over-cap file. Origin: `docs/ai/specs/kit/project-rules/rules-mode.md:71-73` says a deployment whose pointers equal
   the engine's fragments and whose rows are current reconciles to a zero-diff no-op, while a file past 100 lines is

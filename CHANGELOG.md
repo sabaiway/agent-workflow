@@ -7,6 +7,16 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-31 — AD-283: the agent follows the kit's commands itself (kit 28.23.0 MINOR, engine 8.11.0 MINOR; memory 12.5.0 and the bridges unchanged)
+
+The engine's **`references/methodology-slot.md`** names the procedures command by `node` and sends the reader to the engine's own `planning.md`. The kit's
+**`tools/inject-methodology.mjs`** gains `KIT_COMMANDS_LINE`, one part of the block right after the private memory line, built from the kit's entry in `FAMILY_MEMBERS`; it reports a temporary
+file it could not remove, writes the block into the file's own bytes, so a byte that is no UTF-8 outside the block stays, and prints the move line for a `CLAUDE.md` link such as `AGENTS.md/`; the
+file is brought to the code rules but for the three repeats its debt rows name. **`tools/procedures/`**: `kitToolPaths` gains `kitRoot`, `composeLocationLines` composes the one line both
+renders open with (`locations` under `--json`), and a relative engine folder or home is resolved once against the working directory. **`references/modes/`** `procedures.md`, `upgrade.md` and
+`recommendations.md`, **`references/shared/composition-handoff.md`** and the help of **`tools/recommendations.mjs`** follow. The suites check that every kit command and `<kit>/` path in the
+composed block and in all six procedures leads to a mode or a file of the kit. **`docs/debt.md`** closes one row and gains five. Specs `kit/install/entry-pointers` 7 and `kit/procedures` 9.
+
 ## 2026-12-31 — AD-281: the judge bridge asks jev-1.16.0 by default (kit 28.22.0 MINOR, typesafe-jev-bridge 1.2.0 MINOR; memory 12.5.0, engine 8.10.0, codex-cli-bridge 7.1.3 and antigravity-cli-bridge 9.1.2 unchanged)
 
 **`typesafe-jev-bridge/capability.json`** moves `posture.model` and the default of `JEV_MODEL` from `jev-1.13.0` to `jev-1.16.0`, the one version the vendor promises to support, at

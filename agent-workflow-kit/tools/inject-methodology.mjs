@@ -1,273 +1,308 @@
 #!/usr/bin/env node
-// The kit block — the composition root's only mutation of a deployed AGENTS.md. ONE block between two
-// marker lines holds the precedence line, the read line, the private memory line, the installed engine's
-// three fragments (read LIVE, no bundled copy), the rules-themes table, import lines and fallback sentence. The block is
-// written current on every run with no question and no copy kept; outside it nothing is written or
-// found. An absent or invalid engine is a STOP; malformed marker lines are refused with their line
-// numbers. Pure string functions plus one return-code entry point; dependency-free, Node >= 22.
+// The kit block of a deployed AGENTS.md: its finder, composer, judgement and one command.
 // Contract: docs/ai/specs/kit/install/entry-pointers.md.
 
+import * as fileSystem from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { AGENT_RULES, CLAUDE_FILE, DECISIONS, HANDOVER } from '../references/scripts/shared/index.mjs';
+import { AGENT_RULES, CLAUDE_FILE, DECISIONS, HANDOVER, INDEX, RULES_LOCAL } from '../references/scripts/shared/index.mjs';
+import { SKILL_NAME } from './commands.mjs';
 import { isDirectRun } from './direct-run.mjs';
+import {
+  AUTONOMY_FRAGMENT_REL, ENGINE_FRAGMENT_REL, EXPECTED_ENGINE_NAME, ORCHESTRATION_FRAGMENT_REL, detectEngine, readEngineFragment, resolveEngineDir,
+} from './engine-source.mjs';
+import { FAMILY_MEMBERS } from './family-members.mjs';
 import { normalizeCanonical } from './orchestration-config.mjs';
 import { PRECEDENCE_LINE, ruleThemes, deriveThemePaths } from './project-rules/index.mjs';
-import {
-  AUTONOMY_FRAGMENT_REL, ENGINE_FRAGMENT_REL, ORCHESTRATION_FRAGMENT_REL, detectEngine, readEngineFragment, resolveEngineDir,
-} from './engine-source.mjs';
+
+const findMember = (memberName) => FAMILY_MEMBERS.find(({ name }) => name === memberName);
+const { installed: kitHome } = findMember(SKILL_NAME);
+const { npm: enginePackage } = findMember(EXPECTED_ENGINE_NAME);
+const engineInstallCommand = `npx ${enginePackage}@latest init`;
 
 export const BLOCK_START = '<!-- workflow:kit:start -->';
 export const BLOCK_END = '<!-- workflow:kit:end -->';
-export const READ_LINE = 'Read `docs/ai/index.md` after this file; read `docs/ai/agent_rules.md` before any code change.';
+export const READ_LINE = `Read \`${INDEX}\` after this file; read \`${AGENT_RULES}\` before any code change.`;
 export const PRIVATE_MEMORY_LINE = `Before you save a note to your own memory outside this project, ask whether it is about this project or how to work on it: a rule, a decision or a fact. What is about this person or this machine alone, a fact of the machine that affects the work included, stays in your own memory; split a mixed note first. Everything else, and anything you are unsure about, is project knowledge: save it in the first home here that fits: a code rule or a change to a kit rule that the user asks for, in its theme's file, as the first line of this block says; any other rule on how to work here, in \`${AGENT_RULES}\`; any other ruling of the user, such as what is not built, in \`${DECISIONS}\`; anything else, in the file whose "Update when" in the Memory Map fits.`;
+const kitCommandsLine = `\`<kit>\` in a command is the folder of the installed \`agent-workflow-kit\` skill: the value of \`${kitHome.env}\` where it is set and nonempty, else \`${kitHome.default}\`. Run such a command yourself from the project root, with that path typed out whole: absolute, no \`~\`, no variable, and quoted only where it holds a space or another character the shell reads. A command written \`/agent-workflow-kit <command>\` is never a skill call of yours, since only the user can start the skill: where a step of yours needs it, follow \`<kit>/SKILL.md\` for that command yourself, then the mode file it names, \`<kit>\` standing for \`\${CLAUDE_SKILL_DIR}\` in every kit file. Keep the read-only fallback for an unrecognized or ambiguous command and the version check's exemption. Honor a STOP. A current stamp goes straight to the command's own mode. For a recognized command, where the check names another mode, tell the user and start that mode only on their yes. Continue with the command's own mode as far as its own preconditions allow. Before a command of the mode changes a project file, a setting or an installed tool, name every change the mode will make and wait for the user's yes, even where a mode file says no question, unless the user already asked for or approved those very changes; a change you did not name needs a yes of its own, and ask again wherever a kit file asks. Never advise changing the skill's settings.`;
+export { kitCommandsLine as KIT_COMMANDS_LINE };
 export const MEMORY_IMPORTS = Object.freeze([HANDOVER, AGENT_RULES]);
 export const FALLBACK_LINE = 'Claude Code loads the content of the `@` files above at a start in the project root with no dialog, and at a start in a subfolder once its one-time per-repository approval was answered Yes in an interactive session; if their content is not in your context, read each `@` path above from disk before anything else.';
 export const SKIP_PREFIX = 'Kit text not supplied by the installed engine:';
-export const BLOCK_ROUTE = "text of your own goes outside the two workflow:kit comment lines; a change to a kit rule goes in its theme's file under docs/ai/rules/local/";
+export const BLOCK_ROUTE = `text of your own goes outside the two workflow:kit comment lines; a change to a kit rule goes in its theme's file under ${RULES_LOCAL}/`;
 
-const LF = '\n';
-const CRLF = '\r\n';
-const BOM = '\uFEFF';
-const INSTALL = 'npx @sabaiway/agent-workflow-engine@latest init';
-const TAG = '[inject-methodology]';
-const CLAUDE_PREFIX = `${TAG} CLAUDE.md is not a symlink to AGENTS.md: automatic loading of the kit block in Claude Code is not guaranteed; `;
-const CLAUDE_ABSENT = 'make CLAUDE.md the link to AGENTS.md.';
-const CLAUDE_MOVE = 'move its text into AGENTS.md outside the kit block, then make CLAUDE.md the link to AGENTS.md.';
-const MAX_LINKS = 40;
+const TEXT_ENCODING = 'utf8';
+const BYTE_ENCODING = 'latin1';
+const EMPTY_TEXT = '';
+const LINE_FEED = '\n';
+const CARRIAGE_RETURN = '\r';
+const CARRIAGE_RETURN_LINE_FEED = `${CARRIAGE_RETURN}${LINE_FEED}`;
+const BYTE_ORDER_MARK = '\uFEFF';
+const PART_BREAK = `${LINE_FEED}${LINE_FEED}`;
+const NOT_FOUND = -1;
 
-// The three engine fragments in block order; a valid engine lacking one but methodology leaves a skip line.
-const FRAGMENTS = Object.freeze([
-  Object.freeze({ id: 'methodology', rel: ENGINE_FRAGMENT_REL }),
-  Object.freeze({ id: 'orchestration', rel: ORCHESTRATION_FRAGMENT_REL, name: 'the orchestration recipes' }),
-  Object.freeze({ id: 'autonomy', rel: AUTONOMY_FRAGMENT_REL, name: 'the autonomy policy' }),
-]);
-const themeName = (name) => `the ${name} rules theme`;
+const MARKERS = Object.freeze([BLOCK_START, BLOCK_END]);
+const FOUND_STATE = 'ok';
+const ABSENT_STATE = 'absent';
+const MALFORMED_STATE = 'malformed';
 
-// ── the finder: marker lines outside closed fences ───────────────────────────────────────────────
-
-// The fence opener and closer rules of references/scripts/markdown-blocks.mjs, applied here.
-const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const matchable = (line) => line.replace(/\s+$/u, '');
-const opensFence = (line) => {
-  const match = FENCE_RE.exec(matchable(line));
-  if (!match || (match[1][0] === '`' && match[2].includes('`'))) return null;
-  return { char: match[1][0], length: match[1].length };
+// The fence rules of references/scripts/shared/markdown-blocks.mjs, whose door does not export them.
+const FENCE_PATTERN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const BACKTICK = '`';
+const parseFence = (line) => {
+  const [, run, info] = FENCE_PATTERN.exec(line.trimEnd()) ?? [];
+  return run === undefined ? undefined : { character: run[0], length: run.length, info };
 };
-const closesFence = (line, open) => {
-  const match = FENCE_RE.exec(matchable(line));
-  return Boolean(match) && match[1][0] === open.char && match[1].length >= open.length && match[2].trim() === '';
+const parseFenceOpener = (line) => {
+  const fence = parseFence(line);
+  return fence?.character === BACKTICK && fence.info.includes(BACKTICK) ? undefined : fence;
+};
+const closesFence = (line, opener) => {
+  const fence = parseFence(line);
+  return fence?.character === opener.character && fence.length >= opener.length && fence.info.trim() === EMPTY_TEXT;
+};
+const findFenceEnd = (lines, openerIndex) => {
+  const opener = parseFenceOpener(lines[openerIndex]);
+  return opener === undefined ? NOT_FOUND : lines.findIndex((line, index) => index > openerIndex && closesFence(line, opener));
 };
 
-// markerLines(lines) → [{ index, marker }] for every start or end marker line; a closed fence hides its
-// lines, an opener no later line closes fences nothing.
-const markerLines = (lines) => {
-  const found = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    const open = opensFence(lines[index]);
-    if (open) {
-      const close = lines.findIndex((line, at) => at > index && closesFence(line, open));
-      if (close !== -1) index = close;
-      continue;
-    }
-    const content = lines[index].replace(/\r$/u, '').trim();
-    if (content === BLOCK_START || content === BLOCK_END) found.push({ index, marker: content });
+const listUnfencedLines = (text) => {
+  const lines = text.split(LINE_FEED);
+  const unfencedLines = [];
+  const lastFence = { endIndex: NOT_FOUND };
+  for (const [index, line] of lines.entries()) {
+    if (index <= lastFence.endIndex) continue;
+    lastFence.endIndex = findFenceEnd(lines, index);
+    if (lastFence.endIndex === NOT_FOUND) unfencedLines.push({ number: index + 1, content: line });
   }
-  return found;
+  return unfencedLines;
 };
 
-// findKitBlock(text) → { state: 'ok', start, end } | { state: 'absent' } | { state: 'malformed', lines }.
 export const findKitBlock = (text) => {
-  const found = markerLines(text.split(LF));
-  if (found.length === 0) return { state: 'absent' };
-  const [first, second] = found;
-  if (found.length === 2 && first.marker === BLOCK_START && second.marker === BLOCK_END) {
-    return { state: 'ok', start: first.index + 1, end: second.index + 1 };
-  }
-  return { state: 'malformed', lines: found.map(({ index }) => index + 1) };
+  const markerLines = listUnfencedLines(text)
+    .map(({ number, content }) => ({ number, marker: content.trim() }))
+    .filter(({ marker }) => MARKERS.includes(marker));
+  if (markerLines.length === 0) return { state: ABSENT_STATE };
+  const [first, second] = markerLines;
+  const isOnePair = markerLines.length === MARKERS.length && first.marker === BLOCK_START && second.marker === BLOCK_END;
+  if (isOnePair) return { state: FOUND_STATE, start: first.number, end: second.number };
+  return { state: MALFORMED_STATE, lines: markerLines.map(({ number }) => number) };
 };
 
-// ── the composer and the judgement (pure) ────────────────────────────────────────────────────────
+const ENGINE_FRAGMENTS = Object.freeze([
+  Object.freeze({ id: 'methodology', path: ENGINE_FRAGMENT_REL, isRequired: true }),
+  Object.freeze({ id: 'orchestration', path: ORCHESTRATION_FRAGMENT_REL, isRequired: false, name: 'the orchestration recipes' }),
+  Object.freeze({ id: 'autonomy', path: AUTONOMY_FRAGMENT_REL, isRequired: false, name: 'the autonomy policy' }),
+]);
+const TABLE_HEAD = Object.freeze(['| Rules theme | Read when |', '|---|---|']);
 
-const skipLine = (name) => `${SKIP_PREFIX} ${name} — refresh it with ${INSTALL}`;
-const effectiveOf = (theme) => deriveThemePaths(theme.name).effective;
+const describeTheme = (themeName) => `the ${themeName} rules theme`;
+const composeSkipLine = (textName) => `${SKIP_PREFIX} ${textName} — refresh it with ${engineInstallCommand}`;
+const composeImportLine = (path) => `@${path}`;
 
-// composeKitParts({ fragments, themes, lacking? }) → the block's parts in order; a fragment that is not a
-// string, and a theme named in lacking, each leave a skip line, and a lacking theme has no row and no import line.
-const composeKitParts = ({ fragments, themes, lacking = [] }) => {
-  const texts = FRAGMENTS.map(({ id, name }) => (typeof fragments[id] === 'string'
-    ? fragments[id].replace(/\r\n/gu, LF).trim()
-    : skipLine(name)));
-  const shipped = themes.filter((theme) => !lacking.includes(theme.name));
-  const rows = shipped.map((theme) => `| [\`${effectiveOf(theme)}\`](./${effectiveOf(theme)}) | ${theme.readWhen} |`);
-  const table = ['| Rules theme | Read when |', '|---|---|', ...rows].join(LF);
-  const skips = themes.filter((theme) => lacking.includes(theme.name)).map((theme) => skipLine(themeName(theme.name)));
-  const imports = [...MEMORY_IMPORTS, ...shipped.map(effectiveOf)].map((path) => `@${path}`).join(LF);
-  return [BLOCK_START, PRECEDENCE_LINE, READ_LINE, PRIVATE_MEMORY_LINE, ...texts, table, ...skips, imports, FALLBACK_LINE, BLOCK_END];
-};
-// composeKitBlock({ fragments, themes, lacking? }) → the block in LF form, one blank line between parts.
-export const composeKitBlock = (input) => composeKitParts(input).join(LF + LF);
-
-// findOpenFence(text, importLine) → the 1-based line of the first opener above importLine no later line closes, or null.
-const findOpenFence = (text, importLine) => {
-  const lines = text.split(LF);
-  const cursor = { index: 0 };
-  for (; cursor.index < importLine - 1; cursor.index += 1) {
-    const open = opensFence(lines[cursor.index]);
-    if (!open) continue;
-    const close = lines.findIndex((line, at) => at > cursor.index && closesFence(line, open));
-    if (close === -1) return cursor.index + 1;
-    cursor.index = close;
-  }
-  return null;
+export const composeKitBlock = ({ fragments, themes, lacking = [] }) => {
+  const fragmentTexts = ENGINE_FRAGMENTS.map(({ id, name }) => (fragments[id] === undefined ? composeSkipLine(name) : normalizeCanonical(fragments[id])));
+  const suppliedThemes = themes.filter(({ name }) => !lacking.includes(name))
+    .map(({ name, readWhen }) => ({ path: deriveThemePaths(name).effective, readWhen }));
+  const tableRows = suppliedThemes.map(({ path, readWhen }) => `| [\`${path}\`](./${path}) | ${readWhen} |`);
+  const themeSkipLines = themes.filter(({ name }) => lacking.includes(name)).map(({ name }) => composeSkipLine(describeTheme(name)));
+  const importLines = [...MEMORY_IMPORTS, ...suppliedThemes.map(({ path }) => path)].map(composeImportLine);
+  return [
+    BLOCK_START, PRECEDENCE_LINE, READ_LINE, PRIVATE_MEMORY_LINE, kitCommandsLine, ...fragmentTexts, [...TABLE_HEAD, ...tableRows].join(LINE_FEED),
+    ...themeSkipLines, importLines.join(LINE_FEED), FALLBACK_LINE, BLOCK_END,
+  ].join(PART_BREAK);
 };
 
-// The byte offset where 1-based line n starts, and where its content ends (before its CR and LF).
-const lineStart = (text, n) => {
-  let offset = 0;
-  for (let line = 1; line < n; line += 1) offset = text.indexOf(LF, offset) + 1;
-  return offset;
+const CURRENT_STATUS = 'current';
+const WRITTEN_STATUS = 'written';
+const INSERTED_STATUS = 'inserted';
+const REFUSED_STATUS = 'refused';
+const FIRST_LINE_BREAK_PATTERN = /\r?\n/u;
+
+const findLineBreak = (text) => {
+  const [lineBreak = LINE_FEED] = FIRST_LINE_BREAK_PATTERN.exec(text) ?? [];
+  return lineBreak;
 };
-const contentEnd = (text, n) => {
-  const start = lineStart(text, n);
-  const eol = text.indexOf(LF, start);
-  const end = eol === -1 ? text.length : eol;
-  return text[end - 1] === '\r' ? end - 1 : end;
+const readByteOrderMark = (text) => (text.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK : EMPTY_TEXT);
+const measureLines = (lines) => lines.reduce((length, line) => length + line.length + LINE_FEED.length, 0);
+
+const cutAtBlock = (text, { found: { state, start, end }, byteOrderMark }) => {
+  if (state === ABSENT_STATE) return { above: byteOrderMark, foundBlock: EMPTY_TEXT, below: text.slice(byteOrderMark.length) };
+  const lines = text.split(LINE_FEED);
+  const blockStart = Math.max(measureLines(lines.slice(0, start - 1)), byteOrderMark.length);
+  const lineEnding = lines[end - 1].endsWith(CARRIAGE_RETURN) ? CARRIAGE_RETURN_LINE_FEED : LINE_FEED;
+  const blockEnd = measureLines(lines.slice(0, end)) - lineEnding.length;
+  return { above: text.slice(0, blockStart), foundBlock: text.slice(blockStart, blockEnd), below: text.slice(blockEnd) };
 };
 
-// reconcileKitBlock(text, block) → { status: 'current' | 'written' | 'inserted', text } | { status: 'refused', text, lines }.
-export const reconcileKitBlock = (text, block) => {
-  const bom = text.startsWith(BOM) ? BOM : '';
-  const firstEol = text.indexOf(LF);
-  const eol = firstEol > 0 && text[firstEol - 1] === '\r' ? CRLF : LF;
-  const composed = block.split(LF).join(eol);
+const judgeKitBlock = (text, block) => {
   const found = findKitBlock(text);
-  if (found.state === 'malformed') return { status: 'refused', text, lines: found.lines };
-  if (found.state === 'absent') return { status: 'inserted', text: `${bom}${composed}${eol}${eol}${text.slice(bom.length)}` };
-  const from = Math.max(lineStart(text, found.start), bom.length);
-  const to = contentEnd(text, found.end);
-  if (normalizeCanonical(text.slice(from, to)) === normalizeCanonical(block)) return { status: 'current', text };
-  return { status: 'written', text: `${text.slice(0, from)}${composed}${text.slice(to)}` };
+  if (found.state === MALFORMED_STATE) return { status: REFUSED_STATUS, lines: found.lines };
+  const byteOrderMark = readByteOrderMark(text);
+  const lineBreak = findLineBreak(text);
+  const convertedBlock = block.replaceAll(LINE_FEED, lineBreak);
+  if (found.state === ABSENT_STATE) return { status: INSERTED_STATUS, edit: { found, byteOrderMark, newText: `${convertedBlock}${lineBreak}${lineBreak}` } };
+  const { foundBlock } = cutAtBlock(text, { found, byteOrderMark });
+  if (normalizeCanonical(foundBlock) === normalizeCanonical(block)) return { status: CURRENT_STATUS };
+  return { status: WRITTEN_STATUS, edit: { found, byteOrderMark, newText: convertedBlock } };
+};
+const applyEdit = (text, { found, byteOrderMark, newText }) => {
+  const { above, below } = cutAtBlock(text, { found, byteOrderMark });
+  return `${above}${newText}${below}`;
 };
 
-// ── the command ──────────────────────────────────────────────────────────────────────────────────
-
-const EXIT = Symbol('inject-methodology.exit');
-const OUTCOME = {
-  current: `${TAG} kit block: already current — nothing to do (zero-diff).`,
-  written: `${TAG} kit block: written with the current kit text; ${BLOCK_ROUTE}.`,
-  inserted: `${TAG} kit block: added at the start of the file; ${BLOCK_ROUTE}.`,
-};
-const refusalLine = (lines) => `${TAG} kit block refused — the workflow:kit comment lines must be exactly one start line before one end line (found on lines ${lines.join(', ')}); fix them, then re-run; ${BLOCK_ROUTE}.`;
-const noteLine = (name) => `${TAG} note: ${name} was not written — the installed engine does not supply it; refresh it with ${INSTALL}.`;
-
-// readEngineParts({ env, home }) → { fragments, lacking }, or a throw tagged with exit 1 after the STOP
-// line: the methodology fragment is required; a missing later fragment or engine-homed theme is a skip.
-const readEngineParts = ({ env, home, logError }) => {
-  const { dir, source } = resolveEngineDir({ env, home });
-  const read = (rel) => {
-    try {
-      return readEngineFragment(dir, { source, rel });
-    } catch (err) {
-      logError(`${TAG} reconcile STOP — ${err.message}`);
-      throw Object.assign(new Error('exit 1'), { [EXIT]: 1 });
-    }
-  };
-  const fragments = {};
-  for (const { id, rel, name } of FRAGMENTS) {
-    if (name === undefined || detectEngine(dir, { source, rel }).ok) fragments[id] = read(rel);
-  }
-  const lacking = ruleThemes.filter((theme) => theme.home === 'engine' && !detectEngine(dir, { source, rel: theme.template }).ok)
-    .map((theme) => theme.name);
-  return { fragments, lacking };
+export const reconcileKitBlock = (text, block) => {
+  const { edit, ...judgement } = judgeKitBlock(text, block);
+  return { ...judgement, text: edit === undefined ? text : applyEdit(text, edit) };
 };
 
-// runCli(argv, { env, home, lstat, readlink, realpath }) → { code, stdout, stderr }; never exits.
-// `reconcile <AGENTS.md>` checks CLAUDE.md before writing; reports fallback, open fence and link last.
-export const runCli = async (argv, deps = {}) => {
-  const fs = await import('node:fs/promises');
-  const { readFile, writeFile, rename, rm } = fs;
-  const lstat = deps.lstat ?? fs.lstat;
-  const readlink = deps.readlink ?? fs.readlink;
-  const realpath = deps.realpath ?? fs.realpath;
-  const { homedir } = await import('node:os');
-  const env = deps.env ?? process.env;
-  const home = deps.home ?? homedir();
-  const stdoutLines = [];
-  const stderrLines = [];
-  const log = (line) => stdoutLines.push(line);
-  const logError = (line) => stderrLines.push(line);
-  const result = (code) => ({
-    code,
-    stdout: stdoutLines.length > 0 ? `${stdoutLines.join(LF)}${LF}` : '',
-    stderr: stderrLines.length > 0 ? `${stderrLines.join(LF)}${LF}` : '',
-  });
-  if (argv.length !== 2 || argv[0] !== 'reconcile') {
-    logError('usage: inject-methodology.mjs reconcile <path/to/AGENTS.md>');
-    return result(2);
-  }
-  const target = resolve(argv[1]);
-  const checkClaudeLink = async (own) => {
-    const state = { hop: join(dirname(own), CLAUDE_FILE), links: 0, checkingEntry: true };
-    while (state.hop !== own) {
-      state.checkingEntry = true;
-      try {
-        const stat = await lstat(state.hop);
-        if (!stat.isSymbolicLink()) return CLAUDE_MOVE;
-        state.checkingEntry = false;
-        // Joined without resolve(): a `..` after a directory link is the native realpath's to follow, as the kernel does.
-        const link = await readlink(state.hop);
-        const next = isAbsolute(link) ? link : `${dirname(state.hop)}/${link}`;
-        state.hop = join(await realpath(dirname(next)), basename(next));
-        state.links += 1;
-        if (state.links > MAX_LINKS) return CLAUDE_MOVE;
-      } catch (err) {
-        if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes(err.code)) throw err;
-        return err.code === 'ENOENT' && state.checkingEntry && state.links === 0 ? CLAUDE_ABSENT : CLAUDE_MOVE;
-      }
-    }
-    return null;
-  };
-  const writeAtomic = async (out) => {
-    const tmp = join(dirname(target), `.${basename(target)}.tmp-${process.pid}-${Date.now()}`);
-    try {
-      await writeFile(tmp, out, 'utf8');
-      await rename(tmp, target);
-    } catch (err) {
-      await rm(tmp, { force: true }).catch(() => {});
-      throw err;
-    }
-  };
+// One character per byte, so an edit judged on the decoded text cuts the file's own bytes at the same line feeds.
+const convertToByteText = (bytes) => bytes.toString(BYTE_ENCODING);
+const reconcileKitBytes = (bytes, block) => {
+  const { edit, ...judgement } = judgeKitBlock(bytes.toString(TEXT_ENCODING), block);
+  if (edit === undefined) return { ...judgement, bytes };
+  const [byteOrderMark, newText] = [edit.byteOrderMark, edit.newText].map((part) => convertToByteText(Buffer.from(part, TEXT_ENCODING)));
+  const editedText = applyEdit(convertToByteText(bytes), { found: edit.found, byteOrderMark, newText });
+  return { ...judgement, bytes: Buffer.from(editedText, BYTE_ENCODING) };
+};
+
+const RECONCILE_COMMAND = 'reconcile';
+const USAGE_LINE = 'usage: inject-methodology.mjs reconcile <path/to/AGENTS.md>';
+const SUCCESS_EXIT = 0;
+const REFUSED_EXIT = 1;
+const USAGE_EXIT = 2;
+const LINE_PREFIX = '[inject-methodology]';
+const OUTCOME_LINES = Object.freeze({
+  [CURRENT_STATUS]: `${LINE_PREFIX} kit block: already current — nothing to do (zero-diff).`,
+  [WRITTEN_STATUS]: `${LINE_PREFIX} kit block: written with the current kit text; ${BLOCK_ROUTE}.`,
+  [INSERTED_STATUS]: `${LINE_PREFIX} kit block: added at the start of the file; ${BLOCK_ROUTE}.`,
+});
+const FALLBACK_NOTE = `${LINE_PREFIX} note: ${FALLBACK_LINE}`;
+const composeRefusalLine = (lineNumbers) => `${LINE_PREFIX} kit block refused — the workflow:kit comment lines must be exactly one start line before one end line (found on lines ${lineNumbers.join(', ')}); fix them, then re-run; ${BLOCK_ROUTE}.`;
+const composeSkipNote = (textName) => `${LINE_PREFIX} note: ${textName} was not written — the installed engine does not supply it; refresh it with ${engineInstallCommand}.`;
+const composeFenceNote = (lineNumber) => `${LINE_PREFIX} note: an unclosed code fence on line ${lineNumber} runs over the kit block's import lines, so Claude Code reads them as code; close it.`;
+
+const ENGINE_HOME = 'engine';
+const READ_STATE = 'read';
+const STOPPED_STATE = 'stopped';
+
+const readEngineTexts = (locations) => {
+  const { dir: engineFolder, source } = resolveEngineDir(locations);
+  const isSupplied = (path) => detectEngine(engineFolder, { source, rel: path }).ok;
+  const suppliedFragments = ENGINE_FRAGMENTS.filter(({ path, isRequired }) => isRequired || isSupplied(path));
+  const lacking = ruleThemes.filter(({ home, template }) => home === ENGINE_HOME && !isSupplied(template)).map(({ name }) => name);
   try {
-    const text = await readFile(target, 'utf8');
-    const { fragments, lacking } = readEngineParts({ env, home, logError });
-    const parts = composeKitParts({ fragments, themes: ruleThemes, lacking });
-    const block = parts.join(LF + LF);
-    const judged = reconcileKitBlock(text, block);
-    if (judged.status === 'refused') {
-      logError(refusalLine(judged.lines));
-      return result(1);
-    }
-    const own = join(await realpath(dirname(target)), basename(target));
-    const claude = await checkClaudeLink(own);
-    if (judged.status !== 'current') await writeAtomic(judged.text);
-    log(OUTCOME[judged.status]);
-    const skipped = [...FRAGMENTS.filter(({ id }) => typeof fragments[id] !== 'string').map(({ name }) => name), ...lacking.map(themeName)];
-    skipped.forEach((name) => log(noteLine(name)));
-    if (judged.status !== 'current') log(`${TAG} note: ${FALLBACK_LINE}`);
-    // The import part is the third part from the end: its first line follows the earlier parts and one blank line.
-    const importOffset = parts.slice(0, -3).join(LF + LF).split(LF).length + 1;
-    const opener = findOpenFence(judged.text, findKitBlock(judged.text).start + importOffset);
-    if (opener !== null) log(`${TAG} note: an unclosed code fence on line ${opener} runs over the kit block's import lines, so Claude Code reads them as code; close it.`);
-    if (claude !== null) log(CLAUDE_PREFIX + claude);
-    return result(0);
-  } catch (err) {
-    if (err[EXIT] !== undefined) return result(err[EXIT]);
-    throw err;
+    const fragmentEntries = suppliedFragments.map(({ id, path }) => [id, readEngineFragment(engineFolder, { source, rel: path })]);
+    return { state: READ_STATE, fragments: Object.fromEntries(fragmentEntries), lacking };
+  } catch (error) {
+    return { state: STOPPED_STATE, stopLine: `${LINE_PREFIX} reconcile STOP — ${error.message}` };
   }
+};
+
+const CLAUDE_LEAD = `${LINE_PREFIX} CLAUDE.md is not a symlink to AGENTS.md: automatic loading of the kit block in Claude Code is not guaranteed;`;
+const CLAUDE_ABSENT_LINE = `${CLAUDE_LEAD} make CLAUDE.md the link to AGENTS.md.`;
+const CLAUDE_MOVE_LINE = `${CLAUDE_LEAD} move its text into AGENTS.md outside the kit block, then make CLAUDE.md the link to AGENTS.md.`;
+const ABSENT_CODE = 'ENOENT';
+const NO_FILE_CODES = Object.freeze([ABSENT_CODE, 'ENOTDIR', 'ELOOP']);
+const MAX_FOLLOWED_LINKS = 40;
+const LINK_ENTRY = 'link';
+const ABSENT_ENTRY = 'absent';
+const OTHER_ENTRY = 'other';
+
+const readEntryKind = async (path, { lstat }) => {
+  try {
+    const entry = await lstat(path);
+    return entry.isSymbolicLink() ? LINK_ENTRY : OTHER_ENTRY;
+  } catch (error) {
+    if (!NO_FILE_CODES.includes(error.code)) throw error;
+    return error.code === ABSENT_CODE ? ABSENT_ENTRY : OTHER_ENTRY;
+  }
+};
+
+const followLink = async (path, { lstat, readlink, realpath }) => {
+  try {
+    const linkTarget = await readlink(path);
+    // Joined without resolve(): a `..` after a directory link is the native realpath's to follow, as the kernel does.
+    const nextPath = isAbsolute(linkTarget) ? linkTarget : `${dirname(path)}/${linkTarget}`;
+    // Check the path as written before basename() and join() discard a trailing slash or dot component.
+    await lstat(nextPath);
+    return join(await realpath(dirname(nextPath)), basename(nextPath));
+  } catch (error) {
+    if (!NO_FILE_CODES.includes(error.code)) throw error;
+    return undefined;
+  }
+};
+
+const listClaudeLines = async (path, { ownPath, pathReaders, followedLinks = 0 }) => {
+  if (path === ownPath) return [];
+  const entryKind = await readEntryKind(path, pathReaders);
+  if (entryKind === ABSENT_ENTRY && followedLinks === 0) return [CLAUDE_ABSENT_LINE];
+  if (entryKind !== LINK_ENTRY) return [CLAUDE_MOVE_LINE];
+  const nextPath = await followLink(path, pathReaders);
+  if (nextPath === undefined || followedLinks === MAX_FOLLOWED_LINKS) return [CLAUDE_MOVE_LINE];
+  return listClaudeLines(nextPath, { ownPath, pathReaders, followedLinks: followedLinks + 1 });
+};
+
+const removeAfterFailedWrite = async (temporaryPath, writeError) => {
+  try {
+    await fileSystem.rm(temporaryPath, { force: true });
+  } catch (removalError) {
+    throw new Error(`${LINE_PREFIX} the write failed (${writeError.message}), and its temporary file ${temporaryPath} could not be removed (${removalError.message}): remove it by hand`, { cause: writeError });
+  }
+};
+const writeAtomically = async (path, bytes) => {
+  const temporaryPath = join(dirname(path), `.${basename(path)}.tmp-${process.pid}-${Date.now()}`);
+  try {
+    await fileSystem.writeFile(temporaryPath, bytes);
+    await fileSystem.rename(temporaryPath, path);
+  } catch (writeError) {
+    await removeAfterFailedWrite(temporaryPath, writeError);
+    throw writeError;
+  }
+};
+
+const listFenceNotes = (text, block) => {
+  const { start } = findKitBlock(text);
+  const importLineNumber = start + block.split(LINE_FEED).lastIndexOf(composeImportLine(HANDOVER));
+  const opener = listUnfencedLines(text).find(({ content }) => parseFenceOpener(content) !== undefined);
+  return opener !== undefined && opener.number < importLineNumber ? [composeFenceNote(opener.number)] : [];
+};
+const listSkipNotes = ({ fragments, lacking }) => {
+  const fragmentNames = ENGINE_FRAGMENTS.filter(({ id }) => fragments[id] === undefined).map(({ name }) => name);
+  return [...fragmentNames, ...lacking.map(describeTheme)].map(composeSkipNote);
+};
+
+const composeText = (lines) => lines.map((line) => `${line}${LINE_FEED}`).join(EMPTY_TEXT);
+const composeAnswer = ({ code, outputLines = [], errorLines = [] }) => ({ code, stdout: composeText(outputLines), stderr: composeText(errorLines) });
+
+const reconcileFile = async (path, { locations, pathReaders }) => {
+  const originalBytes = await fileSystem.readFile(path);
+  const engineTexts = readEngineTexts(locations);
+  if (engineTexts.state === STOPPED_STATE) return composeAnswer({ code: REFUSED_EXIT, errorLines: [engineTexts.stopLine] });
+  const { fragments, lacking } = engineTexts;
+  const block = composeKitBlock({ fragments, themes: ruleThemes, lacking });
+  const judgement = reconcileKitBytes(originalBytes, block);
+  if (judgement.status === REFUSED_STATUS) return composeAnswer({ code: REFUSED_EXIT, errorLines: [composeRefusalLine(judgement.lines)] });
+  const folder = await pathReaders.realpath(dirname(path));
+  const claudeLines = await listClaudeLines(join(folder, CLAUDE_FILE), { ownPath: join(folder, basename(path)), pathReaders });
+  const isChanged = judgement.status !== CURRENT_STATUS;
+  if (isChanged) await writeAtomically(path, judgement.bytes);
+  const fallbackNotes = isChanged ? [FALLBACK_NOTE] : [];
+  const notes = [...listSkipNotes(engineTexts), ...fallbackNotes, ...listFenceNotes(judgement.bytes.toString(TEXT_ENCODING), block)];
+  return composeAnswer({ code: SUCCESS_EXIT, outputLines: [OUTCOME_LINES[judgement.status], ...notes, ...claudeLines] });
+};
+
+export const runCli = async (commandArguments, {
+  env = process.env, home = homedir(), lstat = fileSystem.lstat, readlink = fileSystem.readlink, realpath = fileSystem.realpath,
+} = {}) => {
+  const [command, path, ...extraArguments] = commandArguments;
+  if (command !== RECONCILE_COMMAND || path === undefined || extraArguments.length > 0) return composeAnswer({ code: USAGE_EXIT, errorLines: [USAGE_LINE] });
+  return reconcileFile(resolve(path), { locations: { env, home }, pathReaders: { lstat, readlink, realpath } });
 };
 
 if (isDirectRun(import.meta.url)) {
-  const { code, stdout, stderr } = await runCli(process.argv.slice(2));
+  const [, , ...commandArguments] = process.argv;
+  const { code, stdout, stderr } = await runCli(commandArguments);
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
   process.exitCode = code;

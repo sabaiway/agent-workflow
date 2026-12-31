@@ -247,7 +247,7 @@ describe('composition root — CLI-backed reconcile + config seed (real engine, 
       const { body } = await kitBlock(readFileSync(entry, 'utf8'));
       const at = fragments.map((fragment) => body.indexOf(fragment));
       assert.ok(at.every((index, n) => index > (n === 0 ? -1 : at[n - 1])), `${template}: the three fragments, in order`);
-      assert.match(body, /\/agent-workflow-kit procedures/, 'the methodology fragment routes to the procedures advisor');
+      assert.match(body, /node <kit>\/tools\/procedures\/cli\.mjs/, 'the methodology fragment routes to the procedures advisor');
     }
   });
 

@@ -4,6 +4,16 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.11.0 — the text for `AGENTS.md` names a procedures command the agent can run itself (AD-283)
+
+Goes with kit 28.23.0. MINOR: no activity, step, slot or stage changes. Update the kit with it: run `npx @sabaiway/agent-workflow-kit@latest init`, then run
+`/agent-workflow-kit upgrade` in the project.
+
+- `references/methodology-slot.md`: the procedures of the named activities are opened with `node <kit>/tools/procedures/cli.mjs <activity>`, and the text says
+  what `<kit>` is. It named a slash command that only the user can start.
+- The same text sends the reader for the shape of a plan to `planning.md` in this package's `references` folder. It named a "planning skill" that a project may
+  not have.
+
 ## 8.10.0 — a writer's run is no longer resumed to check its finished change (AD-280)
 
 The planning text follows kit 28.21.0. MINOR: no activity, step, slot or stage is added or removed. Update the kit with it: run

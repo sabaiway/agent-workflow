@@ -6,6 +6,7 @@ import { resolveEffectiveCarrier, composeSlotWarnings, composeContractLines } fr
 import { composeRulesBrief, composeReviewLoop, composeFeedbackTriage, composeGroundingStep, composeReadersSweep } from './review/index.mjs';
 import { composeFindingScope, composeSpecCheck, composeRobustnessBrief, composeFoldLane } from './execution/index.mjs';
 import { composeAutonomy, costLaneLines, composeFlowHalves, composeDeclaredPractice } from './session/index.mjs';
+import { composeLocationLines } from './tool-paths.mjs';
 
 const SOURCE_LABELS = Object.freeze({ default: 'computed default', config: `from ${CONFIG_REL}`, override: 'from --override' });
 const LINE_END = '\n';
@@ -54,7 +55,7 @@ const buildSlot = (slot, { activity, carrier, blocks, contractLines }) => {
   return { name: slot.slot, lines, fields };
 };
 export const composeBlocks = (inputs) => {
-  const { activity, section, configSource, slots, flowState, config, autonomy, warnings, declaration } = inputs;
+  const { activity, section, configSource, slots, flowState, config, autonomy, warnings, declaration, toolPaths, engineFolder } = inputs;
   const flowHalves = composeFlowHalves(config?.flow, flowState);
   const blocks = {
     rulesBrief: composeRulesBrief(inputs),
@@ -73,21 +74,22 @@ export const composeBlocks = (inputs) => {
   };
   const carrier = resolveEffectiveCarrier(slots);
   return {
-    activity, section, configSource, blocks,
+    activity, locations: composeLocationLines(toolPaths, engineFolder), section, configSource, blocks,
     slots: slots.map((slot) => buildSlot(slot, { activity, carrier, blocks, contractLines: slot.contracts.flatMap((contract) => composeContractLines(contract)) })),
     warnings: [...warnings, ...composeSlotWarnings(inputs)],
   };
 };
 const HUMAN_ORDER = Object.freeze(['flowHalves', 'autonomy', 'readersSweep', 'groundingPreStep', 'rulesBrief', 'reviewLoop', 'foldScope', 'specCheck', 'robustnessBrief', COST_LANES, 'declaredPractice']);
-export const renderHuman = ({ activity, section, slots, blocks, warnings }) => [
+export const renderHuman = ({ activity, locations, section, slots, blocks, warnings }) => [
+  ...locations, BLANK_LINE,
   section, BLANK_LINE,
   formatRecipesHeading(activity),
   ...slots.flatMap((slot) => slot.lines),
   ...HUMAN_ORDER.flatMap((name) => blocks[name]?.length || name === COST_LANES ? [BLANK_LINE, ...blocks[name]] : []),
   ...(warnings.length ? [BLANK_LINE, WARNINGS_HEADING, ...warnings.map((warning) => `${WARNING_MARK}${warning}`)] : []),
 ].join(LINE_END);
-export const renderJson = ({ activity, section, slots, blocks, configSource, warnings }) => JSON.stringify({
-  activity, section,
+export const renderJson = ({ activity, locations, section, slots, blocks, configSource, warnings }) => JSON.stringify({
+  activity, locations, section,
   slots: Object.fromEntries(slots.map((slot) => [slot.name, slot.fields])),
   ...blocks, configSource, warnings,
 }, null, JSON_INDENT);

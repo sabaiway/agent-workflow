@@ -1,12 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { EMPTY_TEXT, TEXT_ENCODING } from '../../../scripts/testing/process-text/index.mjs';
 import { AGY_MANIFEST_PATH } from '../../../scripts/sync-mirrors/index.mjs';
-import { EXPECTED_DIFF_REVIEW_LINES, EXPECTED_EPIC_REVIEW_LINES, EXPECTED_RULES_BRIEF, EXPECTED_SPEC_REVIEW_LINES } from './expected-lines.test.mjs';
+import { EXPECTED_DIFF_REVIEW_LINES, EXPECTED_EPIC_REVIEW_LINES, EXPECTED_LOCATIONS_LINE, EXPECTED_RULES_BRIEF, EXPECTED_SPEC_REVIEW_LINES, JSON_INDENT } from './expected-lines.test.mjs';
 import { AUTHORING, EPIC, EXECUTION, FEEDBACK_TRIAGE, HELP_FLAG, JSON_FLAG, LINE_END, RELATIVE_COMMAND, buildParityProject, run, tokenize } from './harness.test.mjs';
 import { parityCases } from './parity-fixture.test.mjs';
 
-const TEXT_ENCODING = 'utf8';
 const REPOSITORY_FROM_HERE = '../../../';
 const CODEX_MANIFEST_PATH = 'codex-cli-bridge/capability.json';
 const BANNER_DUTY_OPENING = 'quote the posture banner verbatim';
@@ -45,10 +45,8 @@ const REVIEW_LOOP_KEY = 'reviewLoop';
 const RULES_BRIEF_KEY = 'rulesBrief';
 const HUMAN_SUFFIX = /-human$/u;
 const JSON_SUFFIX = '-json';
-const JSON_INDENT = 2;
 const BLOCKS_AFTER_RULES_BRIEF = Object.freeze([REVIEW_LOOP_KEY, 'foldScope', 'specCheck', 'robustnessBrief', 'costLanes']);
 const JSON_QUOTE = '"';
-const EMPTY_TEXT = '';
 const expectedReviewLoops = Object.freeze({
   [AUTHORING]: EXPECTED_SPEC_REVIEW_LINES,
   [EXECUTION]: EXPECTED_DIFF_REVIEW_LINES.unarmed,
@@ -113,13 +111,17 @@ const insertHumanRulesBrief = (text, envelope) => {
   return replaceHumanBlock(text, { outgoing: followingBlock, incoming: [...EXPECTED_RULES_BRIEF, EMPTY_TEXT, ...followingBlock] });
 };
 
+const insertLocations = ({ activity, ...followingFields }) => ({ activity, locations: [EXPECTED_LOCATIONS_LINE], ...followingFields });
+
+const insertHumanLocations = (text) => [EXPECTED_LOCATIONS_LINE, EMPTY_TEXT, text].join(LINE_END);
+
 const composeExpectedStdout = (parityCase) => {
   const captured = reviseCapturedText(parityCase);
   if (captured === EMPTY_TEXT) return captured;
   if (parityCase.arguments.includes(HELP_FLAG)) return captured.replace(COMMAND_TOKEN, NEW_COMMAND);
-  if (isStructured(parityCase)) return JSON.stringify(insertRulesBrief(reviseReviewLoop(JSON.parse(captured))), null, JSON_INDENT);
+  if (isStructured(parityCase)) return JSON.stringify(insertLocations(insertRulesBrief(reviseReviewLoop(JSON.parse(captured)))), null, JSON_INDENT);
   const envelope = readPairedEnvelope(parityCase);
-  return insertHumanRulesBrief(reviseHumanReviewLoop(captured, envelope), reviseReviewLoop(envelope));
+  return insertHumanLocations(insertHumanRulesBrief(reviseHumanReviewLoop(captured, envelope), reviseReviewLoop(envelope)));
 };
 
 describe('spec:procedures/S12 both renders preserve the replaced render except the named differences, the rules brief of spec:review-roster/S18 among them', () => {

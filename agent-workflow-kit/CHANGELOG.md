@@ -4,6 +4,30 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.23.0 — your agent opens the kit's procedures itself instead of stopping at a command only you can type (AD-283)
+
+The kit's text in `AGENTS.md` sent your agent to `/agent-workflow-kit procedures`. Claude Code lets only you start that command, so an agent could stop in
+the middle of work you had already approved, or advise you to change the skill's settings.
+
+- **The agent opens a procedure itself.** `AGENTS.md` now names a plain `node` command for it. The skill's setting that keeps agents from starting it
+  stays, and the text tells the agent never to advise changing it.
+- **Other kit commands work the same way.** One new line in `AGENTS.md` says where the kit lies and tells the agent to follow a `/agent-workflow-kit`
+  command by the kit's own files when a step needs it.
+- **Your yes comes first.** Before such a command changes a project file, a setting or an installed tool, the agent is told to name every change and wait
+  for your yes, unless you already asked for those very changes. This is an instruction to the agent; the kit cannot enforce it.
+- **Each procedure says where its files are.** `procedures <activity>` opens with one line naming the folders of the kit and of the methodology files.
+  Under `--json` it is the new key `locations`.
+- **A leftover file is no longer silent.** If writing `AGENTS.md` fails and its temporary file cannot be removed either, the error names both failures and
+  the file.
+- **Your own text keeps its bytes.** In an `AGENTS.md` that is not saved as UTF-8, an update of the kit's part used to damage the letters around it. Now
+  every byte outside the kit's part stays as it was.
+- **A broken `CLAUDE.md` link is named.** A link written as `AGENTS.md/` leads nowhere, and the check now says so.
+
+You can still type every command yourself, as before.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, which brings engine 8.11.0 too, then run `/agent-workflow-kit upgrade` in your project: it
+rewrites the kit's part of `AGENTS.md` and leaves your own text alone. No migration.
+
 ## 28.22.0 — the Jev judge asks Jev 1.16 by default, the one version its vendor promises to keep (AD-281)
 
 If you use the Jev judge (`jev-ask`) and never chose a version, it has been asking `jev-1.13.0`. Its vendor promises support for one version only,

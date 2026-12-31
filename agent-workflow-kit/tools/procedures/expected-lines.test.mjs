@@ -1,3 +1,15 @@
+import { JSON_FLAG, LINE_END, WARNING_PREFIX } from './harness.test.mjs';
+
+// The human render and the JSON render, each by the flags that ask for it.
+export const RENDER_FLAGS = [[], [JSON_FLAG]];
+export const JSON_INDENT = 2;
+export const collectWarnings = (stdout) => stdout.split(LINE_END).filter((line) => line.startsWith(WARNING_PREFIX));
+export const EXPECTED_LOCATIONS_LINE = '`<kit>` below is `<kit>`; a linked file such as `planning.md` stands in `<engine>/references`.';
+const ENGINE_FOLDER_PLACE = '<engine>';
+const FOLDER_PLACES = /(?<=is `)<kit>|<engine>/gu;
+export const composeExpectedLocationsLine = ({ kitFolder, engineFolder }) => EXPECTED_LOCATIONS_LINE
+  .replace(FOLDER_PLACES, (place) => (place === ENGINE_FOLDER_PLACE ? engineFolder : kitFolder));
+
 const LOOP_HEADING = 'Review-loop economics (procedures.md Fold + loop · orchestration.md §4) — the review this recipe runs:';
 const THIN_PLAN_LINE = '  • Route an all-mechanics/CI or prose-only artifact to a thin plan + diff-review; run a self-consistency read before every re-review.';
 const ROUND_EMISSION_LEAD = '  • Each round MUST emit {round N · finding-origin tally (first-draft / fold-induced / mechanics) · per-backend verdict}';
