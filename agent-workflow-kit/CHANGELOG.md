@@ -4,6 +4,25 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.21.0 — agents that wrote code are no longer sent back to check their own finished work: it caught nothing serious (AD-280)
+
+Starting with 28.19.0, the main agent sent eligible agents back for one more run to check their finished code or tests a second time. We said we would
+count whether that pays and take it out if it does not. It did not: on our next two stories five such runs caught no serious break, and later reviews
+found six they had missed.
+
+- **No extra run for a second check.** When the agents your main agent sent out have stopped, it reads their work at once. The way of
+  working comes with engine 8.10.0, which the install command below brings too.
+- **The check itself stays.** Each agent still checks its finished change once before it returns, by the same text, and returns each break it could not
+  fix. Your main agent still checks its own change before staging it. The reviews stay as they are.
+- **Your earlier edits are safer.** The short instruction for reading an agent's work had a restore rule of its own, which could undo a change you had
+  made to a file before the agents started. It now points to the full rule, which leaves such files alone.
+
+What it does not do: nothing new takes the place of the extra run.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, start a new agent session, then run `/agent-workflow-kit upgrade` in your project and say
+yes in the chat: the upgrade rewrites the two executor agent files. This release changes no code rule, so it asks for no merge of its own; a project
+with code rules of its own that comes from before 28.19.0 is still asked for that version's one merge. No migration.
+
 ## 28.20.0 — the Jev guide no longer advises three uses we dropped, and says about Jev what its vendor says today (AD-279)
 
 `/agent-workflow-kit jev` ended with three prompts "where it pays". We had dropped all three uses ourselves, so the guide sent you to try what we do not

@@ -4,6 +4,22 @@ All notable changes to the methodology engine. Versions are this **package's** n
 they are distinct from the **deployment-lineage** stamp written into a project's `docs/ai/`
 (which tracks the shared `agent-workflow` lineage, head `5.0.0`).
 
+## 8.10.0 — a writer's run is no longer resumed to check its finished change (AD-280)
+
+The planning text follows kit 28.21.0. MINOR: no activity, step, slot or stage is added or removed. Update the kit with it: run
+`npx @sabaiway/agent-workflow-kit@latest init`, start a new agent session in the project, then run `/agent-workflow-kit upgrade` and say yes in the chat.
+
+- `references/planning.md`, The task: the paragraph on the check turn of 8.9.0 is gone, and with it what such a turn returns and what its prompt leaves
+  out. The read starts when every run of a hand-out has stopped. Each run still checks its finished change once before it returns, and returns each
+  break it could not fix.
+- The same section: a brief still names the files other writers hold at that moment, so nothing in them is taken as a dependency. A bridge is no longer
+  asked to return matches in those files that break nothing.
+- The cost of the tests and the code step no longer counts a check turn.
+- `references/procedures.md`: the slices of plan-execution step 2 are started and read as The task states. Step 3 of the task activity points to The
+  task for what is restored, in place of a shorter rule of its own that could undo a change you had made before the hand-out.
+- The opening of `references/procedures.md` now says what the kit reads from it: the slots line, and also part headings, step numbers and indentation.
+- What stays: the orchestrator checks its own change before staging it.
+
 ## 8.9.0 — a writer's run is resumed once to check its finished change, and the orchestrator checks its own (AD-276)
 
 The planning text follows kit 28.19.0. MINOR: no activity, step, slot or stage is added or removed. Update the kit with it: run

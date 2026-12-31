@@ -1,9 +1,11 @@
 # Activity Procedures
 
 Each activity's ordered steps have **typed recipe slots** bound to
-[orchestration](orchestration.md) and named [`planning.md`](planning.md) headings. The kit parses
-only each section's `Slots:` line. `review`: `solo | reviewed | council`; `execute`:
-`solo | delegated | subagent`; carrier slots: `solo | subagent`; `parallel`: `on | off`.
+[orchestration](orchestration.md) and named [`planning.md`](planning.md) headings. The procedures
+command checks the selected section's `Slots:` line against its registry when the line is present. The
+stage renderer also reads part headings, step numbers and indentation. `review`:
+`solo | reviewed | council`; `execute`: `solo | delegated | subagent`; carrier slots:
+`solo | subagent`; `parallel`: `on | off`.
 
 **When an activity has a commit boundary, the orchestrator owns that commit; every other carrier
 never commits** (`orchestration.md` §6). `plan-authoring` ends at **approval**: plans are ephemeral,
@@ -201,7 +203,7 @@ staged diff, so no row commits before the diff review.
    carrier runs it, and the read after the hand-out and the row's tests verify it before it is
    accepted as above; the row's fold and the story's review and gates stay here. Every execution brief and every prompt gives its writer what
    [`planning.md`](planning.md)'s *The task* states. The slices this step's `execute` carrier takes are a
-   hand-out: each takes its check turn, as *The task* states, before you accept it.
+   hand-out, started and read as *The task* states.
 3. **Implement / integrate** — your own edits or the reviewed delegated diff; a spec row lands its
    approved draft or revision WITH the code ([`specs.md`](specs.md)). Before you edit directly, read
    what *The task* gives every writer. Before you stage a change of your own, a row you carry, a fold or a
@@ -549,12 +551,11 @@ review of its own — the row's tests are its one check, and the story commits a
    other writer, the resolved `execute` carrier runs
    the prompt inside its Files. Delegated: `codex-exec --nonce <n> <prompt file>`; Subagent: the executor
    vehicle with the same file; Solo: the orchestrator edits the Files itself.
-3. **Verify** — the read after the hand-out, once every run and its check turn (*The task*) have stopped: a
-   path written outside the out rows' Files is restored from the index and each copied path from its
-   copy, and only then does the orchestrator run the row's tests itself (for the runs, see plan-execution
-   step 6) and accept a run by plan-execution step 2; a run not accepted is restored the same way and
-   retried in the next hand-out, and a run of the executor vehicle refused for its model's quota is
-   handled as *The task* states.
+3. **Verify** — the read after the hand-out, once every run has stopped: what was written outside the
+   out rows' Files is restored as *The task* states, and only then does the orchestrator run the row's
+   tests itself (for the runs, see plan-execution step 6) and accept a run by plan-execution step 2; a
+   run not accepted is restored as *The task* states too and retried in the next hand-out, and a run of
+   the executor vehicle refused for its model's quota is handled as *The task* states.
 4. **Return** — an accepted run's Files are staged and are the story's row from plan-execution step 3
    onward; a fold of code a bridge wrote resumes that run's session with `--resume`, its session id read
    from the run's exec receipt.

@@ -7,6 +7,15 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-31 — AD-280: no writer's run is sent back to check its finished change (kit 28.21.0 MINOR, engine 8.10.0 MINOR; memory and the bridges unchanged)
+
+The check turn of AD-276 leaves the flow by the rule set with it: on two stories five turns caught 0 serious breaks and missed 6. The engine's **`references/planning.md`** loses the
+paragraph on the turn, what it returns, its place in the cost of the tests and the code step and its words in the prompt rules; **`references/procedures.md`** calls the slices of
+plan-execution step 2 a hand-out, started and read as *The task* states, and task step 3 points there for what is restored, in place of a rule of its own that could undo a change made
+before the hand-out. The kit's **`references/agents/executor.md`** loses the sentence on a resumed run. Every run's one check before its return, the orchestrator's check of its own change
+and the text of the check do not change. **`planning.test.mjs`**, **`procedures.test.mjs`** and **`cheap-agents-executor.test.mjs`** catch a turn told again. **`docs/debt.md`** closes two
+rows, corrects six and gains two. Specs `kit/tier/story-flow` 22 and `kit/executor-vehicle` 17.
+
 ## 2026-12-31 — AD-279: the Jev guide drops three uses and follows the vendor's pages (kit 28.20.0 MINOR, codex-cli-bridge 7.1.3 PATCH, antigravity-cli-bridge 9.1.2 PATCH; memory, engine and the judge bridge unchanged)
 
 **`agent-workflow-kit/tools/jev-guide.mjs`** prints its fixed text and the two steps and ends there: the section of three workflow prompts and the envelope key `prompts`

@@ -22,9 +22,8 @@ const WRITER_LEAD = '**What every writer has before the first edit.**';
 const RETURN_LEAD = '**What every run returns.**';
 const CLOSING_CHECK_NAME = '*Before the work is handed on*';
 const CLOSING_CHECK_POINTER = `See ${CLOSING_CHECK_NAME}.`;
-const CHECK_TURN_LEAD = '**The check turn.**';
-const READ_OPENING = "When every run and its check turn have stopped, each path the listing shows outside the union of the out rows' Files,";
-const BRIDGE_ROW_COST = 'one bridge run per row handed to a bridge, plus every repair run that reaches a CLI, and one more for each check turn that does.';
+const READ_OPENING = "When every run has stopped, each path the listing shows outside the union of the out rows' Files,";
+const BRIDGE_ROW_COST = 'one bridge run per row handed to a bridge, plus every repair run that reaches a CLI.';
 const DIFF_REVIEW_CHECK = 'the diff review has ended as plan-execution step 5 states, the review obligations for the current tree satisfied.';
 const DIFF_REVIEW_COST = 'one whole read per member, then the move reads, same-tree asks and fold asks plan-execution step 5 requires.';
 const COUNT_QUESTION = 'When a plan exceeds a count, ask whether every part is needed, whether the work belongs in one plan and whether the plan is logical and optimal.';
@@ -33,7 +32,7 @@ const EXCLUDED_COPY = "The orchestrator also copies, beside the session record, 
 const EXCLUDED_RESTORE = "each copied path is restored wholesale from its pre-run copy, entries the copy lacks deleted, and only then does the orchestrator run each row's tests on that tree";
 const SPLIT_DEFINITION = 'A split (code and its existing cases moved into modules, no new logic, no new case)';
 const WRONG_TEST_SENTENCE = 'A writer of code that finds a test wrong never edits it: it finishes what that test does not decide, stops and returns the scenario or contract sentence the test breaks.';
-const CODE_PROMPT_SENTENCE = "Every code prompt but a check turn's says so, and says that writers send each other no message.";
+const CODE_PROMPT_SENTENCE = 'Every code prompt says so, and says that writers send each other no message.';
 const BUDGET_PATTERN = /\bbudgets?\b/iu;
 const BUDGET_OR_TOTAL_PATTERN = /\bbudgets?\b|\btotal\b/iu;
 const LEDGER_BUDGET_OR_TOTAL_PATTERN = /\bbudgets?\b|\btotal:|\btotal\s+row\b|\*\*total\b|(?:^|[.!?:]\s+|\|\s*|(?:^|\s)(?:[-+*]|#+|\d+[.)]) )[*_]*total\b/imu;
@@ -105,20 +104,9 @@ const repairParagraphs = [
 
 const returnParagraph = [
   `${RETURN_LEAD} Beside its result a run returns each break its closing check, the code rules' ${CLOSING_CHECK_NAME}, found and could not fix, with its \`file:line\`, the rule or sentence it breaks or the input and the wrong outcome, and the reason. `,
-  "Its check turn returns the run's whole result again, with each break it fixed and each it left, its `file:line`, the rule or sentence it breaks or the input and the wrong outcome and, for one it left, the reason; none is a normal answer. ",
   "The orchestrator settles each break left, and each test a run returns as wrong, before the stage ends, or before it accepts a slice of `routine`, as a finding of its own self-review: a writer the conditions of *The story flow* permit fixes it, or it is left with a reason the project's rules allow; one neither fixed nor so left keeps the stage open. ",
   'Where a text below states a route for a wrong test, that route is followed in the cases it covers. ',
   'A changed text that a review member gave or accepted takes the fold ask again before it is laid.',
-].join(EMPTY);
-
-const checkTurnParagraph = [
-  `${CHECK_TURN_LEAD} When every run of a hand-out has stopped, and before the read that follows, each run that wrote a file, was not interrupted, returned no test as wrong, stopped on no red line and can be resumed is resumed once, in the same hand-out and inside its own Files, `,
-  `with one task: make the code rules' check ${CLOSING_CHECK_NAME} now, on its finished change as it stands, whatever it checked before its return. `,
-  "The turn goes on under the run's own brief, its Reads, commands and settled findings included; its prompt carries only that task and what its carrier needs for an invocation, in place of what a resumed prompt quotes. ",
-  "A match found in another out row's Files is returned, never taken as a new dependency. ",
-  'The read starts when these turns have stopped and judges a run and its turn as one run: a turn that changes nothing is no run without an edit, one that breaks off makes its run an interrupted one, and one refused before it started counts as a run that cannot be resumed. ',
-  'A test the turn returns as wrong takes the route of one a run returns. ',
-  "Where a run cannot be resumed nothing is added: its own check and the stage's self-review stand.",
 ].join(EMPTY);
 
 const planning = readFileSync(join(referencesRoot, PLANNING_FILE), UTF8);
@@ -160,6 +148,7 @@ const readStepSession = (step) => {
 };
 const flowParagraphs = readSectionParagraphs(PLANNING_HEADING.storyFlow);
 const taskParagraphs = readSectionParagraphs(PLANNING_HEADING.task);
+const readTaskParagraphAfter = (lead) => taskParagraphs[taskParagraphs.findIndex((paragraph) => paragraph.startsWith(lead)) + 1] ?? EMPTY;
 const splitParagraph = flowParagraphs.find((paragraph) => paragraph.includes(SPLIT_DEFINITION)) ?? EMPTY;
 const handOutRead = readBetween(sections.task, { start: HAND_OUT_READ, end: HAND_OUT_REFUSAL });
 const amendment = readParagraph(AMENDMENT_LEAD);
@@ -279,7 +268,7 @@ const clauseGroups = [
   {
     name: 'spec:story-flow/S41 The task has a test the writer of code finds wrong returned, settled and corrected by another writer, and a test for a review finding shown red before its fix',
     rows: [
-      { wrongText: 'the writer of code edits a test it finds wrong, drops the rest of the row, or returns no ground, or the rule for code prompts stands away from it', text: sections.task, clause: `${WRONG_TEST_SENTENCE} ${CODE_PROMPT_SENTENCE}` },
+      { wrongText: 'the writer of code edits a test it finds wrong, drops the rest of the row, or returns no ground, or the rule for code prompts stands away from it or spares the prompt of a check turn', text: sections.task, clause: `${WRONG_TEST_SENTENCE} ${CODE_PROMPT_SENTENCE}` },
       { wrongText: 'the work of such a run is restored away before a copy of it stands', text: sections.task, clause: 'A run that returns such a test is not accepted, but its work is kept: before any restore the orchestrator copies the Files of every such run beside the session record, and where a copy cannot be made, nothing is restored.' },
       { wrongText: 'the kept Files are laid back before the start tree is recorded, or staged, or judged without the part laid back', text: sections.task, clause: "Once the start of that row's next code hand-out is recorded, the orchestrator lays the copied Files back into the work tree, unstaged, for that row alone, and the row's whole change against that start tree is what is judged and, on acceptance alone, staged; a row whose copy was lost is written anew." },
       { wrongText: 'the writer of code or the code settles the dispute, or a contract that is silent has no route', text: sections.task, clause: 'The orchestrator settles the dispute by the contract or, where the contract does not decide it, by the route for a contract change; a test found right stays, and the next code prompt carries that decision.' },
@@ -363,11 +352,11 @@ const QUOTA_RETRY_SENTENCES = [
 
 const CODE_PROMPT_PATTERN = /\ba writer of code that finds a test wrong\b|\bevery code prompt\b/iu;
 const HAND_OUT_PRECONDITION_PATTERN = /\bFrom the hand-out until its read\b|\bthe orchestrator writes only\b/iu;
-const HAND_OUT_PRECONDITION = "From the hand-out until its read no other session or person writes a path git lists or the copy holds, and the orchestrator writes only the Files of a row it carries itself and its records outside the copied paths, the prompt of a bridge's check turn among them — the orchestrator's precondition, stated so the choice is owned.";
+const HAND_OUT_PRECONDITION = "From the hand-out until its read no other session or person writes a path git lists or the copy holds, and the orchestrator writes only the Files of a row it carries itself and its records outside the copied paths — the orchestrator's precondition, stated so the choice is owned.";
 const TASK_SENTENCE_LIMITS = [
   { name: 'spec:executor-vehicle/S7 catches a retry on `executor` itself, on a model neither the file nor the user names, in the same hand-out, a second time, with no fallback file or agent list to ride, or unrecorded, and any other word on it beside the rule', pattern: QUOTA_RETRY_PATTERN, allowedSentences: QUOTA_RETRY_SENTENCES },
-  { name: "catches any other word on what a writer of code does with a test it finds wrong, a code prompt that leaves that rule out or lets writers message each other, and a check turn's prompt that has to carry it, in those two sentences or in another beside them (story-flow S41)", pattern: CODE_PROMPT_PATTERN, allowedSentences: [WRONG_TEST_SENTENCE, CODE_PROMPT_SENTENCE] },
-  { name: "catches a hand-out that forbids the orchestrator to write the prompt of a bridge's check turn, or allows it only later (story-flow S47)", pattern: HAND_OUT_PRECONDITION_PATTERN, allowedSentences: [HAND_OUT_PRECONDITION] },
+  { name: "catches any other word on what a writer of code does with a test it finds wrong, and a code prompt, a check turn's among them, that leaves that rule out or lets writers message each other, in those two sentences or in another beside them (story-flow S41)", pattern: CODE_PROMPT_PATTERN, allowedSentences: [WRONG_TEST_SENTENCE, CODE_PROMPT_SENTENCE] },
+  { name: "catches a hand-out whose precondition is lost, told twice, or lets the orchestrator write until the read more than the Files of a row it carries itself and its records outside the copied paths, the prompt of a check turn among them (story-flow S47)", pattern: HAND_OUT_PRECONDITION_PATTERN, allowedSentences: [HAND_OUT_PRECONDITION] },
 ];
 
 describe('planning.md: the only sentences of The task that may speak of a thing', () => {
@@ -378,19 +367,15 @@ describe('planning.md: the only sentences of The task that may speak of a thing'
 });
 
 describe('planning.md: what a run returns beside its result', () => {
-  it('spec:story-flow/S46 catches a run that returns no unfixed break, a check turn that returns less than the whole result with each break it fixed or left, a break left that nobody settles before the stage ends, a changed text laid with no new ask, and the return paragraph lost, reworded, moved from its place in The task right after what every writer has, given a second under its lead or told again elsewhere than in the paragraph on the check turn', () => {
-    const writerIndex = taskParagraphs.findIndex((paragraph) => paragraph.startsWith(WRITER_LEAD));
-    assert.equal(taskParagraphs[writerIndex + 1], returnParagraph);
-    assert.deepEqual(normalizedParagraphs.filter(tellsOfClosingCheck), [returnParagraph, checkTurnParagraph]);
+  it('spec:story-flow/S46 catches a run that returns no unfixed break, a break left that nobody settles before the stage ends, a changed text laid with no new ask, and the return paragraph lost, reworded, still holding a sentence on what a check turn returns, moved from its place in The task right after what every writer has, given a second under its lead or told again elsewhere, under the lead of a check turn included', () => {
+    assert.equal(readTaskParagraphAfter(WRITER_LEAD), returnParagraph);
+    assert.deepEqual(normalizedParagraphs.filter(tellsOfClosingCheck), [returnParagraph]);
   });
 });
 
-describe('planning.md: the check turn after a hand-out', () => {
-  it('spec:story-flow/S47 catches a hand-out with no check turn, one reworded or moved from its place between how a hand-out starts and the read, and a read that starts before the check turns have stopped', () => {
-    const handOutIndex = taskParagraphs.findIndex((paragraph) => paragraph.startsWith(HAND_OUT_LEAD));
-    const [checkTurn, read = EMPTY] = taskParagraphs.slice(handOutIndex + 1);
-    assert.equal(checkTurn, checkTurnParagraph);
-    assert.equal(read.slice(0, READ_OPENING.length), READ_OPENING);
+describe('planning.md: the read after a hand-out', () => {
+  it('spec:story-flow/S47 catches a check turn, or any other paragraph, put between how a hand-out starts and the read, a read moved from its place right after that start, and one that starts before every run has stopped or waits for a check turn', () => {
+    assert.equal(readTaskParagraphAfter(HAND_OUT_LEAD).slice(0, READ_OPENING.length), READ_OPENING);
   });
 });
 
@@ -409,8 +394,8 @@ const stepChecks = [
   { wrongText: 'a Diff review step with a check of its own beside the end step 5 states (S34)', step: flowSteps.diffReview, end: COST_FIELD, check: DIFF_REVIEW_CHECK },
 ];
 const stepCosts = [
-  { wrongText: 'a Tests step (S47) with a cost that leaves out the bridge run of a row, of a repair or of a check turn', step: flowSteps.tests, cost: BRIDGE_ROW_COST },
-  { wrongText: 'a Code step (S47) with a cost that leaves out the bridge run of a row, of a repair or of a check turn', step: flowSteps.code, cost: BRIDGE_ROW_COST },
+  { wrongText: 'a Tests step (S47) with a cost that leaves out the bridge run of a row or of a repair, or still adds one for a check turn', step: flowSteps.tests, cost: BRIDGE_ROW_COST },
+  { wrongText: 'a Code step (S47) with a cost that leaves out the bridge run of a row or of a repair, or still adds one for a check turn', step: flowSteps.code, cost: BRIDGE_ROW_COST },
   { wrongText: 'a Diff review step (S34) with a cost that has every member read the whole change each round', step: flowSteps.diffReview, cost: DIFF_REVIEW_COST },
 ];
 
