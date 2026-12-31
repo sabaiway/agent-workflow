@@ -464,7 +464,7 @@ const JEV_SKILL_NOTE_LITERALS = Object.freeze([
 ]);
 const JEV_NOTE_LITERALS = Object.freeze([
   'the agent records', "user's own step", 'not consent', 'no echo', 'api.typesafe.ai', "only on the user's own run",
-  'plain text', 'typesafe-api-key.fish', 'user environment variable', 'enterprise', 'BEFORE the confirmation', 'jevConnectAck', 'docs/ai/acks.json',
+  'plain text', 'typesafe-api-key.fish', 'user environment variable', 'the vendor handles data under its data processing agreement and offers zero data retention on request.', 'BEFORE the confirmation', 'jevConnectAck', 'docs/ai/acks.json',
 ]);
 const PROBE_ORDER = Object.freeze(['probeVelocityItems', 'probeAttribution', 'probeAutonomyItems', 'probeSandboxProvision', 'probeReviewRecipe', 'probeGates', 'probeGatesInert', 'probeSourceSize', 'probeKitLint',
   'probeScriptGate', 'probeCommitGuard', 'probeHookChecks', 'probeEnforcement', 'probeReadLane', 'probeStateBlockHook', 'probeCheapAgents', 'probeExecutorVehicle', 'probeFamilyFreshness',

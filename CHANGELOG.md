@@ -7,6 +7,17 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2026-12-31 — AD-279: the Jev guide drops three uses and follows the vendor's pages (kit 28.20.0 MINOR, codex-cli-bridge 7.1.3 PATCH, antigravity-cli-bridge 9.1.2 PATCH; memory, engine and the judge bridge unchanged)
+
+**`agent-workflow-kit/tools/jev-guide.mjs`** prints its fixed text and the two steps and ends there: the section of three workflow prompts and the envelope key `prompts`
+are gone, the envelope is schema 2, and the fixed text is twenty strings in place of seventeen, corrected by the vendor's pages of 2026-12-31. Of the three uses, the red
+gate log was retired before any trial, since this project's gates now print their cause, and its value for a user's own tools was never tested; repeats among council findings
+were closed on a count that found hardly any, never asked of Jev; paragraphs that restate a named rule were closed after a neighbouring question, not this one, was measured
+and failed (7 of 10 broken paragraphs found, 15 of 60 sound neighbours flagged). **`tools/commands.mjs`**, **`references/modes/jev.md`** and the README row say what Jev is
+good for and name no prompts; the `jev-connect` note of **`references/modes/recommendations.md`** states the same retention terms.
+**`jev-guide.test.mjs`** compares the fixed text whole, by equality, in place of one pattern check per string. **`docs/debt.md`** gains eleven rows. Spec `kit/jev-guide` 17.
+The two bridges carry the test files that commit `1586321e` changed, so their versions move; no wrapper changes but for its version line.
+
 ## 2026-12-30 — AD-278: a read of the Codex model list killed by force is no longer called a timeout (kit 28.19.1 PATCH, codex-cli-bridge 7.1.2 PATCH; memory, engine and the other two bridges unchanged)
 
 The catalog check of **`codex-cli-bridge/bin/codex-exec.sh`** and **`codex-review.sh`** gave exits 124 and 137 one reason, "it exceeded 15s". It now

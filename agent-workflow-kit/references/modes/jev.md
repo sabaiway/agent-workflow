@@ -3,7 +3,7 @@
 <!-- opt-in-capability: jev-connect -->
 <!-- opt-in-capability: jev-skill -->
 
-Read-only. The Jev guide: what Jev (TypeSafe) is, why it pays in this workflow, what it is not, the two steps — a set key and the vendor skill installed by the kit, pinned — and three prompts where it pays. The guide writes no file, opens no connection, never prints the key's value and never commits.
+Read-only. The Jev guide: what Jev (TypeSafe) is, what it is good for, what it is not, and the two steps — a set key and the vendor skill installed by the kit, pinned. The guide writes no file, opens no connection, never prints the key's value and never commits.
 
 Run `node ${CLAUDE_SKILL_DIR}/tools/jev-guide.mjs --dir <project> --json`.
 
@@ -11,7 +11,7 @@ Render the returned envelope compactly in the user's conversational language. Ne
 
 The connect line is the user's own step — hand it over as printed; it asks for the key in their terminal, so the key never reaches the agent or the chat; the connect command refuses without a terminal, and a terminal is not consent. The agent applies the skill only through the advisor's `jev-skill` items: the offer's check line, and on the user's yes on that result its apply line, or, beside a copy at a kit pin, the kit item `jev-skill.not-current` by the kit route with no question (spec kit/install/init-project); where the advisor shows no `jev-skill` item, STEP 2's line is the user's own step. The guide's line is the user's command for a terminal of their own. The vendor's install lines are the user's own step too. Only when the user asks to see the plan, run the skill command without `--apply` yourself: a read-only dry run that writes nothing.
 
-Keep this order: the fixed text (WHAT, WHY HERE, NOT, SOURCES); then the two steps — the key with its connect line and its mark, the vendor skill with its install lines, its mark and its first prompt; then the three prompts where it pays.
+Keep this order: the fixed text (WHAT, WHY HERE, NOT, SOURCES); then the two steps — the key with its connect line and its mark, the vendor skill with its install lines, its mark and its first prompt.
 
 Exit codes:
 

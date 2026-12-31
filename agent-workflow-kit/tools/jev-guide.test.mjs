@@ -17,46 +17,39 @@ const TOOLS = dirname(fileURLToPath(import.meta.url));
 const CLI = join(TOOLS, 'jev-guide.mjs');
 const LF = '\n';
 const KEY = 'TYPESAFE_API_KEY';
-const HEADING = 'WHERE IT PAYS IN THIS WORKFLOW';
-const ENVELOPE_KEYS = ['schema', 'command', 'dir', 'text', 'skill', 'key', 'connect', 'where', 'steps', 'prompts'];
+const ENVELOPE_SCHEMA = 2;
+const ENVELOPE_KEYS = ['schema', 'command', 'dir', 'text', 'skill', 'key', 'connect', 'where', 'steps'];
 const READS_ONLY = ['key variable', 'CLAUDE_CONFIG_DIR', 'five skill paths', 'the three skill targets', 'WSL_DISTRO_NAME', 'SSH_CONNECTION', 'REMOTE_CONTAINERS', 'CODESPACES', 'the platform',
   'the hostname', '/.dockerenv'];
 const ROUTER_LINE = 'read-only — read `${CLAUDE_SKILL_DIR}/references/modes/jev.md` before acting.';
 const RUN_LINE = 'node ${CLAUDE_SKILL_DIR}/tools/jev-guide.mjs --dir <project> --json';
-const NOT_A_REPLACEMENT = '"Jev is not a drop-in replacement for the LLM behind Claude Code, Cursor, opencode, Copilot"';
 
 const has = (...parts) => (text) => parts.every((part) => (part instanceof RegExp ? part.test(text) : text.includes(part)));
-const edge = (part) => has('jev-1.13', part);
-// One check per element of the fixed array, in the contract's order: each element is claimed by exactly one.
-const ELEMENT_CHECKS = [
-  ['WHAT', has(/^WHAT: /, 'decision model', 'a state and typed questions (choice, score, noul)', 'typed answers',
-    'probabilities', 'a confidence', 'does not write text')],
-  ['WHY HERE', has(/^WHY HERE: /, 'a typed decision with a confidence instead of prompt-and-parse',
-    'the user\'s own code', 'the agent\'s scratch scripts')],
-  ['price and latency', has('0.042 dollars per million input tokens', 'output free', 'sub-second', 'as the vendor states')],
-  ['the quoted vendor sentence', has(/^NOT: /, NOT_A_REPLACEMENT)],
-  ['literal reading', edge(/literal/)],
-  ['no counting or arithmetic', edge('no counting or arithmetic')],
-  ['dates read as text', edge(/dates (are )?read as text/)],
-  ['a large irrelevant state distracts', edge('large irrelevant state distracts')],
-  ['adversarial content', edge('adversarial content can move the answer')],
-  ['indirection', edge('indirection lowers accuracy')],
-  ['no structural invariants', edge('no structural invariants across questions')],
-  ['no generation', edge('no generation')],
-  ['the confidence caveat', has(/confidence is not a correctness/i, 'conservative thresholds', 'test with your own data')],
-  ['retention', has('zero data retention for enterprise customers only', 'data processing agreement',
-    'not to train on user data')],
-  ['source docs.typesafe.ai', has(/^SOURCES: /, 'docs.typesafe.ai', 'every Jev claim', 'read 2026-09-29')],
-  ['source skills CLI README', has('skills CLI README', 'skill paths', 'read 2026-09-29')],
-  ['source code.claude.com', has('code.claude.com', 'claude plugin list', 'read 2026-09-29')],
-];
-const PROMPT_CHECKS = [
-  has(/gate log/i, 'failing gate', /\bchoice\b/, 'first real error'),
-  has(/finding/i, 'decided register', /register id/, /\bchoice\b/, /\bnone\b/),
-  has(/paragraph/i, /\bnoul\b/, 'named rule'),
+// The twenty strings of the contract's fixed text, written out here and never taken from the guide.
+const FIXED_TEXT_LINES = [
+  'WHAT: Jev is a decision model: it takes a state and typed questions, mainly choice, score and noul, and returns typed answers with probabilities; a choice or a score also carries a confidence; it does not write text.',
+  'WHY HERE: a typed decision with probabilities instead of prompt-and-parse, in the user\'s own code and in the agent\'s scratch scripts.',
+  'Price and latency as the vendor states them: a standard price of 0.042 dollars per million input tokens, output free; most calls take about 100 ms.',
+  'NOT: "Jev is not a drop-in replacement for the LLM behind Claude Code, Cursor, opencode, Copilot, ..." (the vendor).',
+  'Jagged edge: it reads literally.',
+  'Jagged edge: counting and arithmetic are unreliable.',
+  'Jagged edge: comparing dates and times is unreliable.',
+  'Jagged edge: a large irrelevant state distracts it.',
+  'Jagged edge: adversarial content can move the answer.',
+  'Jagged edge: indirection lowers accuracy.',
+  'Jagged edge: instructions and criteria that ask for different things can confuse it.',
+  'Jagged edge: it can lean toward the option that comes first.',
+  'Jagged edge: no generation.',
+  'Questions in one request do not see each other\'s answers: keep a rule that joins them in your own code.',
+  'Every text you put into a request is sent to the vendor.',
+  'A confidence is not a correctness: start with conservative thresholds and test with your own data.',
+  'Retention as the vendor states it: zero data retention on request; a data processing agreement covers retention; a commitment not to train on user data.',
+  'SOURCES: docs.typesafe.ai and help.typesafe.ai for every Jev claim above, read 2026-12-31.',
+  'The skills CLI README (github.com/vercel-labs/skills) for the skill paths, read 2026-09-29.',
+  'code.claude.com for claude plugin list, read 2026-09-29.',
 ];
 const STEP_HEADINGS = ['STEP 1 — the key', 'STEP 2 — the vendor skill'];
-const ORDER_LINE = 'Keep this order: the fixed text (WHAT, WHY HERE, NOT, SOURCES); then the two steps — the key with its connect line and its mark, the vendor skill with its install lines, its mark and its first prompt; then the three prompts where it pays.';
+const ORDER_LINE = 'Keep this order: the fixed text (WHAT, WHY HERE, NOT, SOURCES); then the two steps — the key with its connect line and its mark, the vendor skill with its install lines, its mark and its first prompt.';
 const INVARIANTS_LINE = "**Invariants:** the guide is read-only and opens no connection · the connect line is the user's own step in a terminal of their own: the key never reaches the agent or the chat · the key's value never printed · compact user-language render with paths, commands and vendor quotes verbatim · process.exitCode, never process.exit().";
 const USAGE = [['--bogus'], ['--dir'], ['--dir', '--json'], ['--json', 'extra'], ['--help', '--json'],
   ['-h', '--dir', '.'], ['--help', '--help'], ['-h', '-h']];
@@ -101,37 +94,17 @@ after(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true });
 });
 
-describe('spec:jev-guide/S1 the fixed text first, seventeen strings each claimed by one check', () => {
-  it('exports JEV_TEXT frozen, seventeen strings, each claimed by exactly one element check in order', () => {
+describe('spec:jev-guide/S1 the fixed text first, the twenty strings the contract quotes', () => {
+  it('exports JEV_TEXT frozen, with no string reworded, missing, added or moved', () => {
     const text = loaded.JEV_TEXT;
     assert.ok(Array.isArray(text) && Object.isFrozen(text), 'JEV_TEXT is a frozen array');
-    assert.equal(text.length, ELEMENT_CHECKS.length);
-    text.forEach((element, index) => {
-      const claims = ELEMENT_CHECKS.flatMap(([name, check]) => (check(element) ? [name] : []));
-      assert.deepEqual(claims, [ELEMENT_CHECKS[index][0]], element);
-    });
+    assert.deepEqual(text, FIXED_TEXT_LINES);
   });
 
   it('prints the fixed array first in every plain render and carries it as text in JSON', () => {
     for (const cell of ['bare', 'found']) {
       assert.deepEqual(linesOf(cell).slice(0, loaded.JEV_TEXT.length), [...loaded.JEV_TEXT], cell);
       assert.deepEqual(envelopeOf(cell).text, [...loaded.JEV_TEXT], cell);
-    }
-  });
-});
-
-describe('spec:jev-guide/S6 three workflow prompts where Jev pays', () => {
-  it('prints three prompts over candidate ids within the vendor limits, each a hint and never a gate', () => {
-    for (const cell of ['bare', 'found']) {
-      const { prompts } = envelopeOf(cell);
-      assert.equal(prompts.length, PROMPT_CHECKS.length, cell);
-      prompts.forEach((prompt, index) => {
-        assert.ok(PROMPT_CHECKS[index](prompt), prompt);
-        assert.ok(has(/\bids?\b/, '255 options', '64k tokens', '32k for the state plus the longest question')(prompt), prompt);
-        assert.ok(has(/\bhint\b/, 'never a gate', 'every candidate text is sent to the vendor')(prompt), prompt);
-      });
-      const lines = linesOf(cell);
-      assert.deepEqual(lines.slice(lines.indexOf(HEADING) + 1), prompts, cell);
     }
   });
 });
@@ -186,13 +159,13 @@ describe('spec:jev-guide/S9 the exit table', () => {
 });
 
 describe('spec:jev-guide/S10 the JSON envelope and the plain render carry the same facts', () => {
-  it('keeps the envelope keys and the plain composition in a bare empty-where cell and in a found-and-set container cell', () => {
+  it('keeps the envelope keys at schema 2 and ends the plain render with the steps in a bare empty-where cell and in a found-and-set container cell', () => {
     const container = 'a terminal inside this container';
     for (const [cell, found, set, inside] of [['bare', [], false, false], ['found', [join('.claude', 'skills', 'typesafe-ai', 'SKILL.md')], true, true]]) {
       const host = { platform: 'linux', hostname: '', container: inside };
       const envelope = envelopeOf(cell, host);
       assert.deepEqual(Object.keys(envelope), ENVELOPE_KEYS, cell);
-      assert.deepEqual([envelope.schema, envelope.command, envelope.dir], [1, 'jev', cells[cell].dir], cell);
+      assert.deepEqual([envelope.schema, envelope.command, envelope.dir], [ENVELOPE_SCHEMA, 'jev', cells[cell].dir], cell);
       assert.deepEqual(envelope.text, [...loaded.JEV_TEXT], cell);
       const home = cells[cell].home;
       const targets = [['Codex', join(home, '.agents', 'skills', 'typesafe-ai')], ['Claude Code', join(home, '.claude', 'skills', 'typesafe-ai')],
@@ -209,8 +182,7 @@ describe('spec:jev-guide/S10 the JSON envelope and the plain render carry the sa
       assert.equal(first[first.indexOf(envelope.connect) - 1], inside ? `Run it in ${container}:` : first[2], cell);
       assert.deepEqual(envelope.steps.map(([heading]) => heading), STEP_HEADINGS, cell);
       assert.ok(envelope.steps.every((step) => step.every((line) => typeof line === 'string')), cell);
-      assert.ok(envelope.prompts.length === 3 && envelope.prompts.every((prompt) => typeof prompt === 'string'), cell);
-      const composed = [...envelope.text, ...envelope.steps.flat(), HEADING, ...envelope.prompts].join(LF);
+      const composed = [...envelope.text, ...envelope.steps.flat()].join(LF);
       assert.equal(render(cell, [], host).stdout, composed, cell);
     }
   });

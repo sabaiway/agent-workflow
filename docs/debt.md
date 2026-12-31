@@ -4118,3 +4118,63 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   patterns and membership checks stand where the whole refusal text is known.
   Narrow fix: none, the repair may hold only what keeps its promise. Direction: the next story that edits this file for its
   own work brings the whole file to the rules. Residual exposure, NOT live: both wrappers print one line today.
+- **AGY-SUITES-DEFINE-THE-SAME-NAMES-IN-SEVERAL-FILES** — invariant: one definition per constant, helper and fixture. Origin: the self-review and the diff review of commit `1586321e`, 2026-12-31; left there since the only shared home is a file that change could not edit.
+  The agy test suites write the same definitions in several files: the command names `agy`, `agy-run`, `timeout` and `gtimeout` (agy-review-harness, agy-review, agy-model-posture, agy-model-report, agy-jev, agy-review-model-screen, agy.test), the file names
+  `agy-catalog.sh` and `agy.sh` (agy-jev, agy-model-posture, agy-model-report, agy-review, agy.test), the command name `agy-review` (agy-model-posture, agy-model-report, agy-review), the direct run's arguments `['a probe prompt']` (agy-jev, agy-model-posture,
+  agy-model-report), the banner opening `review posture: ` and the helper that places a bridge copy (agy-model-posture `copyPlacedBridge`, agy-model-report `placeBridge`). Narrow fix: one definition of each in `antigravity-cli-bridge/bin/agy-review-harness.test.mjs`.
+  Residual exposure, NOT live: tests alone. Proof: read.
+- **CODEX-MODEL-REPORT-TEST-KEEPS-A-PLURAL-NAME-FOR-ONE-STRING** — invariant: only a collection carries a plural name. Origin: `codex-cli-bridge/bin/codex-model-report.test.mjs:35`, `REROUTE_WORDS` holds one string; the approved plan of commit `1586321e` gave that name, so it stayed.
+  Narrow fix: rename it in the next change of that file. Residual exposure, NOT live: a name in a test. Proof: read.
+- **DOCS-INDEX-COUNTS-GIT-IGNORED-SCRATCH-FOLDERS** — invariant: the docs index lists the project's own files. Origin: `scripts/agent-workflow/docs-size/check-docs-size.mjs:59`, `SKIP_DIRS` leaves out neither `.test-repos/` nor a linked work tree, so `docs/ai/index.md` lists a leftover
+  `.test-repos/codex-model-posture-6dqPfw/sb-eJKcT1/repo/AGENTS.md`, and `--check-index` goes red while a codex suite runs beside it (seen 2026-12-31, green when run apart). Narrow fix: the walk leaves out what git ignores, red first. Residual exposure: a false red of one gate when a codex suite
+  runs at the same time; until the fix the two are not run together. Proof: the red run and the code.
+- **OLD-RULE-BREAKS-IN-JEV-GUIDE** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/jev-guide.mjs`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0), whose approved plan leaves
+  the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the
+  environment read outside an entry file (1), a name in the wrong case (2), more than two parameters (5); judged by a read: a flat file
+  beside its own `jev-guide.test/` folder, an import nothing uses (`basename`, `:5`), short names (`io`, `err`, `arg`), a nested conditional
+  written with spreads. Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the
+  rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-JEV-GUIDE-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/jev-guide.test.mjs`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0), whose approved plan
+  leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the
+  environment read outside an entry file (1), a name in the wrong case (4), more than two parameters (1); judged by a read: a flat file,
+  short names (`io`, `err`, `tmp`), mutable state at the top level (`made`, `cells`), patterns where the whole sentence is known (S11).
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual exposure,
+  NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-COMMANDS** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/commands.mjs`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0), whose approved plan leaves
+  the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: a name in
+  the wrong case (4); judged by a read: a flat file, header comments that tell history and restate the code (`:2-20`). Narrow fix: none.
+  Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual exposure, NOT live: form,
+  not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-RECOMMENDATIONS-LANGUAGE-CONTRACT-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/test/recommendations-language-contract.test.mjs`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit
+  28.20.0), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (27), a block nested past two (2), more than two parameters (3), a nested
+  conditional (1); judged by a read: one file far past one concern (its size stands as an exception in `docs/ai/source-size.json`), a test
+  apart from the module it checks, short names (`a`, `b`). Narrow fix: none. Direction: the next story that edits this file for its own
+  work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-THE-KIT-README** — invariant: a fact is written once, and a shipped text keeps the rules whole. Origin:
+  `agent-workflow-kit/README.md`, one table row edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0), whose approved plan
+  leaves the old breaks of its unmoved text as they are; judged by a read: 17 lines over 1000 bytes, all rows of the command table, and rows
+  that retell each mode's own doc, with no check that the two agree. Narrow fix: none. Direction: the next story on the README's command
+  table takes its rows from one definition. Residual exposure, NOT live: a row can fall behind its mode doc; the jev
+  row and its mode doc agree today.
+- **OLD-RULE-BREAKS-IN-THE-JEV-MODE-DOC** — invariant: a fact is written once. Origin: `agent-workflow-kit/references/modes/jev.md`,
+  edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0), whose approved plan leaves the old breaks of its unmoved text as they
+  are; judged by a read: its exit table retells the guide's `HELP`, and its opening retells the invariants line of the same doc. Narrow fix:
+  none. Direction: the next story that edits this doc for its own work settles which copy stays. Residual exposure, NOT live: both copies
+  agree today; `agent-workflow-kit/tools/jev-guide.test.mjs` pins the invariants line, no case compares the two exit tables.
+- **OLD-RULE-BREAKS-IN-THE-RECOMMENDATIONS-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
+  `agent-workflow-kit/references/modes/recommendations.md`, one clause edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0),
+  whose approved plan leaves the old breaks of its unmoved text as they are; judged by a read: 23 lines over 1000 bytes, one paragraph per
+  posture note, and one doc for the advisor's steps, the consent routes and every item's note. Narrow fix: none. Direction: the next story
+  that edits this doc for its own work splits it along those seams. Residual exposure, NOT live: form, not behaviour; the mode's byte
+  budget is checked by `agent-workflow-kit/test/recommendations-language-contract.test.mjs`.
+- **JEV-GUIDE-NOT-SEEN-LINES-ADMIT-AN-EXTRA-LINE** — invariant: STEP 2 of the Jev guide holds exactly the lines the part jev-steps states.
+  Origin: read at the spec review of JEV-GUIDE-ADVISES-DROPPED-USES, 2026-12-31, older than that change: where no skill is found, S4 matches
+  only the first of the "not seen" lines by a pattern (`agent-workflow-kit/tools/jev-guide.test/marks.test.mjs:278`) and S2 only searches for
+  the others (`:195-202`). Input: a line added among them in `NOT_SEEN` of `agent-workflow-kit/tools/jev-guide.mjs`; both cases stay green.
+  Narrow fix: S4 compares those lines whole, by equality, in the cells with nothing found. Residual exposure, NOT live: the guide prints the
+  lines the contract states today. Proof: read.

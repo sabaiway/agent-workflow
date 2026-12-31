@@ -8,10 +8,10 @@ import { AGENTS_SKILLS, SKILLS_DIR, fail } from '../references/scripts/shared/in
 import { isDirectRun } from './direct-run.mjs';
 import { AFTER_INSTALL, KEY_VARIABLE, NO_APPLY_LINE, RESTART_STEP, SKILL_PINS, claudeDirOf, connectLine, keySet, placeOf, printable, skillLine, skillState, skillTargets } from './jev-facts.mjs';
 
-const SCHEMA = 1;
+const SCHEMA = 2;
 const TOOLS = dirname(fileURLToPath(import.meta.url));
 const SKILL_FILE = join('typesafe-ai', 'SKILL.md');
-const HELP = `jev — read-only: what Jev (TypeSafe) is, why it pays here, and the two steps: the key and the vendor skill.
+const HELP = `jev — read-only: what Jev (TypeSafe) is, what it is good for, and the two steps: the key and the vendor skill.
 
 Usage:
   node jev-guide.mjs [--dir PROJECT] [--json]
@@ -25,21 +25,24 @@ Exit codes: 0 rendered; 1 nothing rendered (a --dir that is not a directory); 2 
 Reads only: the --dir, the home directory, the key variable's presence, CLAUDE_CONFIG_DIR, five skill paths, the three skill targets, and for the place WSL_DISTRO_NAME, SSH_CONNECTION, REMOTE_CONTAINERS, CODESPACES, the platform, the hostname and /.dockerenv; no network.`;
 
 export const JEV_TEXT = Object.freeze([
-  'WHAT: Jev is a decision model: it takes a state and typed questions (choice, score, noul) and returns typed answers with probabilities and a confidence; it does not write text.',
-  'WHY HERE: a typed decision with a confidence instead of prompt-and-parse, in the user\'s own code and in the agent\'s scratch scripts.',
-  'Price and latency as the vendor states them: 0.042 dollars per million input tokens, output free; sub-second.',
-  'NOT: "Jev is not a drop-in replacement for the LLM behind Claude Code, Cursor, opencode, Copilot" (the vendor).',
-  'Jagged edge of jev-1.13: it reads literally.',
-  'Jagged edge of jev-1.13: no counting or arithmetic.',
-  'Jagged edge of jev-1.13: dates are read as text.',
-  'Jagged edge of jev-1.13: a large irrelevant state distracts it.',
-  'Jagged edge of jev-1.13: adversarial content can move the answer.',
-  'Jagged edge of jev-1.13: indirection lowers accuracy.',
-  'Jagged edge of jev-1.13: no structural invariants across questions.',
-  'Jagged edge of jev-1.13: no generation.',
+  'WHAT: Jev is a decision model: it takes a state and typed questions, mainly choice, score and noul, and returns typed answers with probabilities; a choice or a score also carries a confidence; it does not write text.',
+  'WHY HERE: a typed decision with probabilities instead of prompt-and-parse, in the user\'s own code and in the agent\'s scratch scripts.',
+  'Price and latency as the vendor states them: a standard price of 0.042 dollars per million input tokens, output free; most calls take about 100 ms.',
+  'NOT: "Jev is not a drop-in replacement for the LLM behind Claude Code, Cursor, opencode, Copilot, ..." (the vendor).',
+  'Jagged edge: it reads literally.',
+  'Jagged edge: counting and arithmetic are unreliable.',
+  'Jagged edge: comparing dates and times is unreliable.',
+  'Jagged edge: a large irrelevant state distracts it.',
+  'Jagged edge: adversarial content can move the answer.',
+  'Jagged edge: indirection lowers accuracy.',
+  'Jagged edge: instructions and criteria that ask for different things can confuse it.',
+  'Jagged edge: it can lean toward the option that comes first.',
+  'Jagged edge: no generation.',
+  'Questions in one request do not see each other\'s answers: keep a rule that joins them in your own code.',
+  'Every text you put into a request is sent to the vendor.',
   'A confidence is not a correctness: start with conservative thresholds and test with your own data.',
-  'Retention as the vendor states it: zero data retention for enterprise customers only; a data processing agreement covers retention; a commitment not to train on user data.',
-  'SOURCES: docs.typesafe.ai for every Jev claim, read 2026-09-29.',
+  'Retention as the vendor states it: zero data retention on request; a data processing agreement covers retention; a commitment not to train on user data.',
+  'SOURCES: docs.typesafe.ai and help.typesafe.ai for every Jev claim above, read 2026-12-31.',
   'The skills CLI README (github.com/vercel-labs/skills) for the skill paths, read 2026-09-29.',
   'code.claude.com for claude plugin list, read 2026-09-29.',
 ]);
@@ -69,13 +72,6 @@ const FIRST_USE = [
   AFTER_INSTALL,
   'Then give the agent this prompt: using the TypeSafe skill, route these three tickets to billing, technical or sales, one request each, and print each choice and confidence — "I was charged twice this month.", "The app crashes when I upload a file.", "Is there a discount for a yearly plan?".',
   'Success: three choices, each with a confidence.',
-];
-const LIMITS = 'Each request stays within the vendor limits: 255 options, 64k tokens, 32k for the state plus the longest question.';
-const HINT = 'The answer is a hint the agent checks, never a gate; every candidate text is sent to the vendor.';
-const PROMPTS = [
-  `(a) A red gate log: give each failing gate's own lines ids and ask one choice of the first real error per failing gate. ${LIMITS} ${HINT}`,
-  `(b) Council findings against the decided register: for each finding, ask a choice of the register id it repeats, or none. ${LIMITS} ${HINT}`,
-  `(c) Candidate paragraphs with ids: ask one noul each that the paragraph restates a named rule. ${LIMITS} ${HINT}`,
 ];
 
 const valueAt = (argv, index, flag) => {
@@ -153,8 +149,8 @@ export const main = (argv, io = {}) => {
   const skill = skillOf(io, env, home, platform);
   const steps = renderSteps(found, set, connect, where, home, skill);
   log(parsed.json
-    ? JSON.stringify({ schema: SCHEMA, command: 'jev', dir, text: JEV_TEXT, skill: { found, targets: skill.targets, install: skill.install }, key: { set }, connect, where, steps, prompts: PROMPTS }, null, 2)
-    : [...JEV_TEXT, ...steps.flat(), 'WHERE IT PAYS IN THIS WORKFLOW', ...PROMPTS].join('\n'));
+    ? JSON.stringify({ schema: SCHEMA, command: 'jev', dir, text: JEV_TEXT, skill: { found, targets: skill.targets, install: skill.install }, key: { set }, connect, where, steps }, null, 2)
+    : [...JEV_TEXT, ...steps.flat()].join('\n'));
   return 0;
 };
 

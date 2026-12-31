@@ -4,6 +4,29 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.20.0 — the Jev guide no longer advises three uses we dropped, and says about Jev what its vendor says today (AD-279)
+
+`/agent-workflow-kit jev` ended with three prompts "where it pays". We had dropped all three uses ourselves, so the guide sent you to try what we do not
+use. Some of its facts about Jev were wrong too.
+
+- **The three prompts are gone, each for its own reason.** Finding the first real error in a red gate log was retired before any trial, because this
+  project's gates now print their cause; its value for your own tools was never tested. Finding repeats among review findings was closed on a count that
+  found hardly any; we never asked Jev. Finding paragraphs that restate a named rule was closed after a neighbouring question, not this one, was measured
+  and failed: 7 of 10 broken paragraphs found, 15 of 60 sound neighbours flagged.
+- **The facts follow the vendor's pages as read on 2026-12-31.** A choice or a score carries a confidence, a noul does not. The guide now says only
+  that zero data retention is offered on request: the vendor's own pages differ on who may ask for it. The `jev-connect` note of the recommendations says
+  the same. The price is named as the standard one, and most calls take about 100 ms.
+- **The weaknesses are the nine the vendor lists**, tied to no model version. Two are new: instructions and criteria that ask for different things can
+  confuse it, and it can lean toward the option that comes first. That questions in one request do not see each other's answers now stands apart.
+- **The guide says plainly** that every text you put into a request is sent to the vendor.
+
+If a script of yours reads `--json`: the envelope is now `"schema": 2`, and its key `prompts` is gone. Every other key keeps its name and place.
+The `text` array grows from 17 to 20 strings. Update any code that relies on their positions.
+
+What stays: the two steps, the connect command, the vendor skill and the judge bridge. The Codex and Antigravity bridges move to 7.1.3 and 9.1.2 because
+their own test files changed; they work as before. To get it, run `npx @sabaiway/agent-workflow-kit@latest init`. No new command or setting, and no
+migration.
+
 ## 28.19.1 — when the read of Codex's model list is killed by force, the warning no longer says it ran out of time (AD-278)
 
 Before each run the Codex bridge reads the list of models your Codex offers. When that read was killed, for example because memory ran out, the
