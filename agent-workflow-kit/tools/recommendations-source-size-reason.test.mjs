@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SOURCE_SIZE } from '../references/scripts/shared/index.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 import { hermeticGitEnv } from './git-env.mjs';
 import { buildRecommendations } from './recommendations.mjs';
@@ -44,8 +45,11 @@ const LANES = {
   'source-size.piles': 'chat',
   'source-size.adopted-elsewhere': 'chat',
 };
+// The recipe over an absent config is free text that names the config to write; its parts are judged by advisor-waits S7.
+const CONFIG_RECIPE = `the recipe naming ${SOURCE_SIZE}`;
+const readRecipe = ({ detail }) => (detail?.includes(SOURCE_SIZE) ? CONFIG_RECIPE : detail);
 const CONFIGURATIONS = [
-  { label: 'absent', config: null, reason: INITIAL_REASON, detail: null },
+  { label: 'absent', config: null, reason: INITIAL_REASON, detail: CONFIG_RECIPE },
   { label: 'authored without machine halves', config: AUTHORED, reason: INITIAL_REASON, detail: null },
   {
     label: 'minted with baseline only', config: { ...AUTHORED, baseline: {} },
@@ -158,7 +162,7 @@ describe('spec:source-size/S65 the advisor states the gate facts and leaves the 
       const report = readRecommendations(root);
       const item = requireItem(report, 'source-size');
       for (const entry of report.items.filter((entry) => entry.key.startsWith('source-size'))) assertIdentity(entry);
-      assert.deepEqual([item.what, item.apply, item.detail], [
+      assert.deepEqual([item.what, item.apply, readRecipe(item)], [
         state.reason === null ? RECORD_KEPT : NO_GATE,
         commandLine(root, '--adopt', state.reason), state.detail,
       ]);

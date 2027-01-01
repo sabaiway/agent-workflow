@@ -113,7 +113,7 @@ describe('spec:jev-guide/S37 the kit arm: the acceptance and jev-skill.not-curre
     const root = projectWith();
     const home = homeOf(['current', null, null]);
     const tabbed = kitAlone(root, { getenv: { CLAUDE_CONFIG_DIR: join(home, `c${String.fromCharCode(9)}c`) }, jevHost: { home } });
-    assert.deepEqual(tabbed, { root, items: [], skips: [{ key: 'jev-skill', reason: facts.NO_APPLY_LINE }] });
-    assert.deepEqual(kitAlone(root, { getenv: {}, jevHost: {} }), { root, items: [], skips: [] });
+    assert.deepEqual(tabbed, { root, items: [], waits: [], skips: [{ key: 'jev-skill', reason: facts.NO_APPLY_LINE }] });
+    assert.deepEqual(kitAlone(root, { getenv: {}, jevHost: {} }), { root, items: [], waits: [], skips: [] });
   });
 });

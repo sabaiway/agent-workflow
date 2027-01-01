@@ -4,6 +4,32 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.24.0 — on a new project the upgrade report offers only what can run now and says what the rest waits for (AD-284)
+
+On an empty or fresh project the upgrade report offered steps that could not do their work yet: a gate list with nothing to put in it and a size check
+with no code to measure. They failed or changed nothing. The commit hook's checks, whose installer was not there yet, were listed as skipped checks, and
+the report read like a breakdown.
+
+- **An offer that cannot run yet is one waiting line.** It says what it waits for, for example until git tracks a source file. It is no offer, "apply
+  all" never takes it, and the count of things that need attention leaves it out.
+- **Nothing to remember or switch on.** Every run checks again. A waiting line can become an offer, disappear, or give way to a skipped check that
+  explains your next step.
+- **Five offers can wait:** the gate list, the gates that run no check of your project, the size check, the commit guard and the hook checks.
+- **The verdict counts them apart.** A new project with nothing wrong now reads, for example, `nothing is broken — 16 optional
+  recommendation(s), apply any you want; 3 offer(s) wait until they can run`.
+- **After an apply the agent looks again.** After a change the agent checks again and presents only new items. Each new offer that needs your approval gets a
+  fresh question. This continues until nothing changes or no new items appear.
+- **A step that can be done.** For example, if Git tracks `src/main.py`, your only gate is the kit's size check and the kit finds no project check to add,
+  the report asks you to declare your test, lint or build command. It used to offer a preview with nothing in it.
+- **A test script held back says why.** When no gates are declared and a missing or outdated kit command leaves the preview empty by blocking your
+  `node --test` script, the report names the file and how to fix it.
+- **The size check says what to write first.** When the report offers to add the size check and there is no size config, it tells the agent to write one with
+  your folders and file types first.
+
+For tools that read `recommendations.mjs --json`: the answer has a new list, `waits`, always present, each entry `{ key, until }`. Exit codes are the same.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade` in your project. No migration.
+
 ## 28.23.0 — your agent opens the kit's procedures itself instead of stopping at a command only you can type (AD-283)
 
 The kit's text in `AGENTS.md` sent your agent to `/agent-workflow-kit procedures`. Claude Code lets only you start that command, so an agent could stop in

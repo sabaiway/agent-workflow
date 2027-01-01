@@ -7,6 +7,15 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2027-01-01 — AD-284: the advisor offers only what can run now (kit 28.24.0 MINOR; memory 12.5.0, engine 8.11.0 and the bridges unchanged)
+
+The new module **`tools/advisor-waits/`** holds the third kind of entry in the advisor's answer, a wait of exactly `{ key, until }`, its one line, and the question whether git tracks
+a project file, asked over the index with the kit's own paths and the document and settings types left out. **`tools/recommendations.mjs`** gives its probes `wait`: `gates-declaration`,
+`gates-inert.no-verification`, the base arm of `source-size`, `commit-guard` and `hook-checks` wait where their apply cannot do its work; the answer and `--json` carry `waits`, and
+the verdict gains the template `{W} offer(s) wait until they can run`, which **`tools/doc-parity.mjs`** binds to two mode documents. **`tools/write-lanes.mjs`** gains the user variant
+`gates-inert.undeclared-check`. **`references/modes/`** `recommendations.md` states the waiting line and the passes after an apply; `upgrade.md`, `bootstrap.md` and `gates.md` follow.
+**`docs/debt.md`** gains thirteen rows and brings two up to date. Specs `kit/advisor-waits` 1 (new), `kit/advisor-skip` 3, `kit/node-evidence` 11, `kit/install/init-project` 48 and `kit/tier/checker-gates` 6.
+
 ## 2026-12-31 — AD-283: the agent follows the kit's commands itself (kit 28.23.0 MINOR, engine 8.11.0 MINOR; memory 12.5.0 and the bridges unchanged)
 
 The engine's **`references/methodology-slot.md`** names the procedures command by `node` and sends the reader to the engine's own `planning.md`. The kit's

@@ -30,6 +30,7 @@ import {
   VERDICT_ATTENTION_TEMPLATE,
   VERDICT_NOTHING_BROKEN,
   VERDICT_OPTIONAL_TEMPLATE,
+  VERDICT_WAITS_TEMPLATE,
   VERDICT_SKIPS_TEMPLATE,
   ACKS_FILE,
 } from './recommendations.mjs';
@@ -134,6 +135,7 @@ export const BINDINGS = Object.freeze([
   valueBinding('verdict-attention', VERDICT_ATTENTION_TEMPLATE, VERDICT_ATTENTION_TEMPLATE, [RECOMMENDATIONS_DOC, UPGRADE_DOC]),
   valueBinding('verdict-nothing-broken', VERDICT_NOTHING_BROKEN, VERDICT_NOTHING_BROKEN, [RECOMMENDATIONS_DOC, UPGRADE_DOC]),
   valueBinding('verdict-optional', VERDICT_OPTIONAL_TEMPLATE, VERDICT_OPTIONAL_TEMPLATE, [RECOMMENDATIONS_DOC, UPGRADE_DOC]),
+  valueBinding('verdict-waits', VERDICT_WAITS_TEMPLATE, VERDICT_WAITS_TEMPLATE, [RECOMMENDATIONS_DOC, UPGRADE_DOC]),
   valueBinding('verdict-skips', VERDICT_SKIPS_TEMPLATE, VERDICT_SKIPS_TEMPLATE, [RECOMMENDATIONS_DOC, UPGRADE_DOC]),
   // The ack-store apply target (AD-055 Part I): the family-owned docs/ai/acks.json path — a
   // drift-guarded constant so the mode docs' ack-store references cannot silently outdate the code

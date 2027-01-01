@@ -155,8 +155,10 @@ describe('report contract — the number, when shown, is never labelled "lineage
 
 const step11 = between(BOOTSTRAP_FILE, '11. **Report & ask.**', 'Fill strategy:');
 const accelerators = between(step11, 'present ONE compact optional-accelerators block', 'Then **ask before committing**');
-const GATES_CLAUSE = "the Recommendations section's `gates-declaration` item renders that offer first";
-const PRIOR_GATES_CLAUSE = 'this block is where that offer fires';
+const GATES_SEEDING_START = '**gates seeding';
+const HOOK_CLAUSE = 'once gates are declared, `/agent-workflow-kit hook`';
+const PRIOR_GATES_SEEDING = '**gates seeding + hook** — offer to seed `docs/ai/gates.json` from the commands recon already recorded (step 1), via the consent-gated preview in `${CLAUDE_SKILL_DIR}/references/modes/gates.md` — this block is where that offer fires; then, ';
+const readGatesSeeding = () => between(accelerators, GATES_SEEDING_START, HOOK_CLAUSE);
 const VELOCITY_CLAUSE = 'the apply ask rule, so all work can stay in auto mode (and the opt-in';
 const PRIOR_VELOCITY_CLAUSE = 'routine read-only commands stop prompting (incl. the';
 const AGENTS_CLAUSE = 'subagents on a cheap model by default take the mechanical work';
@@ -176,11 +178,17 @@ describe('report contract — bootstrap step 11 renders the Recommendations sect
     const positions = ['Show `tree docs/ai/`', 'left as TODO', 'tools/recommendations.mjs', 'print the **report footer**', 'optional-accelerators block'].map((anchor) => step11.indexOf(anchor));
     assert.deepEqual(positions.filter((position) => position >= 0).sort((left, right) => left - right), positions, `anchors in order: ${positions}`);
   });
-  it('keeps the accelerators block byte-equal to HEAD 6fabf9f but for the gates bullet clause, the velocity clause and the agents clause', () => {
-    assert.deepEqual([count(accelerators, GATES_CLAUSE), count(accelerators, PRIOR_GATES_CLAUSE)], [1, 0]);
+  it('keeps the accelerators block byte-equal to HEAD 6fabf9f but for the seeding clause of the gates bullet, the velocity clause and the agents clause', () => {
+    assert.deepEqual([count(accelerators, GATES_SEEDING_START), count(accelerators, HOOK_CLAUSE)], [1, 1]);
     assert.deepEqual([count(accelerators, VELOCITY_CLAUSE), count(accelerators, PRIOR_VELOCITY_CLAUSE)], [1, 0]);
     assert.deepEqual([count(accelerators, AGENTS_CLAUSE), count(accelerators, PRIOR_AGENTS_CLAUSE)], [1, 0]);
-    const prior = accelerators.replace(GATES_CLAUSE, PRIOR_GATES_CLAUSE).replace(VELOCITY_CLAUSE, PRIOR_VELOCITY_CLAUSE).replace(AGENTS_CLAUSE, PRIOR_AGENTS_CLAUSE);
+    const prior = accelerators.replace(readGatesSeeding(), PRIOR_GATES_SEEDING).replace(VELOCITY_CLAUSE, PRIOR_VELOCITY_CLAUSE).replace(AGENTS_CLAUSE, PRIOR_AGENTS_CLAUSE);
     assert.deepEqual([prior.length, createHash('sha256').update(prior).digest('hex')], [1182, '37f564e8d373b2202edce2cd94ec571692356a182d0f984a4814fdcf7683f2cd']);
+  });
+});
+
+describe('report contract — bootstrap step 11 points back to a pending gates offer (spec:advisor-waits/S10)', () => {
+  it('catches a gates bullet that names seeding with no rendered and pending item, makes the offer itself or asks a second time', () => {
+    assert.equal(flat(readGatesSeeding()), '**gates seeding + hook** — name gates seeding only where the advisor rendered the `gates-declaration` item and it is still pending, pointing back to that offer without asking again; then, ');
   });
 });

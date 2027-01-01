@@ -5,11 +5,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BENEFITS, OPT_IN_CAPABILITIES, RISK_NOTED_KEYS } from '../tools/recommendations.mjs';
+import { BENEFITS, OPT_IN_CAPABILITIES, RISK_NOTED_KEYS, main as runAdvisor } from '../tools/recommendations.mjs';
 import { ACK_LANES } from '../tools/ack-store.mjs';
 import * as lanes from '../tools/write-lanes.mjs';
 import * as velocityModule from '../tools/velocity-profile.mjs';
 import { COMMANDS, kindOf } from '../tools/commands.mjs';
+import { main as checkDocParity, readKitDoc } from '../tools/doc-parity.mjs';
 
 const need = (mod, name) => {
   if (!(name in mod)) {
@@ -82,6 +83,7 @@ const assertModeBudget = async () => {
   assert.ok(bytes <= recommendationsModeBudget, `router plus recommendations.md: ${bytes} > ${recommendationsModeBudget} bytes`);
 };
 
+const WAITS_TEMPLATE = '{W} offer(s) wait until they can run';
 const LANGUAGE_TOKEN = /in the user's conversational language/i;
 const BYTE_EXACT_TOKEN = /byte-exact/;
 const RAW_BLOCK_TOKEN = /raw tool block/i;
@@ -445,10 +447,10 @@ describe('recommendations contract — the profile-gap posture note (spec:gap-sc
 });
 
 describe('recommendations contract — the full-flow-profile capability (spec:gap-screen/S10)', () => {
-  it('upgrade.md declares it beside its two declarations and changes no other byte', () => {
+  it('upgrade.md declares it beside its two declarations and changes no other byte but the waits template beside the other templates', () => {
     const declarations = [...UPGRADE_DOC.matchAll(/^<!-- opt-in-capability: ([a-z-]+) -->$/gmu)].map((match) => match[1]);
     assert.deepEqual(declarations, ['family-freshness', 'spec-adoption', 'full-flow-profile']);
-    const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '').replace(/^.*`core-seeds`.*\n/mu, '');
+    const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '').replace(/^.*`core-seeds`.*\n/mu, '').replace(` / \`${WAITS_TEMPLATE}\``, '');
     assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48892, '33601d4e1bc36b94252dfe2ec937699c57017df1d5573e16c5759e873202bfe6'], 'the bytes carry the approved-plan sentence of the project-rules paragraph');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {
@@ -522,7 +524,7 @@ const SLOT_VARIANTS = Object.freeze([
   'state-block', 'stage-guard', 'agent-model', 'memory-note', 'sandbox-provision',
   'enforcement', 'commit-guard',
   'gates-inert.unfillable', 'gates-inert.producer-unrecognized',
-  'source-size.id-squatter', 'review-recipe',
+  'source-size.id-squatter', 'review-recipe', 'gates-inert.undeclared-check',
 ]);
 const KIT_ITEM_BENEFIT = 'currency — a hook you wired runs the body the kit writes for it today';
 const HOOK_ITEMS = Object.freeze([
@@ -619,7 +621,12 @@ describe('spec:init-project/S7 — consent route, doc pointers and optional cons
     }
     const corePick = doc.split(/\.\s/u).filter((sentence) => sentence.includes('core-seeds'));
     assert.ok(corePick.some((sentence) => [/check/u, /confirm/u, /appl/u, /pending/u, /\bnext\b/u].every((word) => word.test(sentence))), corePick.join('\n'));
-    for (const re of [/\bkit item[^.]*\bneither\b[^.]*\bclass/u, /\bonly kit items\b[^.]*\bno skip[^.]*`nothing is broken` alone/u]) assert.match(between(MODE_DOC, '2. **Verdict first', '\n3.'), re);
+    const verdictFacts = [
+      /\bkit item[^.]*\bneither\b[^.]*\bclass/u,
+      /\bonly kit items\b[^.]*\bno wait(?:s|ing)?\b[^.]*\bno skip[^.]*`nothing is broken` alone/u,
+      /\bno wait(?:s|ing)?\b[^.]*`no recommendations — flow optimal\.`|`no recommendations — flow optimal\.`[^.]*\bno wait(?:s|ing)?\b/u,
+    ];
+    for (const verdictFact of verdictFacts) assert.match(between(MODE_DOC, '2. **Verdict first', '\n3.'), verdictFact);
     for (const literal of RETIRED_ROUTE_LITERALS) {
       assert.ok(!doc.includes(literal), `recommendations.md retires: ${literal}`);
     }
@@ -660,6 +667,33 @@ describe('spec:init-project/S7 — consent route, doc pointers and optional cons
         assert.doesNotMatch(text, /HAND-APPLY/);
       }
     }
+  });
+});
+
+describe('spec:advisor-waits/S10 — the texts of the waiting line, the passes and the verdict template', () => {
+  const readGatesDocument = () => read('references/modes/gates.md');
+  const readAdvisorHelp = () => runAdvisor(['--help']).stdout;
+  const readModeDocument = () => MODE_DOC;
+  const rows = [
+    ['offers what waits, or never shows its line', readModeDocument, 'A `… waiting item <key> — until <until>` line is an offer held until it can run: relay it, never offer it.'],
+    ['gives the waits template no place in the verdict', readModeDocument, `\`${WAITS_TEMPLATE}\` counts the waiting lines, after the attention and optional parts and before the skips part.`],
+    ['ends at one round of applies, offers everything again or lets an earlier yes cover a new item', readModeDocument, 'After applies that changed the project, run the advisor again and offer only the items that are new, each by its own route; no earlier yes covers one.'],
+    ['calls an item new by its key alone, or holds back one that stood as a waiting line', readModeDocument, 'An item is new when no earlier report of the pass rendered an item of its variant with the same apply, so one that stood as a waiting line is new.'],
+    ['offers a declined, failed or pending item again, or drops the two re-runs of the consent route', readModeDocument, "A declined, failed or pending item is not offered again, save in the consent route's two re-runs: after `init`, and after a `core-seeds` apply stopped after its write."],
+    ['goes on with the applies after a failed chat step', readModeDocument, 'A failed chat step still stops the applies.'],
+    ['never ends the passes', readModeDocument, 'The passes end when a run shows nothing new or the last round changed nothing.'],
+    ['sends a matrix of kit checkers alone to the item only, or after a failed arm too', readGatesDocument, 'When the `no-verification` arm succeeds, a matrix of kit checkers alone is surfaced by the `gates-inert` item or its waiting line.'],
+    ['names no waiting line in --help', readAdvisorHelp, 'A waiting line names an offer that cannot run yet and says until when it waits.'],
+  ];
+  for (const [wrongText, readSource, sentence] of rows) it(`catches a text that ${wrongText}`, () => {
+    assert.ok(collapseWhitespace(readSource()).includes(sentence), `no text states: ${sentence}`);
+  });
+
+  for (const document of ['references/modes/recommendations.md', 'references/modes/upgrade.md']) it(`catches a doc-parity that stays green over a copy of ${document} without the waits template`, () => {
+    const readText = (path) => (path === document ? readKitDoc(path).replaceAll(WAITS_TEMPLATE, '') : readKitDoc(path));
+    const parity = checkDocParity(['--check', '--json'], { readText });
+    const drifted = JSON.parse(parity.stdout).results.flatMap(({ constant, files }) => files.filter(({ ok }) => !ok).map(({ rel }) => [constant, rel]));
+    assert.deepEqual([parity.code, drifted], [1, [['verdict-waits', document]]]);
   });
 });
 
@@ -1555,6 +1589,7 @@ describe("spec:init-project/S57 shipped text of revision 11: no apply slot, reci
     const gatesNote = bullets.find((note) => note.startsWith('`gates-inert` —'));
     assert.ok(gatesNote?.includes('the user item `gates-inert.unfillable`'), 'the gates-inert note names the unfillable user item');
     assert.ok(gatesNote.includes("the user's own step"), 'the gates-inert note names the user\'s own step');
+    assert.match(gatesNote, /`gates-inert\.undeclared-check`[^.]*\buser's own step\b|\buser's own step\b[^.]*`gates-inert\.undeclared-check`/u, 'the gates-inert note hands undeclared-check over as the user\'s own step');
     for (const start of ['ADDITIONAL `gates-inert` arms', '`source-size` —']) {
       const note = bullets.find((entry) => entry.startsWith(start));
       assert.ok(note?.includes("the user's own step"), `${start} names the user's own step`);

@@ -243,7 +243,7 @@ describe('spec:advisor-skip/S5 long multiline CLI reports', () => {
     const { code, stdout, stderr } = runAdvisor(stub, [JSON_ARGUMENT]);
     assert.equal(code, 0, stderr);
     assert.deepEqual(JSON.parse(stdout), {
-      root: TEST_DIRECTORY, items: [], skips: [{ key: FIRST_KEY, reason, whole: LONG_LINES }],
+      root: TEST_DIRECTORY, items: [], waits: [], skips: [{ key: FIRST_KEY, reason, whole: LONG_LINES }],
     });
   });
 

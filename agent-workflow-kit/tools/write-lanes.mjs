@@ -27,6 +27,7 @@ export const VARIANT_LANES = Object.freeze({
   'gates-inert': LANE_CHAT,
   'gates-inert.unfillable': LANE_USER,
   'gates-inert.no-verification': LANE_CHAT,
+  'gates-inert.undeclared-check': LANE_USER,
   'gates-inert.producer-unrecognized': LANE_USER,
   'gates-inert.coverage-domain-narrow': LANE_CHAT,
   'source-size': LANE_CHAT,
@@ -222,6 +223,10 @@ const FORMS = Object.freeze({
   'gates-inert.producer-unrecognized': Object.freeze({
     userStep: () => `${OWN_STEP}in ${GATES_REL} mark the gate that writes the lcov with "lcovProducer": true`
       + ` (references/modes/gates.md names the key), or drop the coverage checker${RERUN_ADVISOR}`,
+  }),
+  'gates-inert.undeclared-check': Object.freeze({
+    userStep: () => `${OWN_STEP}in ${GATES_REL} declare the project's own test, lint or build command under an id no gate has`
+      + ` (references/modes/gates.md names the form)${RERUN_ADVISOR}`,
   }),
   'source-size.id-squatter': Object.freeze({ userStep: squatterStep }),
   'kit-lint.lost': Object.freeze({

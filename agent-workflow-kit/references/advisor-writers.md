@@ -17,6 +17,7 @@
 | gates-inert | chat | gates-init.mjs, upgrade |
 | gates-inert.unfillable | user | user step |
 | gates-inert.no-verification | chat | gates-init.mjs |
+| gates-inert.undeclared-check | user | user step |
 | gates-inert.producer-unrecognized | user | user step |
 | gates-inert.coverage-domain-narrow | chat | ack-write.mjs |
 | source-size | chat | source-size-check.mjs |

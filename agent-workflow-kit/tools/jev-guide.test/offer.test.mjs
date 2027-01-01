@@ -124,7 +124,7 @@ describe('spec:jev-guide/S18 the item and the decline round trip', () => {
     assert.equal(written.signal, null);
     assert.equal(written.status, 0, written.stderr);
     assert.deepEqual(JSON.parse(readFileSync(join(root, ACKS_FILE), 'utf8')), { jevConnectAck: DECLINE });
-    assert.deepEqual(alone(root, { getenv: {} }), { root, items: [], skips: [] });
+    assert.deepEqual(alone(root, { getenv: {} }), { root, items: [], waits: [], skips: [] });
   });
 
   it('opens the recipe line only with the injected container place and keeps the apply byte-equal to the user slot', () => {
@@ -248,7 +248,7 @@ describe('spec:jev-guide/S35 the jev-skill offer through deps.probes alone, over
     assert.equal(written.signal, null);
     assert.equal(written.status, 0, written.stderr);
     assert.deepEqual(JSON.parse(readFileSync(join(root, ACKS_FILE), 'utf8')), { jevSkillAck: SKILL_DECLINE });
-    assert.deepEqual(skillAlone(root, deps), { root, items: [], skips: [] });
+    assert.deepEqual(skillAlone(root, deps), { root, items: [], waits: [], skips: [] });
   });
 
   it('judges the targets through all three filesystem seams and deps.jevPins whatever the key; the decline names the injected pins\' first tag', () => {
@@ -270,7 +270,7 @@ describe('spec:jev-guide/S35 the jev-skill offer through deps.probes alone, over
       }
       return built;
     };
-    assert.deepEqual(judge(KEYS.absent), { root, items: [], skips: [] });
+    assert.deepEqual(judge(KEYS.absent), { root, items: [], waits: [], skips: [] });
     const [offer] = judge(KEYS.set).items;
     assert.equal(offer.variant, SKILL_LANE);
     assertSkillSlot(offer, root, home);
@@ -279,9 +279,9 @@ describe('spec:jev-guide/S35 the jev-skill offer through deps.probes alone, over
 
   it('renders nothing for a deps without jevHost.home and nothing, no skip, for a foreign-only home', () => {
     const root = projectOf();
-    assert.deepEqual(skillAlone(root, { getenv: KEYS.set }), { root, items: [], skips: [] });
+    assert.deepEqual(skillAlone(root, { getenv: KEYS.set }), { root, items: [], waits: [], skips: [] });
     assert.deepEqual(skillAlone(root, { getenv: KEYS.set, jevHost: { home: homeOf(['foreign', 'foreign', 'foreign']) } }),
-      { root, items: [], skips: [] });
+      { root, items: [], waits: [], skips: [] });
   });
 
   it('an absolute CLAUDE_CONFIG_DIR moves the judged target and harness slot; a relative one keeps <home>/.claude and the recipe note', () => {

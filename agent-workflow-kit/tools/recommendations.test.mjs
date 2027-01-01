@@ -74,9 +74,15 @@ import { GATES_REL } from './gates-declaration.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_PACKAGE_JSON = '{"name":"fixture"}\n';
+const LINT_SCRIPTS = Object.freeze({ lint: 'eslint .' });
+const composePackageJson = (scripts) => JSON.stringify({ name: 'fixture', scripts });
+const lintPackageJson = composePackageJson(LINT_SCRIPTS);
 const FIXTURE_PYPROJECT = '[project]\nname = "fixture"\n';
 const FIXTURE_SCRIPT = '// fixture\n';
 const ENFORCEMENT_KEY = 'enforcement';
+const COMMIT_GUARD_KEY = 'commit-guard';
+const HOOK_CHECKS_KEY = 'hook-checks';
+const GATES_DECLARATION_KEY = 'gates-declaration';
 const DEPLOYED_NODE_SCRIPT = 'archive-decisions.mjs';
 const COLLISION_SCRIPT = join('agent-workflow', 'shared', 'markdown-blocks.mjs');
 const EACCES_CODE = 'EACCES';
@@ -86,7 +92,7 @@ const BUNDLED_SCRIPTS = resolve(KIT_ROOT, 'references', 'scripts');
 const INSTALLER_MODULE = join('git-hooks', 'install-git-hooks.mjs');
 const KIT_INSTALLER = join('scripts', 'agent-workflow', INSTALLER_MODULE);
 const COMMIT_GUARD_OWN_STEP = 'the hook installer (scripts/agent-workflow/git-hooks/install-git-hooks.mjs) is not deployed here \u2014 deploying the enforcement scripts into this project is your own step, then re-run';
-const COMMIT_GUARD_VIA_ITEM = 'the hook installer (scripts/agent-workflow/git-hooks/install-git-hooks.mjs) is not deployed \u2014 apply the enforcement item first, then re-run';
+const composeOwnStepSkip = (key) => ({ key, reason: COMMIT_GUARD_OWN_STEP });
 // The deployed installer stand-in at its kit-folder path, its folders created.
 const placeInstaller = (root, bytes = '// deployed installer stand-in\n') => {
   mkdirSync(dirname(join(root, KIT_INSTALLER)), { recursive: true });
@@ -94,6 +100,7 @@ const placeInstaller = (root, bytes = '// deployed installer stand-in\n') => {
 };
 const ENFORCEMENT_UNMANAGED = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it, so the kit places no script here; with that hook moved aside (your own step) the enforcement item is offered';
 const COMMIT_GUARD_UNMANAGED = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it; adding the guard line to it is your own step';
+const HOOK_CHECKS_UNMANAGED = 'an UNMANAGED pre-commit hook exists — the installer never overwrites it; adding the lines this item would arm to it is your own step';
 const FOREIGN_HOOK = '#!/bin/sh\nexit 0\n';
 const MANAGED_GUARDLESS = '#!/usr/bin/env bash\n# fixture:install-git-hooks.mjs\nset -e\nnode scripts/check.mjs\n';
 const SPACE_PROJECT_PREFIX = 'recommendations none ';
@@ -229,6 +236,13 @@ const maskingDeps = (root, rels = [MCP_JSON_REL]) =>
         : lstatSync(path, ...rest),
   });
 
+// A wait is compared by its key alone: advisor-waits/waits.test.mjs pins its text.
+const selectEntries = ({ items, waits = [], skips }, keys) => ({
+  items: items.filter(({ key }) => keys.includes(key)).map(({ variant }) => variant),
+  waits: waits.filter(({ key }) => keys.includes(key)).map(({ key }) => key),
+  skips: skips.filter(({ key }) => keys.includes(key)),
+});
+
 const enforcementFor = (root, extra = {}) => {
   const { items, skips } = buildRecommendations({
     cwd: root,
@@ -314,47 +328,56 @@ const mkItems = (severity, n) =>
 const mkSkips = (n) => Array.from({ length: n }, (_, i) => ({ key: 'gate-hook', reason: `r${i}` }));
 const fillCount = (template, count) => template.replace(/\{[A-Za-z]+\}/, String(count));
 
+describe('spec:advisor-waits/S3 the verdict over every combination of none and some of attention, optional, kit, waits and skips', () => {
+  const sampleCounts = Object.freeze({ attention: 2, optional: 3, kit: 1, waits: 4, skipped: 5 });
+  // An absent kit or waits is left out of the input, so a count with no default of 0 is caught too.
+  const rows = [
+    ['the empty-state line alone, never a claim of its own', [], null],
+    ['a kit item alone is no offer to count', ['kit'], 'nothing is broken'],
+    ['a lone wait is never the empty-state line', ['waits'], 'nothing is broken; 4 offer(s) wait until they can run'],
+    ['a wait beside a kit item drops neither the claim nor its own part', ['kit', 'waits'], 'nothing is broken; 4 offer(s) wait until they can run'],
+    ['an optional offer alone keeps the claim', ['optional'], 'nothing is broken — 3 optional recommendation(s), apply any you want'],
+    ['a kit item is not counted as optional', ['optional', 'kit'], 'nothing is broken — 3 optional recommendation(s), apply any you want'],
+    ['a wait is not added to the optional count', ['optional', 'waits'], 'nothing is broken — 3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run'],
+    ['neither a kit item nor a wait is added to the optional count', ['optional', 'kit', 'waits'], 'nothing is broken — 3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run'],
+    ['a skipped check withdraws the claim', ['skipped'], 'optimality NOT attested — 5 probe check(s) skipped'],
+    ['a kit item does not bring the claim back beside a skip', ['kit', 'skipped'], 'optimality NOT attested — 5 probe check(s) skipped'],
+    ['a wait does not bring the claim back beside a skip, and the skips stay last', ['waits', 'skipped'], '4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+    ['a kit item and a wait do not bring the claim back beside a skip', ['kit', 'waits', 'skipped'], '4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+    ['an optional offer does not bring the claim back beside a skip', ['optional', 'skipped'], '3 optional recommendation(s), apply any you want; optimality NOT attested — 5 probe check(s) skipped'],
+    ['a kit item beside an optional offer and a skip stays uncounted', ['optional', 'kit', 'skipped'], '3 optional recommendation(s), apply any you want; optimality NOT attested — 5 probe check(s) skipped'],
+    ['the waits stand between the optional part and the skips', ['optional', 'waits', 'skipped'], '3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+    ['a kit item moves no part between the optional offer, the waits and the skips', ['optional', 'kit', 'waits', 'skipped'], '3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+    ['an attention item withdraws the claim', ['attention'], '2 item(s) need attention'],
+    ['a kit item does not bring the claim back beside an attention item', ['attention', 'kit'], '2 item(s) need attention'],
+    ['a wait does not bring the claim back beside an attention item', ['attention', 'waits'], '2 item(s) need attention; 4 offer(s) wait until they can run'],
+    ['a kit item and a wait do not bring the claim back beside an attention item', ['attention', 'kit', 'waits'], '2 item(s) need attention; 4 offer(s) wait until they can run'],
+    ['an optional offer does not bring the claim back beside an attention item', ['attention', 'optional'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want'],
+    ['a kit item is counted neither as optional nor as attention', ['attention', 'optional', 'kit'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want'],
+    ['the waits stand after the optional part, not before it', ['attention', 'optional', 'waits'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run'],
+    ['a kit item moves no part between attention, the optional offer and the waits', ['attention', 'optional', 'kit', 'waits'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run'],
+    ['the skips follow attention and stay counted', ['attention', 'skipped'], '2 item(s) need attention; optimality NOT attested — 5 probe check(s) skipped'],
+    ['a kit item adds no part between attention and the skips', ['attention', 'kit', 'skipped'], '2 item(s) need attention; optimality NOT attested — 5 probe check(s) skipped'],
+    ['the waits stand between attention and the skips', ['attention', 'waits', 'skipped'], '2 item(s) need attention; 4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+    ['a kit item adds no part beside attention, the waits and the skips', ['attention', 'kit', 'waits', 'skipped'], '2 item(s) need attention; 4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+    ['the skips stand after the optional part', ['attention', 'optional', 'skipped'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want; optimality NOT attested — 5 probe check(s) skipped'],
+    ['a kit item adds no part between the optional offer and the skips', ['attention', 'optional', 'kit', 'skipped'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want; optimality NOT attested — 5 probe check(s) skipped'],
+    ['every counted part in its order, the skips last', ['attention', 'optional', 'waits', 'skipped'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+    ['every class at once, a kit item still without a part', ['attention', 'optional', 'kit', 'waits', 'skipped'], '2 item(s) need attention; 3 optional recommendation(s), apply any you want; 4 offer(s) wait until they can run; optimality NOT attested — 5 probe check(s) skipped'],
+  ];
+  for (const [catches, classes, line] of rows) {
+    it(`${classes.join(' + ') || 'none'}: ${catches}`, () => {
+      const counted = Object.fromEntries(classes.map((name) => [name, sampleCounts[name]]));
+      assert.equal(composeVerdict({ attention: 0, optional: 0, skipped: 0, ...counted }), line);
+    });
+  }
+
+  it('the waits template is exported beside the others, where a template kept private leaves the documents nothing to be bound to', () => {
+    assert.equal(recommendations.VERDICT_WAITS_TEMPLATE, '{W} offer(s) wait until they can run');
+  });
+});
+
 describe('recommendations — verdict-first contract (D1 state matrix)', () => {
-  it('optimal (no items, no skips) adds ZERO lines — the frozen empty-state line ALONE is the verdict', () => {
-    assert.equal(composeVerdict({ attention: 0, optional: 0, skipped: 0 }), null);
-    const out = formatRecommendations({ items: [], skips: [] });
-    assert.equal(out, `${RECOMMENDATIONS_SECTION_HEADER}\n\n${RECOMMENDATIONS_EMPTY_LINE}`);
-  });
-
-  it('optional-only: the nothing-is-broken lead-in + the optional offer', () => {
-    assert.equal(
-      composeVerdict({ attention: 0, optional: 3, skipped: 0 }),
-      `${VERDICT_NOTHING_BROKEN} — ${fillCount(VERDICT_OPTIONAL_TEMPLATE, 3)}`,
-    );
-  });
-
-  it('attention-only: the attention count leads, no nothing-is-broken claim', () => {
-    const v = composeVerdict({ attention: 2, optional: 0, skipped: 0 });
-    assert.equal(v, fillCount(VERDICT_ATTENTION_TEMPLATE, 2));
-    assert.ok(!v.includes(VERDICT_NOTHING_BROKEN));
-  });
-
-  it('attention+optional: attention leads and the nothing-is-broken wording never rides beside it', () => {
-    const v = composeVerdict({ attention: 1, optional: 2, skipped: 0 });
-    assert.equal(v, `${fillCount(VERDICT_ATTENTION_TEMPLATE, 1)}; ${fillCount(VERDICT_OPTIONAL_TEMPLATE, 2)}`);
-    assert.ok(!v.includes(VERDICT_NOTHING_BROKEN), 'the nothing-is-broken wording renders ONLY when attention==0');
-  });
-
-  it('skips append the NOT-attested part last in every state; NO state with skips claims nothing is broken', () => {
-    assert.equal(
-      composeVerdict({ attention: 1, optional: 1, skipped: 2 }),
-      `${fillCount(VERDICT_ATTENTION_TEMPLATE, 1)}; ${fillCount(VERDICT_OPTIONAL_TEMPLATE, 1)}; ${fillCount(VERDICT_SKIPS_TEMPLATE, 2)}`,
-    );
-    // A skipped probe could hide an attention-class problem — the nothing-is-broken claim renders
-    // ONLY when attention==0 AND skipped==0.
-    const optionalWithSkips = composeVerdict({ attention: 0, optional: 2, skipped: 1 });
-    assert.equal(optionalWithSkips, `${fillCount(VERDICT_OPTIONAL_TEMPLATE, 2)}; ${fillCount(VERDICT_SKIPS_TEMPLATE, 1)}`);
-    assert.ok(!optionalWithSkips.includes(VERDICT_NOTHING_BROKEN), 'skipped probes suppress the nothing-is-broken claim');
-    const skipsOnly = composeVerdict({ attention: 0, optional: 0, skipped: 2 });
-    assert.equal(skipsOnly, fillCount(VERDICT_SKIPS_TEMPLATE, 2));
-    assert.ok(!skipsOnly.includes(VERDICT_NOTHING_BROKEN), 'a skips-only state must not claim nothing is broken');
-  });
-
   it('the verdict line is the FIRST body line — items-only, skips-only, items+skips', () => {
     const bodyFirst = (payload) => formatRecommendations(payload).split('\n')[2];
     assert.equal(bodyFirst({ items: mkItems(SEVERITY_OPTIONAL, 2), skips: [] }),
@@ -570,6 +593,7 @@ const buildInventoryFixtures = () => {
   }) }));
   rmSync(root1, { recursive: true, force: true });
   const root2 = makeProject();
+  writeFileSync(join(root2, shared.PACKAGE_JSON), lintPackageJson);
   results.push(buildRecommendations({ cwd: root2, deps: hermeticDeps(root2, { detect: bothBridgesReady, findWrapper: (c) => c === 'agy-review' || c === 'codex-review' }) }));
   rmSync(root2, { recursive: true, force: true });
   const root3 = makeProject();
@@ -695,6 +719,7 @@ describe('spec:init-project/S4 — item lanes, check and apply slots, and masks 
   it('every rendered item carries lane and check in JSON, preserves chat applies and omits retired lines', () => {
     const items = buildInventoryFixtures().flatMap((r) => r.items);
     const root = makeProject();
+    writeFileSync(join(root, shared.PACKAGE_JSON), lintPackageJson);
     writeFileSync(join(root, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { review: 'council' } }));
     const json = main(['--cwd', root, '--json'], { deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
@@ -1597,8 +1622,9 @@ describe('spec:init-project/S72 the gate-hook and state-block keys by their stat
   const stopEntry = (command = recommendations.STATE_BLOCK_HOOK_COMMAND) => ({ hooks: [{ type: 'command', command }] });
   // wired: 'project' | 'local' | null; an entry is written to the project file in place of the kit's;
   // file: undefined (absent) | bytes | 'link' | 'dir'; device: a rel read as a character device.
-  const project = (t, key, { wired = 'project', entry, file, device, stamp, gates = true, lanes } = {}) => {
+  const project = (t, key, { wired = 'project', entry, file, device, stamp, gates = true, lanes, scripts } = {}) => {
     const root = makeProject();
+    if (scripts) writeFileSync(join(root, shared.PACKAGE_JSON), composePackageJson(scripts));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const [rel, event] = key === 'gate-hook' ? [GATE, 'PreToolUse'] : [STOP, 'Stop'];
     mkdirSync(join(root, '.claude', 'hooks'), { recursive: true });
@@ -1647,9 +1673,9 @@ describe('spec:init-project/S72 the gate-hook and state-block keys by their stat
       assert.ok(what.length <= ITEM_LINE_CAP);
     });
   }
-  it('gate-hook: a wired gate hook with no declaration renders gates-declaration beside its kit arm', (t) => {
-    const { built, pick } = project(t, 'gate-hook', { file: OLD, gates: false });
-    assert.deepEqual([pick('gate-hook')[0].map((item) => item.variant), built.items.some((item) => item.key === 'gates-declaration')], [['gate-hook.not-current'], true]);
+  it('gate-hook: a wired gate hook with no declaration keeps its kit arm beside the gates-declaration item, never lost with an early return', (t) => {
+    const { built } = project(t, 'gate-hook', { file: OLD, gates: false, scripts: LINT_SCRIPTS });
+    assert.deepEqual(selectEntries(built, [GATES_DECLARATION_KEY, GATE_HOOK_KEY]), { items: [GATES_DECLARATION_KEY, 'gate-hook.not-current'], waits: [], skips: [] });
   });
   it('the read-lane offer renders exactly while the gate hook is wired and the toggle is off, whatever the hook bytes', (t) => {
     for (const lanes of [false, true]) {
@@ -1682,7 +1708,7 @@ describe('spec:init-project/S72 the gate-hook and state-block keys by their stat
       const { names, absentNames } = getSeedRefusal(facts);
       assertSeededHookOutcome(selectSeededHookOutcome(built, GATE_HOOK_KEY), { names: gateOutcome === SKIP ? names : [], absentNames });
       assertSeededHookOutcome(selectSeededHookOutcome(built, READ_LANE_KEY), { names: laneOutcome === SKIP ? names : [], absentNames, variant: laneOutcome === READ_LANE_KEY ? laneOutcome : undefined });
-      if (setup.gates === false) assert.ok(built.items.some((item) => item.key === 'gates-declaration'));
+      if (setup.gates === false) assert.deepEqual(selectEntries(built, [GATES_DECLARATION_KEY]), { items: [], waits: [GATES_DECLARATION_KEY], skips: [] });
     });
   }
 });
@@ -2296,6 +2322,8 @@ describe('recommendations — the inert gate declaration item', () => {
   const gate = (id, cmd) => ({ id, title: id, cmd });
   // The gates-inert WHAT: one positional fact (spec coverage-producer, every checker line).
   const INERT_FACT_WHAT = 'the declared coverage checker (coverage-check): no gate before it is a producer this kit reads';
+  const noVerification = 'gates-inert.no-verification';
+  const inertKeys = ['gates-inert', noVerification];
   const inertFor = (gates) => {
     const root = makeProject();
     writeFileSync(join(root, 'docs', 'ai', 'gates.json'), JSON.stringify({ gates }));
@@ -2368,17 +2396,26 @@ describe('recommendations — the inert gate declaration item', () => {
     assert.match(item.apply, /^node \/[^\s]*gates-init\.mjs --cwd \//, `it renders the seeder preview: ${item.apply}`);
   });
 
-  it('cause B — a declaration of nothing but kit checkers fires its OWN what and the consent-gated seeder preview', () => {
-    const { item } = inertFor([
-      gate('review-state', kitCheck('review-state.mjs')),
-      gate('commit-guard', kitCheck('commit-guard.mjs')),
-      gate('flow-check', kitCheck('flow-check.mjs')),
-    ]);
-    assert.ok(item, 'a matrix that only checks the kit verifies nothing of the project');
-    assert.match(item.what, /no project-verification command/);
-    assert.doesNotMatch(item.what, /certifying nothing/, 'cause B carries its own WHAT, never cause A’s');
-    assert.match(item.apply, /^node \/[^\s]*gates-init\.mjs --cwd \//, `cause B renders the seeder preview: ${item.apply}`);
-  });
+  const kitMatrixRows = [
+    ['the review checkers, where a checker not known as the kit\'s own would read as a project check',
+      [gate('review-state', kitCheck('review-state.mjs')), gate('commit-guard', kitCheck('commit-guard.mjs')), gate('flow-check', kitCheck('flow-check.mjs'))]],
+    ['the size checker, where a classifier that does not know it would say nothing', [gate('source-size', kitCheck('source-size-check.mjs'))]],
+    ['the declarable checkers, each of which the classifier must know', [
+      gate('control-bytes', kitCheck('control-bytes.mjs')),
+      gate('plan-shape', `node "${join(HERE, 'plan-shape-cli.mjs')}" --check --in-flight`),
+      gate('spec-check', `node "${join(HERE, 'spec-check-cli.mjs')}" --all`),
+      gate('spec-coverage', kitCheck('spec-coverage-cli.mjs')), gate('project-rules', kitCheck('project-rules/rules-cli.mjs')),
+    ]],
+  ];
+  for (const [label, gates] of kitMatrixRows) {
+    it(`cause B — with no project file tracked and no project check to offer, a matrix of kit checkers alone waits: ${label}`, (t) => {
+      const root = makeProject();
+      t.after(() => rmSync(root, { recursive: true, force: true }));
+      writeFileSync(join(root, GATES_REL), JSON.stringify({ gates }));
+      const built = buildRecommendations({ cwd: root, deps: hermeticDeps(root, { env: gitPathEnv(root) }) });
+      assert.deepEqual(selectEntries(built, inertKeys), { items: [], waits: [noVerification], skips: [] });
+    });
+  }
 
   it('a producer declared AFTER the checker still fires cause A — ORDER is the question, not presence', () => {
     // The checker runs first and reads nothing (or stale bytes an earlier run left behind), then the
@@ -2413,36 +2450,6 @@ describe('recommendations — the inert gate declaration item', () => {
     assert.equal(after, undefined, 'following the rendered lane converges the item it was rendered for');
   });
 
-  // The source-size checker is one of the kit's OWN checkers. A classifier that does not know it reads
-  // a matrix of nothing but that gate as carrying project verification — so a project that just
-  // adopted the practice is told its deployment is optimal: the invisibility this item removes.
-  it('cause B: a matrix of nothing but kit checkers INCLUDING source-size fires the no-verification arm', () => {
-    const root = makeProject();
-    const { item } = (() => {
-      writeFileSync(join(root, 'docs', 'ai', 'gates.json'), JSON.stringify({
-        gates: [gate('source-size', `node "${join(HERE, 'source-size-check.mjs')}" --check`)],
-      }));
-      const built = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
-      return { item: built.items.find((i) => i.key === 'gates-inert') };
-    })();
-    rmSync(root, { recursive: true, force: true });
-    assert.ok(item, 'a matrix that only runs the kit checks no project command at all');
-    assert.match(item.what, /no project-verification command/);
-  });
-
-  it('cause B: a matrix of nothing but the declarable kit checkers fires the no-verification arm', () => {
-    const root = makeProject();
-    writeFileSync(join(root, 'docs', 'ai', 'gates.json'), JSON.stringify({ gates: [
-      gate('control-bytes', kitCheck('control-bytes.mjs')),
-      gate('plan-shape', `node "${join(HERE, 'plan-shape-cli.mjs')}" --check --in-flight`),
-      gate('spec-check', `node "${join(HERE, 'spec-check-cli.mjs')}" --all`),
-      gate('spec-coverage', kitCheck('spec-coverage-cli.mjs')), gate('project-rules', kitCheck('project-rules/rules-cli.mjs')),
-    ] }));
-    const item = buildRecommendations({ cwd: root, deps: hermeticDeps(root) }).items.find((i) => i.key === 'gates-inert');
-    rmSync(root, { recursive: true, force: true });
-    assert.equal(item?.variant, 'gates-inert.no-verification', 'the declarable kit checkers verify no project command');
-  });
-
   // The SAME class as cause A, reached from the other arm: a kit checker the offer also carries is
   // already declared, so an unrestricted preview leads to an id collision here too. The rule is one
   // rule — a rendered preview names only entries the fill would accept — so both arms obey it.
@@ -2454,32 +2461,13 @@ describe('recommendations — the inert gate declaration item', () => {
     writeFileSync(join(root, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { review: 'council' } }));
     writeFileSync(join(root, 'docs', 'ai', 'gates.json'), JSON.stringify({ gates: [gate('review-state', kitCheck('review-state.mjs'))] }));
     const item = buildRecommendations({ cwd: root, deps: hermeticDeps(root) }).items.find((i) => i.key === 'gates-inert');
-    assert.ok(item, 'a matrix of nothing but kit checkers runs no project command');
-    assert.match(item.apply, /--only test/, `the already-declared review-state must not ride the selection: ${item.apply}`);
-    assert.doesNotMatch(item.apply, /--only review-state/, `it would collide: ${item.apply}`);
+    assert.equal(item?.variant, noVerification, 'a matrix of nothing but kit checkers runs no project command');
+    assert.equal(item.apply, `node ${shellQuoteArg(join(HERE, 'gates-init.mjs'))} --cwd ${shellQuoteArg(root)} --only test`, 'the already-declared review-state must not ride the selection');
     const ids = [...item.apply.matchAll(/--only (\S+)/g)].map((m) => m[1]);
     applyFill({ cwd: root, onlyIds: ids });
     const after = buildRecommendations({ cwd: root, deps: hermeticDeps(root) }).items.find((i) => i.key === 'gates-inert');
     rmSync(root, { recursive: true, force: true });
     assert.equal(after, undefined, 'following the rendered lane converges the item it was rendered for');
-  });
-
-  // Selecting a non-colliding entry is not enough — it has to be an entry that RESOLVES the item.
-  // Cause B says the matrix runs no project command, so offering another kit checker converges
-  // nothing: the item simply fires again on the next run.
-  it('cause B: the selection names only PROJECT-verification entries — another kit checker cannot resolve it', () => {
-    const root = makeProject();
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fixture', scripts: {} }));
-    writeFileSync(join(root, 'docs', 'ai', '.workflow-version'), `${EXPECTED_WORKFLOW_VERSION}\n`);
-    writeFileSync(join(root, 'docs', 'ai', 'orchestration.json'), JSON.stringify({ 'plan-execution': { review: 'council' } }));
-    writeFileSync(join(root, 'docs', 'ai', 'gates.json'), JSON.stringify({
-      gates: [gate('source-size', `node "${join(HERE, 'source-size-check.mjs')}" --check`)],
-    }));
-    const built = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
-    rmSync(root, { recursive: true, force: true });
-    const item = built.items.find((i) => i.key === 'gates-inert');
-    assert.ok(item, 'a matrix of nothing but kit checkers runs no project command');
-    assert.doesNotMatch(item.apply, /--only review-state/, `declaring one more kit checker resolves nothing: ${item.apply}`);
   });
 
   it('neither cause renders the flow-optimal line — the advisor never attests over an inert matrix', () => {
@@ -2547,16 +2535,14 @@ describe('recommendations — the inert gate declaration item', () => {
     assert.ok(!items.some((i) => i.key === 'gates-inert'), 'an unreadable declaration is never reported as inert');
   });
 
-  it('an ABSENT or EMPTY declaration belongs to the gates-declaration item — never this one', () => {
+  it('an ABSENT or EMPTY declaration belongs to gates-declaration, which waits with no script to offer — never to this item', () => {
     const root = makeProject();
     const absent = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     writeFileSync(join(root, 'docs', 'ai', 'gates.json'), JSON.stringify({ gates: [] }));
     const empty = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
     for (const [label, built] of [['absent', absent], ['empty', empty]]) {
-      assert.ok(!built.items.some((i) => i.key === 'gates-inert'), `an ${label} declaration is undeclared, not inert`);
-      assert.ok(!built.skips.some((s) => s.key === 'gates-inert'), `an ${label} declaration is not a probe failure either`);
-      assert.ok(built.items.some((i) => i.key === 'gates-declaration'), `the ${label} declaration fires the item that owns it`);
+      assert.deepEqual(selectEntries(built, [GATES_DECLARATION_KEY, ...inertKeys]), { items: [], waits: [GATES_DECLARATION_KEY], skips: [] }, label);
     }
   });
 });
@@ -2788,7 +2774,7 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
     });
   }
 
-  it('enforcementAdmits equals the rendered offer on every admitted, silent and refused root', (t) => {
+  it('enforcementAdmits equals the rendered offer on every admitted, silent and refused root, and over an absent installer commit-guard waits for that offer exactly there', (t) => {
     const cases = [
       ['no hooks dir', true, () => {}],
       ['unreadable hook', false, (root) => mkdirSync(join(root, 'hooks', 'pre-commit'), { recursive: true })],
@@ -2817,6 +2803,7 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
     const rows = cases.map(([label, expected, seed]) => {
       const root = makeNoneEvidenceProject();
       t.after(() => rmSync(root, { recursive: true, force: true }));
+      writeFileSync(join(root, GATES_REL), finalCapableGatesJson());
       seed(root);
       const deps = guardDeps(root, label === 'no hooks dir' ? { gitHooksPath: () => null } : {});
       const disposition = enforcementFor(root, deps);
@@ -2837,6 +2824,40 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
       assert.equal(item.lane, 'harness');
       assert.equal(typeof item.check, 'string');
       assert.ok(item.check.length > 0);
+    }
+    const waiting = { items: [], waits: [COMMIT_GUARD_KEY], skips: [] };
+    const ownStep = { items: [], waits: [], skips: [composeOwnStepSkip(COMMIT_GUARD_KEY)] };
+    for (const { label, expected, root, deps } of rows.filter((row) => existsSync(join(row.root, GATES_REL)))) {
+      assert.deepEqual(selectEntries(buildRecommendations({ cwd: root, deps }), [COMMIT_GUARD_KEY]), expected ? waiting : ownStep, label);
+    }
+  });
+});
+
+describe('spec:advisor-waits/S8 with no installer the two hook offers wait only while the enforcement item renders', () => {
+  const states = [
+    ['the enforcement item renders: each waits, where a skip would call the check broken', () => {},
+      { items: [ENFORCEMENT_KEY], waits: [COMMIT_GUARD_KEY, HOOK_CHECKS_KEY], skips: [] }],
+    ['a package.json stands: each is the own-step skip, where a stored wait would name an item no longer offered',
+      (root) => writeFileSync(join(root, shared.PACKAGE_JSON), FIXTURE_PACKAGE_JSON),
+      { items: [], waits: [], skips: [composeOwnStepSkip(COMMIT_GUARD_KEY), composeOwnStepSkip(HOOK_CHECKS_KEY)] }],
+    ['an unmanaged hook: hook-checks keeps its own skip, where the installer asked first would hide it', (root) => {
+      rmSync(join(root, shared.PACKAGE_JSON));
+      writeFileSync(join(root, 'hooks', 'pre-commit'), FOREIGN_HOOK);
+    }, { items: [], waits: [], skips: [composeOwnStepSkip(COMMIT_GUARD_KEY), { key: HOOK_CHECKS_KEY, reason: HOOK_CHECKS_UNMANAGED }, { key: ENFORCEMENT_KEY, reason: ENFORCEMENT_UNMANAGED }] }],
+  ];
+
+  // spec:node-evidence/S10
+  it('one project over a final-run-capable declaration and an armable layout line, in three states one after another', (t) => {
+    const root = layoutRoot({ installer: false, root: makeNoneEvidenceProject() });
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, GATES_REL), finalCapableGatesJson());
+    const built = states.map(([label, move, expected]) => {
+      move(root);
+      return { label, expected, ...buildRecommendations({ cwd: root, deps: guardDeps(root, { env: gitPathEnv(root) }) }) };
+    });
+    for (const { label, expected, ...answer } of built) {
+      assert.deepEqual(selectEntries(answer, [COMMIT_GUARD_KEY, HOOK_CHECKS_KEY, ENFORCEMENT_KEY]), expected, label);
+      assert.deepEqual(answer.skips.filter(({ reason }) => reason.includes('bootstrap')), [], label);
     }
   });
 });
@@ -2902,40 +2923,6 @@ describe('recommendations — the commit-guard item (the D10 consumer surface)',
     rmSync(root, { recursive: true, force: true });
     assert.ok(!items.some((i) => i.key === 'commit-guard'));
     assert.ok(!skips.some((s) => s.key === 'commit-guard'));
-  });
-
-  // spec:node-evidence/S10
-  it('a final-capable declaration WITHOUT the installer names the admitted item or the user\'s own deploy step', (t) => {
-    const packageRoot = guardProject();
-    const scriptsRoot = removePackageEvidence(guardProject());
-    rmSync(join(packageRoot, KIT_INSTALLER));
-    rmSync(join(scriptsRoot, KIT_INSTALLER));
-    writeFileSync(join(scriptsRoot, 'scripts', DEPLOYED_NODE_SCRIPT), FIXTURE_SCRIPT);
-    const admittedRoot = makeNoneEvidenceProject();
-    writeFileSync(join(admittedRoot, 'docs', 'ai', 'gates.json'), finalCapableGatesJson());
-    mkdirSync(join(admittedRoot, 'hooks'));
-    for (const root of [packageRoot, scriptsRoot, admittedRoot]) t.after(() => rmSync(root, { recursive: true, force: true }));
-    const admitted = buildRecommendations({ cwd: admittedRoot, deps: guardDeps(admittedRoot) });
-    writeFileSync(join(admittedRoot, 'hooks', 'pre-commit'), FOREIGN_HOOK);
-    const foreign = buildRecommendations({ cwd: admittedRoot, deps: guardDeps(admittedRoot) });
-    for (const root of [packageRoot, scriptsRoot]) {
-      const { items, skips } = buildRecommendations({ cwd: root, deps: guardDeps(root) });
-      assert.ok(!items.some((i) => i.key === 'commit-guard'));
-      const commitGuardSkip = skips.find((entry) => entry.key === 'commit-guard');
-      assert.equal(commitGuardSkip?.reason, COMMIT_GUARD_OWN_STEP);
-      assert.ok(!items.some((entry) => entry.key === ENFORCEMENT_KEY) && !skips.some((entry) => entry.key === ENFORCEMENT_KEY));
-      assert.doesNotMatch(commitGuardSkip.reason, /\babove\b/u);
-      assert.doesNotMatch(commitGuardSkip.reason, /bootstrap/u);
-    }
-    assert.ok(admitted.items.some((item) => item.key === ENFORCEMENT_KEY));
-    assert.ok(!admitted.items.some((item) => item.key === 'commit-guard'));
-    assert.equal(admitted.skips.find((skip) => skip.key === 'commit-guard')?.reason, COMMIT_GUARD_VIA_ITEM);
-    assert.ok(!foreign.items.some((item) => item.key === ENFORCEMENT_KEY || item.key === 'commit-guard'));
-    assert.equal(foreign.skips.find((skip) => skip.key === 'commit-guard')?.reason, COMMIT_GUARD_OWN_STEP);
-    assert.equal(foreign.skips.find((skip) => skip.key === ENFORCEMENT_KEY)?.reason, ENFORCEMENT_UNMANAGED);
-    for (const built of [admitted, foreign]) {
-      for (const skip of built.skips) assert.doesNotMatch(skip.reason, /bootstrap/u);
-    }
   });
 
   it('family-freshness: behind/caveated rows fire the init item; a throwing survey degrades to a skip', () => {
@@ -3014,8 +3001,9 @@ describe('recommendations — the commit-guard item (the D10 consumer surface)',
     assert.ok(!items.some((i) => i.key === 'review-recipe'), 'no item is fabricated from an invalid config');
   });
 
-  it('a seeded-empty gate declaration fires the consent-gated seeder one-liner', () => {
+  it('a seeded-empty gate declaration over a script to offer fires the consent-gated seeder one-liner', () => {
     const root = makeProject();
+    writeFileSync(join(root, shared.PACKAGE_JSON), lintPackageJson);
     writeFileSync(join(root, 'docs', 'ai', 'gates.json'), JSON.stringify({ gates: [] }));
     const { items } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
@@ -3144,8 +3132,7 @@ describe('spec:init-project/S64 the advisor\'s hook-checks item by its table', (
     { label: 'layout armable on disk, hook absent', want: NAMES.layout, leaf: true },
     { label: 'both armable', extra: CURRENT, want: NAMES.both, leaf: true },
     { label: 'rules line on another path', seed: hook(MANAGED_GUARDLESS + roleLine('/elsewhere/rules-cli.mjs', 'rules-check') + LAYOUT), want: NAMES.rules, leaf: true },
-    { label: 'unmanaged hook', seed: hook(FOREIGN_HOOK), skip: () => 'an UNMANAGED pre-commit hook exists — the installer never overwrites it; adding the lines this item would arm to it is your own step' },
-    { label: 'installer absent, enforcement admitted', installer: false, none: true, skip: () => COMMIT_GUARD_VIA_ITEM },
+    { label: 'unmanaged hook', seed: hook(FOREIGN_HOOK), skip: () => HOOK_CHECKS_UNMANAGED },
     { label: 'installer absent', installer: false, skip: () => COMMIT_GUARD_OWN_STEP },
     { label: 'rules answer throws', extra: { checkRules: boom('rules') }, skip: () => 'rules exploded' },
     { label: 'layout answer throws', extra: { readLayoutSetup: boom('layout') }, skip: () => 'layout exploded' },
@@ -3153,13 +3140,14 @@ describe('spec:init-project/S64 the advisor\'s hook-checks item by its table', (
   ];
 
   it('renders nothing, a stated skip or the optional harness item by each row, its layout answer the leaf\'s over the tree on disk', (t) => {
-    for (const { label, seed, extra = {}, want, leaf, skip, piles, installer, none, wait = false } of rows) {
-      const root = layoutRoot({ piles, installer, root: none ? makeNoneEvidenceProject() : makeProject() });
+    for (const { label, seed, extra = {}, want, leaf, skip, piles, installer, wait = false } of rows) {
+      const root = layoutRoot({ piles, installer });
       t.after(() => rmSync(root, { recursive: true, force: true }));
       seed?.(root);
       const built = buildRecommendations({ cwd: root, deps: guardDeps(root, { env: gitPathEnv(root), ...extra }) });
       const items = built.items.filter((item) => item.key === 'hook-checks');
       assert.deepEqual(built.skips.filter((entry) => entry.key === 'hook-checks'), skip ? [{ key: 'hook-checks', reason: skip(root) }] : [], label);
+      assert.deepEqual(selectEntries(built, [HOOK_CHECKS_KEY]).waits, [], label);
       assert.equal(built.items.some((item) => item.variant === 'source-size.layout'), wait, label);
       if (leaf) assert.equal(leafChecks(root, extra), want, label);
       assert.deepEqual(items.map((item) => [item.severity, item.lane, item.what, item.detail]), want ? [[SEVERITY_OPTIONAL, 'harness', whatOf(want), wait ? 'the layout line follows the source-size.layout record — apply that item first; this item\'s check line then arms the layout line too' : null]] : [], label);
@@ -3754,7 +3742,7 @@ describe('recommendations — worktrees-dir convergence lanes (D7)', () => {
     rmSync(root, { recursive: true, force: true });
     assert.equal(r.code, 0, r.stderr);
     const parsed = JSON.parse(r.stdout);
-    assert.deepEqual(Object.keys(parsed).sort(), ['items', 'root', 'skips'], 'the top-level shape is unchanged');
+    assert.deepEqual(Object.keys(parsed).sort(), ['items', 'root', 'skips', 'waits'], 'the top level holds its keys and waits, printed whether or not one waits');
     const item = parsed.items.find((i) => i.key === 'worktrees-dir');
     assert.ok(item, 'the item is present in the JSON render');
     assert.equal(item.variant, 'worktrees-dir', 'a base arm reports the item key as its variant');
@@ -4131,7 +4119,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     const addBuilt = (built) => items.push(...built.items);
     addBuilt(collect(makeRoot(t)));
     addBuilt(buildGates(t, [gate('lint', 'npm exec -- eslint .'), gate('coverage-check', CHECKER)], { scripts: { test: 'node --test' } }));
-    addBuilt(buildGates(t, [gate('review-state', `node "${join(HERE, 'review-state.mjs')}" --check`)]));
+    addBuilt(buildGates(t, [gate('review-state', `node "${join(HERE, 'review-state.mjs')}" --check`)], { scripts: LINT_SCRIPTS }));
     addBuilt(buildGates(t, [gate('suite', COVERAGE_PRODUCER_BODY), gate('coverage-check', CHECKER)], { narrow: true }));
     addBuilt(buildGates(t, [gate('unit-tests', `node --test ${RETIRED_FLAG_SET} tests/*.test.mjs`), gate('coverage-check', CHECKER)]));
     addBuilt(buildGates(t, [gate('source-size', SOURCE_SIZE)]));
@@ -4550,7 +4538,7 @@ describe('recommendations — the rendered profile-gap screen (spec:gap-screen/S
     assert.deepEqual([omitCheckField(items), skips], [expected, [{ key: PROFILE_GAP, reason: QUEUE_SKIP }]]);
   });
   it('renders the profile gaps after every attention item, last in probe order, in the full chain', () => {
-    const { root } = makeProfileProject({ files: { ...PROFILE_FILES.gaps, 'docs/ai/gates.json': JSON.stringify({ gates: [PLAN_SHAPE_GATE, PROJECT_RULES_GATE] }) } });
+    const { root } = makeProfileProject({ files: { ...PROFILE_FILES.gaps, [shared.PACKAGE_JSON]: lintPackageJson, 'docs/ai/gates.json': JSON.stringify({ gates: [PLAN_SHAPE_GATE, PROJECT_RULES_GATE] }) } });
     const { items, skips } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     const first = items.findIndex(({ key }) => key === PROFILE_GAP);
     assert.ok(items.some(({ severity }) => severity === SEVERITY_ATTENTION), 'the fixture fires an attention item');

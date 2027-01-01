@@ -97,6 +97,8 @@ const renderedFill = (fills, { variant, pattern }) => {
   if (pattern) assert.match(fill.apply, pattern);
 };
 
+const expectNoFill = (fills) => assert.deepEqual(fills, []);
+
 const advisorRuns = [
   {
     label: 'a seeded-empty declaration leaves out the script its fill preview offers and names the screened one',
@@ -121,15 +123,15 @@ const advisorRuns = [
     named: ['typecheck'],
   },
   {
-    label: 'a node --test script the fill withholds with its kit command absent is named',
+    label: 'a node --test script the fill withholds with its kit command absent is named, where a fill item with nothing to offer would stand beside it',
     setUp: (context) => deploy(context, { manifest: { scripts: { lint: 'node --test' } }, declaration: emptyDeclaration }),
-    fill: (fills) => renderedFill(fills, { variant: 'gates-declaration' }),
+    fill: expectNoFill,
     named: ['lint'],
   },
   {
     label: 'a declaration under which no fill preview renders excludes nothing',
     setUp: (context) => deploy(context, { manifest: { scripts: { lint: 'eslint .' } }, declaration: { gates: [otherGate] } }),
-    fill: (fills) => assert.deepEqual(fills, []),
+    fill: expectNoFill,
     named: ['lint'],
   },
 ];

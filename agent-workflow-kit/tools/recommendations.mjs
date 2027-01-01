@@ -26,15 +26,15 @@
 //
 // Read-only: never writes, never commits, never runs a subscription CLI. The reused probes are all
 // exported read-only surfaces of their owning tools (velocity/autonomy/doctor/backends/recipes/
-// registry/sandbox-masks); the sandbox-masks, settings and tracked-tree-census probes may run
-// read-only git queries. Dependency-free, Node >= 22. No side effects on import (the isDirectRun
+// registry/sandbox-masks); the sandbox-masks, settings, tracked-tree-census and tracked-project-file
+// probes may run read-only git queries. Dependency-free, Node >= 22. No side effects on import (the isDirectRun
 // idiom).
 
 import { readFileSync, readdirSync, lstatSync, existsSync, statSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENT_MODEL_HOOK, DOCS_TREE, GATES, LANES, MEMORY_NOTE_HOOK, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENT_MODEL_HOOK, DOCS_TREE, GATES, LANES, MEMORY_NOTE_HOOK, SOURCE_SIZE, STAGE_GUARD_HOOK } from '../references/scripts/shared/index.mjs';
 import {
   preflightVelocityProfile,
   planVelocityProfile,
@@ -61,6 +61,7 @@ import { AUTHOR_ROLE, CARRY_ROLE, slotRole } from './carriers.mjs';
 import { surveyFamily, surveyGateHook } from './family-registry.mjs';
 import { probeSandboxMasks, needsMasksApply, patternToRel } from './sandbox-masks.mjs';
 import { SKIP_REASON_CAP, composeSkip, renderSkip } from './advisor-skip/index.mjs';
+import { composeWait, hasTrackedProjectFile, renderWait } from './advisor-waits/index.mjs';
 import { shellQuoteArg } from './review-state.mjs';
 import { isFinalCapableDeclaration } from './run-gates.mjs';
 import { loadDeclaration, canonicalCheckerGates, coverageProducerPrecedes, isKitOwnedCheckerGate, movableEarlierForm } from './gates-declaration.mjs';
@@ -132,11 +133,15 @@ const q = shellQuoteArg;
 const userStepOf = (variant, root) => applySlot(variant, { toolsDir: HERE, root }).apply;
 const formsApply = (variant, root) => consoleArgv(variant, { toolsDir: HERE, root }).apply.map(q).join(' ');
 const ABSENT_CODE = 'ENOENT';
+const GATES_DECLARATION_KEY = 'gates-declaration';
+const GATES_INERT_KEY = 'gates-inert';
+const NO_VERIFICATION_VARIANT = 'gates-inert.no-verification';
+const NOTE_SEPARATOR = '; ';
+const UNDECLARED_CHECK_VARIANT = 'gates-inert.undeclared-check';
 const ENFORCEMENT_KIT_ROOT = resolve(HERE, '..');
 const ENFORCEMENT_BUNDLE_ROOT = join(ENFORCEMENT_KIT_ROOT, 'references', 'scripts');
 const ENFORCEMENT_WHAT = 'the enforcement scripts are not deployed beside docs/ai (no Node evidence) \u2014 the offer copies them and installs the pre-commit hook';
 const ENFORCEMENT_UNMANAGED_HOOK = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it, so the kit places no script here; with that hook moved aside (your own step) the enforcement item is offered';
-const COMMIT_GUARD_INSTALLER_VIA_ITEM = `the hook installer (${INSTALLER_REL}) is not deployed \u2014 apply the enforcement item first, then re-run`;
 const COMMIT_GUARD_INSTALLER_OWN_STEP = `the hook installer (${INSTALLER_REL}) is not deployed here \u2014 deploying the enforcement scripts into this project is your own step, then re-run`;
 const COMMIT_GUARD_UNMANAGED_HOOK = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it; adding the guard line to it is your own step';
 const HOOK_CHECKS_UNMANAGED_HOOK = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it; adding the lines this item would arm to it is your own step';
@@ -144,6 +149,8 @@ const HOOK_CHECKS_WAIT = 'the layout line follows the source-size.layout record 
 const HOOK_CHECKS_COMMAND = "the hook runs the kit's checks by flat paths this upgrade removes — once they are gone every commit stops until this item is applied";
 const LAYOUT_RECORD_RECIPE = 'the hook is per clone and the config per branch: a branch or linked worktree with no size config is judged under the kit\'s values and stops on its piles until it takes the record (a hidden deployment\'s linked worktree carries none); one with an older config without layout is not judged on layout; one whose config is schema 1 or unminted stops every commit on that config\'s own stop until it takes the current config';
 const REASON_AUTHOR_RECIPE = 'the reason is yours to write, with no question to the user: where you made the growth, say why this size is accepted; where an entry grew before this write (a raise after the schema move, a teammate\'s growth), write that it grew before this write and its cause was not recorded';
+const SIZE_CONFIG_ABSENT = 'absent';
+const SIZE_CONFIG_FIRST_RECIPE = `the agent first writes ${SOURCE_SIZE} with the project's own folders and file types; the apply, run before that, prints the shape to fill`;
 const SOURCE_SIZE_KEPT_WHAT = 'no source-size gate is declared — the size record is kept as it is; declaring the gate adds the size check to the gate matrix';
 const LAYOUT_HELD = {
   stops: () => 'the source-size check stops on this tree, so a layout record or layout line not yet in place waits \u2014 answer the size stop first, then re-run',
@@ -156,7 +163,7 @@ export const RECOMMENDATIONS_EMPTY_LINE = 'no recommendations — flow optimal.'
 export const DUAL_SECURITY_BENEFIT = 'safer — blast radius bounded by the OS sandbox, not human attention';
 
 // ── the verdict-first contract (D1, REC-UX-REWORK) ──────────────────────────────────────────────
-// The optimal state (no items, no skips) renders the frozen empty-state line ALONE — byte-identical
+// The optimal state (no items, no waits, no skips) renders the frozen empty-state line ALONE — byte-identical
 // to the pre-verdict contract. Every other state opens the body with ONE verdict line composed from
 // these frozen templates ({X}-style placeholders; the "(s)" invariant form IS the pinned
 // pluralization rule — no singular/plural branching). The templates are English tool DATA
@@ -164,6 +171,7 @@ export const DUAL_SECURITY_BENEFIT = 'safer — blast radius bounded by the OS s
 export const VERDICT_ATTENTION_TEMPLATE = '{K} item(s) need attention';
 export const VERDICT_NOTHING_BROKEN = 'nothing is broken';
 export const VERDICT_OPTIONAL_TEMPLATE = '{N} optional recommendation(s), apply any you want';
+export const VERDICT_WAITS_TEMPLATE = '{W} offer(s) wait until they can run';
 export const VERDICT_SKIPS_TEMPLATE = 'optimality NOT attested — {M} probe check(s) skipped';
 
 // ── the frozen severity registry (D1; pinned by tests) ─────────────────────────────────────────
@@ -188,6 +196,7 @@ export const SEVERITIES = Object.freeze({
   'gates-inert': SEVERITY_ATTENTION,
   'gates-inert.unfillable': SEVERITY_ATTENTION,
   'gates-inert.no-verification': SEVERITY_ATTENTION,
+  'gates-inert.undeclared-check': SEVERITY_ATTENTION,
   // Both third outcomes are attention, and both therefore block the flow-optimal line MECHANICALLY:
   // an added item makes the verdict non-null. One reports a pair that is dead on a tree the closed
   // producer world cannot speak for; the other reports a LIVE pair whose certification reaches only
@@ -271,15 +280,16 @@ const fillTemplate = (template, values) => template.replace(/\{([A-Za-z]+)\}/g, 
 // composeVerdict(counts) → the ONE verdict line, or null for the optimal state (D1 state matrix).
 // attention>0 leads; the "nothing is broken" wording renders ONLY when attention==0 AND skipped==0
 // (a skipped probe could hide an attention-class problem, so the claim would overreach; it renders
-// as the lead-in to the optional offer, or alone beside kit items only, which count in neither class:
-// the agent applies them with no pick); the skips part is appended last.
-export const composeVerdict = ({ attention, optional, skipped, kit = 0 }) => {
-  if (attention === 0 && optional === 0 && skipped === 0 && kit === 0) return null;
+// as the lead-in to the optional offer, or alone where no optional item stands: kit items, which the
+// agent applies with no pick, and waits count in neither class); the skips part is appended last.
+export const composeVerdict = ({ attention, optional, skipped, kit = 0, waits = 0 }) => {
+  if (attention === 0 && optional === 0 && skipped === 0 && kit === 0 && waits === 0) return null;
   const parts = [];
   if (attention > 0) parts.push(fillTemplate(VERDICT_ATTENTION_TEMPLATE, { K: attention }));
   const offer = optional > 0 ? fillTemplate(VERDICT_OPTIONAL_TEMPLATE, { N: optional }) : null;
   if (attention === 0 && skipped === 0) parts.push(offer ? `${VERDICT_NOTHING_BROKEN} — ${offer}` : VERDICT_NOTHING_BROKEN);
   else if (offer) parts.push(offer);
+  if (waits > 0) parts.push(fillTemplate(VERDICT_WAITS_TEMPLATE, { W: waits }));
   if (skipped > 0) parts.push(fillTemplate(VERDICT_SKIPS_TEMPLATE, { M: skipped }));
   return parts.join('; ');
 };
@@ -291,6 +301,7 @@ export const composeVerdict = ({ attention, optional, skipped, kit = 0 }) => {
 // content is fully dynamic (capped at composition by truncation-with-count) — except `profile-gap`, whose
 // WHAT is never truncated: the leaf's suite pins every composed WHAT under the cap.
 const GATES_INERT_WHAT = 'the declared coverage checker ({id}): no gate before it is a producer this kit reads';
+const NO_VERIFICATION_WHAT = "all {n} declared gate(s) are the kit's own checkers — the matrix runs no project-verification command";
 const NOT_CURRENT_WORDS = 'is absent or differs from the body the kit writes for it — written with that body, with no question';
 export const WHATS = Object.freeze({
   'velocity-core': 'auto mode refuses a harness apply, so work cannot stay in auto mode — the apply ask rule is not seeded',
@@ -304,7 +315,8 @@ export const WHATS = Object.freeze({
   'gates-declaration': 'no declared gate matrix (docs/ai/gates.json absent or empty) — gates prompt one by one; the apply PREVIEWS its --apply line, writes nothing',
   'gates-inert': GATES_INERT_WHAT,
   'gates-inert.unfillable': GATES_INERT_WHAT,
-  'gates-inert.no-verification': "all {n} declared gate(s) are the kit's own checkers — the matrix runs no project-verification command",
+  'gates-inert.no-verification': NO_VERIFICATION_WHAT,
+  'gates-inert.undeclared-check': NO_VERIFICATION_WHAT,
   'gates-inert.producer-unrecognized': 'the coverage checker ({id}) has NO producer declared and none offerable, on a tree the changed-line domain barely reaches',
   'gates-inert.coverage-domain-narrow': 'certification covers the assessable minority only — {ext} dominate(s) the tracked tree, and the changed-line domain excludes them',
   'source-size': 'no source-size gate is declared — the gate matrix runs no size check, so no gate run stops a file beyond its limits',
@@ -691,17 +703,47 @@ const probeCoreSeeds = ({ root, deps: dependencies, add, skip }) => {
   }
 };
 
-const probeGates = ({ root, deps, add, skip, shared }) => {
+// ONE rule for every fill preview the gate items render: name only the entries the fill would ACCEPT.
+// An id the declaration already carries is refused as a collision, so an unrestricted preview over a
+// declaration that carries a gate the offer also proposes hands the reader a lane that cannot converge.
+const fillPreviewFor = (root, ids) =>
+  `node ${q(toolPath('gates-init.mjs'))} --cwd ${q(root)}${ids.map((id) => ` --only ${id}`).join('')}`;
+
+// The fill's own notes on the scripts its unit-tests guard withheld: each names the path and its remedy.
+const listWithheldNotes = ({ notes, guardWithheld }) =>
+  notes.filter((note) => guardWithheld.some(({ id }) => note.startsWith(`script gate ${id} withheld:`)));
+
+const tracksProjectFile = (root, { env, spawn }) => hasTrackedProjectFile(root, { env, spawn });
+
+// Answers whether the fill has an entry to offer; where it has none, records the wait, or the stated
+// skip over a withheld script or an offer that cannot be computed.
+const settleGatesOffer = ({ root, deps, skip, wait }) => {
   try {
-    const sg = surveyGateHook(root, deps);
-    if (sg.error) throw new Error(sg.error);
+    const offer = buildOffer(root, deps);
+    if (offer.entries.length > 0) return true;
+    if (offer.guardWithheld.length > 0) throw new Error(listWithheldNotes(offer).join(NOTE_SEPARATOR));
+    wait(GATES_DECLARATION_KEY);
+  } catch (error) {
+    skip(GATES_DECLARATION_KEY, error);
+  }
+  return false;
+};
+
+const probeGates = ({ root, deps, add, skip, wait, shared }) => {
+  const sg = surveyGateHook(root, deps);
+  if (sg.error) skip('gate-hook', new Error(sg.error));
+  try {
     // An ABSENT file and the seeded-EMPTY list are equally undeclared (Segment B); the
     // apply is the consent-gated gates-init PREVIEW (it proposes entries from the project's own
     // scripts and writes only on an explicit yes) — never the runner. gates-init writes ONLY with
     // --apply — the apply field stays a PURE executable command; the two-step preview semantics
     // live in WHAT, never as prose appended to the command.
-    const undeclared = !sg.declarationPresent || sg.declaredGates === 0;
-    if (undeclared) shared.gatesDeclarationRendered = add('gates-declaration', fillTemplate(WHATS['gates-declaration'], {}), `node ${q(toolPath('gates-init.mjs'))} --cwd ${q(root)}`);
+    const undeclared = sg.error ? (loadDeclaration(root, deps).gates?.length ?? 0) === 0 : sg.declaredGates === 0;
+    if (undeclared) {
+      shared.gatesDeclarationRendered = settleGatesOffer({ root, deps, skip, wait })
+        && add('gates-declaration', fillTemplate(WHATS['gates-declaration'], {}), fillPreviewFor(root, []));
+    }
+    if (sg.error) return;
     // A wired hook is accepted: its kit file is written current whatever the declaration says (an
     // unreadable one is the gates-inert probe's skip). An unwired one keeps the order of its offer.
     if (sg.wired) return probeKitHook({ key: 'gate-hook', write: writeGateHook, rel: HOOK_FILE_REL, root, deps, add });
@@ -711,7 +753,7 @@ const probeGates = ({ root, deps, add, skip, shared }) => {
     if (recovery) return skip('gate-hook', new Error(recovery));
     add('gate-hook', fillTemplate(WHATS['gate-hook'], { n: sg.declaredGates }), `node ${q(toolPath('gate-hook.mjs'))} --apply --cwd ${q(root)}`);
   } catch (err) {
-    skip('gate-hook', err);
+    skip(sg.error ? GATES_DECLARATION_KEY : 'gate-hook', err);
   }
 };
 
@@ -732,13 +774,6 @@ const probeGates = ({ root, deps, add, skip, shared }) => {
 //
 // An ABSENT or EMPTY declaration belongs to the gates-declaration item; a malformed one throws out
 // of the validated reader and becomes this probe's stated skip, never a guess.
-// ONE rule for every fill preview this item renders: name only the entries the fill would ACCEPT.
-// An id the declaration already carries is refused as a collision, so an unrestricted preview hands
-// the reader a lane that cannot converge — and both arms of this item render over a declaration that
-// already carries at least one gate the offer also proposes, so both need the rule. With nothing
-// selectable the bare preview is still the honest render: its own notes say why.
-const fillPreviewFor = (root, ids) =>
-  `node ${q(toolPath('gates-init.mjs'))} --cwd ${q(root)}${ids.map((id) => ` --only ${id}`).join('')}`;
 
 const recordFillPreview = (shared, { rendered, ids }) => {
   if (rendered) shared.fillPreviewIds = [...(shared.fillPreviewIds ?? []), ...ids];
@@ -752,7 +787,34 @@ const recordFillPreview = (shared, { rendered, ids }) => {
 // would be wrong for one of them.
 const readCensus = (root, deps) => (deps.takeCensus ?? takeCensus)(root);
 
-export const probeGatesInert = ({ root, deps, add, skip, shared = {} }) => {
+const describeUndeclaredCheck = (takenIds, withheldNotes) => {
+  const facts = takenIds.length > 0 ? [`already declared by another gate: ${takenIds.join(', ')}`, ...withheldNotes] : withheldNotes;
+  return facts.length > 0 ? facts.join(NOTE_SEPARATOR) : null;
+};
+
+// Every declared gate is a kit checker. Only an offered entry that is none resolves the item:
+// declaring one more kit checker would fire it again on the next run.
+const probeNoVerification = ({ root, deps, add, wait, shared }, gates) => {
+  const what = fillTemplate(NO_VERIFICATION_WHAT, { n: gates.length });
+  const declaredIds = gates.map(({ id }) => id);
+  const offer = buildOffer(root, deps);
+  const projectIds = offer.entries.filter((entry) => !isKitOwnedCheckerGate(entry, root)).map(({ id }) => id);
+  const selectableIds = projectIds.filter((id) => !declaredIds.includes(id));
+  if (selectableIds.length > 0) {
+    const rendered = add(GATES_INERT_KEY, what, fillPreviewFor(root, selectableIds), NO_VERIFICATION_VARIANT);
+    recordFillPreview(shared, { rendered, ids: selectableIds });
+    return;
+  }
+  const hasProjectCheck = projectIds.length > 0 || offer.guardWithheld.length > 0;
+  if (!hasProjectCheck && !tracksProjectFile(root, deps)) {
+    wait(NO_VERIFICATION_VARIANT);
+    return;
+  }
+  add(GATES_INERT_KEY, what, userStepOf(UNDECLARED_CHECK_VARIANT, root), UNDECLARED_CHECK_VARIANT,
+    describeUndeclaredCheck(projectIds, listWithheldNotes(offer)));
+};
+
+export const probeGatesInert = ({ root, deps, add, skip, wait, shared = {} }) => {
   try {
     const declaration = loadDeclaration(root, deps);
     if (declaration.outcome === 'missing') return;
@@ -890,22 +952,7 @@ export const probeGatesInert = ({ root, deps, add, skip, shared = {} }) => {
     // review-dependent (it needs no receipt), so the review-dependent predicate alone cannot see it.
     // Left out, a matrix of nothing but that gate reads as carrying project verification — and a
     // project that just adopted the practice and declared nothing else would be told it is optimal.
-    if (gates.every((gate) => isKitOwnedCheckerGate(gate, root))) {
-      const declaredIds = new Set(gates.map((gate) => gate.id));
-      // Only PROJECT-verification entries: a non-colliding entry is not enough, it has to be one
-      // that RESOLVES the item, and declaring one more kit checker converges nothing — the item
-      // would simply fire again on the next run.
-      const selectable = buildOffer(root, deps).entries
-        .filter((entry) => !declaredIds.has(entry.id) && !isKitOwnedCheckerGate(entry, root))
-        .map((entry) => entry.id);
-      const rendered = add(
-        'gates-inert',
-        fillTemplate(WHATS['gates-inert.no-verification'], { n: gates.length }),
-        fillPreviewFor(root, selectable),
-        'gates-inert.no-verification',
-      );
-      recordFillPreview(shared, { rendered, ids: selectable });
-    }
+    if (gates.every((gate) => isKitOwnedCheckerGate(gate, root))) probeNoVerification({ root, deps, add, wait, shared }, gates);
   } catch (err) {
     skip('gates-inert', err);
   }
@@ -920,10 +967,9 @@ export const probeGatesInert = ({ root, deps, add, skip, shared = {} }) => {
 // The probe asks what each declared cmd CLAIMS about this checker, in the three named outcomes —
 // because the boolean it used to ask made a DELIBERATELY VENDORED copy read as "no source-size gate
 // at all", and the remedy that false absence rendered (`--adopt`) then collides on the very id
-// already in the declaration. It deliberately does NOT key on the config's state to decide WHETHER
-// to speak: a project with no config is exactly the project that needs to hear about the practice,
-// and the apply's own refusal is what teaches the one manual step (authoring the scope). A missing
-// declaration is not a skip — there is no source-size gate in it either.
+// already in the declaration. A project with no config is exactly the project that needs to hear
+// about the practice, so the offer waits over an absent config alone, and only while git tracks no
+// project file. A missing declaration is not a skip — there is no source-size gate in it either.
 //
 // Precedence over a MIXED declaration is pinned and deterministic: any canonical match answers the
 // practice question outright; else any tool-elsewhere claim; else the id collision; else the offer.
@@ -962,7 +1008,7 @@ const pilesArm = (root, declaration, deps, add, skip) => {
   }
 };
 
-const probeSourceSize = ({ root, deps, add, skip, shared }) => {
+const probeSourceSize = ({ root, deps, add, skip, wait, shared }) => {
   try {
     const tool = toolPath('source-size-check.mjs');
     const loaded = readSizeConfig(root, deps);
@@ -1026,8 +1072,13 @@ const probeSourceSize = ({ root, deps, add, skip, shared }) => {
         'source-size.id-squatter');
       return;
     }
+    const isConfigAbsent = loaded?.state === SIZE_CONFIG_ABSENT;
+    if (isConfigAbsent && !tracksProjectFile(root, deps)) {
+      wait('source-size');
+      return;
+    }
     if (loaded?.state === 'minted') add('source-size', SOURCE_SIZE_KEPT_WHAT, `node ${q(tool)} --adopt --cwd ${q(root)}`, 'source-size', recipe);
-    else add('source-size', fillTemplate(WHATS['source-size'], {}), adoptLine, 'source-size', recipe);
+    else add('source-size', fillTemplate(WHATS['source-size'], {}), adoptLine, 'source-size', isConfigAbsent ? SIZE_CONFIG_FIRST_RECIPE : recipe);
   } catch (err) {
     skip('source-size', err);
   }
@@ -1045,7 +1096,12 @@ const readHookState = (root, deps) => {
   if (hook.state === 'unreadable') throw new Error(`${hook.path} is unreadable (${hook.code}) — the pre-commit hook cannot be judged`);
   return hook;
 };
-const probeCommitGuard = ({ root, deps, add, skip }) => {
+const reportAbsentInstaller = ({ key, root, deps, skip, wait }) => {
+  if (enforcementAdmits(root, deps)) wait(key);
+  else skip(key, new Error(COMMIT_GUARD_INSTALLER_OWN_STEP));
+};
+
+const probeCommitGuard = ({ root, deps, add, skip, wait }) => {
   try {
     const read = deps.readFile ?? readFileSync;
     const gatesRaw = (() => {
@@ -1059,7 +1115,7 @@ const probeCommitGuard = ({ root, deps, add, skip }) => {
     const gates = JSON.parse(gatesRaw).gates;
     if (!isFinalCapableDeclaration(gates, root)) return; // no receipt to guard yet — no offer
     if (!(deps.exists ?? existsSync)(join(root, INSTALLER_REL))) {
-      skip('commit-guard', new Error(enforcementAdmits(root, deps) ? COMMIT_GUARD_INSTALLER_VIA_ITEM : COMMIT_GUARD_INSTALLER_OWN_STEP));
+      reportAbsentInstaller({ key: 'commit-guard', root, deps, skip, wait });
       return;
     }
     const { state, armed } = readHookState(root, deps);
@@ -1076,7 +1132,7 @@ const probeCommitGuard = ({ root, deps, add, skip }) => {
 
 // The hook-checks offer: the commit-guard probe's shape over the two answers the leaf asks, on disk.
 const HOOK_CHECK_NAMES = { rules: 'project-rules check', layout: 'layout check', both: 'project-rules and layout checks' };
-const probeHookChecks = ({ root, deps, add, skip, shared }) => {
+const probeHookChecks = ({ root, deps, add, skip, wait, shared }) => {
   try {
     if (!(deps.exists ?? existsSync)(join(root, DOCS_TREE))) return;
     const unsafe = unsafeToolsPath(HERE);
@@ -1089,7 +1145,8 @@ const probeHookChecks = ({ root, deps, add, skip, shared }) => {
     if (roles.length === 0 && !waits && !switchCommand) return;
     if (hook.state === 'unmanaged') throw new Error(HOOK_CHECKS_UNMANAGED_HOOK);
     if (!(deps.exists ?? existsSync)(join(root, INSTALLER_REL))) {
-      throw new Error(enforcementAdmits(root, deps) ? COMMIT_GUARD_INSTALLER_VIA_ITEM : COMMIT_GUARD_INSTALLER_OWN_STEP);
+      reportAbsentInstaller({ key: 'hook-checks', root, deps, skip, wait });
+      return;
     }
     const missing = switchCommand ? missingHookCommandFile(root, deps) : undefined;
     if (missing) throw new Error(`${missing} is not a regular file — re-run /agent-workflow-kit upgrade, then apply this item again`);
@@ -1763,8 +1820,10 @@ const PROBES = Object.freeze([
 export const buildRecommendations = ({ cwd, deps = {} } = {}) => {
   const root = resolve(cwd);
   const items = [];
+  const waits = [];
   const skips = [];
   const skip = (key, err) => skips.push(composeSkip(key, err)); // docs/ai/specs/kit/advisor-skip.md
+  const wait = (key) => waits.push(composeWait(key)); // docs/ai/specs/kit/advisor-waits.md
   // The runtime shape backstop (D2): every COMPOSED item is validated at construction — a
   // violation surfaces through the stated-skip lane, never a crash, never a rendered violation.
   // `variant` defaults to the item key; a per-site arm passes its `<key>.<variant>` entry. It is
@@ -1821,19 +1880,19 @@ export const buildRecommendations = ({ cwd, deps = {} } = {}) => {
     },
   });
   for (const probe of deps.probes ?? PROBES) {
-    probe({ root, deps: probe === probeMasksItem ? deps : contentDeps, add, skip, shared });
+    probe({ root, deps: probe === probeMasksItem ? deps : contentDeps, add, skip, wait, shared });
   }
-  return { root, items, skips };
+  return { root, items, waits, skips };
 };
 
 // ── rendering (English tool DATA — the agent presents it in the user's conversational language,
 // facts/counts complete, commands byte-exact; the raw block on request) ─────────────────────────
-export const formatRecommendations = ({ items, skips }) => {
+export const formatRecommendations = ({ items, waits = [], skips }) => {
   const lines = [RECOMMENDATIONS_SECTION_HEADER, ''];
   const [kit, attention] = [items.filter((i) => i.lane === LANE_KIT).length, items.filter((i) => i.lane !== LANE_KIT && i.severity === SEVERITY_ATTENTION).length];
-  const verdict = composeVerdict({ attention, optional: items.length - attention - kit, skipped: skips.length, kit });
+  const verdict = composeVerdict({ attention, optional: items.length - attention - kit, skipped: skips.length, kit, waits: waits.length });
   if (verdict == null) {
-    // The flow-optimal claim renders ONLY when every probe ran and none fired — an empty item
+    // The flow-optimal claim renders ONLY when every probe ran and none fired or waits — an empty item
     // list beside skipped checks would falsely attest optimality (Segment B).
     lines.push(RECOMMENDATIONS_EMPTY_LINE);
     return lines.join('\n');
@@ -1854,6 +1913,7 @@ export const formatRecommendations = ({ items, skips }) => {
       lines.push(`   apply: ${item.apply}`);
     });
   }
+  lines.push(...waits.map(renderWait));
   for (const s of skips) {
     for (const line of renderSkip(s)) lines.push(line);
   }
@@ -1873,6 +1933,7 @@ the worktrees-dir ack fallback) · the harness or kit check line · the exact co
 REQUIRED (the target project is explicit, never inferred from the shell's current directory). The
 section renders present-even-when-empty ("${RECOMMENDATIONS_EMPTY_LINE}"); a probe failure is a
 stated skipped-item line, its whole reason below it whenever that line lost anything.
+A waiting line names an offer that cannot run yet and says until when it waits.
 Apply lines are cwd-independent (absolute tool paths, a pinned --cwd;
 the doctor item pins via a cd prefix; the ONE exception is the set-autonomy item — one whose mode
 file the agent follows, labeled "run IN the target project") and preserve each writer's own consent
