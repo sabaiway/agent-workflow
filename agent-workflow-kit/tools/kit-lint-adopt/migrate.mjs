@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { PACKAGE_NAMES } from '../../references/scripts/kit-lint/index.mjs';
 import { PACKAGE_JSON } from '../../references/scripts/shared/index.mjs';
+import { LOST_RECORD_STEP } from '../agent-step/index.mjs';
 import { hasFlatConfig } from './contradictions.mjs';
 import { KIT_LINT_GATE_ID } from './gate.mjs';
 import { composeCommandLine, composeStop, EXIT_CODES, LIST_SEPARATOR, REFRESH_FLAG } from './command-line.mjs';
@@ -16,7 +17,7 @@ const LEGACY_FILES = Object.freeze([
 const LEGACY_KEY = 'eslintConfig';
 const LEGACY_STOP = "the version the move would install, cannot read it, so a lint that reads it stops working. Move the config to a flat one first, only on the user's word.";
 const MIGRATOR_LIMIT = "@eslint/migrate-config is one way to move it; a JS eslintrc's logic is lost and only its evaluated result is migrated.";
-const LOST_STEP = "no move is offered while the suppressions file is lost; the user's own step is to restore it from git in a visible deployment, or remove the record and adopt anew on a new yes, recording every current violation as old";
+const LOST_STEP = `no move is offered while the suppressions file is lost; ${LOST_RECORD_STEP}`;
 const INSTALL_RISK = "The move changes the lint packages it names, so the project's own lint and tests may go red. A declared gate can show those failures if it runs the affected checks after the install (/agent-workflow-kit gates).";
 const PEER_RISK = 'An installed plugin whose peer range a moved version leaves can make the package manager stop the install; its error is relayed whole.';
 
@@ -41,7 +42,7 @@ const previewMove = ({ root, seams, judgement }) => {
   const movingPins = selectNeeded(versions.pins, VERSION_STATES.movable);
   const ownMoves = movingPins.filter(({ section }) => section === DEPENDENCY_SECTIONS.dependencies);
   if (ownMoves.length) {
-    return composeStop(HEAD, `${ownMoves.map(({ name }) => name).join(LIST_SEPARATOR)} declared under ${DEPENDENCY_SECTIONS.dependencies}; the line would move them into development dependencies, so the move is the user's own step`);
+    return composeStop(HEAD, `${ownMoves.map(({ name }) => name).join(LIST_SEPARATOR)} declared under ${DEPENDENCY_SECTIONS.dependencies}; the line would move them into development dependencies, so the kit offers no move: whether the project needs them at run time is the user's decision`);
   }
   const eslintPin = movingPins.find(({ name }) => name === PACKAGE_NAMES.ESLINT);
   const legacyConfigs = eslintPin === undefined ? [] : readLegacyConfigs({ root, manifest, seams });

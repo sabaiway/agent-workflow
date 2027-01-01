@@ -10,7 +10,8 @@
 // the tool, nothing added or dropped; commands, paths, hosts and rule strings byte-exact; the raw
 // tool block shown on request (the AD-032 report-contract lane). The user picks items in plain
 // language; after the per-item consent moment the agent runs EXACTLY the rendered one-liners — no
-// improvisation, each writer's own consent semantics intact.
+// improvisation, each writer's own consent semantics intact. An agent's step, in an apply or a skip, has
+// no writer: the agent carries it by its own route (spec init-project, part apply-route).
 //
 // Contract:
 //   node recommendations.mjs --cwd <project-root> [--json]
@@ -47,6 +48,7 @@ import {
 } from './velocity-profile.mjs';
 import { loadAutonomy, isSparseSeedConfig, AUTONOMY_REL } from './autonomy-config.mjs';
 import { deriveDoctorPlan, TRUSTED_DIRS } from './autonomy-doctor.mjs';
+import { AGENT_STEP, RERUN_ADVISOR, composeInstallerStep, describeUncopyablePath } from './agent-step/index.mjs';
 import { LANE_KIT, laneOf, applySlot, consoleArgv } from './write-lanes.mjs';
 import { STATE_BLOCK_HOOK_COMMAND, STATE_BLOCK_HOOK_FILE_REL, STATE_BLOCK_HOOK_RUNTIME, isStopHookWired, writeStateBlockHook } from './state-block-hook.mjs';
 import { HOOK_FILE_REL, HOOKS_DIR, writeGateHook, describeCoreSeedRecovery, findBlockingRecovery } from './gate-hook.mjs';
@@ -64,6 +66,7 @@ import { SKIP_REASON_CAP, composeSkip, renderSkip } from './advisor-skip/index.m
 import { composeWait, hasTrackedProjectFile, renderWait } from './advisor-waits/index.mjs';
 import { shellQuoteArg } from './review-state.mjs';
 import { isFinalCapableDeclaration } from './run-gates.mjs';
+import { hasLineBreak } from './ci-suite-row/index.mjs';
 import { loadDeclaration, canonicalCheckerGates, coverageProducerPrecedes, isKitOwnedCheckerGate, movableEarlierForm } from './gates-declaration.mjs';
 // The typed channel's READ-ONLY leaf only — never tools/mcp.mjs, which reaches the write core.
 import {
@@ -85,7 +88,7 @@ import { CHECKER_CLAIM, SOURCE_SIZE_GATE_ID, classifySourceSizeGate, loadSourceS
 // The declared-path resolution + segment containment this item's convergence lane shares with the
 // autonomy render's allowWrite degrade — ONE leaf, so the two answers cannot drift.
 import { resolveDeclaredDir, dirCovers, isResolvableDeclaredEntry } from './declared-paths.mjs';
-import { hookCheckAnswers, missingHookCommandFile, plannedRoles, readPreCommitState, unsafeToolsPath } from './git-hooks.mjs';
+import { composeGuardLine, composeLinesToArm, hookCheckAnswers, missingHookCommandFile, plannedRoles, readPreCommitLines, unsafeToolsPath } from './git-hooks.mjs';
 export { resolveGitHooksPath, readPreCommitState, canonicalGuardLineRe, INSTALLER_MARKER_RE } from './git-hooks.mjs';
 import { loadConfig } from './orchestration-config.mjs';
 import { homeRelative } from './bridge-state-dirs.mjs';
@@ -129,8 +132,8 @@ export { ACKS_FILE, ACKS_LANE_KEY, ACKS_WORKTREES_DIR_KEY, ACKS_COVERAGE_DOMAIN_
 const HERE = dirname(fileURLToPath(import.meta.url));
 const toolPath = (rel) => join(HERE, rel);
 const q = shellQuoteArg;
-// A user variant's own step, as the lane leaf words it: the rendered apply of every user item.
-const userStepOf = (variant, root) => applySlot(variant, { toolsDir: HERE, root }).apply;
+// The step of a variant with no writer, the agent's or the user's, as the lane leaf words it.
+const composeStep = (variant, root) => applySlot(variant, { toolsDir: HERE, root }).apply;
 const formsApply = (variant, root) => consoleArgv(variant, { toolsDir: HERE, root }).apply.map(q).join(' ');
 const ABSENT_CODE = 'ENOENT';
 const GATES_DECLARATION_KEY = 'gates-declaration';
@@ -141,11 +144,13 @@ const UNDECLARED_CHECK_VARIANT = 'gates-inert.undeclared-check';
 const ENFORCEMENT_KIT_ROOT = resolve(HERE, '..');
 const ENFORCEMENT_BUNDLE_ROOT = join(ENFORCEMENT_KIT_ROOT, 'references', 'scripts');
 const ENFORCEMENT_WHAT = 'the enforcement scripts are not deployed beside docs/ai (no Node evidence) \u2014 the offer copies them and installs the pre-commit hook';
-const ENFORCEMENT_UNMANAGED_HOOK = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it, so the kit places no script here; with that hook moved aside (your own step) the enforcement item is offered';
-const COMMIT_GUARD_INSTALLER_OWN_STEP = `the hook installer (${INSTALLER_REL}) is not deployed here \u2014 deploying the enforcement scripts into this project is your own step, then re-run`;
-const COMMIT_GUARD_UNMANAGED_HOOK = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it; adding the guard line to it is your own step';
-const HOOK_CHECKS_UNMANAGED_HOOK = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it; adding the lines this item would arm to it is your own step';
-const HOOK_CHECKS_WAIT = 'the layout line follows the source-size.layout record \u2014 apply that item first; this item\'s check line then arms the layout line too';
+const installerStep = composeInstallerStep(HERE);
+const absentInstallerReason = `the hook installer (${INSTALLER_REL}) is not deployed here; ${installerStep}`;
+const UNMANAGED_HOOK = 'an UNMANAGED pre-commit hook exists — the installer never overwrites it';
+const enforcementUnmanagedReason = `${UNMANAGED_HOOK}: your hook stays as it is and this step adds nothing to it; ${installerStep}`;
+const ADD_LINES_STEP = `${AGENT_STEP}add each line below to it where every commit reaches it and a failure of the line stops the commit, and change no other line${RERUN_ADVISOR}`;
+const LAYOUT_LINE_WAIT = 'the layout line follows the source-size.layout record — apply that item first';
+const HOOK_CHECKS_WAIT = `${LAYOUT_LINE_WAIT}; this item's check line then arms the layout line too`;
 const HOOK_CHECKS_COMMAND = "the hook runs the kit's checks by flat paths this upgrade removes — once they are gone every commit stops until this item is applied";
 const LAYOUT_RECORD_RECIPE = 'the hook is per clone and the config per branch: a branch or linked worktree with no size config is judged under the kit\'s values and stops on its piles until it takes the record (a hidden deployment\'s linked worktree carries none); one with an older config without layout is not judged on layout; one whose config is schema 1 or unminted stops every commit on that config\'s own stop until it takes the current config';
 const REASON_AUTHOR_RECIPE = 'the reason is yours to write, with no question to the user: where you made the growth, say why this size is accepted; where an entry grew before this write (a raise after the schema move, a teammate\'s growth), write that it grew before this write and its cause was not recorded';
@@ -632,7 +637,7 @@ const probeAutonomyItems = ({ root, deps, add, skip }) => {
   }
 };
 
-const probeSandboxProvision = ({ root, deps, add, skip }) => {
+const probeSandboxProvision = ({ deps, add, skip, shared }) => {
   try {
     const p = probeSandboxAvailability(deps);
     if (p.available) return;
@@ -642,10 +647,9 @@ const probeSandboxProvision = ({ root, deps, add, skip }) => {
       && ((deps.euid ?? (() => process.geteuid?.()))() === 0 || TRUSTED_DIRS.some((dir) => isExec(join(dir, 'sudo'))));
     const variant = installable ? 'sandbox-provision.installable' : 'sandbox-provision';
     const reason = truncatedTo(oneLineOf(p.reason), templateBudget(WHATS[variant]) - (installable ? plan.tuple.length : 0));
-    // The doctor reads process.cwd() (deployment-gated) and takes no --cwd flag — the one-liner
-    // pins the target project via a cd prefix (Segment B).
-    add('sandbox-provision', fillTemplate(WHATS[variant], { reason, tuple: plan.tuple }),
-      `cd ${q(root)} && node ${q(toolPath('autonomy-doctor.mjs'))}`, variant,
+    // The slot words the step from this tuple, the one the item's text names.
+    shared.sandboxTuple = plan.tuple;
+    add('sandbox-provision', fillTemplate(WHATS[variant], { reason, tuple: plan.tuple }), '', variant,
       installable ? null : 'on native Windows Claude Code runs no sandbox: this item takes no effect there',
     );
   } catch (err) {
@@ -669,7 +673,7 @@ const probeReviewRecipe = ({ root, deps, add, skip }) => {
     }
     if (degraded.length > 0) {
       add('review-recipe', fillTemplate(WHATS['review-recipe'], { degraded: capList(degraded, templateBudget(WHATS['review-recipe'])) }),
-        userStepOf('review-recipe', root));
+        composeStep('review-recipe', root));
     }
   } catch (err) {
     skip('review-recipe', err);
@@ -693,7 +697,7 @@ const probeCoreSeeds = ({ root, deps: dependencies, add, skip }) => {
   try {
     const { projectEntries, localEntries, hookWired, hookCurrent, hookChange } = planCoreSeeds({ root }, dependencies);
     if (!projectEntries.length && localEntries.length && hookWired && hookCurrent) {
-      return skip('core-seeds', new Error(`${SETTINGS_LOCAL_FILE}: ${localEntries.join(', ')} — ${LOCAL_CORE_CURRENT_REASON}`));
+      return skip('core-seeds', new Error(`${LOCAL_CORE_CURRENT_REASON}; ${describeCoreSeedRecovery({ root, projectEntries, localEntries, hookWired })}`));
     }
     if (!projectEntries.length) return;
     if (localEntries.length && hookChange) return skip('core-seeds', new Error(describeCoreSeedRecovery({ root, projectEntries, localEntries, hookWired })));
@@ -769,7 +773,7 @@ const probeGates = ({ root, deps, add, skip, wait, shared }) => {
 // D-8 placement rule changed: when the checker is the declaration's LAST gate and the project's own
 // scripts yield an offerable producer, the fill now PLACES that producer before the checker, so the
 // remedy is the ordinary consent-gated preview. Where no offerable producer exists, or the checker
-// is not last, the arm is the user item `gates-inert.unfillable` — the edit is the project's own,
+// is not last, the arm is `gates-inert.unfillable`, the agent's step — the edit has no writer,
 // because the fill never reorders entries it did not write.
 //
 // An ABSENT or EMPTY declaration belongs to the gates-declaration item; a malformed one throws out
@@ -810,7 +814,7 @@ const probeNoVerification = ({ root, deps, add, wait, shared }, gates) => {
     wait(NO_VERIFICATION_VARIANT);
     return;
   }
-  add(GATES_INERT_KEY, what, userStepOf(UNDECLARED_CHECK_VARIANT, root), UNDECLARED_CHECK_VARIANT,
+  add(GATES_INERT_KEY, what, composeStep(UNDECLARED_CHECK_VARIANT, root), UNDECLARED_CHECK_VARIANT,
     describeUndeclaredCheck(projectIds, listWithheldNotes(offer)));
 };
 
@@ -863,7 +867,7 @@ export const probeGatesInert = ({ root, deps, add, skip, wait, shared = {} }) =>
       const offer = buildOffer(root, deps);
       // A gate an earlier kit wrote that the upgrade moves, anywhere in the declaration, or a `node --test`
       // script the offer withheld on its unit-tests guard: the upgrade is the remedy, in place of the fill
-      // preview and of both user arms below — it moves the gate with no question, or a line of its report
+      // preview and of both arms of the agent's step below — it moves the gate with no question, or a line of its report
       // names what stops it; the advisor predicts nothing about the run (spec coverage-producer, the remedy route).
       if (movableEarlierForm(gates) || offer.guardWithheld.length > 0) {
         add('gates-inert', fillTemplate(WHATS['gates-inert'], { id: truncatedTo(oneLineOf(checkers[0].id), templateBudget(WHATS['gates-inert'])) }), '/agent-workflow-kit upgrade');
@@ -915,7 +919,7 @@ export const probeGatesInert = ({ root, deps, add, skip, wait, shared = {} }) =>
           add(
             'gates-inert',
             fillTemplate(WHATS['gates-inert.producer-unrecognized'], { id }),
-            userStepOf('gates-inert.producer-unrecognized', root),
+            composeStep('gates-inert.producer-unrecognized', root),
             'gates-inert.producer-unrecognized',
             `${id} has no producer declared and none offerable — the fill offers only terminating-class script names, so a recognized body under another name (a "ci" script running node --test) is declared as its own gate entry, never marked`,
           );
@@ -944,7 +948,7 @@ export const probeGatesInert = ({ root, deps, add, skip, wait, shared = {} }) =>
         recordFillPreview(shared, { rendered, ids: [producer.id] });
         return;
       }
-      add('gates-inert', fillTemplate(WHATS['gates-inert.unfillable'], { id }), userStepOf('gates-inert.unfillable', root),
+      add('gates-inert', fillTemplate(WHATS['gates-inert.unfillable'], { id }), composeStep('gates-inert.unfillable', root),
         'gates-inert.unfillable', blocked);
       return;
     }
@@ -1065,10 +1069,10 @@ const probeSourceSize = ({ root, deps, add, skip, wait, shared }) => {
     }
     // The id SQUATTER — the id says the practice is declared, the cmd is not this checker under any
     // reading. `--adopt` here mints the record and is then refused by the fill on the id collision:
-    // correct against a squatter, and useless as a RENDERED remedy, so this arm is a user item whose
-    // step names the edits that actually resolve it.
+    // correct against a squatter, and useless as a RENDERED remedy, so this arm is the
+    // agent's step, which names the edits that actually resolve it.
     if (gates.some((gate) => gate.id === SOURCE_SIZE_GATE_ID)) {
-      add('source-size', fillTemplate(WHATS['source-size.id-squatter'], {}), userStepOf('source-size.id-squatter', root),
+      add('source-size', fillTemplate(WHATS['source-size.id-squatter'], {}), composeStep('source-size.id-squatter', root),
         'source-size.id-squatter');
       return;
     }
@@ -1087,18 +1091,34 @@ const probeSourceSize = ({ root, deps, add, skip, wait, shared }) => {
 // The D10 consumer surface: once the declaration is FINAL-capable (the canonical core checks
 // present, the checker LAST — the run-gates helper is the one home of that rule), offer the
 // consented commit-guard install — for a MANAGED guardless pre-commit hook AND for an absent one
-// alike; an UNMANAGED hook is a loud skip naming the user's own step (never an overwrite offer); a
+// alike; an UNMANAGED hook is a loud skip naming the agent's step (never an overwrite offer); a
 // non-final-capable declaration gets NO offer (an armed guard over a matrix that cannot mint a
 // receipt would block every commit).
 // The advisor asks git under its own process env; only the commit-guard apply passes the installer's.
 const readHookState = (root, deps) => {
-  const hook = readPreCommitState(root, { ...deps, env: undefined });
+  const hook = readPreCommitLines(root, { ...deps, env: undefined });
   if (hook.state === 'unreadable') throw new Error(`${hook.path} is unreadable (${hook.code}) — the pre-commit hook cannot be judged`);
   return hook;
 };
 const reportAbsentInstaller = ({ key, root, deps, skip, wait }) => {
   if (enforcementAdmits(root, deps)) wait(key);
-  else skip(key, new Error(COMMIT_GUARD_INSTALLER_OWN_STEP));
+  else skip(key, new Error(absentInstallerReason));
+};
+const assertSafeToolsPath = () => {
+  const unsafe = unsafeToolsPath(HERE);
+  if (unsafe !== null) throw new Error(unsafe);
+};
+const assertPrintableToolsPath = () => {
+  assertSafeToolsPath();
+  const uncopyable = describeUncopyablePath(HERE);
+  if (uncopyable !== undefined) throw new Error(uncopyable);
+};
+const describeForeignLines = (lineNumbers) => `line(s) ${lineNumbers.join(', ')} of the hook end on a kit check's comment and are not the kit's line, so the kit counts each as foreign while it stands; whether a foreign line stays, goes or is rewritten is your decision`;
+// Over an unmanaged hook: the lines left to add under the agent's step; with none left, the foreign lines alone, or the layout line's wait.
+const describeUnmanagedHook = ({ linesToAdd, foreignLineNumbers = [] }) => {
+  const foreignNotes = foreignLineNumbers.length > 0 ? [describeForeignLines(foreignLineNumbers)] : [];
+  if (linesToAdd.length > 0) return [[UNMANAGED_HOOK, ...foreignNotes, ADD_LINES_STEP].join(NOTE_SEPARATOR), ...linesToAdd].join('\n');
+  return [UNMANAGED_HOOK, ...(foreignNotes.length > 0 ? foreignNotes : [LAYOUT_LINE_WAIT])].join(NOTE_SEPARATOR);
 };
 
 const probeCommitGuard = ({ root, deps, add, skip, wait }) => {
@@ -1121,8 +1141,8 @@ const probeCommitGuard = ({ root, deps, add, skip, wait }) => {
     const { state, armed } = readHookState(root, deps);
     if (armed || state === 'no-hooks-dir') return; // armed (managed or not), or not a git tree — converged
     if (state === 'unmanaged') {
-      skip('commit-guard', new Error(COMMIT_GUARD_UNMANAGED_HOOK));
-      return;
+      assertPrintableToolsPath();
+      throw new Error(describeUnmanagedHook({ linesToAdd: [composeGuardLine(HERE)] }));
     }
     add('commit-guard', fillTemplate(WHATS['commit-guard'], {}), formsApply('commit-guard', root));
   } catch (err) {
@@ -1135,15 +1155,18 @@ const HOOK_CHECK_NAMES = { rules: 'project-rules check', layout: 'layout check',
 const probeHookChecks = ({ root, deps, add, skip, wait, shared }) => {
   try {
     if (!(deps.exists ?? existsSync)(join(root, DOCS_TREE))) return;
-    const unsafe = unsafeToolsPath(HERE);
-    if (unsafe !== null) throw new Error(unsafe);
+    assertSafeToolsPath();
     const hook = readHookState(root, deps);
     if (hook.state === 'no-hooks-dir') return;
     const switchCommand = hook.state === 'managed' && !hook.command;
-    const roles = plannedRoles(hookCheckAnswers(root, deps), hook).map(({ key }) => key);
+    const answers = hookCheckAnswers(root, deps);
+    const roles = plannedRoles(answers, hook).map(({ key }) => key);
     const waits = shared.layoutRecord === true && !hook.layoutArmed && !roles.includes('layout');
     if (roles.length === 0 && !waits && !switchCommand) return;
-    if (hook.state === 'unmanaged') throw new Error(HOOK_CHECKS_UNMANAGED_HOOK);
+    if (hook.state === 'unmanaged') {
+      assertPrintableToolsPath();
+      throw new Error(describeUnmanagedHook({ linesToAdd: composeLinesToArm(answers, { hook, toolsDirectory: HERE }), foreignLineNumbers: hook.foreignLineNumbers }));
+    }
     if (!(deps.exists ?? existsSync)(join(root, INSTALLER_REL))) {
       reportAbsentInstaller({ key: 'hook-checks', root, deps, skip, wait });
       return;
@@ -1192,7 +1215,7 @@ const enforcementOffer = (root, deps) => {
   if (!readDeployedScripts().every(({ path }) => inBundle(path))) throw new Error(`${bundleRoot}: a runnable enforcement script is missing`);
   // Evidence none with nothing of the wrong kind already proves the destination clean: every deployed path is a
   // probe, so each is absent and scripts/, the kit folder and each module folder are absent or plain directories.
-  if (readHookState(root, deps).state === 'unmanaged') throw new Error(ENFORCEMENT_UNMANAGED_HOOK);
+  if (readHookState(root, deps).state === 'unmanaged') throw new Error(enforcementUnmanagedReason);
   return true;
 };
 
@@ -1762,7 +1785,7 @@ const probeAttribution = ({ root, deps, add, skip }) => {
     const setsText = (value) => value !== null && typeof value === 'object' && ['commit', 'pr'].some((key) => Object.hasOwn(value, key));
     const localKey = Object.hasOwn(local ?? {}, ATTRIBUTION_KEY) && !attributionHidesText({ [ATTRIBUTION_KEY]: local[ATTRIBUTION_KEY] }) ? ATTRIBUTION_KEY
       : local?.[LEGACY_ATTRIBUTION_KEY] === true && !setsText(effective[ATTRIBUTION_KEY]) ? LEGACY_ATTRIBUTION_KEY : null;
-    if (localKey) throw new Error(`${SETTINGS_LOCAL_FILE} sets ${localKey} so the harness adds its text — a local-scope override is your own edit`);
+    if (localKey) throw new Error(`${SETTINGS_LOCAL_FILE} sets ${localKey} so the harness adds its text; ${AGENT_STEP}remove that key from it`);
     add('attribution', WHATS.attribution, formsApply('attribution', root));
   } catch (err) {
     skip('attribution', err);
@@ -1824,6 +1847,9 @@ export const buildRecommendations = ({ cwd, deps = {} } = {}) => {
   const skips = [];
   const skip = (key, err) => skips.push(composeSkip(key, err)); // docs/ai/specs/kit/advisor-skip.md
   const wait = (key) => waits.push(composeWait(key)); // docs/ai/specs/kit/advisor-waits.md
+  // Per-run facts read by later probes in frozen PROBES order, so the reader can never run first, and by
+  // the apply slot of the item whose probe sets them.
+  const shared = {};
   // The runtime shape backstop (D2): every COMPOSED item is validated at construction — a
   // violation surfaces through the stated-skip lane, never a crash, never a rendered violation.
   // `variant` defaults to the item key; a per-site arm passes its `<key>.<variant>` entry. It is
@@ -1842,25 +1868,23 @@ export const buildRecommendations = ({ cwd, deps = {} } = {}) => {
     const problems = [];
     if (!(key in BENEFITS)) problems.push(`unregistered item key ${JSON.stringify(key)}`);
     if (!(variant in SEVERITIES)) problems.push(`unregistered severity key ${JSON.stringify(variant)}`);
-    if (/[\r\n]/.test(what)) problems.push('WHAT is not a single line');
+    if (hasLineBreak(what)) problems.push('WHAT is not a single line');
     else if (what.length > ITEM_LINE_CAP) problems.push(`WHAT exceeds the ${ITEM_LINE_CAP}-char cap (${what.length})`);
-    if (/[\r\n]/.test(apply)) problems.push('apply is not a single line');
-    if (detail != null && /[\r\n]/.test(detail)) problems.push('recipe detail is not a single line');
+    const slot = problems.length > 0 ? undefined : applySlot(variant, {
+      toolsDir: HERE, root, tuple: shared.sandboxTuple, env: deps.getenv ?? {},
+      home: deps.jevHost?.home ?? deps.home ?? '',
+      platform: deps.jevHost?.platform ?? deps.platform,
+    });
+    if ([apply, slot?.apply ?? ''].some(hasLineBreak)) problems.push('apply is not a single line');
+    if (detail != null && hasLineBreak(detail)) problems.push('recipe detail is not a single line');
     if (problems.length > 0) {
       skip(key, new Error(`item shape violation — ${problems.join('; ')}`));
       return false;
     }
-    const slot = applySlot(variant, {
-      toolsDir: HERE, root, env: deps.getenv ?? {},
-      home: deps.jevHost?.home ?? deps.home ?? '',
-      platform: deps.jevHost?.platform ?? deps.platform,
-    });
     items.push({ key, variant, severity: SEVERITIES[variant], lane: laneOf(variant), what, benefit: VARIANT_BENEFITS[variant] ?? BENEFITS[key],
       check: slot?.check ?? null, apply: slot?.apply ?? apply, detail });
     return true;
   };
-  // Per-run facts read by later probes in frozen PROBES order, so the reader can never run first.
-  const shared = {};
   // A device node reads as absent (a sandbox mask), except under .claude/agents/ and at or under
   // .claude/hooks/: there it is the kit writer's refusal, as the danger check reads it.
   const agentsDir = join(root, AGENTS_DIR) + sep;
@@ -1943,7 +1967,8 @@ sandbox.network.allowedDomains and state dirs in sandbox.filesystem.allowWrite. 
 honors the settings sandbox keys, an excluded wrapper runs outside the sandbox, every sandboxed
 command of the project can reach each host, and every sandboxed command can write each state dir;
 plan/diff review modes and delegated execution keep their prompt. A kit item the agent applies with no question, after its check.
-A user item stays the user's own step.
+A chat item's apply or a skipped-item line may carry the agent's step, which has no writer: the agent
+shows the exact change first and makes it on your yes. A user item stays the user's own step.
 
 Read-only: never writes, never commits, never runs a subscription CLI. Exit codes: 0 report
 rendered (items or empty); 1 error; 2 usage.`;

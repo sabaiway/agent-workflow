@@ -1,6 +1,6 @@
 # Advisor writers
 
-`tools/write-lanes.mjs` is the one source of the advisor's variant set and lanes; each row below names a variant's lane and its writer — a harness or kit form's file, a chat apply's writers or writer mode — or `user step`.
+`tools/write-lanes.mjs` is the one source of the advisor's variant set and lanes; each row below names a variant's lane and its writer — a harness or kit form's file, a chat apply's writers or writer mode — or `agent step`, a chat step with no writer that the agent carries on the user's yes, or `user step`.
 
 | variant | lane | writer |
 | --- | --- | --- |
@@ -12,25 +12,25 @@
 | autonomy-render | harness | velocity-profile.mjs |
 | sandbox-provision | user | user step |
 | sandbox-provision.installable | user | user step |
-| review-recipe | user | user step |
+| review-recipe | chat | agent step |
 | gates-declaration | chat | gates-init.mjs |
 | gates-inert | chat | gates-init.mjs, upgrade |
-| gates-inert.unfillable | user | user step |
+| gates-inert.unfillable | chat | agent step |
 | gates-inert.no-verification | chat | gates-init.mjs |
-| gates-inert.undeclared-check | user | user step |
-| gates-inert.producer-unrecognized | user | user step |
+| gates-inert.undeclared-check | chat | agent step |
+| gates-inert.producer-unrecognized | chat | agent step |
 | gates-inert.coverage-domain-narrow | chat | ack-write.mjs |
 | source-size | chat | source-size-check.mjs |
 | source-size.unminted | chat | source-size-check.mjs |
 | source-size.adopted-elsewhere | chat | ack-write.mjs |
-| source-size.id-squatter | user | user step |
+| source-size.id-squatter | chat | agent step |
 | source-size.schema-1 | chat | source-size-check.mjs |
 | source-size.layout | chat | source-size-check.mjs |
 | source-size.piles | chat | source-size/piles-cli.mjs |
 | kit-lint | chat | kit-lint-adopt/cli.mjs |
 | kit-lint.stale | chat | kit-lint-adopt/cli.mjs |
 | kit-lint.versions | chat | kit-lint-adopt/cli.mjs |
-| kit-lint.lost | user | user step |
+| kit-lint.lost | chat | agent step |
 | script-gate | chat | script-gate/cli.mjs |
 | gate-hook | harness | gate-hook.mjs |
 | gate-hook.not-current | kit | gate-hook.mjs |
@@ -57,7 +57,7 @@
 | sandbox-masks | chat | sandbox-masks.mjs |
 | sandbox-masks.unfenced-mount | chat | sandbox-masks.mjs |
 | worktrees-dir | harness | velocity-profile.mjs |
-| worktrees-dir.home | user | user step |
+| worktrees-dir.home | chat | agent step |
 | spec-adoption | chat | ensure-configs.mjs |
 | profile-gap | chat | tier-preview.mjs, checker-gates.mjs |
 | jev-connect | user | user step |

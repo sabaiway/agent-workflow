@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { join } from 'node:path';
-import { KIT_FOLDER, PACKAGE_JSON } from '../../references/scripts/shared/index.mjs';
+import { PACKAGE_JSON } from '../../references/scripts/shared/index.mjs';
 import { after, describe, it } from 'node:test';
 
 import {
@@ -11,16 +11,18 @@ import {
   VARIANTS, SKIP, VARIANT, NO_MANIFEST, NO_FILES, describeRunFilesStop, refuseRunFiles, doNothing, createTrackedRun,
   createEmptyRun, createEmptyTrackedRun, READ_STATE, FIXTURE_NAME, MIGRATE_FLAG,
   selectImportPin, typescriptRunFiles, placeMovablePin, placeUnsupportedTypescript,
-  assertStop, describeSettingsStop, describeManifestStop, describeInstalledStop, describeBunStop, DEPLOYED_FILE,
+  assertStop, describeSettingsStop, describeManifestStop, describeInstalledStop, describeBunStop,
   STATE_PATH, SUPPRESSIONS_PATH, EMPTY_TRACKED_CAUSE, prepareInstalledProject,
   accessErrorPattern, BUN_PATTERN, FIRST_INDEX, JSON_PATTERN, manifestNamePattern, recordNamePattern, suppressionsNamePattern
 } from './project-harness.test.mjs';
 import { recordSpawn } from './spawn-harness.test.mjs';
 import { createGitEnvironment } from './git-harness.test.mjs';
+import { checkLintDeployment } from './state/index.mjs';
 
 const FUNCTION_TYPE = 'function';
 const EXPECTED_SKIP_COUNT = 1;
 const BELOW_LOWEST_PATTERN = /below the lowest version the kit's lint runs on/;
+const NOTHING_ELSE_PATTERN = /^$/;
 const testProbe = createModuleTest(() => import('./probe.mjs'));
 const runFiles = createTrackedRun();
 const kitLintItem = VARIANTS.offer;
@@ -65,7 +67,7 @@ const causeCases = [
 const skipCases = [
   ['a settings read that stops', (root) => { placeRecord(root); breakSettings(root); }, runFiles, describeSettingsStop],
   ['a run-files read that stops', removeDeployment, refuseRunFiles, describeRunFilesStop],
-  ['the kit lint files not placed', (root) => { removeDeployment(root); breakRecord(root); }, runFiles, (root) => ({ file: join(root, KIT_FOLDER, DEPLOYED_FILE), cause: /(?=.*enforcement scripts)(?=.*your own step)/i }), recordNamePattern],
+  ['the kit lint files not placed', (root) => { removeDeployment(root); breakRecord(root); }, runFiles, (root) => ({ file: checkLintDeployment(root).stop, cause: NOTHING_ELSE_PATTERN }), recordNamePattern],
   ['a record that stops', (root) => { breakRecord(root); breakManifest(root); }, runFiles, (root) => ({ file: join(root, STATE_PATH), cause: JSON_PATTERN }), manifestNamePattern],
   ['a stopped manifest', breakManifest, runFiles, describeManifestStop],
   ['a linked manifest', linkManifest, runFiles, (root) => ({ file: join(root, PACKAGE_JSON), cause: /link|regular/i })],

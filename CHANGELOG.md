@@ -7,6 +7,15 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2027-01-01 — AD-285: a step with no writer is the agent's on the user's yes (kit 28.25.0 MINOR; memory 12.5.0, engine 8.11.0 and the bridges unchanged)
+
+The new module **`tools/agent-step/`** holds the two openings of a step, the step that copies the hook installer and the step over a lost lint record. **`tools/write-lanes.mjs`** moves seven
+variants from `user` to `chat` (user 4, chat 28, harness 21, kit 7) and answers an agent's step in the apply slot. **`tools/git-hooks.mjs`** composes each hook line once, for its matcher and
+for the report, and lists the lines it counts as foreign. In **`tools/recommendations.mjs`** the skips over a foreign hook, an absent installer, a local attribution override and local core entries
+name the agent's step; `velocity-profile.mjs`, `gate-hook.mjs` and `kit-lint-adopt/` follow. **`references/modes/`** `recommendations.md` states the route of an agent's step once; `bootstrap.md`,
+`upgrade.md`, `gates.md`, `hook.md` and `velocity.md` follow. The suites take the steps' texts from **`scripts/testing/agent-steps.mjs`**. `tools/gates-declaration.mjs`,
+which a mode document now names, refuses a direct run and names the gates command. **`docs/debt.md`** gains nineteen rows, closes one and brings fifteen up to date. Specs `kit/install/init-project` 49, `kit/advisor-waits` 2, `kit/node-evidence` 12, `bridges/velocity-profile` 13 and `kit/kit-lint-adopt` 6.
+
 ## 2027-01-01 — AD-284: the advisor offers only what can run now (kit 28.24.0 MINOR; memory 12.5.0, engine 8.11.0 and the bridges unchanged)
 
 The new module **`tools/advisor-waits/`** holds the third kind of entry in the advisor's answer, a wait of exactly `{ key, until }`, its one line, and the question whether git tracks

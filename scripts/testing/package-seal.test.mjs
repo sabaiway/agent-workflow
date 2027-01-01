@@ -90,8 +90,8 @@ const WORKSPACE_DIRECTORY = '${{ github.workspace }}';
 const KIT_TOOL_FOLDERS = Object.freeze([
   'manifest', 'services', 'project-rules', 'source-size', 'checker-verdict', 'coverage-declared', 'checker-block',
   'coverage-check', 'strict-configuration', 'git-process', 'ci-suite-row', 'ci-suite', 'release-scan', 'doc-parity',
-  'advisor-skip', 'advisor-waits', 'plan-structure', 'plan-approval', 'stage-render', 'stage-write-guard', 'hook-writer',
-  'agent-model-report', 'memory-note-check', 'kit-lint-adopt', 'kit-lint-adopt/project', 'kit-lint-adopt/state',
+  'advisor-skip', 'advisor-waits', 'agent-step', 'plan-structure', 'plan-approval', 'stage-render', 'stage-write-guard',
+  'hook-writer', 'agent-model-report', 'memory-note-check', 'kit-lint-adopt', 'kit-lint-adopt/project', 'kit-lint-adopt/state',
   'kit-lint-adopt/run', 'script-gate', 'procedures', 'procedures/dispatch', 'procedures/review', 'procedures/execution',
   'procedures/session', 'procedures-canon', 'grounding', 'grounding/payload', 'grounding/facts', 'grounding/location',
   'grounding/destination', 'core-seeds', 'script-priors', 'script-priors/release-check', '*.test',

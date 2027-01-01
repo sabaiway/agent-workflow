@@ -12,6 +12,7 @@ import { buildRecommendations } from './recommendations.mjs';
 import { shellQuoteArg } from './repo-lex.mjs';
 import { SOURCE_SIZE_DEFAULTS } from './source-size-core.mjs';
 import { EXPECTED_WORKFLOW_VERSION } from './velocity-profile.mjs';
+import { composeAgentSteps } from '../../scripts/testing/agent-steps.mjs';
 
 const TOOLS = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(TOOLS, 'source-size-check.mjs');
@@ -40,7 +41,7 @@ const LANES = {
   'source-size': 'chat',
   'source-size.unminted': 'chat',
   'source-size.schema-1': 'chat',
-  'source-size.id-squatter': 'user',
+  'source-size.id-squatter': 'chat',
   'source-size.layout': 'chat',
   'source-size.piles': 'chat',
   'source-size.adopted-elsewhere': 'chat',
@@ -145,7 +146,7 @@ const assertWriters = (report, root, { gate = 'none', reason = null } = {}) => {
       assert.equal(item.apply, `${prefix}${fingerprint} --cwd ${shellQuoteArg(root)}`);
     }
     if (item.variant === 'source-size.id-squatter') {
-      assert.equal(item.apply, `your own step \u2014 in docs/ai/gates.json rename the "source-size" gate to an id of its own, or repoint its cmd at node "${TOOL}" --check, then run /agent-workflow-kit recommendations`);
+      assert.equal(item.apply, composeAgentSteps(TOOLS)['source-size.id-squatter']);
     }
   }
 };

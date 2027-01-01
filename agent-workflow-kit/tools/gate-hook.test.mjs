@@ -17,6 +17,7 @@ import { dirname, join, relative } from 'node:path';
 import { statSync } from 'node:fs';
 import * as gateHook from './gate-hook.mjs';
 import { fileLine } from './distribution-files/index.mjs';
+import { LOCAL_ENTRIES_STEP, OWN_STEP_PATTERN } from '../../scripts/testing/agent-steps.mjs';
 import { CLAUDE_DIR, SETTINGS_FILE, SETTINGS_LOCAL_FILE, UNIVERSAL_READONLY_ALLOWLIST, UNSAFE_BYPASS_MODE, deriveKitToolsAllowlist } from './velocity-profile.mjs';
 
 import {
@@ -60,8 +61,12 @@ const CORE_SEEDS_ITEM = 'core-seeds';
 const UPGRADE_COMMAND = '/agent-workflow-kit upgrade';
 const coreSeedsTool = join(dirname(gateHook.GATE_HOOK_TOOL), CORE_SEEDS_ITEM, 'cli.mjs');
 const coreSeedsPreview = `node ${coreSeedsTool} --cwd ${PROJ}`;
-const ownStep = /(?:your|user's) own step/iu;
+const OWN_LOCAL_STEP_PATTERN = /\bown local settings step\b/iu;
+const ROUTE_BREAK = /;|\.\s|\bor\b|\botherwise\b/iu;
+const LOCAL_REMOVAL_FACTS = [/settings\.local\.json|\blocal (?:settings )?file/iu, /\b(?:remov|delet)\w*/iu, /\bagent's step on (?:your|the user's) yes\b/iu];
+const COMMENT_LEAD = /^\/\/\s*/u;
 const conditionalRoute = /\b(?:if|when|while|where|unless|otherwise|without|with)\b[^.]*\bcore entr|\bcore entr[^.]*\b(?:if|when|while|where|unless|otherwise|without)\b/iu;
+const namesLocalRemoval = (text) => text.split(ROUTE_BREAK).some((route) => LOCAL_REMOVAL_FACTS.every((fact) => fact.test(route)));
 const gateHookRecovery = /gate-hook(?:\.mjs)? --apply/u;
 const runModes = [{ label: 'dry run', dryRun: true, arguments: [] }, { label: 'apply', dryRun: false, arguments: ['--apply'] }];
 
@@ -173,9 +178,10 @@ describe('spec:init-project/S27 the plain gate-hook writer by proof', () => {
       assert.ok(message.replace(coreSeedsPreview, '').includes(CORE_SEEDS_ITEM), message);
       assert.ok(message.includes(UPGRADE_COMMAND), message);
       assert.ok(message.includes(coreSeedsPreview), message);
+      assert.ok(!message.includes(LOCAL_ENTRIES_STEP), message);
     } else {
-      assert.ok(message.includes(SETTINGS_LOCAL_FILE), message);
-      assert.match(message, ownStep);
+      assert.ok(message.includes(LOCAL_ENTRIES_STEP), message);
+      assert.doesNotMatch(message, OWN_STEP_PATTERN);
       assert.ok(!message.includes(CORE_SEEDS_ITEM), message);
       assert.ok(!message.includes(coreSeedsPreview), message);
     }
@@ -468,7 +474,7 @@ describe('spec:init-project/S27 the plain gate-hook writer by proof', () => {
     }
   });
 
-  it('unseeded recoveries use the absolute root; help and header name both routes conditionally and help names no reseed', () => {
+  it('unseeded recoveries use the absolute root; help and header name both routes conditionally, the local removal as a step of the agent, and help names no reseed', () => {
     const root = mkdtempSync(join(tmpdir(), 'gate-hook-recovery-'));
     try {
       mkdirSync(join(root, 'docs', 'ai'), { recursive: true });
@@ -507,7 +513,12 @@ describe('spec:init-project/S27 the plain gate-hook writer by proof', () => {
         const namesRecovery = (line) => line.includes(CORE_SEEDS_ITEM) || gateHookRecovery.test(line);
         const firstRecovery = lines.findIndex(namesRecovery);
         const lastRecovery = lines.findLastIndex(namesRecovery);
-        assert.match(lines.slice(Math.max(0, firstRecovery - 1), lastRecovery + 2).join('\n'), conditionalRoute);
+        const routeLines = lines.slice(Math.max(0, firstRecovery - 1), lastRecovery + 2);
+        assert.match(routeLines.join('\n'), conditionalRoute);
+        const routeText = routeLines.map((line) => line.replace(COMMENT_LEAD, '').trim()).join(' ');
+        assert.ok(namesLocalRemoval(routeText), routeText);
+        assert.doesNotMatch(routeText, OWN_STEP_PATTERN);
+        assert.doesNotMatch(routeText, OWN_LOCAL_STEP_PATTERN);
       }
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -290,7 +290,7 @@ describe('spec:advisor-skip/S8 library entry point', () => {
 
 describe('spec:advisor-skip/S9 relay instructions', () => {
   it('states the whole-reason relay within the mode budgets', async () => {
-    const { recommendationsModeBudget, routerPlusModeBudget } = await import('../../test/mode-budgets/index.test.mjs');
+    const { RECOMMENDATIONS_MODE_BUDGET: recommendationsModeBudget, ROUTER_PLUS_MODE_BUDGET: routerPlusModeBudget } = await import('../../test/mode-budgets/index.test.mjs');
     const recommendations = readFileSync(new URL('../../references/modes/recommendations.md', import.meta.url));
     const upgrade = readFileSync(new URL('../../references/modes/upgrade.md', import.meta.url));
     const skill = readFileSync(new URL('../../SKILL.md', import.meta.url));

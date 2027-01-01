@@ -25,8 +25,9 @@
 //   • the kit's hook file is written current: placed create-only when absent, a differing one
 //     written with the bundled body in place (no copy kept), an identical one `already current`;
 //     the entry is wired only while it is wired in neither settings file, so over a wired hook the
-//     apply writes only the file. When a core entry stands, recover through core-seeds or the user's
-//     own local settings step; otherwise use `gate-hook --apply --cwd <dir>`;
+//     apply writes only the file. When a core entry stands, recover through core-seeds or by removing
+//     it from .claude/settings.local.json, the agent's step on the user's yes; otherwise use
+//     `gate-hook --apply --cwd <dir>`;
 //   • never writes settings.local.json; never commits.
 //
 // The `--read-lane` flag is a SEPARATE operation (AD-055 Part II): it enables the opt-in read-only
@@ -54,6 +55,7 @@ import {
   resolveEffectiveMode,
   selectCoreSeedEntries,
 } from './velocity-profile.mjs';
+import { AGENT_STEP } from './agent-step/index.mjs';
 import { assertDocsAiDeployment, writeDocsAiFileAtomic } from './atomic-write.mjs';
 import { isDirectRun } from './direct-run.mjs';
 import { fileLine } from './distribution-files/index.mjs';
@@ -120,8 +122,9 @@ non-regular hook file is refused.
 --read-lane enables the opt-in read-only COMPOUND lane in ${LANES_REL} ("${READ_LANE_KEY}": true) — the
 hook then auto-approves compounds of the audited read-only core carrying zero shell metaprogramming.
 --apply --read-lane verifies the PLACED hook is the CURRENT bundle first (a pre-1.48 hook never reads
-${LANES_REL}) and refuses otherwise. When a core entry stands, recover through core-seeds or the user's
-own local settings step; otherwise use gate-hook --apply --cwd <dir>.
+${LANES_REL}) and refuses otherwise. When a core entry stands, recover through core-seeds or by removing it
+from ${SETTINGS_LOCAL_FILE}, the agent's step on the user's yes; otherwise use
+gate-hook --apply --cwd <dir>.
 Never touches ${SETTINGS_FILE} or docs/ai/gates.json.
 
 Never writes ${SETTINGS_LOCAL_FILE}; never commits.`;
@@ -336,7 +339,7 @@ export const describeCoreSeedRecovery = ({ root, projectEntries, localEntries, h
   ].join('; ');
   const route = projectEntries.length && !(hookWired && localEntries.length)
     ? `choose the ${CORE_SEEDS_VARIANT} item of /agent-workflow-kit upgrade; preview: ${consoleArgv(CORE_SEEDS_VARIANT, { toolsDir: HERE, root }).preview.map(q).join(' ')}`
-    : `removing those entries from ${SETTINGS_LOCAL_FILE} is your own step`;
+    : `${AGENT_STEP}remove those entries from ${SETTINGS_LOCAL_FILE}`;
   return `standing core entries: ${entrySummary} — ${route}`;
 };
 

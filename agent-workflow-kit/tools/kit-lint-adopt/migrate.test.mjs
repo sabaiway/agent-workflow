@@ -18,6 +18,7 @@ import {
   createEslintSpawn, createNpmAnswers, NPM_CHECK_COMMANDS, NPM_DRY_RUN_COMMAND, readShellCommand, WITHHELD_CHECK_PATTERN,
 } from './spawn-harness.test.mjs';
 import { createGitEnvironment, readNoWorkTree } from './git-harness.test.mjs';
+import { LOST_RECORD_STEP, OWN_STEP_PATTERN } from '../../../scripts/testing/agent-steps.mjs';
 
 const JUDGEMENT_SEAM_REQUIRED = 'previewMigrate calls its judgeProject seam';
 const testMigration = createModuleTest(() => import('./migrate.mjs'));
@@ -33,6 +34,7 @@ const ESLINT_RECOMMENDED = 'eslint:recommended';
 const EMPTY_ESLINTRC_BODY = '{}\n';
 const LEGACY_LINK_TARGET = 'legacy.json';
 const DEPENDENCIES_PATTERN = /dependencies/;
+const RUN_TIME_DECISION_PATTERN = /(?:\bwhether\b[^.,;:]*\bneeds?|\bneed)\b[^.,;:]*\brun[ -]time (?:is|stays|remains) (?:your|the user's) decision\b|\b(?:your|the user's) decision\b[^.,;:]*\bwhether\b[^.,;:]*\bneeds?\b[^.,;:]*\brun[ -]time\b/i;
 const LEFT_OVER_PATTERN = /left ?over/i;
 const ESLINTRC_FILES = ['.eslintrc', '.eslintrc.js', '.eslintrc.cjs', '.eslintrc.mjs', ESLINTRC_JSON, '.eslintrc.yaml', '.eslintrc.yml'];
 const legacyStopExpectations = [eslintPin.version, /cannot read/i, /flat/i, /first/i, /user.s word/i, MIGRATOR, /logic/i, /lost/i, /evaluated/i];
@@ -80,7 +82,7 @@ const stops = [
   ['a needed unsupported pin', { state: SKIP, stop: unsupportedStop }, [unsupportedStop]],
 ];
 const items = [
-  [VARIANTS.lost, { state: VARIANT, variant: VARIANTS.lost }, [lostVariantPattern, /restore|adopt anew/i, NO_MOVE_PATTERN]],
+  [VARIANTS.lost, { state: VARIANT, variant: VARIANTS.lost }, [lostVariantPattern, LOST_RECORD_STEP, NO_MOVE_PATTERN]],
   ['kit-lint with no record and nothing movable', { state: VARIANT, variant: VARIANTS.offer }, [OFFER_ITEM], []],
   ['kit-lint.stale over a changed record', { state: VARIANT, variant: VARIANTS.stale }, [/kit-lint\.stale/], [REFRESH_FLAG]],
   ['current over a current record', { state: CURRENT }, [/current/i]],
@@ -140,6 +142,7 @@ describe('spec:kit-lint-adopt/S20 migration transitions', () => {
       const answer = runPreview(previewMigrate, { root, judgement: { ...judgement, apply } });
       assert.equal(answer.code, SUCCESS_EXIT, answer.text);
       assertNames(answer.text, [...expectations, ...(hasApply ? [apply] : [])]);
+      assert.doesNotMatch(answer.text, OWN_STEP_PATTERN);
       assert.equal(hasInstallLine(answer.lines), false, answer.text);
     }));
   }
@@ -156,13 +159,14 @@ describe('spec:kit-lint-adopt/S20 migration transitions', () => {
   }));
 
   for (const [label, sections] of ownMoves) {
-    it(`stops at exit 1 naming a needed movable pin ${label}, no line printed`, testMigration(async (migrate, context) => {
+    it(`stops at exit 1 naming a needed movable pin ${label} and its need at run time as the user's decision, no line printed`, testMigration(async (migrate, context) => {
       const root = copyProject(context);
       writeMovablePin(root, importPluginPin);
       declare(root, sections(importPluginPin));
       const answer = await preview(migrate, { root });
       assert.equal(answer.code, STOP_EXIT, answer.text);
-      assertNames(answer.text, [importPluginPin.name, DEPENDENCIES_PATTERN]);
+      assertNames(answer.text, [importPluginPin.name, DEPENDENCIES_PATTERN, RUN_TIME_DECISION_PATTERN]);
+      assert.doesNotMatch(answer.text, OWN_STEP_PATTERN);
       assert.equal(hasInstallLine(answer.lines), false, answer.text);
     }));
   }

@@ -12,6 +12,7 @@ import { LINE_FEED } from '../../../scripts/testing/process-text/index.mjs';
 import {
   GIT_ADD_ARGUMENTS, initializeRepository, makeEnvironment, makeHookProject, runGit,
 } from '../../../scripts/testing/repository-builders/index.mjs';
+import { UNDECLARED_CHECK_STEP } from '../../../scripts/testing/agent-steps.mjs';
 import { COVERAGE_PRODUCER_BODY, guardRemedy } from '../coverage-producer.mjs';
 import { mergeHookEntry } from '../gate-hook.mjs';
 import { resolveGitLocation } from '../git-env.mjs';
@@ -22,7 +23,7 @@ import {
 import { shellQuoteArg } from '../review-state.mjs';
 import { SCRIPT_GATE_BENEFITS, SCRIPT_GATE_ID, SCRIPT_GATE_WHATS } from '../script-gate/index.mjs';
 import { isLineUnsafe } from '../source-size-refusal.mjs';
-import { applySlot, LANE_CHAT, LANE_HARNESS, LANE_KIT, LANE_USER } from '../write-lanes.mjs';
+import { applySlot, LANE_CHAT, LANE_HARNESS, LANE_KIT } from '../write-lanes.mjs';
 
 const GATES_DECLARATION = 'gates-declaration';
 const GATES_INERT = 'gates-inert';
@@ -182,9 +183,8 @@ const INERT_ITEM_TEXT = {
 const makeNoVerificationItem = (root) => ({
   ...INERT_ITEM_TEXT, variant: NO_VERIFICATION, lane: LANE_CHAT, apply: composeFillPreview(root, ' --only lint'), detail: null,
 });
-const makeUndeclaredCheckItem = (detail = null) => (root) => ({
-  ...INERT_ITEM_TEXT, variant: UNDECLARED_CHECK, lane: LANE_USER,
-  ...applySlot(UNDECLARED_CHECK, { toolsDir: toolsDirectory, root }), detail,
+const makeUndeclaredCheckItem = (detail = null) => () => ({
+  ...INERT_ITEM_TEXT, variant: UNDECLARED_CHECK, lane: LANE_CHAT, apply: UNDECLARED_CHECK_STEP, detail,
 });
 
 const makeProject = (context, { settings, files = {} }) => {
@@ -204,7 +204,7 @@ const makeDependencies = (root, overrides = {}) => Object.defineProperties({
   planGlobalRemoval: () => null,
 }, Object.getOwnPropertyDescriptors(overrides));
 
-// The contract fixes what a skip's reason and the user item's recipe line name, not their whole wording:
+// The contract fixes what a skip's reason and the undeclared-check item's recipe line name, not their whole wording:
 // a text holding every named part and no foreign one reads as the list of parts, any other stays itself and fails.
 const readNamedParts = (text, named) => (
   named?.every((part) => text?.includes(part)) && !FOREIGN_PARTS.some((part) => text.includes(part)) ? named : text
@@ -347,32 +347,32 @@ const inertRows = [
     files: { [ORCHESTRATION]: COUNCIL }, ...inertWait,
   },
   {
-    label: 'a tracked source file and no script renders the user step, never a wait for a project that stands',
+    label: "a tracked source file and no script renders the agent's step, never a wait for a project that stands",
     files: { [SOURCE_FILE]: SOURCE_TEXT }, items: [makeUndeclaredCheckItem()],
   },
   {
-    label: 'a tracked source file and another kit checker alone in the offer renders the user step, never a preview of that checker',
+    label: "a tracked source file and another kit checker alone in the offer renders the agent's step, never a preview of that checker",
     files: { [SOURCE_FILE]: SOURCE_TEXT, [ORCHESTRATION]: COUNCIL }, items: [makeUndeclaredCheckItem()],
   },
   {
-    label: 'a script whose id a gate carries renders the user step naming that id, never a wait because nothing is selectable',
+    label: "a script whose id a gate carries renders the agent's step naming that id, never a wait because nothing is selectable",
     declaration: takenDeclaration,
     files: { [PACKAGE_JSON]: makeManifest(TAKEN_SCRIPT) },
     named: [TAKEN_ID], items: [makeUndeclaredCheckItem([TAKEN_ID])],
   },
   {
-    label: 'a script whose id a gate carries beside a withheld one renders the user step with both facts, never the taken id alone',
+    label: "a script whose id a gate carries beside a withheld one renders the agent's step with both facts, never the taken id alone",
     declaration: takenDeclaration,
     files: { [PACKAGE_JSON]: makeManifest({ ...TAKEN_SCRIPT, [TEST_ID]: RUNNER_TEST_BODY }) },
     named: takenAndWithheld, items: [makeUndeclaredCheckItem(takenAndWithheld)],
   },
   {
-    label: 'a script withheld on the unit-tests guard renders the user step naming the guarded path, never a wait, and stays with script-gate',
+    label: "a script withheld on the unit-tests guard renders the agent's step naming the guarded path, never a wait, and stays with script-gate",
     files: { [PACKAGE_JSON]: makeManifest({ lint: RUNNER_TEST_BODY }) },
     named: withheldLintNote, items: [makeUndeclaredCheckItem(withheldLintNote), makeScriptGateItem(RUNNER_TEST_BODY)],
   },
   {
-    label: "a script withheld beside the withheld coverage checker renders the user step with the script's note alone, never the checker's note that names the same path",
+    label: "a script withheld beside the withheld coverage checker renders the agent's step with the script's note alone, never the checker's note that names the same path",
     files: { ...withheldTest, [ORCHESTRATION]: COUNCIL }, named: withheldNote, items: [makeUndeclaredCheckItem(withheldNote)],
   },
   {
@@ -380,7 +380,7 @@ const inertRows = [
     files: { [PACKAGE_JSON]: makeManifest({ lint: ALLOWED_LINT_BODY }) }, items: [makeNoVerificationItem],
   },
   {
-    label: 'a selectable script beside a withheld one and a tracked source file keeps the preview, never the user step judged first',
+    label: "a selectable script beside a withheld one and a tracked source file keeps the preview, never the agent's step judged first",
     files: { [PACKAGE_JSON]: makeManifest({ lint: ALLOWED_LINT_BODY, test: RUNNER_TEST_BODY }), [SOURCE_FILE]: SOURCE_TEXT },
     items: [makeNoVerificationItem],
   },

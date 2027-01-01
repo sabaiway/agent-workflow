@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KIT_FOLDER } from '../../../references/scripts/shared/index.mjs';
 import { FAMILY_FILE, readFamily } from '../../../references/scripts/family.mjs';
+import { composeInstallerStep } from '../../agent-step/index.mjs';
 import { describeReadFailure, NOT_REGULAR } from '../project/index.mjs';
 
 export const LINT_PLUGIN_MODULE = 'lint-plugin';
@@ -11,8 +12,9 @@ export const DEPLOYMENT_STATES = Object.freeze({ placed: 'placed', stopped: 'sto
 const MIRROR_MISMATCH = 'differs from the kit mirror';
 const DEPLOYED_ROLE = 'deployed';
 const mirrorDirectory = dirname(fileURLToPath(import.meta.resolve('../../../references/scripts/family.mjs')));
-const PLACING_STEP = "the kit upgrade places the kit's lint files where the kit's enforcement scripts stand; "
-  + 'where this project declined them, deploying those scripts is your own step';
+const toolsDirectory = join(import.meta.dirname, '..', '..');
+const placingStep = "the kit upgrade places the kit's lint files where the kit's enforcement scripts stand; "
+  + `where this project has none of them, ${composeInstallerStep(toolsDirectory)}`;
 
 const selectLintFamilyPaths = () => readFamily(mirrorDirectory)
   .filter((entry) => entry.role === DEPLOYED_ROLE && [LINT_MODULE, LINT_PLUGIN_MODULE].includes(entry.module))
@@ -35,7 +37,7 @@ export const readMirrorBytes = (relativePath, seams = {}) => {
   }
 };
 
-const describeMismatch = (file, cause) => `${file}: ${cause}; ${PLACING_STEP}`;
+const describeMismatch = (file, cause) => `${file}: ${cause}; ${placingStep}`;
 
 const compareDeployedFile = (relativePath, { root, seams }) => {
   const expected = readMirrorBytes(relativePath, seams);

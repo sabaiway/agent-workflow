@@ -392,7 +392,7 @@ const FILE_BUDGET = {
   // (18639 B) by 207 B; the same documented KB-multiple bump.
 };
 const readBudget = async () => {
-  const { routerPlusModeBudget } = await import('./mode-budgets/index.test.mjs');
+  const { ROUTER_PLUS_MODE_BUDGET: routerPlusModeBudget } = await import('./mode-budgets/index.test.mjs');
   return { ...FILE_BUDGET, routerPlusMode: routerPlusModeBudget };
 };
 const DAILY = ['help', 'backends', 'recipes', 'procedures', 'gates'];

@@ -1,5 +1,6 @@
 import { join, posix, resolve } from 'node:path';
-import { AGENTS_DIR, AGENT_MODEL_HOOK, GATE_HOOK, GIT_CONFIG, GIT_HOOKS, HOOKS_DIR, KIT_LINT_STATE, KIT_LINT_SUPPRESSIONS, MCP_FILE, MEMORY_NOTE_HOOK, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, SKILLS_DIR, STAGE_GUARD_HOOK, STOP_HOOK } from '../references/scripts/shared/index.mjs';
+import { AGENTS_DIR, AGENT_MODEL_HOOK, GATE_HOOK, GIT_CONFIG, GIT_HOOKS, HOOKS_DIR, MCP_FILE, MEMORY_NOTE_HOOK, PRE_COMMIT, SETTINGS, SETTINGS_LOCAL, SKILLS_DIR, STAGE_GUARD_HOOK, STOP_HOOK, WORKTREES } from '../references/scripts/shared/index.mjs';
+import { AGENT_STEP, LOST_RECORD_STEP, OWN_STEP, RERUN_ADVISOR } from './agent-step/index.mjs';
 import { dirCovers } from './declared-paths.mjs';
 import { claudeDirOf, quoteArg, skillTargets } from './jev-facts.mjs';
 import { targetsFor } from './jev-connect.mjs';
@@ -22,25 +23,25 @@ export const VARIANT_LANES = Object.freeze({
   'autonomy-render': LANE_HARNESS,
   'sandbox-provision': LANE_USER,
   'sandbox-provision.installable': LANE_USER,
-  'review-recipe': LANE_USER,
+  'review-recipe': LANE_CHAT,
   'gates-declaration': LANE_CHAT,
   'gates-inert': LANE_CHAT,
-  'gates-inert.unfillable': LANE_USER,
+  'gates-inert.unfillable': LANE_CHAT,
   'gates-inert.no-verification': LANE_CHAT,
-  'gates-inert.undeclared-check': LANE_USER,
-  'gates-inert.producer-unrecognized': LANE_USER,
+  'gates-inert.undeclared-check': LANE_CHAT,
+  'gates-inert.producer-unrecognized': LANE_CHAT,
   'gates-inert.coverage-domain-narrow': LANE_CHAT,
   'source-size': LANE_CHAT,
   'source-size.unminted': LANE_CHAT,
   'source-size.adopted-elsewhere': LANE_CHAT,
-  'source-size.id-squatter': LANE_USER,
+  'source-size.id-squatter': LANE_CHAT,
   'source-size.schema-1': LANE_CHAT,
   'source-size.layout': LANE_CHAT,
   'source-size.piles': LANE_CHAT,
   'kit-lint': LANE_CHAT,
   'kit-lint.stale': LANE_CHAT,
   'kit-lint.versions': LANE_CHAT,
-  'kit-lint.lost': LANE_USER,
+  'kit-lint.lost': LANE_CHAT,
   'script-gate': LANE_CHAT,
   'gate-hook': LANE_HARNESS,
   'gate-hook.not-current': LANE_KIT,
@@ -67,7 +68,7 @@ export const VARIANT_LANES = Object.freeze({
   'sandbox-masks': LANE_CHAT,
   'sandbox-masks.unfenced-mount': LANE_CHAT,
   'worktrees-dir': LANE_HARNESS,
-  'worktrees-dir.home': LANE_USER,
+  'worktrees-dir.home': LANE_CHAT,
   'spec-adoption': LANE_CHAT,
   'profile-gap': LANE_CHAT,
   'jev-connect': LANE_USER,
@@ -136,24 +137,22 @@ const getGuardPaths = (facts) => [preCommitOf(facts), join(facts.root, INSTALLER
 
 const formatCommand = (argv) => argv.map(quoteArg).join(' ');
 const TERMINAL_STEP = 'run in a terminal of your own: ';
-const OWN_STEP = 'your own step — ';
-const RERUN_ADVISOR = ', then run /agent-workflow-kit recommendations';
 
-const squatterStep = (facts) => {
+const composeSquatterStep = (facts) => {
   const tool = join(facts.toolsDir, 'source-size-check.mjs');
-  const rename = `${OWN_STEP}in ${GATES_REL} rename the "${SOURCE_SIZE_GATE_ID}" gate to an id of its own`;
+  const rename = `${AGENT_STEP}in ${GATES_REL} rename the "${SOURCE_SIZE_GATE_ID}" gate to an id of its own`;
   if (dqUnsafePath(tool) || isLineUnsafe(tool)) return `${rename}${RERUN_ADVISOR}`;
   return `${rename}, or repoint its cmd at node "${tool}" --check${RERUN_ADVISOR}`;
 };
 
 // rejudged: the written value derives from state init's record does not watch, so init re-runs its check before the apply.
-const createForm = (file, preview, apply, writes, envDependent = false, userStep = null, rejudged = false) => Object.freeze({
+const createForm = (file, preview, apply, writes, envDependent = false, step = null, rejudged = false) => Object.freeze({
   file,
   preview,
   apply,
   writes,
   envDependent,
-  userStep,
+  step,
   rejudged,
 });
 
@@ -191,19 +190,19 @@ const FORMS = Object.freeze({
   'footprint-global': createForm('hide-footprint.mjs',
     ['--remove-global', '--dry-run', '--dir', '<root>'], ['--remove-global', '--dir', '<root>'], [], false, null, true),
   'sandbox-provision.installable': createForm('autonomy-doctor.mjs', [], ['--apply', '<tuple>'], [], true,
-    (facts, argv) => 'your own step (a sudo install; the doctor prints the --apply line to run next) — '
-      + `${TERMINAL_STEP}cd ${quoteArg(facts.root)} && ${formatCommand(argv.preview)}`),
+    (facts, argv) => `${OWN_STEP}an install into your system is yours to run — `
+      + `${TERMINAL_STEP}cd ${quoteArg(facts.root)} && ${formatCommand(argv.apply)}`),
   'jev-skill': SKILL_FORM,
   'jev-skill.not-current': SKILL_FORM,
   'jev-connect': createForm('jev-connect.mjs', null, [], getStartupPaths, true,
     (facts, argv) => `${OWN_STEP}it asks for the key in your terminal and the key never goes into the chat — `
       + `${TERMINAL_STEP}${formatCommand(argv.apply)}`),
   'family-freshness': Object.freeze({
-    userStep: () => `${OWN_STEP}${TERMINAL_STEP}${formatCommand(['npx', '@sabaiway/agent-workflow-kit@latest', 'init'])}`,
+    step: () => `${OWN_STEP}a new kit version is your choice and takes effect in a new session of yours — `
+      + `${TERMINAL_STEP}${formatCommand(['npx', '@sabaiway/agent-workflow-kit@latest', 'init'])}`,
   }),
   'sandbox-provision': Object.freeze({
-    userStep: (facts) => `${OWN_STEP}the doctor has no install it can run for you here (the reason is this item's text) — `
-      + `${TERMINAL_STEP}cd ${quoteArg(facts.root)} && ${formatCommand(['node', join(facts.toolsDir, 'autonomy-doctor.mjs')])}`,
+    step: () => `${OWN_STEP}a change of your system the kit has no install for (the reason is this item's text)`,
   }),
   enforcement: createForm('git-hooks.mjs',
     ['--enforcement', '--cwd', '<root>'], ['--apply', '--enforcement', '--cwd', '<root>'], getEnforcementPaths),
@@ -214,28 +213,25 @@ const FORMS = Object.freeze({
   'worktrees-dir': createForm('velocity-profile.mjs',
     ['--worktrees', '--cwd', '<root>'], ['--apply', '--worktrees', '--cwd', '<root>'], LOCAL_SETTINGS_WRITES, false, null, true),
   'worktrees-dir.home': Object.freeze({
-    userStep: () => `${OWN_STEP}point docs/ai/worktrees.json parentDir at a dedicated directory${RERUN_ADVISOR}`,
+    step: () => `${AGENT_STEP}point ${WORKTREES} parentDir at a dedicated directory${RERUN_ADVISOR}`,
   }),
   'gates-inert.unfillable': Object.freeze({
-    userStep: () => `${OWN_STEP}in ${GATES_REL} declare or move a suite gate carrying the coverage reporters before the coverage checker`
+    step: () => `${AGENT_STEP}in ${GATES_REL} declare or move a suite gate carrying the coverage reporters before the coverage checker`
       + ` (references/modes/gates.md names the exact form), or drop that checker${RERUN_ADVISOR}`,
   }),
   'gates-inert.producer-unrecognized': Object.freeze({
-    userStep: () => `${OWN_STEP}in ${GATES_REL} mark the gate that writes the lcov with "lcovProducer": true`
+    step: () => `${AGENT_STEP}in ${GATES_REL} mark the gate that writes the lcov with "lcovProducer": true`
       + ` (references/modes/gates.md names the key), or drop the coverage checker${RERUN_ADVISOR}`,
   }),
   'gates-inert.undeclared-check': Object.freeze({
-    userStep: () => `${OWN_STEP}in ${GATES_REL} declare the project's own test, lint or build command under an id no gate has`
+    step: () => `${AGENT_STEP}in ${GATES_REL} declare the project's own test, lint or build command under an id no gate has`
       + ` (references/modes/gates.md names the form)${RERUN_ADVISOR}`,
   }),
-  'source-size.id-squatter': Object.freeze({ userStep: squatterStep }),
-  'kit-lint.lost': Object.freeze({
-    userStep: () => `${OWN_STEP}restore ${KIT_LINT_SUPPRESSIONS} from git in a visible deployment, or else remove ${KIT_LINT_STATE}`
-      + ` and adopt anew, which records every current violation as old on that new yes${RERUN_ADVISOR}`,
-  }),
+  'source-size.id-squatter': Object.freeze({ step: composeSquatterStep }),
+  'kit-lint.lost': Object.freeze({ step: () => LOST_RECORD_STEP }),
   'review-recipe': Object.freeze({
-    userStep: () => `${OWN_STEP}set up the backend the recipe names with /agent-workflow-kit setup (it places the bridge skill`
-      + ' and links its wrappers, and names the CLI install and sign-in that stay yours; /agent-workflow-kit backends shows what is'
+    step: () => `${AGENT_STEP}set up the backend the recipe names with /agent-workflow-kit setup (it places the bridge skill`
+      + ' and links its wrappers; the CLI install and the sign-in it names stay yours; /agent-workflow-kit backends shows what is'
       + ` missing), or re-pick the recipe with /agent-workflow-kit set-recipe${RERUN_ADVISOR}`,
   }),
   'core-seeds': hookForm('core-seeds/cli.mjs', [...SETTINGS_WRITES, ...GATE_HOOK_FILE]),
@@ -286,8 +282,6 @@ export const applySlot = (variant, facts) => {
     const check = formatCommand([...args, ...skillArgs]);
     return { check, apply: `${check} --apply --expect <digest>` };
   }
-  if (lane === LANE_USER && form?.userStep) {
-    return { check: null, apply: form.userStep(facts, consoleArgv(variant, facts)) };
-  }
-  return null;
+  if (!form?.step) return null;
+  return { check: null, apply: form.step(facts, consoleArgv(variant, facts)) };
 };

@@ -409,6 +409,7 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
       'tools/coverage-check/coverage.mjs', 'tools/coverage-check/attestation.mjs', 'tools/coverage-check/red-proof.mjs', 'tools/coverage-check/mirror-pairs.mjs', 'tools/strict-configuration/index.mjs', 'tools/strict-configuration/configuration-file.mjs',
       'tools/release-scan/index.mjs', 'tools/doc-parity/index.mjs', 'tools/advisor-skip/index.mjs', 'tools/plan-structure/index.mjs', 'tools/plan-structure/cli.mjs',
       'tools/advisor-waits/index.mjs', 'tools/advisor-waits/waits.mjs', 'tools/advisor-waits/project-files.mjs',
+      'tools/agent-step/index.mjs', 'tools/agent-step/agent-step.mjs',
       'tools/commit-guard.mjs',
       // the source-size practice: the pure read core (the ONE import point for the read surfaces)
       // and the CLI + writer half, plus the four leaves the core re-exports and the checker's own
@@ -985,7 +986,8 @@ describe('spec:init-project/S18 kit package content — tarball guard (no own-te
     // 578 = 575 + bridges/codex-cli-bridge/bin/codex-model-report.{sh,test.mjs} and bridges/antigravity-cli-bridge/bin/agy-model-report.test.mjs - the bridges' model report line.
     // 579 = 578 + tools/project-rules/rules-ensure-lines.mjs (the printed text of the upgrade op rules) - AD-275.
     // 582 = 579 + tools/advisor-waits/{index,waits,project-files}.mjs - the advisor's waiting offers.
-    const EXPECTED_PACKED_COUNT = 582;
+    // 584 = 582 + tools/agent-step/{index,agent-step}.mjs - the texts of the steps an agent or the user carries.
+    const EXPECTED_PACKED_COUNT = 584;
     const scriptPriorsFiles = ['classify.mjs', 'flat-catalog.mjs', 'index.mjs', 'kit-folder-catalog.mjs'];
     const scriptPriorsPrefix = 'tools/script-priors/';
     assert.deepEqual(packed.filter((path) => path.startsWith(scriptPriorsPrefix)).sort(), scriptPriorsFiles.map((name) => `${scriptPriorsPrefix}${name}`));

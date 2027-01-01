@@ -44,6 +44,7 @@ import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { sandboxSurfaceDelta } from './bridge-wiring.mjs';
 import { homeRelative } from './bridge-state-dirs.mjs';
 import { nearestExistingDir } from './worktrees.mjs';
+import { OWN_STEP_PATTERN } from '../../scripts/testing/agent-steps.mjs';
 const services = await import('./services/index.mjs').catch(() => ({}));
 const UTF8 = 'utf8';
 const servicesDirectory = mkdtempSync(join(tmpdir(), 'velocity-services-'));
@@ -57,6 +58,11 @@ const EXIT_USAGE = 2;
 const READ_ALLOW = 'Read(*)';
 const LEGACY_FETCH_ALLOW = 'Bash(git fetch:*)';
 const BYPASS_MODE = 'bypassPermissions';
+const EARLIER_ENTRY_FACTS = [
+  /\bearlier entry\b.*\buntil\b.*\bagent\b.*\b(?:deletes|removes)\b/iu,
+  /\bearlier entry\b.*\buntil\b.*\b(?:you name|the user names)\b/iu,
+  /\bearlier entry\b.*\buntil\b.*\bon (?:your|the user's) yes\b/iu,
+];
 const makeTempProject = (t) => {
   const dir = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -2045,7 +2051,7 @@ describe('spec:velocity-profile/S25 — the --worktrees writer by proof', () => 
   };
   const grantLabel = 'worktrees grant (sandbox.filesystem.allowWrite in .claude/settings.local.json) entries:';
 
-  it('dry run lists the absent parent and its missing ancestors in order, ends with the widening notice and writes nothing', (t) => {
+  it('dry run lists the absent parent and its missing ancestors in order, ends with the widening notice, an earlier entry left to the agent on the yes, and writes nothing', (t) => {
     const fixture = makeWorktreesProject(t, ({ real }) => join(real, 'farm/deep'));
     const before = hashTrees(fixture);
     const result = run(fixture, ['--worktrees']);
@@ -2074,6 +2080,8 @@ describe('spec:velocity-profile/S25 — the --worktrees writer by proof', () => 
       'dedicated docs/ai/worktrees.json parentDir BEFORE the first apply',
       'no apply removes an entry',
     ]) assert.ok(notice.includes(fragment), fragment);
+    for (const fact of EARLIER_ENTRY_FACTS) assert.match(notice, fact);
+    assert.doesNotMatch(notice, OWN_STEP_PATTERN);
   });
 
   it('dry run renders a parent under the fake home as ~/wt', (t) => {

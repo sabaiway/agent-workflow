@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { GATES } from '../references/scripts/shared/index.mjs';
 import { CHECKER_CLAIM, checkerClaimTool, classifyCheckerClaim } from './checker-claim.mjs';
 import { isCiSuiteCommand } from './ci-suite-row/index.mjs';
+import { refuseDirectRun } from './direct-run.mjs';
 import { fail, loadConfig, CONFIG_REL } from './orchestration-config.mjs';
 import { readsAsCoverageProducer, retiredProducerFormOf } from './coverage-producer.mjs';
 import { matchesSourceSizeGate } from './source-size-core.mjs';
@@ -292,3 +293,5 @@ export const derivePregateSubsetIds = (cwd, io = {}) => {
   }
   return derivePregateSubsetGates(declaration.gates, exclude, cwd).map((gate) => gate.id);
 };
+
+refuseDirectRun(import.meta.url);

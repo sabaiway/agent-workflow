@@ -19,6 +19,7 @@ import * as core from './source-size-core.mjs';
 import { hermeticGitEnv, resolveGitLocation } from './git-env.mjs';
 import { shellQuoteArg } from './repo-lex.mjs';
 import { EXPECTED_WORKFLOW_VERSION } from './velocity-profile.mjs';
+import { composeAgentSteps } from '../../scripts/testing/agent-steps.mjs';
 import { makeFixtureRepo } from '../../scripts/testing/fixture-repo.mjs';
 
 const { SOURCE_SIZE_DEFAULTS, SOURCE_SIZE_GATE_ID } = core;
@@ -243,15 +244,15 @@ describe('recommendations — the source-size item over a VENDORED copy of the c
     }
   });
 
-  it('rec-id-squatter-gets-its-own-attention-arm with the user\'s own step, never --adopt', () => {
+  it('rec-id-squatter-gets-its-own-attention-arm as a chat item with the agent\'s step, never the user\'s own step nor --adopt', () => {
     const cwd = project({ gates: gateFor('true') });
     const { item } = report(cwd);
     assert.ok(item, 'the id is not the identity — the canonical invocation is');
     assert.equal(item.variant, 'source-size.id-squatter');
     assert.equal(item.severity, SEVERITY_ATTENTION, 'the id claims the practice while nothing measures size');
-    assert.equal(item.lane, 'user', 'id-squatter is the user\'s own step');
+    assert.equal(item.lane, 'chat', 'id-squatter is the agent\'s step');
     assert.equal(item.check, null);
-    assert.equal(item.apply, `your own step — in docs/ai/gates.json rename the "source-size" gate to an id of its own, or repoint its cmd at node "${TOOL}" --check, then run /agent-workflow-kit recommendations`);
+    assert.equal(item.apply, composeAgentSteps(HERE)['source-size.id-squatter']);
     assert.equal(item.detail, null);
     assert.doesNotMatch(item.apply, /--adopt/, 'the rendered remedy is never the one that exits 1 here');
   });

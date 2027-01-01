@@ -28,6 +28,7 @@ import {
   RECOMMENDATIONS_EMPTY_LINE,
   SEVERITY_ATTENTION,
 } from '../tools/recommendations.mjs';
+import { PRODUCER_UNRECOGNIZED_STEP, UNFILLABLE_STEP } from '../../scripts/testing/agent-steps.mjs';
 import { COVERAGE_PRODUCER_BODY } from '../tools/coverage-producer.mjs';
 import { buildForeignFixture, hermeticAdvisorDeps, kitCommandFiles } from '../../scripts/testing/foreign-fixture.mjs';
 
@@ -159,8 +160,8 @@ describe('advisor third outcomes — gates-inert on a tree the coverage domain c
     // offers, so it is pinned ABSENT in both directions.
     assert.match(item.what, /NO producer declared and none offerable/, item.what);
     assert.doesNotMatch(item.what, /cannot be expressed/, item.what);
-    assert.equal(item.apply, 'your own step — in docs/ai/gates.json mark the gate that writes the lcov with "lcovProducer": true (references/modes/gates.md names the key), or drop the coverage checker, then run /agent-workflow-kit recommendations', 'producer-unrecognized applies the user step');
-    assert.equal(item.lane, 'user');
+    assert.equal(item.apply, PRODUCER_UNRECOGNIZED_STEP, 'producer-unrecognized applies the agent\'s step, never the user\'s own');
+    assert.equal(item.lane, 'chat');
     assert.equal(item.check, null);
     assert.match(item.apply, /"lcovProducer": true/, 'the honest remedy is marking the real producer');
     assert.match(item.apply, /or drop the coverage checker/, 'or dropping the checker — those are the two');
@@ -189,7 +190,7 @@ describe('advisor third outcomes — gates-inert on a tree the coverage domain c
     assert.match(item.apply, /gates-init\.mjs --cwd .* --only test$/, `and its apply names the producer to declare: ${item.apply}`);
   });
 
-  it('an offered producer whose id COLLIDES is still expressible — the user item names the blocked fill', () => {
+  it('an offered producer whose id COLLIDES is still expressible — the item\'s agent step names the blocked fill', () => {
     // The fill filters its selection by id collision, and reusing that filtered answer for the
     // EXPRESSIBILITY claim is the same falsity one corner further in: this project has a `node --test`
     // script, so its suite is expressible; only the preview is blocked, because the id is taken.
@@ -200,9 +201,9 @@ describe('advisor third outcomes — gates-inert on a tree the coverage domain c
     });
     const { item } = report(root);
     assert.ok(item, 'the dead pair is still a dead pair');
-    assert.equal(item.variant, 'gates-inert.unfillable', `the suite is expressible, so this is the user item: ${item.what}`);
+    assert.equal(item.variant, 'gates-inert.unfillable', `the suite is expressible, so this is the unfillable arm: ${item.what}`);
     assert.doesNotMatch(item.what, /cannot be expressed/, item.what);
-    assert.equal(item.apply, 'your own step — in docs/ai/gates.json declare or move a suite gate carrying the coverage reporters before the coverage checker (references/modes/gates.md names the exact form), or drop that checker, then run /agent-workflow-kit recommendations');
+    assert.equal(item.apply, UNFILLABLE_STEP, 'unfillable applies the agent\'s step, never the user\'s own');
     // The REASON is the assertion, not the prefix: a hand-apply that blames an absent producer sends
     // the reader looking for a script they already have, and this row would stay green over it.
     assert.doesNotMatch(item.detail, /no offerable producer exists here/, `a producer IS offerable — it collides: ${item.detail}`);
@@ -249,7 +250,7 @@ describe('advisor third outcomes — gates-inert on a tree the coverage domain c
       const { root } = fixture({ tsFiles: 3, gates: [gate('coverage-check', CHECKER), producer] });
       const { item } = report(root);
       assert.ok(item, label);
-      assert.equal(item.variant, 'gates-inert.unfillable', `${label}: the user ordering arm, not a third outcome`);
+      assert.equal(item.variant, 'gates-inert.unfillable', `${label}: the ordering arm, not a third outcome`);
       assert.match(item.what, /no gate before it is a producer this kit reads/, label);
       assert.match(item.apply, /declare or move a suite gate/, `${label}: the MOVE remedy survives`);
       assert.ok(item.detail.startsWith('coverage-check is not the LAST declared gate'), `${label}: the ordering reason names the checker`);
@@ -279,7 +280,7 @@ describe('advisor third outcomes — gates-inert on a tree the coverage domain c
       const dead = fixture({ ...counts, gates: [gate('lint', 'true'), gate('coverage-check', CHECKER)] });
       const deadItem = report(dead.root).item;
       assert.ok(deadItem, `${label}: a dead pair is still a dead pair`);
-      assert.equal(deadItem.variant, 'gates-inert.unfillable', `${label}: the user arm, not a third outcome`);
+      assert.equal(deadItem.variant, 'gates-inert.unfillable', `${label}: the unfillable arm, not a third outcome`);
       assert.equal(deadItem.what, 'the declared coverage checker (coverage-check): no gate before it is a producer this kit reads', label);
     }
   });

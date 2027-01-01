@@ -209,12 +209,6 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE keeps them as part of its Preserved printed bytes. Narrow fix: print
   the message where the code is the door's own class, red first with a door stop injected into a restore. Residual,
   not live: the file is named and the run stops; only the cause's words are lost.
-- **REREADING-PATTERNS-HAVE-TWO-COPIES** — invariant: one definition of a shared fixture. Origin:
-  `agent-workflow-kit/test/upgrade-runlist.test.mjs` (the refresh row's rationale) holds its own copy of the naming
-  exceptions re-reading finder and pattern list that `agent-workflow-kit/test/mode-doc-harness.test.mjs` now exports
-  for `kit-lint-adopt/docs.test.mjs`. S6 of NO-HALF-MEASURE-AND-TOUCHED-CODE-KEEPS-EVERY-RULE edits that suite
-  (shared list) and takes the harness's export there. Residual, not live: a change of the sentence is pinned in both
-  places, so neither copy can drift unseen.
 - **INSTALL-CHECK-WAITS-ON-A-SHRINKWRAP-THAT-IS-NO-FILE** — invariant: a preview ends by itself. Origin:
   `agent-workflow-kit/tools/kit-lint-adopt/run/install-check.mjs:36` checks `package-lock.json` alone before it runs npm,
   and npm waits without end on a FIFO that stands as `npm-shrinkwrap.json` beside it. Left by S1 of
@@ -228,7 +222,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   LINT-FITS-THE-VERSIONS-A-PROJECT-HAS with a named fact: the run list imports vocabulary files alone, so that a
   read-only consumer never reaches a writer, and the contract (part refresh) places the export in `refresh.mjs`.
   Direction: the outcomes move to a file with no imports by a revision of part refresh, and both take them from it.
-  Residual, not live: the spellings agree, and `upgrade-runlist.test.mjs:441` pins the run list's six.
+  Residual, not live: the spellings agree, and `upgrade-runlist.test.mjs:457–461` pins the run list's six.
 - **SURVEY-ANSWERS-FOUR-SHAPES-WITH-NO-TAG** — invariant: variants are one union tagged by a discriminant field.
   Origin: `agent-workflow-kit/tools/kit-lint-adopt/project/survey.mjs` `surveyProject` answers four shapes that a
   reader tells apart by the state of their `manifest` and `run` members. Left by S1 of
@@ -2728,7 +2722,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   `verb-drivers`) are imported by the checkpoint, task-brief, exec-producer, dispatch-store, dispatch-baseline and
   advisor suites, and `agent-workflow-kit/tools/ensure.test/harness.test.mjs` (`ACCESS_DENIED`, `MISSING_PATH_CODE`,
   `RECURSIVE`, `EMPTY_LENGTH`, `makeCodedError`, `denyAccessToPath`, `UNICODE_PATTERN`) is imported by the dispatch,
-  checkpoint, task-brief, exec-producer, dispatch-store, dispatch-baseline and advisor suites. The code they test is flat,
+  checkpoint, task-brief, exec-producer, dispatch-store, dispatch-baseline and advisor suites, and `ACCESS_DENIED` and `makeCodedError`
+  by `agent-workflow-kit/tools/worktrees-delegated.test.mjs`. The code they test is flat,
   with no module index, and S11 of TEST-SUITE-FITS-FIVE-MINUTES moves no source. S12 of the same epic adds `runInEnvironment` of
   `agent-workflow-kit/tools/flow-writer.test/harness.test.mjs`, imported by `agent-workflow-kit/tools/stage-render/cli.test.mjs`, and
   two more importers of `dispatch.test/harness`: `agent-workflow-kit/tools/flow-dogfood.integration.test.mjs` and
@@ -4183,14 +4178,13 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-RECOMMENDATIONS-LANGUAGE-CONTRACT-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
   `agent-workflow-kit/test/recommendations-language-contract.test.mjs`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit
-  28.20.0) and 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  28.20.0) and 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
   `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (27), a block nested past two (2), more than two parameters (3), a nested
   conditional (1); judged by a read: one file far past one concern (its size stands as an exception in `docs/ai/source-size.json`), a test
   apart from the module it checks, short names (`a`, `b`). Narrow fix: none. Direction: the next story that edits this file for its own
   work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-THE-KIT-README** — invariant: a fact is written once, and a shipped text keeps the rules whole. Origin:
-  `agent-workflow-kit/README.md`, one table row edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0), whose approved plan
-  leaves the old breaks of its unmoved text as they are; judged by a read: 17 lines over 1000 bytes, all rows of the command table, and rows
+  `agent-workflow-kit/README.md`, two table rows edited, the jev row 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0) and the recommendations row 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 17 lines over 1000 bytes, all rows of the command table, and rows
   that retell each mode's own doc, with no check that the two agree. Narrow fix: none. Direction: the next story on the README's command
   table takes its rows from one definition. Residual exposure, NOT live: a row can fall behind its mode doc; the jev
   row and its mode doc agree today.
@@ -4201,8 +4195,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   agree today; `agent-workflow-kit/tools/jev-guide.test.mjs` pins the invariants line, no case compares the two exit tables.
 - **OLD-RULE-BREAKS-IN-THE-RECOMMENDATIONS-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
   `agent-workflow-kit/references/modes/recommendations.md`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0) and
-  2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 23 lines over 1000 bytes, one paragraph per
-  posture note, and one doc for the advisor's steps, the consent routes and every item's note. Narrow fix: none. Direction: the next story
+  2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 25 lines over 1000 bytes, one paragraph per
+  posture note, and one doc for the advisor's steps, the consent routes and every item's note; the slip `NO no ack renders` stands twice (:20, :38),
+  the first pinned by that suite (:131). Narrow fix: none. Direction: the next story
   that edits this doc for its own work splits it along those seams. Residual exposure, NOT live: form, not behaviour; the mode's byte
   budget is checked by `agent-workflow-kit/test/recommendations-language-contract.test.mjs`.
 - **JEV-GUIDE-NOT-SEEN-LINES-ADMIT-AN-EXTRA-LINE** — invariant: STEP 2 of the Jev guide holds exactly the lines the part jev-steps states.
@@ -4212,8 +4207,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Narrow fix: S4 compares those lines whole, by equality, in the cells with nothing found. Residual exposure, NOT live: the guide prints the
   lines the contract states today. Proof: read.
 - **OLD-RULE-BREAKS-IN-RECOMMENDATIONS** — invariant: a file meets every code rule and layout rule whole. Origin:
-  `agent-workflow-kit/tools/recommendations.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), whose
-  approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `agent-workflow-kit/tools/recommendations.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
   `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (3), a name in the wrong case (12), a `let` (12), a
   block nested past two (22), more than two parameters (7), a nested conditional (2), a name used before its declaration (3); judged by a
   read: one file far past one concern (its size stands as an exception in `docs/ai/source-size.json`), a flat file with its suites beside
@@ -4226,37 +4220,34 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   Narrow fix: none. Direction: each `guardWithheld` entry carries its own note, with spec `kit/coverage-producer`. Residual exposure, NOT
   live: a changed opening turns S4 and S5 of `tools/advisor-waits/waits.test.mjs` red, which run the real offer.
 - **OLD-RULE-BREAKS-IN-RECOMMENDATIONS-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
-  `agent-workflow-kit/tools/recommendations.test.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0),
-  whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
-  `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (5), a name in the wrong case (50), a `let` (1), a
+  `agent-workflow-kit/tools/recommendations.test.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (5), a name in the wrong case (45), a `let` (1), a
   block nested past two (8), more than two parameters (14), a nested conditional (6), a name used before its declaration (1); judged by a
   read: one file for every probe of the advisor (its size stands as an exception in `docs/ai/source-size.json`), short names, fixtures of
   one kind built in several places. Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole
   file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-RECOMMENDATIONS-SOURCE-SIZE-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
   `agent-workflow-kit/tools/recommendations-source-size.test.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN
-  (kit 28.24.0), whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
   `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (4), a name in the wrong case (11), a `let` (3); judged
   by a read: a flat file, short names (`cwd`, `seq`, `i`), mutable state at the top level, patterns where a whole sentence is known.
   Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual exposure,
   NOT live: form, not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-RECOMMENDATIONS-SOURCE-SIZE-REASON-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
   `agent-workflow-kit/tools/recommendations-source-size-reason.test.mjs`, edited 2027-01-01 by
-  ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), whose approved plan leaves the old breaks of its unmoved text and layout
+  ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout
   as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`: the environment read outside an entry file (4), a name
   in the wrong case (8), more than two parameters (2); judged by a read: a flat file apart from a module folder, abbreviated names. Narrow
   fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual exposure, NOT
   live: form, not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-WRITE-LANES** — invariant: a file meets every code rule and layout rule whole. Origin:
-  `agent-workflow-kit/tools/write-lanes.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), whose
-  approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `agent-workflow-kit/tools/write-lanes.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
   `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (12), an import cycle (1), more than two parameters (1); judged by a
   read: a flat file, abbreviated names. Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole
   file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-WRITE-LANES-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
-  `agent-workflow-kit/tools/write-lanes.test.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0),
-  whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
-  `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (13), a block nested past two (1); judged by a read: a flat file past its
+  `agent-workflow-kit/tools/write-lanes.test.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (13); judged by a read: a flat file past its
   size limit (an exception in `docs/ai/source-size.json`), short names. Narrow fix: none. Direction: the next story that edits this file
   for its own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher
   count.
@@ -4268,8 +4259,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   for its own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher
   count.
 - **OLD-RULE-BREAKS-IN-ADVISOR-WRITERS-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
-  `agent-workflow-kit/test/advisor-writers.test.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0),
-  whose approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `agent-workflow-kit/test/advisor-writers.test.mjs`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
   `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (1); judged by a read: a test apart from the module it checks, a title
   that tells every revision, short names. Narrow fix: none. Direction: the next story that edits this file for its own work brings the
   whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
@@ -4281,20 +4271,132 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   file for its own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a
   higher count.
 - **OLD-RULE-BREAKS-IN-THE-UPGRADE-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
-  `agent-workflow-kit/references/modes/upgrade.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0),
-  whose approved plan leaves the old breaks of its unmoved text as they are; judged by a read: 15 lines over 1000 bytes and paragraphs
+  `agent-workflow-kit/references/modes/upgrade.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 15 lines over 1000 bytes and paragraphs
   that hold several subjects each. Narrow fix: none. Direction: the next story that edits this doc for its own work splits it along those
   seams. Residual exposure, NOT live: form, not behaviour; the mode's byte budget is checked by `agent-workflow-kit/test/mode-budgets/`'s
   readers.
 - **OLD-RULE-BREAKS-IN-THE-BOOTSTRAP-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
-  `agent-workflow-kit/references/modes/bootstrap.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0),
-  whose approved plan leaves the old breaks of its unmoved text as they are; judged by a read: 2 lines over 1000 bytes and paragraphs that
+  `agent-workflow-kit/references/modes/bootstrap.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 2 lines over 1000 bytes and paragraphs that
   hold several subjects each. Narrow fix: none. Direction: the next story that edits this doc for its own work splits it along those
   seams. Residual exposure, NOT live: form, not behaviour; the mode's byte budget is checked by `agent-workflow-kit/test/mode-budgets/`'s
   readers.
 - **OLD-RULE-BREAKS-IN-THE-GATES-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
-  `agent-workflow-kit/references/modes/gates.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), whose
-  approved plan leaves the old breaks of its unmoved text as they are; judged by a read: 12 lines over 1000 bytes and paragraphs that hold
+  `agent-workflow-kit/references/modes/gates.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 12 lines over 1000 bytes and paragraphs that hold
   several subjects each. Narrow fix: none. Direction: the next story that edits this doc for its own work splits it along those seams.
   Residual exposure, NOT live: form, not behaviour; the mode's byte budget is checked by `agent-workflow-kit/test/mode-budgets/`'s
   readers.
+- **OLD-RULE-BREAKS-IN-VELOCITY-PROFILE** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/velocity-profile.mjs`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan
+  leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`:
+  the environment read outside an entry file (3), a name in the wrong case (4), a `let` (1), an import cycle (1), a block nested past two (1),
+  more than two parameters (13), a name used before its declaration (2); judged by a read: a flat file past its size limit (an exception in
+  `docs/ai/source-size.json`), comments that tell history.
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual
+  exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-GATE-HOOK** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/gate-hook.mjs`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan
+  leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`:
+  a name in the wrong case (4), a `let` (3), a block nested past two (1), more than two parameters (5); judged by a read: a flat file past its size limit (an exception in
+  `docs/ai/source-size.json`), a header that tells history.
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual
+  exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-GIT-HOOKS** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/git-hooks.mjs`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan
+  leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`:
+  the environment read outside an entry file (2), a name in the wrong case (5), a `let` (5), a block nested past two (2), more than two
+  parameters (3), a nested conditional (4); judged by a read: a flat file.
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual
+  exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-VELOCITY-PROFILE-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/velocity-profile.test.mjs`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan
+  leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`:
+  the environment read outside an entry file (1), a name in the wrong case (17), more than two parameters (9), a name used before its
+  declaration (7); judged by a read: one file far past its size limit (an exception in
+  `docs/ai/source-size.json`), short names.
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual
+  exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-GATE-HOOK-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/gate-hook.test.mjs`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan
+  leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`:
+  a name in the wrong case (12), a `let` (2), a block nested past two (3), more than two parameters (1); judged by a read: a flat file past its size limit (an exception in
+  `docs/ai/source-size.json`), short names.
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual
+  exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-GIT-HOOKS-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/tools/git-hooks.test.mjs`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan
+  leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in `docs/ai/kit-lint-suppressions.json`:
+  the environment read outside an entry file (7), a name in the wrong case (16), a block nested past two (2), more than two parameters (4),
+  a nested conditional (3); judged by a read: a flat file past its size limit (an exception in
+  `docs/ai/source-size.json`), the path of the hook unnamed in the older cases.
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual
+  exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **OLD-RULE-BREAKS-IN-THE-HOOK-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
+  `agent-workflow-kit/references/modes/hook.md`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan leaves the
+  old breaks of its unmoved text as they are; judged by a read: 4 lines over 1000 bytes and paragraphs
+  that hold several subjects each. Narrow fix: none. Direction: the next story
+  that edits this doc for its own work splits it along its seams. Residual exposure, NOT live: form, not behaviour.
+- **OLD-RULE-BREAKS-IN-THE-VELOCITY-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
+  `agent-workflow-kit/references/modes/velocity.md`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan leaves the
+  old breaks of its unmoved text as they are; judged by a read: 5 lines over 1000 bytes and paragraphs
+  that hold several subjects each. Narrow fix: none. Direction: the next story
+  that edits this doc for its own work splits it along its seams. Residual exposure, NOT live: form, not behaviour.
+- **OLD-RULE-BREAKS-IN-THE-CONTRACTS-DOC** — invariant: a shipped text keeps the rules whole. Origin:
+  `agent-workflow-kit/references/contracts.md`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan leaves the
+  old breaks of its unmoved text as they are; judged by a read: 3 lines over 1000 bytes and paragraphs
+  that hold several subjects each. Narrow fix: none. Direction: the next story
+  that edits this doc for its own work splits it along its seams. Residual exposure, NOT live: form, not behaviour.
+- **OLD-RULE-BREAKS-IN-THE-DEPLOY-TAIL-DOC** — invariant: a shipped text keeps the rules whole. Origin:
+  `agent-workflow-kit/references/shared/deploy-tail.md`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plan leaves the
+  old breaks of its unmoved text as they are; judged by a read: 2 lines over 1000 bytes and paragraphs
+  that hold several subjects each. Narrow fix: none. Direction: the next story
+  that edits this doc for its own work splits it along its seams. Residual exposure, NOT live: form, not behaviour.
+- **CAPTURE-ERROR-STANDS-IN-FOUR-SUITES** — invariant: a helper a second place needs has one definition. Origin: read in the tests stage
+  of USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: `captureError`, which returns what an operation throws, stands privately in
+  `agent-workflow-kit/tools/attribution.test.mjs:72`, `cheap-agents-executor.test.mjs:65`, `source-size/red-block.test.mjs:102` and
+  `worktrees-delegated.test.mjs`. Narrow fix: one definition in `scripts/testing/`, four imports. Residual exposure, NOT live: test form.
+- **BUNDLE-FOLDER-IS-SPELLED-IN-EIGHT-PLACES** — invariant: a location lives once and every reader takes it from there. Origin: read in the diff
+  review of USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), which added the last of the eight: `references/scripts`, the kit's folder of bundled scripts, is
+  spelled under `agent-workflow-kit/tools/` in `agent-step/agent-step.mjs`, `node-evidence.mjs`, `recommendations.mjs`, `gates-init.mjs`,
+  `delegation.mjs`, `upgrade-runlist.mjs`, `checker-verdict/record.mjs` and `script-priors/release-check/git-history.mjs`. Named fact: the one owner is `node-evidence.mjs`, a file that story's
+  approved plan does not name, whose contract lists its exports and whose whole file, its flat place included, its editor would owe. Narrow
+  fix: none. Direction: the next story that edits `node-evidence.mjs` for its own work exports the folder there, and the others take it.
+  Residual exposure, NOT live: no test compares the spellings; a move of the folder breaks an import of `agent-step.mjs`.
+- **GUARD-PATH-IS-JOINED-IN-THE-DANGER-CHECK-TOO** — invariant: a location has one definition every reader takes. Origin: read in the diff
+  review of USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: `agent-workflow-kit/tools/apply-danger-check.mjs:353` joins
+  the path of `commit-guard.mjs` that `resolveGuardPath` of `git-hooks.mjs` defines; the two role tools' paths at :350 and :351 are the
+  same case beside `ROLES`. Why not now: the story's plan does not name that file, whose whole text its editor would owe. Narrow fix:
+  none. Direction: the next story that edits `apply-danger-check.mjs` for its own work takes the three paths from `git-hooks.mjs`.
+  Residual exposure, NOT live: a moved tool makes the check refuse the kit's own run, and its suites go red.
+- **ANCHOR-SLICE-HAS-PRIVATE-COPIES** — invariant: a helper a second place needs has one definition. Origin: read in the diff review of
+  USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: the slice of a text between two anchors, red on a missing one, is
+  exported as `cutRegion` by `agent-workflow-kit/test/doc-region-harness.test.mjs`, and private copies stand in
+  `agent-workflow-kit/test/` `backend-status-line.test.mjs`, `enforcement-offer-docs.test.mjs`, `init-refresh-lens.test.mjs`,
+  `recommendations-language-contract.test.mjs`, `report-contract.test.mjs`, `report-facts-contract.test.mjs`,
+  `report-footer-rotation.test.mjs` and `router-contract.test.mjs`, in `agent-workflow-kit/tools/inject-methodology.test/reconcile.test.mjs`
+  (`cutSlice`), and in `agent-workflow-memory/scripts/` `skill-contract.test.mjs`,
+  `skill-report-contract.test.mjs` and `standalone-bootstrap.test.mjs`. Narrow fix: the kit suites import `cutRegion`. Direction: the
+  definition moves to `scripts/testing/`, where the memory suites take it too. Residual exposure, NOT live: test form.
+- **OLD-RULE-BREAKS-IN-ADVISOR-THIRD-OUTCOMES-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
+  `agent-workflow-kit/test/advisor-third-outcomes.test.mjs`, edited 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose
+  approved plan leaves the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (11), more than two parameters (1); judged by a read: a test apart from the
+  module it checks, short names, comments that tell history, and patterns over an apply line already compared whole (`:166-168`, `:172`).
+  Narrow fix: none. Direction: the next story that edits this file for its own work brings the whole file to the rules. Residual exposure,
+  NOT live: form, not behaviour; the lint gate refuses a higher count.
+- **CONFIGS-RUN-SAYS-THE-HOOK-RUNS-ITS-FILES-OVER-A-FOREIGN-HOOK** — invariant: a printed line is true of the project it is printed in. Origin: acceptance walk of
+  USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: `hookLine` of `agent-workflow-kit/tools/distribution-files/scripts.mjs:104-106` says "the commit hook
+  runs the files written above" from `accepted` (`:68`), which is judged by the placed scripts and never by the hook; over a project's own hook that runs no kit file it is
+  false. Narrow fix: the conditional wording of the same function for a hook the kit did not write. Residual exposure, NOT live: a warning too many, nothing is written or stopped.
+- **ADDED-HOOK-LINE-DOES-NOT-SAY-HOW-ITS-FAILURE-STOPS-THE-COMMIT** — invariant: a step an agent carries names what it takes to end well. Origin: acceptance walk of
+  USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0): the skip over a foreign hook (`agent-workflow-kit/tools/recommendations.mjs`) asks that a failure of the added line stops
+  the commit and does not say how; in a hook without `set -e` a line that is not the last prints its finding and the commit goes on, and the trailing role comment swallows an
+  appended `|| exit 1`. Narrow fix: one clause in the contract git-hooks.md and that skip, by the next story that edits them. Residual exposure, NOT live: the step states the
+  requirement and the mode doc says the advisor does not prove it.
+- **AN-UPGRADE-WITH-THE-TIER-FILLS-DOCS-AI-TO-ITS-LAYOUT-BAND** — invariant: the kit's own files leave a project inside the limits the kit checks. Origin: acceptance walk of
+  USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: after an upgrade that takes the tier, `docs/ai` holds 22 entries, the top of the band of
+  `agent-workflow-kit/tools/source-size-check.mjs`, and the next file of the kit's own, `docs/ai/acks.json`, makes the following commit stop. Narrow fix: none. Direction: the
+  story that owns the places of the kit's files. Residual exposure, NOT live: the failure names its remedy, and the next advisor run offers the layout record.
+- **RECONCILE-OVER-AN-ABSENT-ENTRY-FILE-PRINTS-A-STACK-TRACE** — invariant: an error names what failed and on which input. Origin: acceptance walk of
+  USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: `inject-methodology.mjs reconcile <root>/AGENTS.md` over an absent file ends in Node's raw `ENOENT`
+  trace (`agent-workflow-kit/tools/inject-methodology.mjs:279`), an exit `references/modes/upgrade.md` does not name. Narrow fix: one refusal line with the path. Residual
+  exposure, NOT live: it writes nothing, and every stamped project has the file.

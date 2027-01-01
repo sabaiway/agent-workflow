@@ -4,6 +4,28 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.25.0 — the upgrade report stops handing you work your agent can do (AD-285)
+
+The upgrade report called many edits "your own step", though your agent could make them: renaming a gate, adding a line to a hook, fixing a setting. If you
+had your own pre-commit hook, it even told you to move that hook aside before the kit's scripts could be placed.
+
+- **The agent carries the edit on your yes.** Such a line now reads `the agent's step on your yes`. The agent is told to show you the exact change first, to
+  make that change and no other, and to run the report again.
+- **Seven items moved to the agent:** setting up the backend a review recipe names, three repairs of the gate list, a gate that took the size check's name, a
+  lost lint record, and a worktrees folder that points at your home.
+- **Your own pre-commit hook stays yours.** The kit does not move, rename or replace it. The agent can place the kit's scripts beside it. To connect the
+  kit's checks, the report prints the exact lines, and the agent adds only those you agree to.
+- **Skipped checks say what to do as well.** A missing hook installer, a local attribution setting and old local permission entries now name the agent's
+  step.
+- **What stays yours has its reason.** Four items are left: two changes to your system for the sandbox, a new kit version, and connecting Jev with your key.
+
+These are instructions to the agent. The kit does not check that it showed you the change; the next report shows whether the problem is gone.
+
+For tools that read `recommendations.mjs --json`: the seven items have the lane `chat` instead of `user`, and their apply line opens with
+`the agent's step on your yes`.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade` in your project. No migration.
+
 ## 28.24.0 — on a new project the upgrade report offers only what can run now and says what the rest waits for (AD-284)
 
 On an empty or fresh project the upgrade report offered steps that could not do their work yet: a gate list with nothing to put in it and a size check

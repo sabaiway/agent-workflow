@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as lanes from '../tools/write-lanes.mjs';
 import { kindOf } from '../tools/commands.mjs';
+import { AGENT_STEP_OPENING, AGENT_STEP_WRITER, OWN_STEP_OPENING, agentStepVariants } from '../../scripts/testing/agent-steps.mjs';
 
 const need = (mod, name) => {
   if (!(name in mod)) {
@@ -50,8 +51,8 @@ const tableMismatches = (rows, variantLanes) => {
 };
 
 describe("spec:init-project/S56 the completeness table by proof: references/advisor-writers.md carries exactly one row per key of VARIANT_LANES, the row count equal to the key count, the suite's own table reader fails on fixture text missing a row, with an extra row and with a duplicated row, each row's lane equals laneOf, each harness or kit row's writer equals the path under tools/ of consoleArgv(variant, facts).apply[1], " +
-  "with forward slashes, a flat writer's path being its basename (revision 37), each user row reads user step and applySlot(variant, facts).apply opens with your own step, and each chat row names only files under tools/, by their path under tools/, or writer modes under references/modes/ that exist in the package; the user set eleven (revision 48: gates-inert.undeclared-check joining the ten of revision 39), the chat set " +
-  "twenty-one (revision 39: kit-lint, kit-lint.stale, kit-lint.versions and script-gate joining the seventeen of revision 25), the harness set twenty-one (revision 47: memory-note joining the twenty of revision 46) and the kit set seven (revision 47: memory-note.not-current joining the six of revision 46): sixty keys (revision 48)", () => {
+  "with forward slashes, a flat writer's path being its basename (revision 37), each user row reads user step and applySlot(variant, facts).apply opens with your own step, each of the seven chat rows of the agent's steps reads agent step and applySlot(variant, facts).apply opens with the agent's step on your yes, and each other chat row names only files under tools/, by their path under tools/, or writer modes under references/modes/ that exist in the package, and has a null slot; the user set four and the chat set " +
+  "twenty-eight (revision 49: seven of the eleven user variants of revision 48 joining the twenty-one chat ones of revision 39), the harness set twenty-one (revision 47: memory-note joining the twenty of revision 46) and the kit set seven (revision 47: memory-note.not-current joining the six of revision 46): sixty keys (revision 48)", () => {
   it('detects missing, extra and duplicated fixture rows and accepts exactly one row per key', () => {
     const header = readTable().split('\n').find((line) => line === '| variant | lane | writer |');
     assert.ok(header, 'table header is absent');
@@ -97,13 +98,22 @@ describe("spec:init-project/S56 the completeness table by proof: references/advi
     const applySlot = need(lanes, 'applySlot');
     for (const row of rows.filter(({ lane }) => lane === 'user')) {
       assert.equal(row.writer, 'user step', row.variant);
-      assert.ok(applySlot(row.variant, facts).apply.startsWith('your own step'), row.variant);
+      assert.ok(applySlot(row.variant, facts).apply.startsWith(OWN_STEP_OPENING), row.variant);
     }
   });
 
-  it('names only existing tool files or documented writer modes in chat rows', () => {
+  it("marks as agent step exactly the seven chat rows whose slot is an agent's step, never a row with a writer or a step named the user's", () => {
+    const applySlot = need(lanes, 'applySlot');
+    const steps = readRows(readTable()).filter(({ lane }) => lane === 'chat')
+      .map(({ variant, writer }) => [variant, { writer, opening: applySlot(variant, facts)?.apply.slice(0, AGENT_STEP_OPENING.length) }])
+      .filter(([, { writer, opening }]) => writer === AGENT_STEP_WRITER || opening !== undefined);
+    const expected = agentStepVariants.map((variant) => [variant, { writer: AGENT_STEP_WRITER, opening: AGENT_STEP_OPENING }]);
+    assert.deepEqual(Object.fromEntries(steps), Object.fromEntries(expected));
+  });
+
+  it('names only existing tool files or documented writer modes in every other chat row', () => {
     const rows = readRows(readTable());
-    for (const row of rows.filter(({ lane }) => lane === 'chat')) {
+    for (const row of rows.filter(({ lane, writer }) => lane === 'chat' && writer !== AGENT_STEP_WRITER)) {
       for (const name of row.writer.split(', ')) {
         const toolExists = existsSync(join(KIT, 'tools', name));
         const modeExists = kindOf(name) === 'writer' && existsSync(join(KIT, 'references', 'modes', `${name}.md`));
@@ -112,10 +122,10 @@ describe("spec:init-project/S56 the completeness table by proof: references/advi
     }
   });
 
-  it('counts eleven user, twenty-one chat, twenty-one harness and seven kit rows: sixty keys', () => {
+  it('counts four user, twenty-eight chat, twenty-one harness and seven kit rows: sixty keys', () => {
     const rows = readRows(readTable());
-    assert.deepEqual([rows.length, ...['user', 'chat', 'harness', 'kit'].map((lane) => rows.filter((row) => row.lane === lane).length)], [60, 11, 21, 21, 7], 'row count, then user, chat, harness and kit rows');
-    const named = ['hook-checks', 'source-size.layout', 'source-size.piles', 'agents.not-current', 'gate-hook.not-current', 'state-block.not-current', 'jev-skill.not-current', 'stage-guard', 'stage-guard.not-current', 'kit-lint', 'kit-lint.stale', 'kit-lint.versions', 'kit-lint.lost', 'script-gate', 'core-seeds', 'agent-model', 'agent-model.not-current', 'memory-note', 'memory-note.not-current'];
+    assert.deepEqual([rows.length, ...['user', 'chat', 'harness', 'kit'].map((lane) => rows.filter((row) => row.lane === lane).length)], [60, 4, 28, 21, 7], 'row count, then user, chat, harness and kit rows');
+    const named = ['hook-checks', 'source-size.layout', 'source-size.piles', 'agents.not-current', 'gate-hook.not-current', 'state-block.not-current', 'jev-skill.not-current', 'stage-guard', 'stage-guard.not-current', 'kit-lint', 'kit-lint.stale', 'kit-lint.versions', 'script-gate', 'core-seeds', 'agent-model', 'agent-model.not-current', 'memory-note', 'memory-note.not-current'];
     assert.deepEqual([...named, 'gate-hook.marker-stale', 'read-lane.stale', 'read-lane.missing', 'jev-skill.earlier'].map((v) => rows.find(({ variant }) => variant === v)), [
       { variant: 'hook-checks', lane: 'harness', writer: 'git-hooks.mjs' }, { variant: 'source-size.layout', lane: 'chat', writer: 'source-size-check.mjs' },
       { variant: 'source-size.piles', lane: 'chat', writer: 'source-size/piles-cli.mjs' },
@@ -126,7 +136,6 @@ describe("spec:init-project/S56 the completeness table by proof: references/advi
       { variant: 'kit-lint', lane: 'chat', writer: 'kit-lint-adopt/cli.mjs' },
       { variant: 'kit-lint.stale', lane: 'chat', writer: 'kit-lint-adopt/cli.mjs' },
       { variant: 'kit-lint.versions', lane: 'chat', writer: 'kit-lint-adopt/cli.mjs' },
-      { variant: 'kit-lint.lost', lane: 'user', writer: 'user step' },
       { variant: 'script-gate', lane: 'chat', writer: 'script-gate/cli.mjs' },
       { variant: 'core-seeds', lane: 'harness', writer: 'core-seeds/cli.mjs' },
       { variant: 'agent-model', lane: 'harness', writer: 'agent-model-report/cli.mjs' },

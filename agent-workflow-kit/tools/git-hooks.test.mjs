@@ -34,6 +34,7 @@ const [FLAT_SUITE, OWN] = ['scripts/markdown-blocks.test.mjs', `${KIT_DIR}/share
 const STUB = 'process.exit(0);\n';
 const FOREIGN = Buffer.from('foreign bytes\n');
 const UNMANAGED = '#!/bin/sh\nexit 0\n';
+const FLAGLESS_HOOK_LAST_LINE = 'fi';
 const ROUTE = "/agent-workflow-kit upgrade writes the kit's current installer over any other installer body, with no question; if it stops on another cause, resolve the cause it names and run it again; then apply this item again";
 const readBundle = (name) => readFileSync(join(BUNDLE, name));
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -85,18 +86,21 @@ const makeProject = (t) => {
   makeFixtureRepo((args) => { const result = spawnSync('git', args, { env, encoding: 'utf8' }); assert.equal(result.status, 0, result.error?.message ?? result.stderr); }, root, ['-q']);
   return { root, io: makeIo(t, root, env) };
 };
-const invoke = (argv, io) => {
+const runHermetically = (workingDirectory, act) => {
   const ambient = process.env;
-  process.env = hermeticGitEnv(ambient, io.cwd);
+  process.env = hermeticGitEnv(ambient, workingDirectory);
   delete process.env.NODE_TEST_CONTEXT;
   try {
-    const code = need('main')(argv, io);
-    assert.equal(process.exit.mock.callCount(), 0, 'main must return without exiting');
-    return code;
+    return act();
   } finally {
     process.env = ambient;
   }
 };
+const invoke = (argv, io) => runHermetically(io.cwd, () => {
+  const code = need('main')(argv, io);
+  assert.equal(process.exit.mock.callCount(), 0, 'main must return without exiting');
+  return code;
+});
 const assertNamed = (io, path) => assert.ok(io.errors.join('\n').includes(path), io.errors.join('\n'));
 // The folder itself is named, not only a longer path beneath it.
 const assertNamesPath = (io, path) => assert.ok(io.errors.some((line) => line.endsWith(path) || line.includes(`${path} `) || line.includes(`${path}:`)), io.errors.join('\n'));
@@ -549,7 +553,9 @@ describe('spec:init-project/S60 the --hook-checks dry run by proof on a temp git
     ['an absent installer', { installer: null }, 3, (root) => [`${join(root, KIT_INSTALLER)} is absent — nothing here places the hook installer`]],
     ['an installer that is a directory', { installer: 'dir' }, 3, (root) => [`${join(root, KIT_INSTALLER)} is not a regular file`]],
     ['a scripts/ that is a link', { installer: null, link: true }, 3, (root) => [`${join(root, 'scripts')} is not a plain directory`]],
-    ['a kit tools path holding $', { toolsDir: '/kit$x/tools' }, 3, () => ['the kit\'s tools path /kit$x/tools carries ", $, a backtick, a backslash, CR or LF — a hook line would not run the file it names']],
+    ['a kit tools path holding $', { toolsDir: '/kit$x/tools' }, 3, () => ['the kit\'s tools path "/kit$x/tools" carries ", $, a backtick, a backslash, CR or LF — a hook line would not run the file it names']],
+    ['a kit tools path holding a line feed, never its refusal broken into lines, one of which reads as a command', { toolsDir: '/kit\nnode --version\nfolder/tools' }, 3,
+      () => ['the kit\'s tools path "/kit\\nnode --version\\nfolder/tools" carries ", $, a backtick, a backslash, CR or LF — a hook line would not run the file it names']],
   ]) it(`${name}: exit ${code} with its lines, writing nothing`, (t) => {
     const { root, io } = deploy(t, opts);
     if (code === 3 && opts.hook) { assert.equal(spawnSync(process.execPath, [join(root, KIT_INSTALLER)], { cwd: root, env: io.env }).status, 0); assert.ok(readFileSync(join(root, '.git/hooks/pre-commit'), 'utf8').split('\n').includes(COMMAND)); }
@@ -661,6 +667,31 @@ describe('spec:init-project/S61 the --apply --hook-checks by proof', () => {
   });
 });
 
+describe('each hook line has one definition, from the kit\'s tools path', () => {
+  it('the composed lines are the ones the installer writes, each accepted by its own matcher, never a guard path put into a role line\'s safe form, an unquoted path, a lost role comment, another role\'s tool or a further line written above them', (context) => {
+    const { root, io, hookPath } = deploy(context, { installer: BUNDLED, rules: false });
+    const [guardFolder, roleFolder] = ['kit $tools+1', 'kit tools+1'].map((folder) => join(root, folder));
+    const flags = [
+      ['--rules-check', put(roleFolder, 'project-rules/rules-cli.mjs', STUB)],
+      ['--layout-check', put(roleFolder, 'source-size-check.mjs', STUB)],
+      ['--commit-guard', put(guardFolder, 'commit-guard.mjs', STUB)],
+    ].flat();
+    const child = spawnSync(process.execPath, [join(root, KIT_INSTALLER), ...flags], { cwd: root, env: io.env, encoding: 'utf8' });
+    assert.equal(child.status, 0, child.stderr);
+    const lines = [need('composeRulesLine')(roleFolder), need('composeLayoutLine')(roleFolder), need('composeGuardLine')(guardFolder)];
+    assert.deepEqual(readFileSync(hookPath, 'utf8').split('\n').slice(-lines.length - 2, -1), [FLAGLESS_HOOK_LAST_LINE, ...lines]);
+    const matchers = [need('canonicalRulesLineRe')(roleFolder), need('canonicalLayoutLineRe')(roleFolder), need('canonicalGuardLineRe')(guardFolder)];
+    for (const [index, line] of lines.entries()) assert.match(line, matchers[index]);
+  });
+
+  for (const [compose, expected] of [
+    ['composeRulesLine', roleLine('C:/kit tools/project-rules/rules-cli.mjs', 'rules')],
+    ['composeLayoutLine', roleLine('C:/kit tools/source-size-check.mjs', 'layout')],
+  ]) it(`${compose} writes a win32 tools path in the hook's safe form, never with its backslashes`, () => {
+    assert.equal(need(compose)('C:\\kit tools', 'win32'), expected);
+  });
+});
+
 describe('spec:init-project/S79 the git-hook dry run and apply over the deployed set', () => {
   const unused = `${KIT_DIR}/test-reporter/reporter.mjs`;
   for (const variant of ['--enforcement', '--commit-guard', '--hook-checks']) {
@@ -761,4 +792,44 @@ describe('spec:init-project/S79 the git-hook dry run and apply over the deployed
       assert.deepEqual(readFileSync(hookPath), hook);
     });
   }
+});
+
+describe('spec:init-project/S81 the installer step by proof on a temp git project in three start states', () => {
+  const reconcile = async (root, environment) => {
+    const ensures = await import('./ensure-configs.mjs');
+    const answer = runHermetically(root, () => ensures.main(['--reconcile', '--cwd', root], { deps: { env: environment } }));
+    assert.equal(answer.code, 0, `${answer.stderr}\n${answer.stdout}`);
+  };
+  const readEnforcementAnswers = async (root) => {
+    const { probeEnforcement } = await import('./recommendations.mjs');
+    const answers = [];
+    runHermetically(root, () => probeEnforcement({ root, deps: {}, add: (key) => answers.push(['item', key]), skip: (key) => answers.push(['skip', key]) }));
+    return answers;
+  };
+  const checkEnforcement = async (root, environment) => {
+    const danger = await import('./apply-danger-check.mjs');
+    return runHermetically(root, () => danger.main(['--variant', 'enforcement', '--cwd', root], { env: environment, home: root, log: () => {}, error: () => {} }));
+  };
+  const placePackageJson = (root) => put(root, shared.PACKAGE_JSON, '{"name":"fixture"}\n');
+
+  for (const { name, start, hook, answersBefore, catches } of [
+    { name: 'a foreign hook with no Node evidence', start: (root) => put(root, shared.PRE_COMMIT, UNMANAGED, { mode: 0o755 }), hook: Buffer.from(UNMANAGED), answersBefore: [['skip', 'enforcement']], catches: 'an installer that is no Node evidence, or a run that writes the hook' },
+    { name: 'a package.json alone', start: placePackageJson, answersBefore: [], catches: 'an installer that is not read as the accepted scripts' },
+    { name: 'the seed scripts of a declined enforcement', start: (root, environment) => { placePackageJson(root); return reconcile(root, environment); }, answersBefore: [], catches: 'seed scripts that keep the declined answer standing' },
+  ]) it(`${name}: one run of the ensures over the copied installer places every deployed path, never ${catches}`, async (context) => {
+    const { root, io } = makeProject(context);
+    const hookPath = join(root, shared.PRE_COMMIT);
+    mkdirSync(join(root, shared.DOCS_TREE), { recursive: true });
+    await start(root, io.env);
+    assert.deepEqual(await readEnforcementAnswers(root), answersBefore);
+    assert.equal(existsSync(join(root, KIT_INSTALLER)), false, 'the installer is absent at the start');
+    put(root, KIT_INSTALLER, readBundle(INSTALLER_ENTRY));
+    await reconcile(root, io.env);
+    const family = await deployedFamily();
+    assert.deepEqual(tree(root), family.map(kitRel).sort());
+    for (const entry of family) assert.deepEqual(readFileSync(join(root, kitRel(entry))), readBundle(entry.path), entry.path);
+    assert.deepEqual(existsSync(hookPath) ? readFileSync(hookPath) : undefined, hook);
+    assert.deepEqual(await readEnforcementAnswers(root), []);
+    if (hook === undefined) assert.equal(await checkEnforcement(root, io.env), 0);
+  });
 });

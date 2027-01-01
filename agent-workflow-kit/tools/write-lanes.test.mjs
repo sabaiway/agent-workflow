@@ -8,6 +8,7 @@ import { SEVERITIES, WHATS } from './recommendations.mjs';
 import { claudeDirOf, quoteArg, skillTargets } from './jev-facts.mjs';
 import { classifySourceSizeGate } from './source-size-gate-cmd.mjs';
 import * as lanes from './write-lanes.mjs';
+import { SQUATTER_RENAME_STEP, composeAgentSteps, composeUserSteps } from '../../scripts/testing/agent-steps.mjs';
 
 const need = (mod, name) => {
   if (!(name in mod)) {
@@ -41,13 +42,8 @@ const HARNESS = [
 ];
 const KIT = ['agent-model.not-current', 'agents.not-current', 'gate-hook.not-current', 'jev-skill.not-current', 'memory-note.not-current', 'stage-guard.not-current', 'state-block.not-current'];
 const RETIRED_HOOK_ARMS = ['gate-hook.marker-stale', 'read-lane.stale', 'read-lane.missing'];
-const USER = [
-  'jev-connect', 'family-freshness', 'sandbox-provision.installable', 'sandbox-provision', 'worktrees-dir.home',
-  'gates-inert.unfillable', 'gates-inert.producer-unrecognized', 'source-size.id-squatter', 'review-recipe', 'kit-lint.lost',
-  'gates-inert.undeclared-check',
-];
+const USER = ['jev-connect', 'family-freshness', 'sandbox-provision.installable', 'sandbox-provision'];
 const ENV_DEPENDENT = ['bridge-tier', 'jev-connect', 'jev-skill', 'jev-skill.not-current', 'sandbox-provision.installable'];
-const WORKTREES_HOME_STEP = 'your own step — point docs/ai/worktrees.json parentDir at a dedicated directory, then run /agent-workflow-kit recommendations';
 const WITH_FORMS = [...FORM_A, ...FORM_B, ...FORM_C];
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = '/home/u';
@@ -103,7 +99,7 @@ const expectedArgv = (FACTS, claudeDir = join(FACTS.home, '.claude')) => {
 describe("spec:init-project/S1 every key of SEVERITIES has a lane in chat, harness, kit or user, LANE_KIT is the string kit, the harness set is exactly the twenty-one harness variants (the twelve of revision 3 less read-lane.missing and, from revision 24, jev-skill.earlier, from revision 7 state-block, from revision 8 enforcement and commit-guard, from revision 9 worktrees-dir, from revision 10 attribution and footprint-global, " +
   "from revision 14 hook-checks, from revision 37 stage-guard, from revision 41 core-seeds, from revision 46 agent-model and from revision 47 memory-note), gate-hook.marker-stale, read-lane.stale and read-lane.missing being no key (revision 23) and jev-skill.earlier none (revision 24), " +
   "the kit set exactly agents.not-current (revision 22; executor-vehicle.differing in revision 21), gate-hook.not-current and state-block.not-current (revision 23), jev-skill.not-current (revision 24), stage-guard.not-current (revision 37), agent-model.not-current (revision 46) and memory-note.not-current (revision 47), the user set exactly jev-connect, family-freshness, " +
-  "sandbox-provision.installable, sandbox-provision, from revision 9 worktrees-dir.home and, from revision 11, gates-inert.unfillable, gates-inert.producer-unrecognized, source-size.id-squatter and review-recipe — nine — and, from revision 38, kit-lint.lost and, from revision 48, gates-inert.undeclared-check, eleven (kit-lint.versions a user variant in revision 38 only), every other key is chat, kit-lint, kit-lint.stale and, from revision 39, kit-lint.versions and script-gate among them, mcp-channel.masked is no key, LANE_CONSOLE and routeLine are no exports, isEnvDependent is true for exactly its five variants, and laneOf throws on an unregistered variant", () => {
+  "sandbox-provision.installable and sandbox-provision, four from revision 49, every other key is chat, twenty-eight of the sixty keys, worktrees-dir.home, gates-inert.unfillable, gates-inert.producer-unrecognized, gates-inert.undeclared-check, source-size.id-squatter, kit-lint.lost and review-recipe (user variants until revision 49), kit-lint, kit-lint.stale and, from revision 39, kit-lint.versions and script-gate among them, mcp-channel.masked is no key, LANE_CONSOLE and routeLine are no exports, isEnvDependent is true for exactly its five variants, and laneOf throws on an unregistered variant", () => {
   it('every severity key has a frozen lane, laneOf agrees, masked is retired, and retired exports are absent', () => {
     const keys = Object.keys(SEVERITIES).sort();
     const variantLanes = need(lanes, 'VARIANT_LANES');
@@ -354,7 +350,7 @@ const assertSlotLines = (slot, variant) => {
   }
 };
 
-describe('spec:init-project/S20 apply slots use the danger check or the user step by proof', () => {
+describe("spec:init-project/S20 apply slots use the danger check, the user's step or the agent's step by proof", () => {
   it('every harness and kit slot quotes the check and appends the literal digest suffix, including both Jev claude dirs on win32', (t) => {
     const base = createFacts(t);
     const fixtures = [
@@ -374,18 +370,9 @@ describe('spec:init-project/S20 apply slots use the danger check or the user ste
     }
   });
 
-  it('jev-connect, family-freshness and the installable doctor return user steps ending on their command on win32', (t) => {
-    const facts = { ...createFacts(t), platform: 'win32' };
-    const expected = {
-      'jev-connect': 'your own step — it asks for the key in your terminal and the key never goes into the chat — run in a terminal of your own: '
-        + `node ${quoteArg(join(facts.toolsDir, 'jev-connect.mjs'))}`,
-      'family-freshness': 'your own step — run in a terminal of your own: npx @sabaiway/agent-workflow-kit@latest init',
-      'sandbox-provision.installable': 'your own step (a sudo install; the doctor prints the --apply line to run next) — run in a terminal of your own: '
-        + `cd ${quoteArg(facts.root)} && node ${quoteArg(join(facts.toolsDir, 'autonomy-doctor.mjs'))}`,
-      'sandbox-provision': "your own step — the doctor has no install it can run for you here (the reason is this item's text) — run in a terminal of your own: "
-        + `cd ${quoteArg(facts.root)} && node ${quoteArg(join(facts.toolsDir, 'autonomy-doctor.mjs'))}`,
-      'worktrees-dir.home': WORKTREES_HOME_STEP,
-    };
+  it("each user variant returns its whole step on win32, the last naming no command, never an unquoted tuple or a diagnosis in the install's place", (context) => {
+    const facts = { ...createFacts(context), platform: 'win32', tuple: "apt-get:bubblewrap,o'brien socat" };
+    const expected = composeUserSteps({ toolsDirectory: facts.toolsDir, root: facts.root, tuple: facts.tuple });
     const applySlot = need(lanes, 'applySlot');
     for (const [variant, apply] of Object.entries(expected)) {
       const slot = applySlot(variant, facts);
@@ -394,22 +381,22 @@ describe('spec:init-project/S20 apply slots use the danger check or the user ste
     }
   });
 
-  it('every chat variant returns no slot on win32', (t) => {
-    const facts = { ...createFacts(t), platform: 'win32' };
+  it("of the chat variants exactly the seven agent's steps answer a slot on win32, a null check and the whole step, never the user's opening or a step on a variant with a writer", (context) => {
+    const facts = { ...createFacts(context), platform: 'win32' };
     const chat = Object.keys(SEVERITIES).filter((variant) => ![...HARNESS, ...KIT, ...USER].includes(variant));
     const applySlot = need(lanes, 'applySlot');
-    for (const variant of chat) {
-      assert.equal(applySlot(variant, facts), null, variant);
-    }
+    const answered = chat.map((variant) => [variant, applySlot(variant, facts)]).filter(([, slot]) => slot !== null);
+    const expected = Object.entries(composeAgentSteps(facts.toolsDir)).map(([variant, apply]) => [variant, { check: null, apply }]);
+    assert.deepEqual(Object.fromEntries(answered), Object.fromEntries(expected));
   });
 });
 
-describe('spec:init-project/S38 — worktrees-dir is a harness variant and worktrees-dir.home a user one', () => {
+describe('spec:init-project/S38 — worktrees-dir is a harness variant and worktrees-dir.home a chat one', () => {
   it('the worktrees variants have their lanes among exactly twenty-one harness severity keys', () => {
     const variantLanes = need(lanes, 'VARIANT_LANES');
     const keys = Object.keys(SEVERITIES);
     assert.equal(variantLanes['worktrees-dir'], 'harness');
-    assert.equal(variantLanes['worktrees-dir.home'], 'user');
+    assert.equal(variantLanes['worktrees-dir.home'], 'chat');
     assert.equal(keys.filter((variant) => variantLanes[variant] === 'harness').length, 21);
   });
 
@@ -432,21 +419,14 @@ describe('spec:init-project/S38 — worktrees-dir is a harness variant and workt
     assertSlotLines(slot, 'worktrees-dir');
   });
 
-  it('worktrees-dir.home has no argv or writes and gives the parentDir user step without a command or paths', (t) => {
-    const facts = { ...createFacts(t), platform: 'win32' };
+  it('worktrees-dir.home has no argv, no writes and no environment dependence', (context) => {
+    const facts = { ...createFacts(context), platform: 'win32' };
     const consoleArgv = need(lanes, 'consoleArgv');
     const writesOf = need(lanes, 'writesOf');
     const isEnvDependent = need(lanes, 'isEnvDependent');
-    const applySlot = need(lanes, 'applySlot');
     assert.equal(consoleArgv('worktrees-dir.home', facts), null);
     assert.equal(writesOf('worktrees-dir.home', facts), null);
     assert.equal(isEnvDependent('worktrees-dir.home'), false);
-    const slot = applySlot('worktrees-dir.home', facts);
-    assert.deepEqual(slot, { check: null, apply: WORKTREES_HOME_STEP });
-    for (const forbidden of ['node', TOOLS, ROOT]) {
-      assert.equal(slot.apply.includes(forbidden), false, forbidden);
-    }
-    assertSlotLines(slot, 'worktrees-dir.home');
   });
 
   it('preserves the absence of a worktrees.mjs import in the write-lanes source', async () => {
@@ -456,19 +436,19 @@ describe('spec:init-project/S38 — worktrees-dir is a harness variant and workt
   });
 });
 
-describe('spec:init-project/S53 the four user variants of revision 11 by proof', () => {
+describe('spec:init-project/S53 the four steps of revision 11 by proof', () => {
   const variants = ['gates-inert.unfillable', 'gates-inert.producer-unrecognized', 'source-size.id-squatter', 'review-recipe'];
 
-  it('the four variants are user among eleven user, twenty-one harness, seven kit and twenty-one chat keys, with no HAND-APPLY in any slot', (t) => {
+  it('the four variants are chat among four user, twenty-one harness, seven kit and twenty-eight chat keys, with no HAND-APPLY in any slot', (t) => {
     const facts = createFacts(t);
     const variantLanes = need(lanes, 'VARIANT_LANES');
     const applySlot = need(lanes, 'applySlot');
     const keys = Object.keys(SEVERITIES);
     for (const variant of variants) {
-      assert.equal(variantLanes[variant], 'user', variant);
+      assert.equal(variantLanes[variant], 'chat', variant);
     }
     const count = (lane) => keys.filter((variant) => variantLanes[variant] === lane).length;
-    assert.deepEqual(['user', 'harness', 'kit', 'chat'].map(count), [11, 21, 7, 21]);
+    assert.deepEqual(['user', 'harness', 'kit', 'chat'].map(count), [4, 21, 7, 28]);
     assert.equal(keys.length, 60);
     for (const variant of keys) {
       const slot = applySlot(variant, facts);
@@ -478,34 +458,19 @@ describe('spec:init-project/S53 the four user variants of revision 11 by proof',
     }
   });
 
-  it('the four variants have no argv, writes, environment dependence or rejudgment and return their exact user steps', (t) => {
+  it('the four variants have no argv, writes, environment dependence or rejudgment and no retired line in their slots', (t) => {
     const facts = createFacts(t);
     const consoleArgv = need(lanes, 'consoleArgv');
     const writesOf = need(lanes, 'writesOf');
     const isEnvDependent = need(lanes, 'isEnvDependent');
     const isRejudged = need(lanes, 'isRejudged');
     const applySlot = need(lanes, 'applySlot');
-    const expected = {
-      'gates-inert.unfillable': 'your own step — in docs/ai/gates.json declare or move a suite gate carrying the coverage reporters before the coverage checker (references/modes/gates.md names the exact form), or drop that checker, then run /agent-workflow-kit recommendations',
-      'gates-inert.producer-unrecognized': 'your own step — in docs/ai/gates.json mark the gate that writes the lcov with "lcovProducer": true (references/modes/gates.md names the key), or drop the coverage checker, then run /agent-workflow-kit recommendations',
-      'source-size.id-squatter': `your own step — in docs/ai/gates.json rename the "source-size" gate to an id of its own, or repoint its cmd at node "${join(TOOLS, 'source-size-check.mjs')}" --check, then run /agent-workflow-kit recommendations`,
-      'review-recipe': 'your own step — set up the backend the recipe names with /agent-workflow-kit setup (it places the bridge skill and links its wrappers, and names the CLI install and sign-in that stay yours; /agent-workflow-kit backends shows what is missing), or re-pick the recipe with /agent-workflow-kit set-recipe, then run /agent-workflow-kit recommendations',
-    };
     for (const variant of variants) {
       assert.equal(consoleArgv(variant, facts), null, variant);
       assert.equal(writesOf(variant, facts), null, variant);
       assert.equal(isEnvDependent(variant), false, variant);
       assert.equal(isRejudged(variant), false, variant);
       const slot = applySlot(variant, facts);
-      assert.deepEqual(slot, { check: null, apply: expected[variant] }, variant);
-      if (variant === 'review-recipe') {
-        for (const mode of ['setup', 'backends', 'set-recipe']) {
-          assert.equal(slot.apply.includes(`/agent-workflow-kit ${mode}`), true, mode);
-        }
-      } else {
-        assert.equal(slot.apply.startsWith('your own step — in docs/ai/gates.json '), true, variant);
-        assert.equal(slot.apply.endsWith(', then run /agent-workflow-kit recommendations'), true, variant);
-      }
       assertSlotLines(slot, variant);
     }
   });
@@ -530,7 +495,7 @@ describe('spec:init-project/S53 the four user variants of revision 11 by proof',
     const facts = { ...createFacts(t), toolsDir: link };
     const applySlot = need(lanes, 'applySlot');
     const slot = applySlot('source-size.id-squatter', facts);
-    assert.ok(slot, 'source-size.id-squatter must return a user slot');
+    assert.ok(slot, 'source-size.id-squatter must return a slot');
     const expectedCmd = `node "${join(link, 'source-size-check.mjs')}" --check`;
     assert.equal(slot.apply.includes(` repoint its cmd at ${expectedCmd},`), true);
     const cmd = slot.apply.match(/repoint its cmd at (node "[^"]+" --check)/)?.[1];
@@ -541,11 +506,10 @@ describe('spec:init-project/S53 the four user variants of revision 11 by proof',
   it('tools paths holding a dollar or U+2028 return only the exact squatter rename step without a cmd', (t) => {
     const facts = createFacts(t);
     const applySlot = need(lanes, 'applySlot');
-    const apply = 'your own step — in docs/ai/gates.json rename the "source-size" gate to an id of its own, then run /agent-workflow-kit recommendations';
     const toolsDirs = [join(facts.home, 'kit$tools'), join(facts.home, `kit${String.fromCharCode(0x2028)}tools`)];
     for (const toolsDir of toolsDirs) {
       const slot = applySlot('source-size.id-squatter', { ...facts, toolsDir });
-      assert.deepEqual(slot, { check: null, apply }, toolsDir);
+      assert.deepEqual(slot, { check: null, apply: SQUATTER_RENAME_STEP }, toolsDir);
       assert.equal(slot.apply.includes('node'), false, toolsDir);
       assert.equal(slot.apply.includes('--check'), false, toolsDir);
     }
@@ -555,16 +519,15 @@ describe('spec:init-project/S53 the four user variants of revision 11 by proof',
 describe('spec:advisor-waits/S9 the variant gates-inert.undeclared-check in the registries', () => {
   const variant = 'gates-inert.undeclared-check';
 
-  it('is an attention item of the user lane with the no-verification text, never an offer the agent applies or a text of its own', () => {
+  it('is an attention item of the chat lane with the no-verification text, never the user\'s own step or a text of its own', () => {
     assert.deepEqual([SEVERITIES[variant], lanes.VARIANT_LANES[variant], WHATS[variant]], [
-      'attention', 'user', "all {n} declared gate(s) are the kit's own checkers — the matrix runs no project-verification command",
+      'attention', 'chat', "all {n} declared gate(s) are the kit's own checkers — the matrix runs no project-verification command",
     ]);
   });
 
-  it('has no check, argv or writes and hands over its whole step, never a gates-init command', (t) => {
+  it('has no argv and no writes, never a gates-init command', (t) => {
     const facts = createFacts(t);
-    const apply = "your own step — in docs/ai/gates.json declare the project's own test, lint or build command under an id no gate has (references/modes/gates.md names the form), then run /agent-workflow-kit recommendations";
-    assert.deepEqual([lanes.applySlot(variant, facts), lanes.consoleArgv(variant, facts), lanes.writesOf(variant, facts)], [{ check: null, apply }, null, null]);
+    assert.deepEqual([lanes.consoleArgv(variant, facts), lanes.writesOf(variant, facts)], [null, null]);
   });
 });
 

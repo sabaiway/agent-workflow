@@ -20,6 +20,7 @@ import { KIT_COMMAND, KIT_FOLDER } from '../references/scripts/shared/index.mjs'
 import { isDirectRun } from './direct-run.mjs';
 import { checkRules } from './project-rules/index.mjs';
 import { readLayoutSetup } from './source-size-core.mjs';
+import { jsonForLine } from './source-size-refusal.mjs';
 
 const TOOLS = dirname(fileURLToPath(import.meta.url));
 export const SCRIPTS_REL = SCRIPTS_DIR;
@@ -68,8 +69,13 @@ export const resolveGitHooksPath = (projectDir, env = process.env) => {
 
 export const INSTALLER_MARKER_RE = /:install-git-hooks\.mjs\r?$/m;
 const COMMAND_LINE_RE = new RegExp(`^node ${escapeRegExp(KIT_COMMAND)} docs-size\\r?$`, 'm');
+const composeCheckLine = (path) => `node "${path}" --check`;
+const matchWholeLine = (line) => new RegExp(`^${escapeRegExp(line)}$`, 'm');
+// The installer, a deployed file that imports no kit module, holds its own template of each hook line; a test holds them equal.
+const resolveGuardPath = (toolsDirectory) => join(toolsDirectory, 'commit-guard.mjs');
+export const composeGuardLine = (toolsDirectory) => composeCheckLine(resolveGuardPath(toolsDirectory));
 // Armed means the exact line the installer writes on the kit's own guard path; a commented or lookalike line is not.
-export const canonicalGuardLineRe = (toolsDir = TOOLS) => new RegExp(`^node "${escapeRegExp(join(toolsDir, 'commit-guard.mjs'))}" --check$`, 'm');
+export const canonicalGuardLineRe = (toolsDir = TOOLS) => matchWholeLine(composeGuardLine(toolsDir));
 
 // The one safe shell representation of an armed path, the installer's rule: on win32 its separators
 // made `/`; null when a byte would not name the file inside the hook's double quotes.
@@ -83,37 +89,62 @@ const ROLES = Object.freeze([
   { key: 'rules', role: 'rules-check', flag: '--rules-check', tool: (toolsDir) => join(toolsDir, 'project-rules', 'rules-cli.mjs') },
   { key: 'layout', role: 'layout-check', flag: '--layout-check', tool: (toolsDir) => join(toolsDir, 'source-size-check.mjs') },
 ]);
-const roleLineRe = ({ role, tool }, toolsDir, platform) => {
-  const path = safeHookPath(tool(toolsDir), platform);
-  return path === null ? /(?!)/ : new RegExp(`^node "${escapeRegExp(path)}" --check # ${role}$`, 'm');
+const composeRoleLine = ({ role, tool }, { toolsDirectory, platform }) => {
+  const path = safeHookPath(tool(toolsDirectory), platform);
+  return path === null ? null : `${composeCheckLine(path)} # ${role}`;
 };
-export const canonicalRulesLineRe = (toolsDir = TOOLS, platform = process.platform) => roleLineRe(ROLES[0], toolsDir, platform);
-export const canonicalLayoutLineRe = (toolsDir = TOOLS, platform = process.platform) => roleLineRe(ROLES[1], toolsDir, platform);
+export const composeRulesLine = (toolsDirectory, platform = process.platform) => composeRoleLine(ROLES[0], { toolsDirectory, platform });
+export const composeLayoutLine = (toolsDirectory, platform = process.platform) => composeRoleLine(ROLES[1], { toolsDirectory, platform });
+const matchRoleLine = (line) => (line === null ? /(?!)/ : matchWholeLine(line));
+export const canonicalRulesLineRe = (toolsDir = TOOLS, platform = process.platform) => matchRoleLine(composeRulesLine(toolsDir, platform));
+export const canonicalLayoutLineRe = (toolsDir = TOOLS, platform = process.platform) => matchRoleLine(composeLayoutLine(toolsDir, platform));
 const CANONICAL = { rules: canonicalRulesLineRe, layout: canonicalLayoutLineRe };
 
-// Each role's arm, and whether an uncommented line ending in its role comment runs another path.
-const roleStates = (hook, toolsDir, platform) => Object.fromEntries(ROLES.flatMap(({ key, role }) => {
-  const canonical = CANONICAL[key](toolsDir, platform);
-  const lines = hook === null ? [] : hook.split('\n').filter((line) => !line.trimStart().startsWith('#') && line.endsWith(`# ${role}`));
-  return [[`${key}Armed`, hook !== null && canonical.test(hook)], [`${key}Foreign`, lines.some((line) => !canonical.test(line))]];
-}));
+const composeRoleMatchers = ({ toolsDir: toolsDirectory, platform }) => ROLES.map(({ key, role }) => ({ key, role, canonical: CANONICAL[key](toolsDirectory, platform) }));
+// Foreign: an uncommented line ending in a role comment that is not the kit's own line.
+const isForeignRoleLine = (line, { role, canonical }) => !line.trimStart().startsWith('#') && line.endsWith(`# ${role}`) && !canonical.test(line);
+
+// Each role's arm, and whether a foreign line of that role stands.
+const readRoleStates = (hook, location = {}) => Object.fromEntries(composeRoleMatchers(location).flatMap(({ key, ...matcher }) => [
+  [`${key}Armed`, hook !== undefined && matcher.canonical.test(hook)],
+  [`${key}Foreign`, hook !== undefined && hook.split('\n').some((line) => isForeignRoleLine(line, matcher))],
+]));
+
+const HOOK_READ = 'read';
+// git's pre-commit as it stands: its text, or the state that leaves none.
+const readPreCommit = (root, dependencies) => {
+  const hooksPath = (dependencies.gitHooksPath ?? resolveGitHooksPath)(root, dependencies.env);
+  if (hooksPath === null) return { state: 'no-hooks-dir' };
+  const path = join(hooksPath, 'pre-commit');
+  try {
+    (dependencies.lstat ?? lstatSync)(path);
+    return { state: HOOK_READ, hook: String((dependencies.readFile ?? readFileSync)(path, 'utf8')) };
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { state: 'absent' };
+    return { state: 'unreadable', code: error?.code ?? String(error?.message ?? error), path };
+  }
+};
+
+const judgePreCommit = (reading, dependencies) => {
+  if (reading.state !== HOOK_READ) return { ...reading, armed: false, command: false, ...readRoleStates() };
+  const { hook } = reading;
+  return { state: INSTALLER_MARKER_RE.test(hook) ? 'managed' : 'unmanaged', armed: canonicalGuardLineRe(dependencies.toolsDir).test(hook),
+    command: COMMAND_LINE_RE.test(hook), ...readRoleStates(hook, dependencies) };
+};
 
 // The one reader of git's pre-commit: whose hook it is, and which canonical lines arm it.
-export const readPreCommitState = (root, deps = {}) => {
-  const unarmed = (fields) => ({ ...fields, armed: false, command: false, ...roleStates(null) });
-  const hooksPath = (deps.gitHooksPath ?? resolveGitHooksPath)(root, deps.env);
-  if (hooksPath === null) return unarmed({ state: 'no-hooks-dir' });
-  const path = join(hooksPath, 'pre-commit');
-  let hook;
-  try {
-    (deps.lstat ?? lstatSync)(path);
-    hook = String((deps.readFile ?? readFileSync)(path, 'utf8'));
-  } catch (error) {
-    if (error?.code === 'ENOENT') return unarmed({ state: 'absent' });
-    return unarmed({ state: 'unreadable', code: error?.code ?? String(error?.message ?? error), path });
-  }
-  return { state: INSTALLER_MARKER_RE.test(hook) ? 'managed' : 'unmanaged', armed: canonicalGuardLineRe(deps.toolsDir).test(hook),
-    command: COMMAND_LINE_RE.test(hook), ...roleStates(hook, deps.toolsDir ?? TOOLS, deps.platform) };
+export const readPreCommitState = (root, dependencies = {}) => judgePreCommit(readPreCommit(root, dependencies), dependencies);
+
+const listForeignLineNumbers = (reading, dependencies) => {
+  if (reading.state !== HOOK_READ) return [];
+  const matchers = composeRoleMatchers(dependencies);
+  return reading.hook.split('\n').flatMap((line, index) => (matchers.some((matcher) => isForeignRoleLine(line, matcher)) ? [index + 1] : []));
+};
+
+// The same answer with the 1-based numbers of the lines it counts as foreign, in hook order, off one read of the hook.
+export const readPreCommitLines = (root, dependencies = {}) => {
+  const reading = readPreCommit(root, dependencies);
+  return { ...judgePreCommit(reading, dependencies), foreignLineNumbers: listForeignLineNumbers(reading, dependencies) };
 };
 
 const findMissingHookCommandFile = (root, isPresent) => {
@@ -135,13 +166,18 @@ export const hookCheckAnswers = (root, deps = {}) => {
   };
 };
 
+const isLineToArm = ({ key }, { answers, hook }) => answers[key].armable && !hook[`${key}Armed`];
+
 // The roles a hook-checks apply passes: each armable and unarmed, or standing on another path.
-export const plannedRoles = (answers, hook) => ROLES.filter(({ key }) =>
-  (answers[key].armable && !hook[`${key}Armed`]) || hook[`${key}Foreign`]);
+export const plannedRoles = (answers, hook) => ROLES.filter((entry) => isLineToArm(entry, { answers, hook }) || hook[`${entry.key}Foreign`]);
+
+// The line of each armable and unarmed role, in hook order.
+export const composeLinesToArm = (answers, { hook, toolsDirectory, platform }) =>
+  ROLES.filter((entry) => isLineToArm(entry, { answers, hook })).map((entry) => composeRoleLine(entry, { toolsDirectory, platform }));
 
 // The kit's tools path in the one safe representation, or the refusal naming it.
 export const unsafeToolsPath = (toolsDir, platform) => (ROLES.some(({ tool }) => safeHookPath(tool(toolsDir), platform) === null)
-  ? `the kit's tools path ${toolsDir} carries ", $, a backtick, a backslash, CR or LF — a hook line would not run the file it names` : null);
+  ? `the kit's tools path ${jsonForLine(toolsDir)} carries ", $, a backtick, a backslash, CR or LF — a hook line would not run the file it names` : null);
 
 // hook-checks: the lines it arms, from the two answers and the hook; the installer runs as it stands.
 const planHookChecks = ({ root, toolsDir, isPresent, deps }) => {
@@ -192,7 +228,7 @@ export const planGitHooks = ({ root, variant, toolsDir = TOOLS, lstat = lstatSyn
   const evidence = (rel) => (deployedBytes.has(rel) ? isPresent(rel) : folders.get(SCRIPTS_REL) !== null && isFile(nodeAt(join(root, rel), lstat)));
   const willCopy = enforcing && !readNodeEvidenceScripts().some((name) => evidence(`${SCRIPTS_REL}/${name}`));
   if (!willCopy && !isPresent(INSTALLER_REL)) throw refusal(`${installer} is absent — nothing here places the hook installer`);
-  const guard = variant === 'commit-guard' ? ['--commit-guard', join(toolsDir, 'commit-guard.mjs')] : [];
+  const guard = variant === 'commit-guard' ? ['--commit-guard', resolveGuardPath(toolsDir)] : [];
   const { flags = guard, ...hookChecks } = variant === 'hook-checks' ? planHookChecks({ root, toolsDir, isPresent, deps }) : {};
   const runEntries = entries.map(({ path, deployed: rel, bundled }) => ({ path, rel,
     bytes: willCopy ? readFile(join(toolsDir, '..', bundled)) : deployedBytes.get(rel) }));

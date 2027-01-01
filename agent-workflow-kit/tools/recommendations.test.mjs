@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, lstatSync, chmodSync, symlinkSync, realpathSync, cpSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, lstatSync, chmodSync, symlinkSync, realpathSync, cpSync, existsSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +69,10 @@ import * as shared from '../references/scripts/shared/index.mjs';
 import { SOURCE_SIZE_DEFAULTS } from './source-size-config.mjs';
 import { readPins } from '../references/scripts/kit-lint/index.mjs';
 import { composeSkip } from './advisor-skip/index.mjs';
+import {
+  AGENT_STEP_OPENING, AGENT_STEP_WRITER, LOCAL_ENTRIES_STEP, PRODUCER_UNRECOGNIZED_STEP, RERUN_ADVISOR, REVIEW_RECIPE_STEP, UNFILLABLE_STEP,
+  WORKTREES_HOME_STEP, composeAgentSteps, composeInstallerStep, composeUserSteps,
+} from '../../scripts/testing/agent-steps.mjs';
 import { BUNDLED_HOOK_PATH, HOOKS_DIR, HOOK_COMMAND, HOOK_FILE_REL, HOOK_MATCHER, PRE_TOOL_USE_EVENT, writeGateHook } from './gate-hook.mjs';
 import { GATES_REL } from './gates-declaration.mjs';
 
@@ -91,24 +95,37 @@ const KIT_ROOT = resolve(HERE, '..');
 const BUNDLED_SCRIPTS = resolve(KIT_ROOT, 'references', 'scripts');
 const INSTALLER_MODULE = join('git-hooks', 'install-git-hooks.mjs');
 const KIT_INSTALLER = join('scripts', 'agent-workflow', INSTALLER_MODULE);
-const COMMIT_GUARD_OWN_STEP = 'the hook installer (scripts/agent-workflow/git-hooks/install-git-hooks.mjs) is not deployed here \u2014 deploying the enforcement scripts into this project is your own step, then re-run';
-const composeOwnStepSkip = (key) => ({ key, reason: COMMIT_GUARD_OWN_STEP });
+const USER_STEP_PATTERN = /\byour own (?:step|edit)\b|\buser's own\b/u;
+const composeInstallerSkip = (key) => composeSkip(key, new Error(`the hook installer (scripts/agent-workflow/git-hooks/install-git-hooks.mjs) is not deployed here; ${composeInstallerStep(HERE)}`));
 // The deployed installer stand-in at its kit-folder path, its folders created.
 const placeInstaller = (root, bytes = '// deployed installer stand-in\n') => {
   mkdirSync(dirname(join(root, KIT_INSTALLER)), { recursive: true });
   writeFileSync(join(root, KIT_INSTALLER), bytes);
 };
-const ENFORCEMENT_UNMANAGED = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it, so the kit places no script here; with that hook moved aside (your own step) the enforcement item is offered';
-const COMMIT_GUARD_UNMANAGED = 'an UNMANAGED pre-commit hook exists \u2014 the installer never overwrites it; adding the guard line to it is your own step';
-const HOOK_CHECKS_UNMANAGED = 'an UNMANAGED pre-commit hook exists — the installer never overwrites it; adding the lines this item would arm to it is your own step';
+const enforcementUnmanagedSkip = composeSkip(ENFORCEMENT_KEY, new Error(`an UNMANAGED pre-commit hook exists — the installer never overwrites it: your hook stays as it is and this step adds nothing to it; ${composeInstallerStep(HERE)}`));
+const ADD_LINES_STEP = `${AGENT_STEP_OPENING}add each line below to it where every commit reaches it and a failure of the line stops the commit, and change no other line${RERUN_ADVISOR}`;
+const composeHookLinesSkip = (key, hookLines) => composeSkip(key, new Error([`an UNMANAGED pre-commit hook exists — the installer never overwrites it; ${ADD_LINES_STEP}`, ...hookLines].join('\n')));
+const guardLine = `node "${join(HERE, 'commit-guard.mjs')}" --check`;
+const composeRoleLine = (tool, role) => `node "${tool}" --check # ${role}`;
+const rulesLine = composeRoleLine(join(HERE, 'project-rules', 'rules-cli.mjs'), 'rules-check');
+const layoutLine = composeRoleLine(join(HERE, 'source-size-check.mjs'), 'layout-check');
+const foreignRulesLine = composeRoleLine('/elsewhere/rules-cli.mjs', 'rules-check');
+const REPORT_CONTINUATION = '      | ';
+const HOOK_LINE_START = 'node ';
 const FOREIGN_HOOK = '#!/bin/sh\nexit 0\n';
 const MANAGED_GUARDLESS = '#!/usr/bin/env bash\n# fixture:install-git-hooks.mjs\nset -e\nnode scripts/check.mjs\n';
+const HOOK_COMMAND_LINE = 'node scripts/agent-workflow/run.mjs docs-size\n';
 const SPACE_PROJECT_PREFIX = 'recommendations none ';
 const EMPTY_BUNDLE_PREFIX = 'recommendations-empty-bundle-';
+const DOCTOR_TUPLE = 'apt-get:bubblewrap,socat';
+const SANDBOX_PROVISION_KEY = 'sandbox-provision';
+const INSTALL_PROGRAMS = Object.freeze(['/usr/bin/apt-get', '/usr/bin/env']);
+const SUDO_PROGRAM = '/usr/bin/sudo';
+const ORDINARY_USER_ID = 1000;
+const LINE_BREAK_FOLDERS = Object.freeze([['a line feed', 'line\nfeed'], ['U+2028', 'line\u2028separator'], ['U+2029', 'paragraph\u2029separator']]);
+const TWO_LINE_APPLY_REASON = 'item shape violation — apply is not a single line';
+const composeUserStep = (variant, root) => composeUserSteps({ toolsDirectory: HERE, root, tuple: DOCTOR_TUPLE })[variant];
 const NATIVE_WINDOWS_DETAIL = 'on native Windows Claude Code runs no sandbox: this item takes no effect there';
-const UNFILLABLE_STEP = 'your own step — in docs/ai/gates.json declare or move a suite gate carrying the coverage reporters before the coverage checker (references/modes/gates.md names the exact form), or drop that checker, then run /agent-workflow-kit recommendations';
-const PRODUCER_UNRECOGNIZED_STEP = 'your own step — in docs/ai/gates.json mark the gate that writes the lcov with "lcovProducer": true (references/modes/gates.md names the key), or drop the coverage checker, then run /agent-workflow-kit recommendations';
-const REVIEW_RECIPE_STEP = 'your own step — set up the backend the recipe names with /agent-workflow-kit setup (it places the bridge skill and links its wrappers, and names the CLI install and sign-in that stay yours; /agent-workflow-kit backends shows what is missing), or re-pick the recipe with /agent-workflow-kit set-recipe, then run /agent-workflow-kit recommendations';
 const CHECKER_NOT_LAST = 'coverage-check is not the LAST declared gate, so there is no trailing position to place a producer before, and the fill never reorders entries it did not write';
 const PRODUCER_COLLISION = 'a producer IS offerable here, but its id "test" is already declared, so the fill refuses it as a collision — rename that gate, or repoint it at the producer form';
 const NO_PRODUCER = 'no offerable producer exists here, and the fill never reorders entries it did not write';
@@ -149,6 +166,14 @@ const removePackageEvidence = (root) => {
 };
 const makeNoneEvidenceProject = (withDocs = true) => removePackageEvidence(withDocs ? makeProject() : mkdtempSync(join(tmpdir(), 'recommendations-none-')));
 const makeEacces = (path) => Object.assign(new Error(`${EACCES_CODE}: ${path}`), { code: EACCES_CODE });
+const readOnceAt = (path) => {
+  const readPaths = new Set();
+  return (candidate, ...options) => {
+    if (readPaths.has(candidate)) throw makeEacces(candidate);
+    if (candidate === path) readPaths.add(candidate);
+    return readFileSync(candidate, ...options);
+  };
+};
 const lstatUnreadableAt = (path) => (candidate) => {
   if (candidate === path) throw makeEacces(candidate);
   return lstatSync(candidate);
@@ -156,10 +181,10 @@ const lstatUnreadableAt = (path) => (candidate) => {
 
 // A FINAL-run-capable declaration: both canonical core checks as quoted absolute paths to the
 // kit's OWN tools (realpath-matched by run-gates), the coverage checker LAST.
-const finalCapableGatesJson = () => JSON.stringify({
+const finalCapableGatesJson = (toolsDirectory = HERE) => JSON.stringify({
   gates: [
-    { id: 'review-state', title: 'Review state', cmd: `node "${join(HERE, 'review-state.mjs')}" --check` },
-    { id: 'coverage-check', title: 'Coverage', cmd: `node "${join(HERE, 'coverage-check.mjs')}" --check` },
+    { id: 'review-state', title: 'Review state', cmd: `node "${join(toolsDirectory, 'review-state.mjs')}" --check` },
+    { id: 'coverage-check', title: 'Coverage', cmd: `node "${join(toolsDirectory, 'coverage-check.mjs')}" --check` },
   ],
 });
 
@@ -172,6 +197,7 @@ const guardProject = () => {
   mkdirSync(join(root, 'hooks'), { recursive: true });
   return root;
 };
+const resolveHookFile = (root) => join(root, 'hooks', 'pre-commit');
 const guardDeps = (root, extra = {}) => hermeticDeps(root, { gitHooksPath: () => join(root, 'hooks'), ...extra });
 // A git deployment carrying the bundled installer and an empty hooks/; `piles` tracked files in lib/ put lib/ past the entries band.
 const layoutRoot = ({ piles = 0, installer = true, root = makeProject() } = {}) => {
@@ -243,6 +269,15 @@ const selectEntries = ({ items, waits = [], skips }, keys) => ({
   skips: skips.filter(({ key }) => keys.includes(key)),
 });
 
+// What a skip says in full: its whole reason where the report folded or cut it.
+const readSkipText = ({ whole, reason }) => whole?.join(' ') ?? reason;
+
+const composeInstallableDependencies = (root, { isRootUser = false } = {}) => hermeticDeps(root, {
+  platform: 'linux', hasBinary: () => false,
+  isExecutable: (path) => [...INSTALL_PROGRAMS, ...(isRootUser ? [] : [SUDO_PROGRAM])].includes(path),
+  euid: () => (isRootUser ? 0 : ORDINARY_USER_ID),
+});
+
 const enforcementFor = (root, extra = {}) => {
   const { items, skips } = buildRecommendations({
     cwd: root,
@@ -309,13 +344,14 @@ describe('recommendations — section contract', () => {
     assert.match(r.stderr, /not a directory/);
   });
 
-  it('--help names the empty-state line, the user-step sentence, and the optional `recipe:` line', () => {
+  it('--help names the empty-state line, the user step beside the agent step, and the optional `recipe:` line', () => {
     const r = main(['--help']);
     assert.equal(r.code, 0);
     assert.ok(r.stdout.includes(RECOMMENDATIONS_EMPTY_LINE));
     assert.doesNotMatch(r.stdout, /HAND-APPLY/);
-    assert.ok(r.stdout.split('\n').includes("A user item stays the user's own step."));
-    assert.ok(r.stdout.replace(/\s+/gu, ' ').includes("an optional `recipe:` line (an item's own facts or its alternative, such as the bridge-tier missing-entries line or the worktrees-dir ack fallback)"));
+    const helpText = r.stdout.replace(/\s+/gu, ' ');
+    for (const phrase of ["A user item stays the user's own step.", "the agent's step"]) assert.ok(helpText.includes(phrase), phrase);
+    assert.ok(helpText.includes("an optional `recipe:` line (an item's own facts or its alternative, such as the bridge-tier missing-entries line or the worktrees-dir ack fallback)"));
     // The literal `recipe:` label (with the colon), checked against the ACTUAL rendered --help output.
     assert.match(r.stdout, /optional `recipe:` line/i, 'the --help documents the optional recipe: line');
   });
@@ -420,7 +456,7 @@ describe('recommendations — fact-true frozen benefit registry', () => {
 
   it('the dual security wording rides EXACTLY the real-security-delta items', () => {
     const dual = Object.keys(BENEFITS).filter((k) => BENEFITS[k].includes(DUAL_SECURITY_BENEFIT));
-    assert.deepEqual(dual.sort(), ['autonomy-render', 'sandbox-provision']);
+    assert.deepEqual(dual.sort(), ['autonomy-render', SANDBOX_PROVISION_KEY]);
   });
 
 });
@@ -587,10 +623,7 @@ describe('recommendations — the add() runtime backstop (D2)', () => {
 const buildInventoryFixtures = () => {
   const results = [];
   const root1 = makeNoneEvidenceProject();
-  results.push(buildRecommendations({ cwd: root1, deps: hermeticDeps(root1, {
-    platform: 'linux', hasBinary: () => false,
-    isExecutable: (p) => ['/usr/bin/apt-get', '/usr/bin/env', '/usr/bin/sudo'].includes(p), euid: () => 1000,
-  }) }));
+  results.push(buildRecommendations({ cwd: root1, deps: composeInstallableDependencies(root1) }));
   rmSync(root1, { recursive: true, force: true });
   const root2 = makeProject();
   writeFileSync(join(root2, shared.PACKAGE_JSON), lintPackageJson);
@@ -737,7 +770,7 @@ describe('spec:init-project/S4 — item lanes, check and apply slots, and masks 
     }
     const review = parsed.items.find((entry) => entry.key === 'review-recipe');
     assert.ok(review);
-    assert.equal(review.lane, 'user');
+    assert.equal(review.lane, 'chat');
     assert.equal(review.check, null);
     assert.equal(review.apply, need(lanes, 'applySlot')('review-recipe', { toolsDir: HERE, root }).apply);
     for (const item of [...items, ...parsed.items]) {
@@ -795,10 +828,8 @@ describe('spec:init-project/S4 — item lanes, check and apply slots, and masks 
     rmSync(root, { recursive: true, force: true });
     const applySlot = need(lanes, 'applySlot');
     const facts = { toolsDir: HERE, root, env: deps.getenv, home: root, platform: 'linux' };
-    for (const [variant, apply] of [
-      ['jev-connect', `your own step — it asks for the key in your terminal and the key never goes into the chat — run in a terminal of your own: node ${quoteArg(join(HERE, 'jev-connect.mjs'))}`],
-      ['family-freshness', 'your own step — run in a terminal of your own: npx @sabaiway/agent-workflow-kit@latest init'],
-    ]) {
+    for (const variant of ['jev-connect', 'family-freshness']) {
+      const apply = composeUserStep(variant, root);
       const item = items.find((entry) => entry.variant === variant);
       assert.ok(item);
       assert.deepEqual(applySlot(variant, facts), { check: null, apply });
@@ -810,44 +841,48 @@ describe('spec:init-project/S4 — item lanes, check and apply slots, and masks 
   });
 
   it('a doctor plan renders sandbox-provision.installable as a user step when euid is 0 or sudo is trusted', () => {
-    const results = [false, true].map((rootUser) => {
+    const results = [false, true].map((isRootUser) => {
       const root = makeProject();
-      const deps = hermeticDeps(root, {
-        platform: 'linux', hasBinary: () => false,
-        isExecutable: (p) => ['/usr/bin/apt-get', '/usr/bin/env', ...(rootUser ? [] : ['/usr/bin/sudo'])].includes(p),
-        euid: () => rootUser ? 0 : 1000,
-      });
-      const built = buildRecommendations({ cwd: root, deps });
+      const built = buildRecommendations({ cwd: root, deps: composeInstallableDependencies(root, { isRootUser }) });
       rmSync(root, { recursive: true, force: true });
-      return { root, items: built.items.filter((item) => item.key === 'sandbox-provision') };
+      return { root, items: built.items.filter((item) => item.key === SANDBOX_PROVISION_KEY) };
     });
     for (const { root, items } of results) {
       assert.equal(items.length, 1);
-      assert.equal(items[0].key, 'sandbox-provision');
+      assert.equal(items[0].key, SANDBOX_PROVISION_KEY);
       assert.equal(items[0].variant, 'sandbox-provision.installable');
-      assert.ok(items[0].what.includes('consent tuple apt-get:bubblewrap,socat'));
-      const apply = `your own step (a sudo install; the doctor prints the --apply line to run next) — run in a terminal of your own: cd ${quoteArg(root)} && node ${quoteArg(join(HERE, 'autonomy-doctor.mjs'))}`;
+      assert.ok(items[0].what.includes(`consent tuple ${DOCTOR_TUPLE}`));
+      const apply = composeUserStep('sandbox-provision.installable', root);
       const applySlot = need(lanes, 'applySlot');
-      assert.deepEqual(applySlot(items[0].variant, { toolsDir: HERE, root, env: {}, home: root, platform: 'linux' }), { check: null, apply });
+      assert.deepEqual(applySlot(items[0].variant, { toolsDir: HERE, root, env: {}, home: root, platform: 'linux', tuple: DOCTOR_TUPLE }), { check: null, apply });
       assert.deepEqual([items[0].lane, items[0].check, items[0].apply], ['user', null, apply]);
       assert.equal(items[0].detail, null);
       assert.ok(formatRecommendations({ items, skips: [] }).split('\n').includes(`   apply: ${apply}`));
     }
   });
 
+  for (const [lineBreak, folder] of LINE_BREAK_FOLDERS) it(`a doctor plan under a root whose path holds ${lineBreak} is a stated skip, never an item whose step prints on two lines`, (context) => {
+    const project = makeProject();
+    context.after(() => rmSync(project, { recursive: true, force: true }));
+    const root = join(project, folder);
+    mkdirSync(root);
+    const built = buildRecommendations({ cwd: root, deps: composeInstallableDependencies(root) });
+    assert.deepEqual(selectEntries(built, [SANDBOX_PROVISION_KEY]), { items: [], waits: [], skips: [{ key: SANDBOX_PROVISION_KEY, reason: TWO_LINE_APPLY_REASON }] });
+  });
+
   it('every other unavailable doctor plan renders sandbox-provision with the bare WHAT and native-Windows sentence', () => {
     const cases = [
-      { isExecutable: (p) => ['/usr/bin/apt-get', '/usr/bin/env'].includes(p) },
-      { isExecutable: (p) => ['/usr/bin/apt-get', '/usr/bin/env', '/usr/local/bin/sudo'].includes(p), env: { PATH: '/usr/local/bin' } },
-      { hasBinary: (n) => n === 'socat', isExecutable: (p) => ['/usr/local/bin/socat', '/usr/bin/apt-get', '/usr/bin/env', '/usr/bin/sudo'].includes(p), env: { PATH: '/usr/local/bin' } },
+      { isExecutable: (path) => INSTALL_PROGRAMS.includes(path) },
+      { isExecutable: (path) => [...INSTALL_PROGRAMS, '/usr/local/bin/sudo'].includes(path), env: { PATH: '/usr/local/bin' } },
+      { hasBinary: (name) => name === 'socat', isExecutable: (path) => ['/usr/local/bin/socat', ...INSTALL_PROGRAMS, SUDO_PROGRAM].includes(path), env: { PATH: '/usr/local/bin' } },
       { platform: 'win32', isExecutable: () => false },
     ];
     const results = cases.map((extra) => {
       const root = makeProject();
-      const deps = hermeticDeps(root, { platform: 'linux', hasBinary: () => false, euid: () => 1000, ...extra });
+      const deps = hermeticDeps(root, { platform: 'linux', hasBinary: () => false, euid: () => ORDINARY_USER_ID, ...extra });
       const built = buildRecommendations({ cwd: root, deps });
       rmSync(root, { recursive: true, force: true });
-      return { root, items: built.items.filter((item) => item.key === 'sandbox-provision') };
+      return { root, items: built.items.filter((item) => item.key === SANDBOX_PROVISION_KEY) };
     });
     for (const { root, items } of results) {
       assert.equal(items.length, 1);
@@ -855,7 +890,7 @@ describe('spec:init-project/S4 — item lanes, check and apply slots, and masks 
       assert.equal(item.variant, 'sandbox-provision');
       assert.ok(item.what.startsWith('the OS sandbox is unavailable: '));
       assert.ok(!item.what.includes('consent tuple'));
-      const apply = `your own step — the doctor has no install it can run for you here (the reason is this item's text) — run in a terminal of your own: cd ${quoteArg(root)} && node ${quoteArg(join(HERE, 'autonomy-doctor.mjs'))}`;
+      const apply = composeUserStep('sandbox-provision', root);
       assert.equal(item.apply, apply);
       assert.deepEqual(need(lanes, 'applySlot')('sandbox-provision', { toolsDir: HERE, root, env: {}, home: root, platform: 'linux' }), { check: null, apply });
       assert.equal(item.detail, NATIVE_WINDOWS_DETAIL);
@@ -938,13 +973,13 @@ describe('recommendations — skip reasons can never rebuild a prose wall (D2) s
 });
 
 describe('recommendations — cwd-independent apply one-liners (subdir-proof)', () => {
-  it('chat applies keep their cwd-independent shape', () => {
+  it('chat applies with a writer keep their cwd-independent shape', () => {
     const root = makeProject();
     const { items } = buildRecommendations({ cwd: root, deps: hermeticDeps(root) });
     rmSync(root, { recursive: true, force: true });
     assert.ok(items.length >= 3, `expected a broad fixture item set, got ${items.map((i) => i.key).join(', ')}`);
     for (const item of items) {
-      if (item.lane !== 'chat') continue;
+      if (item.lane !== 'chat' || item.apply.startsWith(AGENT_STEP_OPENING)) continue;
       const okShape =
         /^node \/[^\s]+\.mjs(?: |$)/.test(item.apply) ||
         /^cd \/[^\s]+ && node \/[^\s]+\.mjs$/.test(item.apply) ||
@@ -1595,7 +1630,7 @@ const assertSeededHookOutcome = (outcome, { variant, names = [], absentNames = [
   assert.equal(outcome.skips.length, names.length ? 1 : 0);
   if (!names.length) return;
   const skip = outcome.skips[0];
-  const reason = skip.whole?.join(' ') ?? skip.reason;
+  const reason = readSkipText(skip);
   for (const name of names) assert.ok(reason.includes(name), `${name} missing from ${reason}`);
   for (const name of absentNames) assert.ok(!reason.includes(name), `${name} unexpectedly in ${reason}`);
   if (reasonPattern) assert.match(reason, reasonPattern);
@@ -1606,9 +1641,9 @@ const getSeedRefusal = ({ projectEntries, localEntries, wired }) => {
     names: [
       ...(projectEntries.length ? [projectSettingsFile, ...projectEntries] : []),
       ...(localEntries.length ? [localSettingsFile, ...localEntries] : []),
-      ...(offersRemoval ? [CORE_SEED_KEY, 'core-seeds/cli.mjs', '/agent-workflow-kit upgrade'] : ['own step']),
+      ...(offersRemoval ? [CORE_SEED_KEY, 'core-seeds/cli.mjs', '/agent-workflow-kit upgrade'] : [LOCAL_ENTRIES_STEP]),
     ],
-    absentNames: offersRemoval ? [] : [CORE_SEED_KEY],
+    absentNames: [offersRemoval ? LOCAL_ENTRIES_STEP : CORE_SEED_KEY],
   };
 };
 
@@ -1719,7 +1754,7 @@ describe('spec:core-seeds/S15 the advisor renders the core seed state table', ()
   const gateOffer = GATE_HOOK_KEY;
   const kitRefresh = 'gate-hook.not-current';
   const laneOffer = READ_LANE_KEY;
-  const localNames = [localSettingsFile, ...localCoreEntries];
+  const localNames = [localSettingsFile, ...localCoreEntries, LOCAL_ENTRIES_STEP];
   const rows = [
     [false, false, false, false, silence, gateOffer, silence],
     [false, false, false, true, silence, gateOffer, silence],
@@ -2174,7 +2209,7 @@ describe('recommendations — every probe degrades honestly (per-branch skip cov
     const item = items.find((i) => i.key === 'review-recipe');
     assert.ok(item, 'a configured-but-unsatisfiable recipe is a real sub-optimality');
     assert.match(item.what, /plan-execution\.review: configured council degrades to solo/);
-    assert.equal(item.lane, 'user');
+    assert.equal(item.lane, 'chat');
     assert.equal(item.check, null);
     assert.equal(item.apply, REVIEW_RECIPE_STEP);
   });
@@ -2332,7 +2367,7 @@ describe('recommendations — the inert gate declaration item', () => {
     return { ...built, item: built.items.find((i) => i.key === 'gates-inert'), skip: built.skips.find((s) => s.key === 'gates-inert') };
   };
 
-  it('cause A — a lint-only declaration carrying the checker with NO producer fires, names the checker, and hands the reorder to the maintainer', () => {
+  it('cause A — a lint-only declaration carrying the checker with NO producer fires, names the checker, and names the agent\'s step for the reorder', () => {
     const { item } = inertFor([gate('lint', 'npm exec -- eslint .'), gate('coverage-check', CHECKER)]);
     assert.ok(item, 'a declared checker with nothing writing its lcov is a real sub-optimality');
     assert.equal(item.severity, SEVERITY_ATTENTION, 'a declaration that verifies nothing needs attention, it is not an offer');
@@ -2347,7 +2382,7 @@ describe('recommendations — the inert gate declaration item', () => {
   });
 
   // The D-8 consequence for this item: once the fill can PLACE a producer before a trailing checker,
-  // cause A stops being maintainer-only wherever that placement would actually land the fix.
+  // cause A stops needing the agent's step wherever that placement would actually land the fix.
   it('cause A: an offered producer whose id is ALREADY declared is not placeable — the fill would refuse it', () => {
     // The offer derives ids from script names, so a declaration already carrying that id makes the
     // fill refuse the very entry this item would be pointing at. Counting it as placeable renders a
@@ -2628,14 +2663,14 @@ describe('recommendations \u2014 the enforcement item', () => {
     t.after(() => rmSync(root, { recursive: true, force: true }));
     mkdirSync(join(root, 'hooks'));
     const deps = { gitHooksPath: () => join(root, 'hooks') };
-    writeFileSync(join(root, 'hooks', 'pre-commit'), FOREIGN_HOOK);
+    writeFileSync(resolveHookFile(root), FOREIGN_HOOK);
     const foreign = enforcementFor(root, deps);
-    writeFileSync(join(root, 'hooks', 'pre-commit'), MANAGED_GUARDLESS);
+    writeFileSync(resolveHookFile(root), MANAGED_GUARDLESS);
     const managed = enforcementFor(root, deps);
-    rmSync(join(root, 'hooks', 'pre-commit'));
+    rmSync(resolveHookFile(root));
     const absent = enforcementFor(root, deps);
     assert.equal(foreign.item, undefined);
-    assert.equal(foreign.skip?.reason, ENFORCEMENT_UNMANAGED);
+    assert.deepEqual(foreign.skip, enforcementUnmanagedSkip);
     for (const disposition of [managed, absent]) {
       assert.equal(disposition.item?.key, ENFORCEMENT_KEY);
       assert.equal(disposition.skip, undefined);
@@ -2731,21 +2766,21 @@ describe('recommendations \u2014 the enforcement item', () => {
   });
 });
 
+const UNARMED = { command: false, rulesArmed: false, rulesForeign: false, layoutArmed: false, layoutForeign: false };
 describe('spec:init-project/S35 the advisor\'s reader and table by proof', () => {
-  const UNARMED = { command: false, rulesArmed: false, rulesForeign: false, layoutArmed: false, layoutForeign: false };
   it('readPreCommitState distinguishes no hooks dir, absent, managed and unmanaged, armed only by the canonical line, its four role fields false with no role line', (t) => {
     const root = makeNoneEvidenceProject();
     t.after(() => rmSync(root, { recursive: true, force: true }));
     mkdirSync(join(root, 'hooks'));
     const deps = guardDeps(root);
-    const canonical = `node "${join(HERE, 'commit-guard.mjs')}" --check\n`;
+    const canonical = `${guardLine}\n`;
     const lookalike = `node "${join(root, 'fake-commit-guard.mjs')}" --check\n`;
     const readPreCommitState = need(recommendations, 'readPreCommitState');
     assert.deepEqual(readPreCommitState(root, { gitHooksPath: () => null }), { state: 'no-hooks-dir', armed: false, ...UNARMED });
     assert.deepEqual(readPreCommitState(root, deps), { state: 'absent', armed: false, ...UNARMED });
     for (const [state, prefix] of [['managed', MANAGED_GUARDLESS], ['unmanaged', FOREIGN_HOOK]]) {
       for (const [line, armed] of [['', false], [canonical, true], [`# ${canonical}`, false], [lookalike, false]]) {
-        writeFileSync(join(root, 'hooks', 'pre-commit'), `${prefix}${line}`);
+        writeFileSync(resolveHookFile(root), `${prefix}${line}`);
         assert.deepEqual(readPreCommitState(root, deps), { state, armed, ...UNARMED }, `${state}: ${line}`);
       }
     }
@@ -2754,7 +2789,7 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
   it('readPreCommitState reports a directory hook as unreadable EISDIR and never armed, its four role fields false', async (t) => {
     const root = guardProject();
     t.after(() => rmSync(root, { recursive: true, force: true }));
-    const path = join(root, 'hooks', 'pre-commit');
+    const path = resolveHookFile(root);
     mkdirSync(path);
     const loaded = await import('./git-hooks.mjs');
     const readPreCommitState = loaded.readPreCommitState ?? (() => { throw new Error('readPreCommitState is absent'); });
@@ -2765,7 +2800,7 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
     it(`${key} skips an unreadable hook with its path and EISDIR instead of offering an item`, (t) => {
       const root = key === 'commit-guard' ? guardProject() : makeNoneEvidenceProject();
       t.after(() => rmSync(root, { recursive: true, force: true }));
-      const path = join(root, 'hooks', 'pre-commit');
+      const path = resolveHookFile(root);
       mkdirSync(path, { recursive: true });
       const built = buildRecommendations({ cwd: root, deps: guardDeps(root) });
       const reason = `${path} is unreadable (EISDIR) — the pre-commit hook cannot be judged`;
@@ -2777,11 +2812,11 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
   it('enforcementAdmits equals the rendered offer on every admitted, silent and refused root, and over an absent installer commit-guard waits for that offer exactly there', (t) => {
     const cases = [
       ['no hooks dir', true, () => {}],
-      ['unreadable hook', false, (root) => mkdirSync(join(root, 'hooks', 'pre-commit'), { recursive: true })],
+      ['unreadable hook', false, (root) => mkdirSync(resolveHookFile(root), { recursive: true })],
       ['absent hook', true, (root) => mkdirSync(join(root, 'hooks'))],
       ['managed hook', true, (root) => {
         mkdirSync(join(root, 'hooks'));
-        writeFileSync(join(root, 'hooks', 'pre-commit'), MANAGED_GUARDLESS);
+        writeFileSync(resolveHookFile(root), MANAGED_GUARDLESS);
       }],
       ['empty scripts dir', true, (root) => mkdirSync(join(root, 'scripts'))],
       ['no docs/ai', false, (root) => rmSync(join(root, 'docs', 'ai'), { recursive: true })],
@@ -2797,7 +2832,7 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
       }],
       ['foreign hook', false, (root) => {
         mkdirSync(join(root, 'hooks'));
-        writeFileSync(join(root, 'hooks', 'pre-commit'), FOREIGN_HOOK);
+        writeFileSync(resolveHookFile(root), FOREIGN_HOOK);
       }],
     ];
     const rows = cases.map(([label, expected, seed]) => {
@@ -2826,28 +2861,32 @@ describe('spec:init-project/S35 the advisor\'s reader and table by proof', () =>
       assert.ok(item.check.length > 0);
     }
     const waiting = { items: [], waits: [COMMIT_GUARD_KEY], skips: [] };
-    const ownStep = { items: [], waits: [], skips: [composeOwnStepSkip(COMMIT_GUARD_KEY)] };
+    const installerAbsent = { items: [], waits: [], skips: [composeInstallerSkip(COMMIT_GUARD_KEY)] };
     for (const { label, expected, root, deps } of rows.filter((row) => existsSync(join(row.root, GATES_REL)))) {
-      assert.deepEqual(selectEntries(buildRecommendations({ cwd: root, deps }), [COMMIT_GUARD_KEY]), expected ? waiting : ownStep, label);
+      assert.deepEqual(selectEntries(buildRecommendations({ cwd: root, deps }), [COMMIT_GUARD_KEY]), expected ? waiting : installerAbsent, label);
     }
   });
 });
 
 describe('spec:advisor-waits/S8 with no installer the two hook offers wait only while the enforcement item renders', () => {
+  const installerSkips = { items: [], waits: [], skips: [composeInstallerSkip(COMMIT_GUARD_KEY), composeInstallerSkip(HOOK_CHECKS_KEY)] };
   const states = [
     ['the enforcement item renders: each waits, where a skip would call the check broken', () => {},
       { items: [ENFORCEMENT_KEY], waits: [COMMIT_GUARD_KEY, HOOK_CHECKS_KEY], skips: [] }],
-    ['a package.json stands: each is the own-step skip, where a stored wait would name an item no longer offered',
+    ['a package.json stands: each is the installer-step skip, where a stored wait would name an item no longer offered',
       (root) => writeFileSync(join(root, shared.PACKAGE_JSON), FIXTURE_PACKAGE_JSON),
-      { items: [], waits: [], skips: [composeOwnStepSkip(COMMIT_GUARD_KEY), composeOwnStepSkip(HOOK_CHECKS_KEY)] }],
+      installerSkips],
+    ['a hook the installer wrote: both name the installer step, where the hook\'s reader asked first would offer an item',
+      (root) => writeFileSync(resolveHookFile(root), `${MANAGED_GUARDLESS}${HOOK_COMMAND_LINE}`),
+      installerSkips],
     ['an unmanaged hook: hook-checks keeps its own skip, where the installer asked first would hide it', (root) => {
       rmSync(join(root, shared.PACKAGE_JSON));
-      writeFileSync(join(root, 'hooks', 'pre-commit'), FOREIGN_HOOK);
-    }, { items: [], waits: [], skips: [composeOwnStepSkip(COMMIT_GUARD_KEY), { key: HOOK_CHECKS_KEY, reason: HOOK_CHECKS_UNMANAGED }, { key: ENFORCEMENT_KEY, reason: ENFORCEMENT_UNMANAGED }] }],
+      writeFileSync(resolveHookFile(root), FOREIGN_HOOK);
+    }, { items: [], waits: [], skips: [composeInstallerSkip(COMMIT_GUARD_KEY), composeHookLinesSkip(HOOK_CHECKS_KEY, [layoutLine]), enforcementUnmanagedSkip] }],
   ];
 
   // spec:node-evidence/S10
-  it('one project over a final-run-capable declaration and an armable layout line, in three states one after another', (t) => {
+  it('one project over a final-run-capable declaration and an armable layout line, in four states one after another', (t) => {
     const root = layoutRoot({ installer: false, root: makeNoneEvidenceProject() });
     t.after(() => rmSync(root, { recursive: true, force: true }));
     writeFileSync(join(root, GATES_REL), finalCapableGatesJson());
@@ -2878,10 +2917,10 @@ describe('recommendations — the commit-guard item (the D10 consumer surface)',
 
   it('a MANAGED guardless hook fires the same offer; an ARMED guard line converges silently', () => {
     const root = guardProject();
-    writeFileSync(join(root, 'hooks', 'pre-commit'), MANAGED_GUARDLESS);
+    writeFileSync(resolveHookFile(root), MANAGED_GUARDLESS);
     const managed = buildRecommendations({ cwd: root, deps: guardDeps(root) });
     assert.ok(managed.items.some((i) => i.key === 'commit-guard'), 'a managed guardless hook gets the offer');
-    writeFileSync(join(root, 'hooks', 'pre-commit'), `${MANAGED_GUARDLESS}node "${join(HERE, 'commit-guard.mjs')}" --check\n`);
+    writeFileSync(resolveHookFile(root), `${MANAGED_GUARDLESS}${guardLine}\n`);
     const armed = buildRecommendations({ cwd: root, deps: guardDeps(root) });
     rmSync(root, { recursive: true, force: true });
     assert.ok(!armed.items.some((i) => i.key === 'commit-guard'), 'an armed guard converges the item');
@@ -2890,22 +2929,13 @@ describe('recommendations — the commit-guard item (the D10 consumer surface)',
 
   it('convergence needs the EXACT canonical armed line — a comment or a lookalike guard still FIRES the offer', () => {
     const root = guardProject();
-    writeFileSync(join(root, 'hooks', 'pre-commit'), `${MANAGED_GUARDLESS}# node "${join(HERE, 'commit-guard.mjs')}" --check\n`);
+    writeFileSync(resolveHookFile(root), `${MANAGED_GUARDLESS}# ${guardLine}\n`);
     const commented = buildRecommendations({ cwd: root, deps: guardDeps(root) });
     assert.ok(commented.items.some((i) => i.key === 'commit-guard'), 'a commented-out guard line never reads as armed');
-    writeFileSync(join(root, 'hooks', 'pre-commit'), `${MANAGED_GUARDLESS}node "${join(root, 'fake-commit-guard.mjs')}" --check\n`);
+    writeFileSync(resolveHookFile(root), `${MANAGED_GUARDLESS}node "${join(root, 'fake-commit-guard.mjs')}" --check\n`);
     const lookalike = buildRecommendations({ cwd: root, deps: guardDeps(root) });
     rmSync(root, { recursive: true, force: true });
     assert.ok(lookalike.items.some((i) => i.key === 'commit-guard'), 'a non-canonical guard path never reads as armed');
-  });
-
-  it('an UNMANAGED pre-commit hook is a stated skip naming the user\'s own step', () => {
-    const root = guardProject();
-    writeFileSync(join(root, 'hooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
-    const { items, skips } = buildRecommendations({ cwd: root, deps: guardDeps(root) });
-    rmSync(root, { recursive: true, force: true });
-    assert.ok(!items.some((i) => i.key === 'commit-guard'));
-    assert.equal(skips.find((s) => s.key === 'commit-guard')?.reason, COMMIT_GUARD_UNMANAGED);
   });
 
   it('a null hooks directory converges without an item or a skip', (t) => {
@@ -3024,7 +3054,7 @@ describe('recommendations — the commit-guard item (the D10 consumer surface)',
     });
     const { skips } = buildRecommendations({ cwd: root, deps });
     rmSync(root, { recursive: true, force: true });
-    assert.ok(skips.some((s) => s.key === 'sandbox-provision' && /binary probe exploded/.test(s.reason)));
+    assert.ok(skips.some((s) => s.key === SANDBOX_PROVISION_KEY && /binary probe exploded/.test(s.reason)));
   });
 
   it('an unreadable bundled manifest is a STATED skip — never a silently thinner paste list', () => {
@@ -3104,14 +3134,19 @@ const placeHookFixtureFiles = (root, targets = [], kitFolder = dirname(need(shar
   const imports = gitHooks.readDeployedScripts().filter(({ module }) => module === 'shared').map(({ deployed }) => deployed);
   for (const path of [...imports, ...targets]) cpSync(join(BUNDLED_SCRIPTS, relative(kitFolder, path)), join(root, path));
 };
+// A copy of the kit stands in for a kit installed elsewhere: the advisor takes its own folder as the tools path.
+const copyKit = (target) => cpSync(KIT_ROOT, target, { recursive: true, filter: (source) => !/^[\\/](?:test|releases|stats)(?:[\\/]|$)|\.test(?:\.mjs)?$/u.test(source.slice(KIT_ROOT.length)) });
+const runKitCopy = ({ kit, root, home }) => {
+  const environment = { ...hermeticGitEnv(process.env, home), CLAUDE_CONFIG_DIR: undefined };
+  const run = spawnSync(process.execPath, [join(kit, 'tools', 'recommendations.mjs'), '--cwd', root, '--json'], { encoding: 'utf8', env: environment, maxBuffer: GIT_MAX_BUFFER });
+  assert.deepEqual([run.error, run.signal, run.status], [undefined, null, 0], run.stderr);
+  return JSON.parse(run.stdout);
+};
+const currentRules = { checkRules: () => [{ theme: 'project-layout', verdict: 'current' }] };
 describe('spec:init-project/S64 the advisor\'s hook-checks item by its table', () => {
   const whatOf = (checks) => `the pre-commit hook lacks this kit's ${checks} — the kit arms each line`;
   const NAMES = { rules: 'project-rules check', layout: 'layout check', both: 'project-rules and layout checks' };
-  const CURRENT = { checkRules: () => [{ theme: 'project-layout', verdict: 'current' }] };
-  const roleLine = (tool, role) => `node "${tool}" --check # ${role}\n`;
-  const RULES = roleLine(join(HERE, 'project-rules', 'rules-cli.mjs'), 'rules-check');
-  const LAYOUT = roleLine(join(HERE, 'source-size-check.mjs'), 'layout-check');
-  const hook = (text) => (root) => writeFileSync(join(root, 'hooks', 'pre-commit'), text + (text.startsWith(MANAGED_GUARDLESS) ? 'node scripts/agent-workflow/run.mjs docs-size\n' : ''));
+  const hook = (text) => (root) => writeFileSync(resolveHookFile(root), text + (text.startsWith(MANAGED_GUARDLESS) ? HOOK_COMMAND_LINE : ''));
   const boom = (name) => () => { throw new Error(`${name} exploded`); };
   // The leaf's own dry run over the same tree: the checks it would arm, or null on its nothing-to-plan refusal.
   const leafChecks = (root, extra) => {
@@ -3124,19 +3159,19 @@ describe('spec:init-project/S64 the advisor\'s hook-checks item by its table', (
     return null;
   };
   const rows = [
-    { label: 'no docs/ai', seed: (root) => rmSync(join(root, 'docs', 'ai'), { recursive: true }), extra: CURRENT, want: null },
-    { label: 'no hooks dir', extra: { ...CURRENT, gitHooksPath: () => null }, want: null },
-    { label: 'both lines armed', seed: hook(MANAGED_GUARDLESS + RULES + LAYOUT), extra: CURRENT, want: null, leaf: true },
-    { label: 'layout armed, rules not current', seed: hook(MANAGED_GUARDLESS + LAYOUT), want: null, leaf: true },
+    { label: 'no docs/ai', seed: (root) => rmSync(join(root, 'docs', 'ai'), { recursive: true }), extra: currentRules, want: null },
+    { label: 'no hooks dir', extra: { ...currentRules, gitHooksPath: () => null }, want: null },
+    { label: 'both lines armed', seed: hook(`${MANAGED_GUARDLESS}${rulesLine}\n${layoutLine}\n`), extra: currentRules, want: null, leaf: true },
+    { label: 'layout armed, rules not current', seed: hook(`${MANAGED_GUARDLESS}${layoutLine}\n`), want: null, leaf: true },
     { label: 'the tree on disk past its band, rules not current: the layout line waits for the record', piles: 25, want: NAMES.layout, wait: true },
     { label: 'layout armable on disk, hook absent', want: NAMES.layout, leaf: true },
-    { label: 'both armable', extra: CURRENT, want: NAMES.both, leaf: true },
-    { label: 'rules line on another path', seed: hook(MANAGED_GUARDLESS + roleLine('/elsewhere/rules-cli.mjs', 'rules-check') + LAYOUT), want: NAMES.rules, leaf: true },
-    { label: 'unmanaged hook', seed: hook(FOREIGN_HOOK), skip: () => HOOK_CHECKS_UNMANAGED },
-    { label: 'installer absent', installer: false, skip: () => COMMIT_GUARD_OWN_STEP },
-    { label: 'rules answer throws', extra: { checkRules: boom('rules') }, skip: () => 'rules exploded' },
-    { label: 'layout answer throws', extra: { readLayoutSetup: boom('layout') }, skip: () => 'layout exploded' },
-    { label: 'unreadable hook', seed: (root) => mkdirSync(join(root, 'hooks', 'pre-commit')), skip: (root) => `${join(root, 'hooks', 'pre-commit')} is unreadable (EISDIR) — the pre-commit hook cannot be judged` },
+    { label: 'both armable', extra: currentRules, want: NAMES.both, leaf: true },
+    { label: 'rules line on another path', seed: hook(`${MANAGED_GUARDLESS}${foreignRulesLine}\n${layoutLine}\n`), want: NAMES.rules, leaf: true },
+    { label: 'unmanaged hook, the layout check alone armable: its one line, where both lines printed unasked would stop commits', seed: hook(FOREIGN_HOOK), skip: () => composeHookLinesSkip(HOOK_CHECKS_KEY, [layoutLine]) },
+    { label: 'installer absent', installer: false, skip: () => composeInstallerSkip(HOOK_CHECKS_KEY) },
+    { label: 'rules answer throws', extra: { checkRules: boom('rules') }, skip: () => composeSkip(HOOK_CHECKS_KEY, new Error('rules exploded')) },
+    { label: 'layout answer throws', extra: { readLayoutSetup: boom('layout') }, skip: () => composeSkip(HOOK_CHECKS_KEY, new Error('layout exploded')) },
+    { label: 'unreadable hook', seed: (root) => mkdirSync(resolveHookFile(root)), skip: (root) => composeSkip(HOOK_CHECKS_KEY, new Error(`${resolveHookFile(root)} is unreadable (EISDIR) — the pre-commit hook cannot be judged`)) },
   ];
 
   it('renders nothing, a stated skip or the optional harness item by each row, its layout answer the leaf\'s over the tree on disk', (t) => {
@@ -3146,7 +3181,7 @@ describe('spec:init-project/S64 the advisor\'s hook-checks item by its table', (
       seed?.(root);
       const built = buildRecommendations({ cwd: root, deps: guardDeps(root, { env: gitPathEnv(root), ...extra }) });
       const items = built.items.filter((item) => item.key === 'hook-checks');
-      assert.deepEqual(built.skips.filter((entry) => entry.key === 'hook-checks'), skip ? [{ key: 'hook-checks', reason: skip(root) }] : [], label);
+      assert.deepEqual(built.skips.filter((entry) => entry.key === 'hook-checks'), skip ? [skip(root)] : [], label);
       assert.deepEqual(selectEntries(built, [HOOK_CHECKS_KEY]).waits, [], label);
       assert.equal(built.items.some((item) => item.variant === 'source-size.layout'), wait, label);
       if (leaf) assert.equal(leafChecks(root, extra), want, label);
@@ -3166,13 +3201,10 @@ describe('spec:init-project/S64 the advisor\'s hook-checks item by its table', (
   it('a kit tools path holding $ renders the stated skip naming it (a copy of the kit, spawned)', (t) => {
     const [base, root] = [mkdtempSync(join(tmpdir(), 'rec-kit-$-')), makeProject()];
     t.after(() => [base, root].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
-    cpSync(KIT_ROOT, base, { recursive: true, filter: (src) => !/^[\\/](?:test|releases|stats)(?:[\\/]|$)|\.test(?:\.mjs)?$/u.test(src.slice(KIT_ROOT.length)) });
-    const env = { ...hermeticGitEnv(process.env, base), CLAUDE_CONFIG_DIR: undefined };
-    const run = spawnSync(process.execPath, [join(base, 'tools', 'recommendations.mjs'), '--cwd', root, '--json'], { encoding: 'utf8', env, maxBuffer: GIT_MAX_BUFFER });
-    assert.deepEqual([run.error, run.signal, run.status], [undefined, null, 0], run.stderr);
-    const { items, skips } = JSON.parse(run.stdout);
+    copyKit(base);
+    const { items, skips } = runKitCopy({ kit: base, root, home: base });
     assert.ok(!items.some((item) => item.key === 'hook-checks'));
-    const prefix = `the kit's tools path ${join(base, 'tools')} carries ", $, a backtick, a backslash, CR or LF`;
+    const prefix = `the kit's tools path "${join(base, 'tools')}" carries ", $, a backtick, a backslash, CR or LF`;
     assert.deepEqual(skips.filter((entry) => entry.key === 'hook-checks').map((entry) => entry.reason.slice(0, prefix.length)), [prefix]);
   });
 
@@ -3196,6 +3228,128 @@ describe('spec:init-project/S64 the advisor\'s hook-checks item by its table', (
     const state = need(recommendations, 'readPreCommitState')(root, { gitHooksPath: () => hooks });
     assert.deepEqual([state.state, state.layoutArmed, state.rulesArmed], ['managed', true, false]);
     assert.deepEqual(run(), []);
+  });
+});
+
+describe('spec:init-project/S80 the skips that name the agent\'s step, in the states the cases of S35, S64 and advisor-waits S8 leave out', () => {
+  const quotedPath = /"[^"]*"/gu;
+  const lineNumber = /\b\d+\b/gu;
+  const hookMove = /\b(?:mov(?:e|ed|ing)|renam\w*|aside)\b/u;
+  const currentRulesAlone = { ...currentRules, readLayoutSetup: () => ({ answer: 'held' }) };
+  const spacedRulesLine = rulesLine.replace(' # ', '  # ');
+  const foreignLayoutLine = composeRoleLine('/elsewhere/source-size-check.mjs', 'layout-check');
+  const readPrintedLines = (skip) => formatRecommendations({ items: [], skips: [skip] }).split('\n')
+    .filter((line) => line.startsWith(REPORT_CONTINUATION))
+    .map((line) => line.slice(REPORT_CONTINUATION.length))
+    .filter((line) => line.startsWith(HOOK_LINE_START));
+  const writeHook = (root, lines) => writeFileSync(resolveHookFile(root), `${FOREIGN_HOOK}${lines.map((line) => `${line}\n`).join('')}`);
+  const collectEntries = ({ root, keys, extra = {} }) =>
+    selectEntries(buildRecommendations({ cwd: root, deps: guardDeps(root, { env: gitPathEnv(root), ...extra }) }), keys);
+  const collectOneSkip = (facts) => {
+    const { items, waits, skips } = collectEntries(facts);
+    assert.deepEqual([items, waits, skips.length], [[], [], 1]);
+    return skips[0];
+  };
+  const makeCapableRoot = (context, options) => {
+    const root = layoutRoot(options);
+    context.after(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, GATES_REL), finalCapableGatesJson());
+    return root;
+  };
+  const plainRows = [
+    { label: 'commit-guard: the guard line, where the step alone leaves no line to add', key: COMMIT_GUARD_KEY, hookLines: [guardLine], arms: { armed: true } },
+    { label: 'hook-checks, the rules check alone armable: no layout line, which would stop commits unasked', key: HOOK_CHECKS_KEY, extra: currentRulesAlone, hookLines: [rulesLine], arms: { rulesArmed: true } },
+    { label: 'hook-checks, both armable: each on a line of its own, where the first alone leaves the other check out', key: HOOK_CHECKS_KEY, extra: currentRules, hookLines: [rulesLine, layoutLine], arms: { rulesArmed: true, layoutArmed: true } },
+  ];
+  const unarmableForeignRow = {
+    label: 'two lines whose checks are not armable: each is named, and no line or step asks for a check that would stop commits',
+    standing: [foreignRulesLine, 'true', foreignLayoutLine], extra: { readLayoutSetup: currentRulesAlone.readLayoutSetup }, lineNumbers: ['3', '5'], hookLines: [], arms: { rulesForeign: true, layoutForeign: true },
+  };
+  const foreignRows = [
+    { label: 'a line on another path below a commented one, its check armable: the commented one is not counted and the kit\'s line is still printed',
+      standing: [`# ${foreignRulesLine}`, foreignRulesLine], extra: currentRulesAlone, lineNumbers: ['4'], hookLines: [rulesLine], arms: { rulesArmed: true, rulesForeign: true } },
+    { label: 'the kit\'s own line with one space more, its check armable: foreign by its bytes, not by its path',
+      standing: [spacedRulesLine], extra: currentRulesAlone, lineNumbers: ['3'], hookLines: [rulesLine], arms: { rulesArmed: true, rulesForeign: true } },
+    unarmableForeignRow,
+    { label: 'a line beside the standing kit line: only the foreign one is named and the kit\'s line is not printed again',
+      standing: [foreignRulesLine, rulesLine], extra: currentRulesAlone, lineNumbers: ['3'], hookLines: [], arms: { rulesArmed: true, rulesForeign: true } },
+  ];
+  const assertArms = ({ root, standing = [], hookLines, arms }) => {
+    writeHook(root, [...standing, ...hookLines]);
+    assert.deepEqual(need(recommendations, 'readPreCommitState')(root, guardDeps(root)), { state: 'unmanaged', armed: false, ...UNARMED, ...arms });
+  };
+
+  it('over an unmanaged hook each skip prints exactly the lines left to add, and each printed line arms its check', async (context) => {
+    const root = makeCapableRoot(context);
+    for (const { label, key, extra, hookLines, arms } of plainRows) {
+      await context.test(label, () => {
+        writeHook(root, []);
+        const skip = collectOneSkip({ root, keys: [key], extra });
+        assert.deepEqual(skip, composeHookLinesSkip(key, hookLines));
+        assertArms({ root, hookLines: readPrintedLines(skip), arms });
+      });
+    }
+    for (const { label, standing, extra, lineNumbers, hookLines, arms } of foreignRows) {
+      await context.test(label, () => {
+        writeHook(root, standing);
+        const skip = collectOneSkip({ root, keys: [HOOK_CHECKS_KEY], extra });
+        const text = readSkipText(skip);
+        const unquotedText = text.replaceAll(root, '').replace(quotedPath, '');
+        assert.deepEqual(unquotedText.match(lineNumber), lineNumbers, text);
+        assert.match(unquotedText, /\bforeign\b/u);
+        assert.match(unquotedText, /\b(?:your|the user's) decision\b/u);
+        assert.deepEqual([AGENT_STEP_OPENING, ADD_LINES_STEP].map((step) => text.includes(step)), hookLines.length > 0 ? [true, true] : [false, false], text);
+        assert.doesNotMatch(text, USER_STEP_PATTERN);
+        assert.doesNotMatch(text, hookMove);
+        assert.deepEqual(readPrintedLines(skip), hookLines);
+        assertArms({ root, standing, hookLines: readPrintedLines(skip), arms });
+      });
+    }
+  });
+
+  it('over an unmanaged hook whose later reads fail the skip still names the foreign lines, never an item that does not exist', (context) => {
+    const root = layoutRoot();
+    context.after(() => rmSync(root, { recursive: true, force: true }));
+    const { standing, extra } = unarmableForeignRow;
+    writeHook(root, standing);
+    const facts = { root, keys: [HOOK_CHECKS_KEY] };
+    const readFile = readOnceAt(resolveHookFile(root));
+    assert.deepEqual(collectOneSkip({ ...facts, extra: { ...extra, readFile } }), collectOneSkip({ ...facts, extra }));
+  });
+
+  it('over an unmanaged hook whose layout line alone waits for its record the skip sends to that item first, with no line and no step', (context) => {
+    const root = makeCapableRoot(context, { piles: 25 });
+    writeHook(root, []);
+    const skip = collectOneSkip({ root, keys: [HOOK_CHECKS_KEY] });
+    const text = readSkipText(skip);
+    assert.match(text, /\bapply\b[^]*\bsource-size\.layout\b[^]*\bfirst\b|\bsource-size\.layout\b[^]*\bapply\b[^]*\bfirst\b/u);
+    assert.deepEqual([readPrintedLines(skip), text.includes(AGENT_STEP_OPENING)], [[], false], text);
+    assert.doesNotMatch(text, USER_STEP_PATTERN);
+    assert.doesNotMatch(text, hookMove);
+  });
+
+  it('over a tools path a hook cannot carry and over one the report prints escaped both skips name the path and no line (a copy of the kit, spawned)', (context) => {
+    const home = mkdtempSync(join(tmpdir(), 'rec-kit-path-'));
+    context.after(() => rmSync(home, { recursive: true, force: true }));
+    const root = makeCapableRoot(context);
+    const [packedKit, toolsLink] = [join(home, 'kit'), join(home, 'tools-link')];
+    copyKit(packedKit);
+    writeFileSync(join(root, GATES_REL), finalCapableGatesJson(toolsLink));
+    writeFileSync(join(root, shared.PRE_COMMIT), FOREIGN_HOOK);
+    for (const [folder, shownFolder] of [['kit-$', 'kit-$'], ['kit-\u2028', 'kit-\\u2028'], ['kit-\nnode --version', 'kit-\\nnode --version']]) {
+      const kit = join(home, folder);
+      renameSync(packedKit, kit);
+      symlinkSync(join(kit, 'tools'), toolsLink);
+      const { skips } = runKitCopy({ kit, root, home });
+      rmSync(toolsLink);
+      renameSync(kit, packedKit);
+      for (const key of [COMMIT_GUARD_KEY, HOOK_CHECKS_KEY]) {
+        const keySkips = skips.filter((skip) => skip.key === key);
+        const text = keySkips.map(readSkipText).join('\n');
+        assert.deepEqual([text.includes(join(home, shownFolder, 'tools')), text.includes(`${HOOK_LINE_START}"`), keySkips.flatMap(readPrintedLines)],
+          [true, false, []], `${key} over ${shownFolder}: ${text}`);
+      }
+    }
   });
 });
 
@@ -3347,7 +3501,7 @@ describe('spec:init-project/S40 — the worktrees-dir item by the table', () => 
     assert.equal(items[0].benefit, BENEFITS['worktrees-dir']);
   });
 
-  it('the home, a parent holding it, and a symlinked home render the user step without check, recipe or ack', () => {
+  it('the home, a parent holding it, and a symlinked home render the agent\'s step without check, recipe or ack', () => {
     const defaultRoot = makeProject();
     const equalRoot = makeProject();
     const equalHome = join(equalRoot, 'h');
@@ -3375,12 +3529,12 @@ describe('spec:init-project/S40 — the worktrees-dir item by the table', () => 
       assert.equal(result.items.length, 1);
       const item = result.items[0];
       assert.equal(item.variant, 'worktrees-dir.home', root);
-      assert.equal(item.lane, 'user');
+      assert.equal(item.lane, 'chat');
       assert.equal(item.severity, SEVERITY_OPTIONAL);
       assert.equal(item.what, `the worktrees parent dir ${dir} is the home or holds it — the kit grants no write surface there`);
       assert.equal(item.check, null);
       assert.equal(item.detail, null);
-      assert.equal(item.apply, 'your own step — point docs/ai/worktrees.json parentDir at a dedicated directory, then run /agent-workflow-kit recommendations');
+      assert.equal(item.apply, WORKTREES_HOME_STEP);
       assert.deepEqual({ check: item.check, apply: item.apply }, need(lanes, 'applySlot')('worktrees-dir.home', { toolsDir: HERE, root: resolve(root) }));
       assert.equal(item.benefit, BENEFITS['worktrees-dir']);
       const block = formatRecommendations(result);
@@ -3433,7 +3587,7 @@ describe('spec:init-project/S40 — the worktrees-dir item by the table', () => 
     for (const { lane, result } of observed) {
       assert.deepEqual(result.skips, [], lane);
       assert.deepEqual(result.items.map(({ variant, lane }) => ({ variant, lane })),
-        lane === 'harness-local' ? [] : [{ variant: 'worktrees-dir.home', lane: 'user' }], lane);
+        lane === 'harness-local' ? [] : [{ variant: 'worktrees-dir.home', lane: 'chat' }], lane);
     }
   });
 
@@ -3893,8 +4047,8 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
     ['off, no settings', 'off', null, null, 'item'],
     ['off, project includeCoAuthoredBy true', 'off', { includeCoAuthoredBy: true }, null, 'item'],
     ['off, project commit text', 'off', { attribution: { commit: 'credit' } }, null, 'item'],
-    ['local includeCoAuthoredBy true', 'off', null, { includeCoAuthoredBy: true }, /\bincludeCoAuthoredBy\b/u],
-    ['local commit text', 'off', null, { attribution: { commit: 'credit' } }, /\battribution\b/u],
+    ['local includeCoAuthoredBy true', 'off', null, { includeCoAuthoredBy: true }, /\bincludeCoAuthoredBy\b/u, 'includeCoAuthoredBy'],
+    ['local commit text', 'off', null, { attribution: { commit: 'credit' } }, /\battribution\b/u, 'attribution'],
     ['local wrong attribution type', 'off', null, { attribution: 'wrong' }, /\battribution\b/u],
     ['local wrong includeCoAuthoredBy type', 'off', null, { includeCoAuthoredBy: 'wrong' }, /\bincludeCoAuthoredBy\b/u],
     ['off, auto mode', 'off', { permissions: { defaultMode: 'auto' } }, null, /\bunsafe or unknown permissions\.defaultMode\b/u],
@@ -3906,7 +4060,7 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
     ['absent block', '', null, null, 'silent'],
     ['absent AGENTS.md', null, null, null, 'silent'],
   ];
-  for (const [label, choice, project, local, expected] of attributionRows) {
+  for (const [label, choice, project, local, expected, removedKey] of attributionRows) {
     it(`attribution: ${label}`, async (t) => {
       const root = makeProject();
       t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -3924,8 +4078,12 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
         if (expected === 'silent') assert.deepEqual(built.skips, []);
         else {
           assert.equal(built.skips.length, 1);
-          assert.match(built.skips[0].reason, expected);
-          if (local !== null) assert.match(built.skips[0].reason, /\.claude\/settings\.local\.json/u);
+          const text = readSkipText(built.skips[0]);
+          assert.match(text, expected);
+          if (local !== null) assert.match(text, /\.claude\/settings\.local\.json/u);
+          const removal = new RegExp(`\\bremove\\b[^]*\\b(?:that key|${removedKey})\\b`, 'u');
+          assert.deepEqual(text.split(AGENT_STEP_OPENING).slice(1).map((step) => removal.test(step)), removedKey === undefined ? [] : [true], text);
+          assert.doesNotMatch(text, USER_STEP_PATTERN);
         }
       }
       assert.doesNotMatch(formatRecommendations(built), /HAND-APPLY/u);
@@ -4015,15 +4173,14 @@ describe('spec:init-project/S48 — the advisor attribution, footprint-global an
   it('the harness variant count is twenty-one', () => assert.equal(Object.values(need(lanes, 'VARIANT_LANES')).filter((lane) => lane === 'harness').length, HARNESS_VARIANT_COUNT));
 });
 
-describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES carries gates-inert.unfillable as attention and WHATS its row; over a declaration whose checker is not last, whose offered producer collides on its id, or with no offerable producer the item is gates-inert.unfillable, lane user, its apply the slot's step and its recipe line the blocked sentence of the part alone, while the " +
-  "checker-last-with-a-placeable-producer cell keeps variant gates-inert and the fill preview; producer-unrecognized and id-squatter render lane user with the slot's step, the first with the terminating-class recipe line and the second with none; the inventory's legacy archive file renders no ADR migration item; the recipe line of spec-adoption not-adopted, jev-connect and jev-skill (no kit item's, revision 24) opens " +
-  "with DECLINE_ALTERNATIVE after any place prefix, left-untouched fragments and CLAUDE_CONFIG_DIR note, as D3 states, and ends on the unchanged ack-write line; over a schema-invalid orchestration.json with a differing executor exactly one stated skip for executor-vehicle renders and no item; every rendered user item's apply equals applySlot(variant, facts).apply and it carries no check line, proven over the four " +
-  "revision-11 user variants and review-recipe; one cell renders over its own fixtures at least one item of every chat variant, the rendered chat-variant set equal to the chat keys of VARIANT_LANES exactly, each rendered chat apply naming only writers in its references/advisor-writers.md row and the union over every covered apply of the variant equal to the row's writer set (for profile-gap every PROFILE_GAPS entry is " +
+describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES carries gates-inert.unfillable as attention and WHATS its row; over a declaration whose checker is not last, whose offered producer collides on its id, or with no offerable producer the item is gates-inert.unfillable, lane chat, its apply the slot's step and its recipe line the blocked sentence of the part alone, while the " +
+  "checker-last-with-a-placeable-producer cell keeps variant gates-inert and the fill preview; producer-unrecognized and id-squatter render lane chat with the slot's step, the first with the terminating-class recipe line and the second with none; the inventory's legacy archive file renders no ADR migration item; the recipe line of spec-adoption not-adopted, jev-connect and jev-skill (no kit item's, revision 24) opens " +
+  "with DECLINE_ALTERNATIVE after any place prefix, left-untouched fragments and CLAUDE_CONFIG_DIR note, as D3 states, and ends on the unchanged ack-write line; over a schema-invalid orchestration.json with a differing executor exactly one stated skip for executor-vehicle renders and no item; every rendered item whose references/advisor-writers.md row reads user step or agent step has an apply equal to applySlot(variant, facts).apply and carries no check line, proven over the four " +
+  "steps of revision 11, review-recipe's among them; one cell renders over its own fixtures at least one item of every chat variant, the rendered chat-variant set equal to the chat keys of VARIANT_LANES exactly, each rendered chat apply whose row names a writer naming only writers in that row and the union over every covered apply of the variant equal to the row's writer set (for profile-gap every PROFILE_GAPS entry is " +
   "covered), a missing writer, an unrelated writer and a fixture table naming an existing but wrong tool each failing; no rendered line and no --help line carries HAND-APPLY", () => {
   const builtItems = [];
   const CHECKER = `node "${join(HERE, 'coverage-check.mjs')}" --check`;
   const SOURCE_SIZE = `node "${join(HERE, 'source-size-check.mjs')}" --check`;
-  const SQUATTER_STEP = `your own step — in docs/ai/gates.json rename the "source-size" gate to an id of its own, or repoint its cmd at node "${join(HERE, 'source-size-check.mjs')}" --check, then run /agent-workflow-kit recommendations`;
   const NARROW = NARROW_CENSUS;
   const gate = (id, cmd) => ({ id, title: id, cmd });
   const makeRoot = (t) => {
@@ -4037,9 +4194,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     builtItems.push(...built.items);
     return {
       ...built,
-      env: deps.getenv,
       home: deps.jevHost?.home ?? deps.home,
-      platform: deps.jevHost?.platform ?? deps.platform,
     };
   };
   const buildGates = (t, gates, { scripts, narrow = false, kit = scripts !== undefined } = {}) => {
@@ -4065,7 +4220,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
       detail: NO_PRODUCER,
     },
   ];
-  const buildUserFixtures = (t) => {
+  const buildAgentStepFixtures = (t) => {
     const unfillable = buildUnfillable(t).map(({ built }) => built);
     const unrecognized = buildGates(t, [gate('lint', 'true'), gate('coverage-check', CHECKER)], { narrow: true });
     const squatter = buildGates(t, [{ id: 'source-size', title: 'S', cmd: 'true' }]);
@@ -4091,14 +4246,12 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
   };
   const buildLintChatItems = (context) => {
     const neededPins = readPins().filter((pin) => pin.scope === 'all');
-    return ['adopt', 'stale', 'outside'].flatMap((state) => {
+    return ['adopt', 'stale', 'outside', 'lost'].flatMap((state) => {
       const lintRoot = placeKitLintFiles(makeRoot(context));
       writeFileSync(join(lintRoot, 'package.json'), '{}');
       writeFileSync(join(lintRoot, 'entry.js'), 'export const fixture = 1;');
-      if (state === 'stale') {
-        writeFileSync(join(lintRoot, 'docs/ai/kit-lint-state.json'), JSON.stringify({ schema: 1, checked: {} }));
-        writeFileSync(join(lintRoot, 'docs/ai/kit-lint-suppressions.json'), '{}');
-      }
+      if (['stale', 'lost'].includes(state)) writeFileSync(join(lintRoot, shared.KIT_LINT_STATE), JSON.stringify({ schema: 1, checked: {} }));
+      if (state === 'stale') writeFileSync(join(lintRoot, shared.KIT_LINT_SUPPRESSIONS), '{}');
       if (state === 'outside') {
         for (const [index, pin] of neededPins.entries()) {
           const packageDirectory = join(lintRoot, 'node_modules', pin.name);
@@ -4117,9 +4270,12 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     const items = buildInventoryFixtures().flatMap((built) => built.items);
     builtItems.push(...items);
     const addBuilt = (built) => items.push(...built.items);
+    buildAgentStepFixtures(t).forEach(addBuilt);
     addBuilt(collect(makeRoot(t)));
     addBuilt(buildGates(t, [gate('lint', 'npm exec -- eslint .'), gate('coverage-check', CHECKER)], { scripts: { test: 'node --test' } }));
-    addBuilt(buildGates(t, [gate('review-state', `node "${join(HERE, 'review-state.mjs')}" --check`)], { scripts: LINT_SCRIPTS }));
+    const reviewStateCommand = `node "${join(HERE, 'review-state.mjs')}" --check`;
+    addBuilt(buildGates(t, [gate('review-state', reviewStateCommand)], { scripts: LINT_SCRIPTS }));
+    addBuilt(buildGates(t, [gate('lint', reviewStateCommand)], { scripts: LINT_SCRIPTS }));
     addBuilt(buildGates(t, [gate('suite', COVERAGE_PRODUCER_BODY), gate('coverage-check', CHECKER)], { narrow: true }));
     addBuilt(buildGates(t, [gate('unit-tests', `node --test ${RETIRED_FLAG_SET} tests/*.test.mjs`), gate('coverage-check', CHECKER)]));
     addBuilt(buildGates(t, [gate('source-size', SOURCE_SIZE)]));
@@ -4211,7 +4367,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
       assert.equal(items.length, 1);
       const [item] = items;
       assert.equal(item.variant, 'gates-inert.unfillable');
-      assert.equal(item.lane, 'user');
+      assert.equal(item.lane, 'chat');
       assert.equal(item.check, null);
       assert.equal(item.apply, UNFILLABLE_STEP);
       assert.equal(item.detail, detail);
@@ -4224,7 +4380,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     assert.equal(items[0].apply, `node ${shellQuoteArg(join(HERE, 'gates-init.mjs'))} --cwd ${shellQuoteArg(fill.root)} --only test`);
   });
 
-  it('3 — producer-unrecognized and the source-size id squatter render their user steps', (t) => {
+  it('3 — producer-unrecognized and the source-size id squatter render the agent\'s steps', (t) => {
     const unrecognized = buildGates(t, [gate('lint', 'true'), gate('coverage-check', CHECKER)], { narrow: true });
     const squatter = buildGates(t, [{ id: 'source-size', title: 'S', cmd: 'true' }]);
     const producerItems = unrecognized.items.filter((item) => item.key === 'gates-inert');
@@ -4232,12 +4388,12 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     assert.equal(producerItems.length, 1);
     assert.equal(squatterItems.length, 1);
     assert.equal(producerItems[0].variant, 'gates-inert.producer-unrecognized');
-    assert.equal(producerItems[0].lane, 'user');
+    assert.equal(producerItems[0].lane, 'chat');
     assert.equal(producerItems[0].apply, PRODUCER_UNRECOGNIZED_STEP);
     assert.equal(producerItems[0].detail, PRODUCER_UNRECOGNIZED_DETAIL);
     assert.equal(squatterItems[0].variant, 'source-size.id-squatter');
-    assert.equal(squatterItems[0].lane, 'user');
-    assert.equal(squatterItems[0].apply, SQUATTER_STEP);
+    assert.equal(squatterItems[0].lane, 'chat');
+    assert.equal(squatterItems[0].apply, composeAgentSteps(HERE)['source-size.id-squatter']);
     assert.equal(squatterItems[0].detail, null);
   });
 
@@ -4280,18 +4436,12 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     assert.deepEqual(built.items.filter((item) => item.key === 'executor-vehicle'), []);
   });
 
-  it('7 — every revision-11 user arm renders applySlot with no check line', (t) => {
+  it('7 — every step of revision 11 renders in the chat lane without a printed check line', (t) => {
     const variants = ['gates-inert.unfillable', 'gates-inert.producer-unrecognized', 'source-size.id-squatter', 'review-recipe'];
-    const fixtures = buildUserFixtures(t);
-    const selected = fixtures.flatMap((built) => built.items
-      .filter((item) => variants.includes(item.variant))
-      .map((item) => ({ item, built })));
-    assert.deepEqual([...new Set(selected.map(({ item }) => item.variant))].sort(), [...variants].sort(), 'every revision-11 user variant renders');
-    for (const { item, built } of selected) {
-      const { root, env, home, platform } = built;
-      assert.equal(item.lane, 'user', item.variant);
-      assert.equal(item.apply, need(lanes, 'applySlot')(item.variant, { toolsDir: HERE, root, env, home, platform }).apply, item.variant);
-      assert.equal(item.check, null, item.variant);
+    const selected = buildAgentStepFixtures(t).flatMap(({ items }) => items.filter((item) => variants.includes(item.variant)));
+    assert.deepEqual([...new Set(selected.map((item) => item.variant))].sort(), [...variants].sort(), 'every step of revision 11 renders');
+    for (const item of selected) {
+      assert.equal(item.lane, 'chat', item.variant);
       assert.ok(!formatRecommendations({ items: [item], skips: [] }).split('\n').some((line) => line.startsWith('   check: ')), item.variant);
     }
   });
@@ -4351,6 +4501,11 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
           mismatches.push(`${item.variant}: missing chat row`);
           continue;
         }
+        if (row.writers.includes(AGENT_STEP_WRITER)) {
+          const step = need(lanes, 'applySlot')(item.variant, { toolsDir: HERE }).apply;
+          mismatches.push(...(item.apply === step && item.check === null ? [] : [`${item.variant}: expected the slot step and no check`]));
+          continue;
+        }
         const paths = [...item.apply.matchAll(/\bnode\s+(?:'([^']+)'|"([^"]+)"|([^\s;&|]+))/gu)];
         const writers = paths.map((match) => match[1] ?? match[2] ?? match[3]).map((path) => (path.startsWith(`${HERE}/`) ? path.slice(HERE.length + 1) : path));
         const modes = [...item.apply.matchAll(/\/agent-workflow-kit\s+([a-z-]+)/gu)].map((match) => match[1]);
@@ -4364,7 +4519,7 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
           }
         }
       }
-      for (const row of table.filter((entry) => entry.lane === 'chat')) {
+      for (const row of table.filter((entry) => entry.lane === 'chat' && !entry.writers.includes(AGENT_STEP_WRITER))) {
         const union = rendered.get(row.variant) ?? new Set();
         for (const writer of row.writers) {
           if (!union.has(writer)) {
@@ -4392,7 +4547,6 @@ describe("spec:init-project/S54 the advisor arms by their tables: SEVERITIES car
     for (const line of help.stdout.split('\n')) {
       assert.doesNotMatch(line, /HAND-APPLY/u, 'help carries no retired marker');
     }
-    buildUserFixtures(t);
     buildDeclines(t);
     await buildChatItems(t);
     const inventory = buildInventoryFixtures().flatMap((built) => built.items);
