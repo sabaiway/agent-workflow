@@ -218,11 +218,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   check is withheld naming it, by a revision of that state, with one S25 row. Residual: such a preview is stopped by hand.
 - **RUN-LIST-REPEATS-THE-REFRESH-OUTCOMES** — invariant: a value has one definition every user takes. Origin:
   `agent-workflow-kit/tools/upgrade-runlist.mjs:40` spells the six outcomes that
-  `agent-workflow-kit/tools/kit-lint-adopt/refresh.mjs:10` exports as `REFRESH_OUTCOMES`. Left by S1 of
+  `agent-workflow-kit/tools/kit-lint-adopt/refresh.mjs:10` exports as `REFRESH_OUTCOMES`, and, from AD-286 (kit 28.26.0)
+  on, at :73 the four of `plans`, which `OUTCOME_LINES` of `agent-workflow-kit/tools/plan-approval/record.mjs` prints and whose file reaches a
+  writer through its append lane; the other entries but `configs`, which takes `RELAYED_ENSURE_TOKENS` from
+  `ensure-vocabulary.mjs`, spell theirs beside their printers in the same way. Left by S1 of
   LINT-FITS-THE-VERSIONS-A-PROJECT-HAS with a named fact: the run list imports vocabulary files alone, so that a
   read-only consumer never reaches a writer, and the contract (part refresh) places the export in `refresh.mjs`.
   Direction: the outcomes move to a file with no imports by a revision of part refresh, and both take them from it.
-  Residual, not live: the spellings agree, and `upgrade-runlist.test.mjs:457–461` pins the run list's six.
+  Residual, not live: the spellings agree, and `upgrade-runlist.test.mjs:455–460` and `:493–498` pin the run list's six and four.
 - **SURVEY-ANSWERS-FOUR-SHAPES-WITH-NO-TAG** — invariant: variants are one union tagged by a discriminant field.
   Origin: `agent-workflow-kit/tools/kit-lint-adopt/project/survey.mjs` `surveyProject` answers four shapes that a
   reader tells apart by the state of their `manifest` and `run` members. Left by S1 of
@@ -722,7 +725,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 
 - **APPROVAL-RECORD-FOLLOWS-THE-RECEIPTS-OVERRIDE** — invariant: the plan approval record is a guard input and lives
   in the checkout's git directory, never at a path a seam names, as commit-guard already reads its own stores
-  (`agent-workflow-kit/tools/commit-guard.mjs:326`). Origin: `plan-approval/cli.mjs:62-65` resolves the record beside
+  (`agent-workflow-kit/tools/commit-guard.mjs:326`). Origin: `plan-approval/record.mjs:82-85` resolves the record beside
   the receipts the resolver answers, which honours `AW_REVIEW_RECEIPTS` (`core-evidence-receipts.mjs:10`). Narrow fix
   shipped by story S3 of A-SPEC-SESSION-CAN-WRITE-CODE-BEFORE-ITS-PLAN: `worktrees provision` refuses before its first
   write while the variable is set (plan-approval S9). Residual, NOT live: a satellite session run with the variable set
@@ -2015,7 +2018,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   hook's relative `node scripts/…` lines (`:167-172`) then fail every commit of each other repository using that dir;
   pre-existing (the hand step ran the same installer). Narrow fix: the advisor withholds both items, a skip naming the
   dir, when git's hooks dir lies outside both the work tree and `--git-common-dir`. Residual: bootstrap step 8 and the
-  `upgrade.md:46` refresh run the check without the advisor's reader, so the narrow fix leaves those routes writing into
+  `upgrade.md:47` refresh run the check without the advisor's reader, so the narrow fix leaves those routes writing into
   a shared dir; the installer's own refusal of a hooks dir outside the repository closes it, with the installer rows'
   residual (a deployed installer keeps the old bytes). Raised by the S8 diff review (lens round 1, M2).
 - **GIT-HOOKS-ROLLBACK-JUDGES-SCRIPTS-PER-PATH** — invariant: the rollback judges `scripts/` once, no-follow, before any
@@ -2040,7 +2043,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   the refresh route (exit 3). Narrow fix: record kinds, compute `deployed`, then refuse only among the copies (when not
   deployed) and at the installer. Raised by the S8 diff review (lens round 1, m4).
 - **UPGRADE-HOOK-REFRESH-NAMES-AN-UNRENDERED-LINE** — invariant: every route a mode doc names is a line the agent can
-  run. Origin: `agent-workflow-kit/references/modes/upgrade.md:46` names "the `enforcement` check line" in a state where
+  run. Origin: `agent-workflow-kit/references/modes/upgrade.md:47` names "the `enforcement` check line" in a state where
   the advisor renders no `enforcement` item (deployed scripts). Narrow fix: name `apply-danger-check.mjs --variant
   enforcement` (+21 B against upgrade's full read set, now 2 B under 81920: a documented budget bump with it). Raised by
   the S8 diff review (lens round 1, m6).
@@ -2652,8 +2655,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   serves 28 suites of other slices (`checker-verdict/fixtures-git-harness`, `handoff-return.integration`,
   `plan-shape-cli`, `session-close-check`, `stage-render/cli` and 23 `worktrees*` suites), each importing it past
   plan-approval's door. TEST-SUITE S7 rewrote it to record in-process through the entry's `main`; on the maintainer's
-  yes over its amendment 1, `agent-workflow-kit/tools/plan-approval/cli.test.mjs` keeps its own `cleanEnv` (:42) and
-  `invoke` (:75), repeating the helper's `composeCleanEnvironment` and its stream collector. Narrow fix: none: the
+  yes over its amendment 1, `agent-workflow-kit/tools/plan-approval/cli.test.mjs` keeps its own `cleanEnv` (:51) and
+  `invoke` (:84), repeating the helper's `composeCleanEnvironment` and its stream collector. Narrow fix: none: the
   importers are dependents whose old breaks keep their place (project-layout, Old code), and the move needs
   plan-approval's door to export `main`. Direction: the helper moves to `scripts/testing/` once that door exports
   `main`, every importer taking it from there, and `cli.test.mjs` moves onto the helper's environment builder and
@@ -2905,8 +2908,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   in place of `process.env`. That helper replaces them in place since. The object is still put in place at `agent-workflow-kit/tools/coverage-check-harness.test.mjs:60`,
   `agent-workflow-kit/tools/coverage-declared/checker.test.mjs:74`, `agent-workflow-kit/tools/coverage-declared/judge.test.mjs:58`, `agent-workflow-kit/tools/coverage-declared/final-run.test.mjs:43`,
   `agent-workflow-kit/tools/git-hooks.test.mjs:90`, `agent-workflow-kit/tools/init-project.test/batch.test.mjs:64`, `scripts/release/bridge-baseline.test.mjs:83` and
-  `agent-workflow-kit/tools/plan-approval/record-environment.test.mjs:38`; `agent-workflow-kit/tools/apply-danger-check.test.mjs:1432` holds an in-place helper of its own. Narrow fix: one
-  shared helper that replaces in place. Residual exposure, not live: those files passed in that CI job. Proof: read, not run.
+  `agent-workflow-kit/tools/plan-approval/approved-plan-harness.test.mjs:98`; `agent-workflow-kit/tools/apply-danger-check.test.mjs:1432` holds an in-place helper of its own. Narrow fix: one
+  shared helper that replaces in place. Residual exposure, not live: the suites that put it in place then passed in that CI job, and the cases AD-286 (kit 28.26.0) adds on the harness's
+  helper pass under coverage here. Proof: read, not run.
 - **ADVISOR-COVERAGE-READS-A-KEY-AS-SOURCE-TEXT** — invariant: a constant has one definition; a test asserts an outcome, never the text of the code. Origin: the self-review of
   the agent model report (kit 28.12.0): `agent-workflow-kit/test/advisor-coverage.test.mjs:169` looks for the text `add('<key>'` in the advisor's source, so each hook probe
   of `agent-workflow-kit/tools/recommendations.mjs` (`probeStageGuard`, `probeAgentModel`, `probeMemoryNote`) writes its key twice, once in its descriptor and once in that call. Narrow fix: none, that guard blocks it; the wider fix is a guard that
@@ -3538,9 +3542,9 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   upgrade never runs the dry run. Raised during the DISTRIBUTION-FILES-STAY-CURRENT S10 diff review (2026-10-23).
 - **UPGRADE-STORE-RUN-TEXT-OMITS-SNAPSHOT-AND-QUIET-RELAY** — invariant: `upgrade.md` names every write of the scripts
   op's store run and says its lines are relayed only where they are. Origin:
-  `agent-workflow-kit/references/modes/upgrade.md:36` lists the store run's writes without the migration snapshot (the git dir, or the OS temp dir off git), and `:46`
-  says "its lines are relayed" while an `already-current` exit relays no standard output line. Narrow fix: `:36` adds
-  "and snapshots the moved files into the git dir (the OS temp dir off git)"; `:46` reads "when it moves the store, its
+  `agent-workflow-kit/references/modes/upgrade.md:37` lists the store run's writes without the migration snapshot (the git dir, or the OS temp dir off git), and `:47`
+  says "its lines are relayed" while an `already-current` exit relays no standard output line. Narrow fix: `:37` adds
+  "and snapshots the moved files into the git dir (the OS temp dir off git)"; `:47` reads "when it moves the store, its
   lines are relayed under `ADR store: `"; the byte pin in `recommendations-language-contract.test.mjs` follows.
   Residual: an omission in the agent-facing doc; the op's own lines are true. Raised during the
   DISTRIBUTION-FILES-STAY-CURRENT S10 diff review (2026-10-23).
@@ -3674,7 +3678,7 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **ORCHESTRATION-PARAGRAPH-MAY-NAME-THE-RETIRED-TOKEN** — invariant: no shipped orchestration paragraph says the op
   answers a token it never answers. Origin: spec orchestration-note S7 sets every backticked token of the closed
   vocabulary aside, `customized-preserved` included, and checks the token arm alone for that token, so a rewritten
-  `agent-workflow-kit/references/modes/upgrade.md:38` keeping a tail such as "→ `customized-preserved`" stays green.
+  `agent-workflow-kit/references/modes/upgrade.md:39` keeping a tail such as "→ `customized-preserved`" stays green.
   Narrow fix: S7 and the contract's shipped-text bullet add that the orchestration paragraph names no
   `customized-preserved`. Raised by the DISTRIBUTION-FILES-STAY-CURRENT S19 spec review (last-round re-read).
 - **REPO-SEARCH-OVERSIZED-FILE-ENDS-THE-WALK** — invariant: a file over the per-file bound is skipped and the walk goes
@@ -4271,7 +4275,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   file for its own work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a
   higher count.
 - **OLD-RULE-BREAKS-IN-THE-UPGRADE-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
-  `agent-workflow-kit/references/modes/upgrade.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 15 lines over 1000 bytes and paragraphs
+  `agent-workflow-kit/references/modes/upgrade.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0) and on 2027-01-02 by
+  AD-286 (kit 28.26.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 15 lines over 1000 bytes and paragraphs
   that hold several subjects each. Narrow fix: none. Direction: the next story that edits this doc for its own work splits it along those
   seams. Residual exposure, NOT live: form, not behaviour; the mode's byte budget is checked by `agent-workflow-kit/test/mode-budgets/`'s
   readers.
@@ -4395,8 +4400,40 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
 - **AN-UPGRADE-WITH-THE-TIER-FILLS-DOCS-AI-TO-ITS-LAYOUT-BAND** — invariant: the kit's own files leave a project inside the limits the kit checks. Origin: acceptance walk of
   USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: after an upgrade that takes the tier, `docs/ai` holds 22 entries, the top of the band of
   `agent-workflow-kit/tools/source-size-check.mjs`, and the next file of the kit's own, `docs/ai/acks.json`, makes the following commit stop. Narrow fix: none. Direction: the
-  story that owns the places of the kit's files. Residual exposure, NOT live: the failure names its remedy, and the next advisor run offers the layout record.
+  story that owns the places of the kit's files. Residual exposure, NOT live: the failure names its remedy, and with no size config the next advisor run offers the layout record.
 - **RECONCILE-OVER-AN-ABSENT-ENTRY-FILE-PRINTS-A-STACK-TRACE** — invariant: an error names what failed and on which input. Origin: acceptance walk of
   USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: `inject-methodology.mjs reconcile <root>/AGENTS.md` over an absent file ends in Node's raw `ENOENT`
   trace (`agent-workflow-kit/tools/inject-methodology.mjs:279`), an exit `references/modes/upgrade.md` does not name. Narrow fix: one refusal line with the path. Residual
-  exposure, NOT live: it writes nothing, and every stamped project has the file.
+  exposure, NOT live: it writes nothing, and bootstrap creates AGENTS.md before writing the stamp.
+- **FOREIGN-LINE-IS-WORDED-NARROWER-THAN-THE-CODE-JUDGES-IT** — invariant: a contract states what the code does. Origin: read in the spec review of
+  USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), older than it: `docs/ai/specs/kit/install/init-project/git-hooks.md` (the reader's arms and the hook-checks variant) and
+  S61 and S64 of its index define a foreign line by "another path", while `agent-workflow-kit/tools/git-hooks.mjs` counts every uncommented line that ends on the role's comment
+  and differs from the kit's own, a doubled space included; S80 states it as the code does. Narrow fix: those four texts take S80's wording, by the next story that revises them.
+  Residual exposure, NOT live: the code is the stricter of the two, and its suites pin it.
+- **OLD-RULE-BREAKS-IN-THE-PLAN-APPROVAL-RECORD** — invariant: a file meets every code rule whole, and a value has one definition every user takes. Origin:
+  `agent-workflow-kit/tools/plan-approval/record.mjs`, brought to the rules by AD-286 (kit 28.26.0) but for what no change inside that plan's files can
+  mend: the name `OUTCOME_LINES`, which the contract's door exports, and the names of its functions, which start with no verb and which the contract, `worktrees.mjs`
+  and `stage-render/cli.mjs` read; the import cycle through `flow-vocabulary.mjs`, `orchestration-config.mjs`, `recipes.mjs`,
+  `velocity-profile.mjs` and `worktrees.mjs` back to that door (the name and the cycle are exceptions in `docs/ai/kit-lint.json`); the optional flags `missingEntry` and `needsRecording` on the
+  answer of `readApproval`, which `worktrees.mjs` and `stage-render/cli.mjs` read; the accepted answers of `readApproval` and `appendApproval`, told apart by the flag
+  `written` and by `match` or `entry`, which `cli.mjs` and `worktrees.mjs` read; and the values other files define as well: the two origin words and the line ending
+  (`entries.mjs`), the read outcomes and the `; ` separator (`plan-shape-facts.mjs`), `isOperand` (`stage-render/cli.mjs`), the `--cwd` flag (`script-gate/probe.mjs` and ten
+  more), the exit codes (`plan-structure/cli.mjs`), the string type (`plan-shape-ownership.mjs`), the flag prefix (`hook-writer/command.mjs`), the lock suffix
+  (`dispatch-store.mjs`, `flow-store-read.mjs`) and, in `cli.mjs` beside it, the index of the first argument (`kit-lint-adopt/cli.mjs`). Narrow fix: none. Direction: the next revision of docs/ai/specs/kit/plan-approval.md tags the answer with one discriminant and renames the table with its readers; the
+  cycle goes with the story that parts `velocity-profile.mjs` from `worktrees.mjs`. Residual exposure, NOT live: form; the suites compare the printed lines of
+  each state the clean-up moved.
+- **OLD-RULE-BREAKS-IN-THE-PLAN-APPROVAL-CLI-TEST** — invariant: a file meets every code rule whole. Origin:
+  `agent-workflow-kit/tools/plan-approval/cli.test.mjs`, whose old cases the approved plan of AD-286 (kit 28.26.0) keeps unmoved, since they show that the
+  clean-up of `record.mjs` changes no behaviour; exceptions in `docs/ai/kit-lint.json`: names in the wrong case (5), up to four parameters (12), one block three deep, one nested
+  conditional; judged by a read: one-letter names, helper names with no verb, `CLI` and `result` among them, and cases that check several states each. Narrow fix: none. Direction:
+  the next story that edits this suite for its own work brings it to the rules and removes the four exceptions. Residual exposure, NOT live: test form; the exceptions hide a new
+  break of these four checks in this one file, which review reads for.
+- **UPGRADE-RUN-LIST-STANDS-FLAT** — invariant: a module is a folder holding its code and its tests (project-layout). Origin: `agent-workflow-kit/tools/upgrade-runlist.mjs` stands
+  flat in the tools folder and its suite `agent-workflow-kit/test/upgrade-runlist.test.mjs` apart from it, both left there by the approved plan of AD-286
+  (kit 28.26.0). Narrow fix: none. Direction: the next story that changes what the run list exports moves both into `agent-workflow-kit/tools/upgrade-runlist/` behind an index.
+  Residual exposure, NOT live: layout, not behaviour.
+- **CONTRACT-REFUSAL-CAUSES-LEAVE-OUT-THE-DIGEST** — invariant: a contract states what the code does. Origin: read in the diff review of AD-286 (kit 28.26.0), older than it:
+  `docs/ai/specs/kit/plan-approval.md` says twice "exactly when" a contract is refused, unreadable or refused by the spec reader, and leaves out a third cause the code always had: a contract
+  the spec reader takes and `digestContract` cannot read, such as one whose closing front matter line is `--- ` with a bare `---` line later (`agent-workflow-kit/tools/plan-approval/record.mjs`,
+  `digestContractText`, exit 1). Narrow fix: both sentences name that cause, by the next revision of the contract. Residual exposure, NOT live: the code refuses by name, and a row of
+  `cli.test.mjs` pins the line.

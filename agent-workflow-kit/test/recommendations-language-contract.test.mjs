@@ -454,13 +454,19 @@ describe('recommendations contract — the profile-gap posture note (spec:gap-sc
 
 const STOPPED_KIT_LINT_CLAUSE = /On `stopped`.*?(?=Where the step's preview names both)/u;
 const EXIT_CHAT_SLOT = /chat: [^;]*; (?=harness:)/gu;
+const PLANS_ROW = /^ {3}9\. `plans` — `node \$\{CLAUDE_SKILL_DIR\}\/tools\/plan-approval\/cli\.mjs report --cwd <project>` → .*\n/mu;
+const PLANS_BLOCK = /^\n {3}\*\*`plans` — .*\n\n/mu;
+const PLANS_STEP_FOUR_CLAUSE = / the \*\*plans in flight\*\* \(`plans`\) result — [^;\n]*;/u;
+const PLANS_STEP_EIGHT_CLAUSE = /, and the \*\*plans in flight\*\* \(`plans`\) result — [^;\n]*?(?= — rather than reciting a version number)/u;
 
 describe('recommendations contract — the full-flow-profile capability (spec:gap-screen/S10)', () => {
-  it('upgrade.md declares it beside its two declarations and changes no other byte but the waits template beside the other templates, the stopped kit-lint clause and the chat slot of both exits', () => {
+  it('upgrade.md declares it beside its two declarations and changes no other byte but the waits template beside the other templates, the stopped kit-lint clause, the chat slot of both exits, the plans text (its row, its block and its clause in steps 4 and 8) and the count of operations', () => {
     const declarations = [...UPGRADE_DOC.matchAll(/^<!-- opt-in-capability: ([a-z-]+) -->$/gmu)].map((match) => match[1]);
     assert.deepEqual(declarations, ['family-freshness', 'spec-adoption', 'full-flow-profile']);
     const prior = UPGRADE_DOC.replace('<!-- opt-in-capability: full-flow-profile -->\n', '').replace(/^.*`core-seeds`.*\n/mu, '').replace(` / \`${WAITS_TEMPLATE}\``, '')
-      .replace(STOPPED_KIT_LINT_CLAUSE, '').replaceAll(EXIT_CHAT_SLOT, '');
+      .replace(STOPPED_KIT_LINT_CLAUSE, '').replaceAll(EXIT_CHAT_SLOT, '')
+      .replace(PLANS_ROW, '').replace(PLANS_BLOCK, '').replace(PLANS_STEP_EIGHT_CLAUSE, '').replace(PLANS_STEP_FOUR_CLAUSE, '')
+      .replace('**nine operations below in order', '**eight operations below in order');
     assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48730, 'da772030056005903508b764b2bb3b07a2c89d17e1f0d93b4a6dd3d6652a8ca7'], 'the bytes carry the approved-plan sentence of the project-rules paragraph');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {

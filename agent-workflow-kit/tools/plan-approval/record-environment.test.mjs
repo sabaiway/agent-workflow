@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { EMPTY_TEXT, TEXT_ENCODING } from '../../../scripts/testing/process-text/index.mjs';
 import {
-  initializeRepository, makeTemporaryDirectory, GIT_COMMAND, GIT_DIRECTORY, GIT_DIRECTORY_VARIABLE,
+  makeTemporaryDirectory, GIT_COMMAND, GIT_DIRECTORY, GIT_DIRECTORY_VARIABLE,
 } from '../../../scripts/testing/repository-builders/index.mjs';
 import { write } from '../plan-shape-harness.test.mjs';
 import {
-  composeCleanEnvironment, writeApprovedPlan, GIT_DIRECTORY_ARGUMENTS, RECEIPTS_VARIABLE,
+  makeRepository, mockEnvironment, writeApprovedPlan, GIT_DIRECTORY_ARGUMENTS, RECEIPTS_VARIABLE,
 } from './approved-plan-harness.test.mjs';
 import { APPROVAL_RECORD_BASENAME, parseEntries } from './index.mjs';
 
@@ -20,7 +20,6 @@ const FAILED_LOOKUP_CASE = 'throws and adds no paths when the git directory look
 const PLAN_PATH = 'docs/plans/guide.md';
 const GIT_DIRECTORY_POINTER = 'gitdir: ';
 const MISSING_GIT_DIRECTORY = 'missing-git-directory';
-const ENVIRONMENT_PROPERTY = 'env';
 const RECEIPTS_DIRECTORY = 'receipts';
 const NESTED_RECEIPTS_DIRECTORY = 'receipts/nested';
 const RELATIVE_OVERRIDE_ROWS = Object.freeze([
@@ -31,12 +30,6 @@ const RELATIVE_OVERRIDE_ROWS = Object.freeze([
     override: 'receipts/nested/..', expectedDirectory: NESTED_RECEIPTS_DIRECTORY, otherDirectory: RECEIPTS_DIRECTORY,
   }),
 ]);
-
-const makeRepository = (context) => initializeRepository(makeTemporaryDirectory(context));
-
-const mockEnvironment = (context, overrides = {}) => {
-  context.mock.property(process, ENVIRONMENT_PROPERTY, { ...composeCleanEnvironment(process.env), ...overrides });
-};
 
 const listPaths = (root) => readdirSync(root, { recursive: true }).sort();
 

@@ -7,6 +7,14 @@ versioned **independently** — see its own changelog for package-level detail:
 - `@sabaiway/agent-workflow-memory` → [agent-workflow-memory/CHANGELOG.md](agent-workflow-memory/CHANGELOG.md)
 - `@sabaiway/agent-workflow-engine` → [agent-workflow-engine/CHANGELOG.md](agent-workflow-engine/CHANGELOG.md)
 
+## 2027-01-02 — AD-286: the upgrade names the plans in flight the installed kit stops (kit 28.26.0 MINOR; memory 12.5.0, engine 8.11.0 and the bridges unchanged)
+
+**`tools/plan-approval/cli.mjs`** gains a third command, `report [--cwd <dir>]`: for each plan in flight it prints the lines `check` prints, by the same code, then one count line if the listing succeeded, all on
+standard output; it exits 0 once every plan was judged and 2 where one could not be. **`tools/plan-approval/record.mjs`** holds the two count lines, reads a relative record override from the
+given directory and is brought to the code rules but for what its debt row names; what `record` and `check` print stays, but the usage line. **`tools/upgrade-runlist.mjs`** ends with a ninth
+entry, `plans`, and **`references/modes/upgrade.md`** gains its row, its block and its place in the report. The new suite **`report.test.mjs`** covers the command; `cli.test.mjs` now tells the
+two output streams apart. **`docs/debt.md`** gains five rows and brings others up to date. Specs `kit/plan-approval` 5 and `kit/kit-lint-adopt` 7.
+
 ## 2027-01-01 — AD-285: a step with no writer is the agent's on the user's yes (kit 28.25.0 MINOR; memory 12.5.0, engine 8.11.0 and the bridges unchanged)
 
 The new module **`tools/agent-step/`** holds the two openings of a step, the step that copies the hook installer and the step over a lost lint record. **`tools/write-lanes.mjs`** moves seven

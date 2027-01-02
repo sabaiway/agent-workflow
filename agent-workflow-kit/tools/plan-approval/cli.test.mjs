@@ -14,19 +14,28 @@ import { buildStoryEpic, makeOtherPlan, makeTree, planWith, write } from '../pla
 import { escapeForDisplay } from '../repo-lex.mjs';
 import { getRevisionHomePath } from '../spec-check-ops.mjs';
 import {
-  approvedPlanBody, CONTRACT, FRONTMATTER, specPath, composeContractPlan, recordApproval, recordApprovalOfEssence, writeApprovedPlan,
+  approvalCommand, approvedPlanBody, CONTRACT, DIRECTORY_FLAG as CWD_FLAG, ESSENCE_FILENAME, FRONTMATTER, mockEnvironment,
+  RECEIPTS_VARIABLE, RECORD_BASENAME as BASENAME, REPORT, specPath, STRUCTURE_REFUSAL,
+  composeAcceptedLine, composeContractPlan, composeErrorLine, composeMalformedEntryLine, composeRefusedLine, recordApproval, recordApprovalOfEssence, writeApprovedPlan,
 } from './approved-plan-harness.test.mjs';
 
 const CLI = join(import.meta.dirname, 'cli.mjs');
 const PLAN = 'docs/plans/guide.md';
 const RENAMED = 'docs/plans/renamed.md';
 const NAVIGATOR = SPEC_SCHEMA.storePrefix + SPEC_SCHEMA.navigatorFile;
-const BASENAME = 'agent-workflow-plan-approvals.jsonl';
 const ESSENCE = 'Keep the guide current.\n';
 const RECORD_KEYS = ['schema', 'plan', 'date', 'planDigest', 'contractsDigest', 'contracts', 'essence', 'from', 'approval'].sort();
 const HEX = /^[a-f0-9]{64}$/;
 const RECORD_COMMAND = /plan-approval\/cli\.mjs\s+record\b/;
 const NEW_YES_STEP = /new yes.*plan-approval\/cli\.mjs\s+record\b/s;
+const ACCEPT_EXIT = 0;
+const REFUSE_EXIT = 1;
+const ERROR_EXIT = 2;
+const RECORD = 'record';
+const CHECK = 'check';
+const ESSENCE_FLAG = '--essence-file';
+const DIGEST_FLAG = '--digest';
+const usageLine = `Usage: ${approvalCommand} record <plan> --essence-file <file> | check <plan> [--digest <approval>] | report [--cwd <dir>]\n`;
 const outputOf = (result) => result.stdout + result.stderr;
 const NAV_BODY = `${FRONTMATTER}maxLines: 80
 kind: index
@@ -444,6 +453,9 @@ it('spec:plan-approval/S12 first recorded yes wins, including twins and locked p
   assert.deepEqual(readRecords(door), previous);
   const own = judgePlan(door, readPlanDocument(door, RENAMED)).story;
   const otherPlans = [makeOtherPlan({ identity: PLAN, digest: previous[0].planDigest, paths: [CLAIM_PATH] })];
+  const unlistedGround = Object.defineProperty({ otherPlans }, 'own', { value: own });
+  assert.equal(appendApproval({ cwd: door, env: cleanEnv(), entry: candidate, start: unlistedGround }).exitCode, REFUSE_EXIT);
+  assert.deepEqual(readRecords(door), previous);
   const carried = { ...candidate, from: 'provision' };
   assert.equal(appendApproval({ cwd: door, env: cleanEnv(), entry: carried, start: { own, otherPlans } }).exitCode, 0);
   assert.deepEqual(readRecords(door), [...previous, carried]);
@@ -635,6 +647,439 @@ it('spec:plan-approval/S7 executor stops unapproved slices before writes and pre
   ]) assert.match(stop.replace(/\s+/g, ' '), fact);
 });
 
+const FIRST_PLAN = 'docs/plans/first.md';
+const SECOND_PLAN = 'docs/plans/second.md';
+const THIRD_PLAN = 'docs/plans/third.md';
+const MALFORMED_ENTRY = 'not an approval entry';
+const UNREADABLE_CONTRACT = 'not a contract';
+const changedContract = CONTRACT.replace('Keep the guide current.', 'Retire the guide.');
+const wrongApproval = 'f'.repeat(64);
+const FIRST_ESSENCE = 'First yes.\n';
+const SECOND_ESSENCE = 'Second yes.\n';
+const TWO_APPROVALS = Object.freeze([{ plan: PLAN, essence: FIRST_ESSENCE }, { plan: PLAN, essence: SECOND_ESSENCE }]);
+const ROW_TASK = 'update the story';
+const PHYSICAL_DIRECTORY = 'physical';
+const LINKED_DIRECTORY = 'linked';
+const RECEIPTS_DIRECTORY = 'receipts';
+const LOCK_SUFFIX = '.lock';
+const EXCLUSIVE_FLAG = 'wx';
+const LOCK_FAILURE = 'denied';
+const ACCESS_DENIED = 'EACCES';
+const START_REFUSAL = `ALPHA S1 owns docs/readme.md meets docs/plans/guide.md path docs/readme.md; wait for docs/plans/guide.md's Cleanup, or narrow the claim if the story does not need the path`;
+
+const composeAcceptance = ({ plan = PLAN, approval, malformed = '' }) =>
+  ({ status: ACCEPT_EXIT, stdout: `${composeAcceptedLine(plan, approval)}\n`, stderr: malformed });
+const composeRefusal = ({ plan = PLAN, reason, malformed = '', findings = '' }) =>
+  ({ status: REFUSE_EXIT, stdout: '', stderr: `${malformed}${composeRefusedLine(plan, reason)}\n${findings}` });
+const composeError = ({ plan = PLAN, reason, malformed = '', findings = '' }) =>
+  ({ status: ERROR_EXIT, stdout: '', stderr: `${malformed}${composeErrorLine(plan, reason)}\n${findings}` });
+const composeMalformedLine = (root) => `${composeMalformedEntryLine(recordPath(root), 1)}\n`;
+
+const composeContractRows = (...paths) => planWith({
+  goal: `Spec: ${specPath}`,
+  ledger: paths.map((path, index) => `R${index + 1} | modify | ${path} | revise the contract | ${path}:1`).join('\n'),
+});
+const putApprovals = async (root, approvals) => {
+  const { composeEntry, digestContract } = await import('./index.mjs');
+  putContract(root);
+  const { planDigest, date } = await getEntry(root, PLAN);
+  const contractsDigest = canonicalFlowDigest([[specPath, digestContract(CONTRACT)]]);
+  approvals.filter(({ home }) => home).forEach(({ plan, home }) => write(root, getRevisionHomePath(plan, specPath), home));
+  return approvals.map(({ plan, essence = ESSENCE, from }) =>
+    composeEntry({ plan, date, planDigest, contractsDigest, contracts: [specPath], essence, from }));
+};
+const putRefusedStructure = (root) => {
+  write(root, PLAN, approvedPlanBody.replace('## Verification', '## Missing verification'));
+  const { findings } = judgePlan(root, readPlanDocument(root, PLAN)).result;
+  assert.ok(findings.length > 0);
+  return findings.map(({ line, code, message }) => `${PLAN}:${line}: ${code}: ${message}\n`).join('');
+};
+const putHeldPlans = async (root, bodies) => {
+  Object.entries(bodies).forEach(([plan, body]) => write(root, plan, body));
+  const entries = await Promise.all(Object.keys(bodies).map((plan) => getEntry(root, plan)));
+  writeRecords(root, [MALFORMED_ENTRY, ...entries]);
+};
+const failLock = () => { throw Object.assign(new Error(LOCK_FAILURE), { code: ACCESS_DENIED }); };
+const mockLock = (context, { path, onOpen, onRelease = () => {} }) => {
+  const { openSync, rmSync } = fs;
+  const lock = path + LOCK_SUFFIX;
+  context.after(() => {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  context.mock.method(fs, 'openSync', (...operands) => {
+    const [target, flags] = operands;
+    if (target === lock && flags === EXCLUSIVE_FLAG) onOpen();
+    return openSync(...operands);
+  });
+  context.mock.method(fs, 'rmSync', (...operands) => {
+    if (operands[0] === lock) onRelease();
+    return rmSync(...operands);
+  });
+  syncBuiltinESMExports();
+};
+
+const composeArguments = ({ command, plan, context }) => command === RECORD ? recordArgs(plan, essenceFile(context)) : [CHECK, plan];
+const arrangeRefusedStructure = (command) => ({ context, root }) => {
+  writeRecords(root, [MALFORMED_ENTRY]);
+  const findings = putRefusedStructure(root);
+  return {
+    argv: composeArguments({ command, plan: PLAN, context }),
+    ...composeRefusal({ reason: STRUCTURE_REFUSAL, findings }),
+  };
+};
+const arrangeUnreadablePlan = (command) => ({ context, root }) => {
+  fs.mkdirSync(recordPath(root));
+  const plan = 'docs/plans/missing.md';
+  return {
+    argv: composeArguments({ command, plan, context }),
+    ...composeError({ plan, reason: `${join(root, plan)} must be a readable regular plan file (absent)` }),
+  };
+};
+
+const checkRows = Object.freeze([
+  ['S5 a check that stops at the first of two approvals refuses the digest of the second', async ({ root }) => {
+    const entries = await putApprovals(root, TWO_APPROVALS);
+    writeRecords(root, entries);
+    const [, { approval }] = entries;
+    return { argv: [CHECK, PLAN, DIGEST_FLAG, approval], ...composeAcceptance({ approval }) };
+  }],
+  ['S5 a check with no digest that answers the last of two approvals', async ({ root }) => {
+    const entries = await putApprovals(root, TWO_APPROVALS);
+    writeRecords(root, [MALFORMED_ENTRY, ...entries]);
+    return { argv: [CHECK, PLAN], ...composeAcceptance({ approval: entries[0].approval, malformed: composeMalformedLine(root) }) };
+  }],
+  ['S15 a wrong digest that names the last of two approvals', async ({ root }) => {
+    const entries = await putApprovals(root, TWO_APPROVALS);
+    writeRecords(root, [MALFORMED_ENTRY, ...entries]);
+    return {
+      argv: [CHECK, PLAN, DIGEST_FLAG, wrongApproval],
+      ...composeRefusal({ reason: `accepted approval ${entries[0].approval}; render the dispatch part again`, malformed: composeMalformedLine(root) }),
+    };
+  }],
+  ['S5 an unreadable contract of one entry that stops the check before the entry that matches', async ({ root }) => {
+    const entries = await putApprovals(root, [{ plan: FIRST_PLAN, home: UNREADABLE_CONTRACT }, { plan: SECOND_PLAN, essence: SECOND_ESSENCE }]);
+    writeRecords(root, entries);
+    return { argv: [CHECK, PLAN], ...composeAcceptance({ approval: entries[1].approval }) };
+  }],
+  ['S15 a changed or unreadable contract that hides the approval a wrong digest missed', async ({ root }) => {
+    const entries = await putApprovals(root, [
+      { plan: FIRST_PLAN, home: changedContract }, { plan: SECOND_PLAN, home: UNREADABLE_CONTRACT }, { plan: THIRD_PLAN, essence: FIRST_ESSENCE },
+    ]);
+    writeRecords(root, entries);
+    return {
+      argv: [CHECK, PLAN, DIGEST_FLAG, wrongApproval],
+      ...composeRefusal({ reason: `accepted approval ${entries[2].approval}; render the dispatch part again` }),
+    };
+  }],
+  ['S15 a changed contract that hides the unreadable ones, or only the first of them named', async ({ root }) => {
+    const entries = await putApprovals(root, [
+      { plan: FIRST_PLAN, home: changedContract }, { plan: SECOND_PLAN, home: UNREADABLE_CONTRACT }, { plan: THIRD_PLAN, home: UNREADABLE_CONTRACT },
+    ]);
+    writeRecords(root, [MALFORMED_ENTRY, ...entries]);
+    return {
+      argv: [CHECK, PLAN],
+      ...composeRefusal({
+        reason: 'contract docs/ai/specs/guide.md at docs/plans/second.specs/guide.md: missing YAML frontmatter; '
+          + 'contract docs/ai/specs/guide.md at docs/plans/third.specs/guide.md: missing YAML frontmatter; fix the contract and check again',
+        malformed: composeMalformedLine(root),
+      }),
+    };
+  }],
+  ['S15 a changed contract that loses the malformed line of the record', async ({ root }) => {
+    const entries = await putApprovals(root, [{ plan: FIRST_PLAN, home: changedContract }]);
+    writeRecords(root, [MALFORMED_ENTRY, ...entries]);
+    return {
+      argv: [CHECK, PLAN],
+      ...composeRefusal({
+        reason: `the contract changed since the yes; obtain a new yes, then ${approvalCommand} record docs/plans/guide.md --essence-file <file>`,
+        malformed: composeMalformedLine(root),
+      }),
+    };
+  }],
+  ['S5 a provision entry whose contract is read', async ({ root }) => {
+    const entries = await putApprovals(root, [{ plan: FIRST_PLAN, home: UNREADABLE_CONTRACT, from: 'provision' }]);
+    writeRecords(root, entries);
+    return { argv: [CHECK, PLAN], ...composeAcceptance({ approval: entries[0].approval }) };
+  }],
+  ['S15 a missing entry named before the held plans of its story, or only the first of them named', async ({ root }) => {
+    putClaimPlans(root);
+    await putHeldPlans(root, {
+      [PLAN]: getStoryPlan().replace(ROW_TASK, 'revise the story'),
+      [THIRD_PLAN]: getStoryPlan().replace(ROW_TASK, 'rewrite the story'),
+    });
+    return {
+      argv: [CHECK, RENAMED],
+      ...composeRefusal({
+        plan: RENAMED,
+        reason: 'ALPHA S1 is held by docs/plans/guide.md; carry the change in docs/plans/guide.md (revise it; the yes is asked again); '
+          + 'ALPHA S1 is held by docs/plans/third.md; carry the change in docs/plans/third.md (revise it; the yes is asked again)',
+        malformed: composeMalformedLine(root),
+      }),
+    };
+  }],
+  ['S15 a structure refused at check on standard output, or with a malformed line its answer does not carry', arrangeRefusedStructure(CHECK)],
+  ['S5 a plan unreadable at check on standard output, or hidden by an unreadable record', arrangeUnreadablePlan(CHECK)],
+  ['S12 an unreadable record that hides the findings of a refused structure', ({ root }) => {
+    fs.mkdirSync(recordPath(root));
+    const findings = putRefusedStructure(root);
+    return { argv: [CHECK, PLAN], ...composeError({ reason: `cannot read ${recordPath(root)} (directory)`, findings }) };
+  }],
+]);
+
+const recordRows = Object.freeze([
+  ['S4 a new record on standard error, or under the linked spelling of its path', async ({ context, root }) => {
+    const physicalReceipts = join(root, PHYSICAL_DIRECTORY, RECEIPTS_DIRECTORY);
+    fs.mkdirSync(physicalReceipts, { recursive: true });
+    fs.symlinkSync(PHYSICAL_DIRECTORY, join(root, LINKED_DIRECTORY));
+    const path = join(fs.realpathSync(physicalReceipts), BASENAME);
+    const { approval } = await getEntry(root, PLAN);
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      env: { ...cleanEnv(), [RECEIPTS_VARIABLE]: join(root, LINKED_DIRECTORY, RECEIPTS_DIRECTORY, RECEIPTS_BASENAME) },
+      status: ACCEPT_EXIT, stdout: `plan-approval: RECORDED — docs/plans/guide.md (${approval}) at ${path}\n`, stderr: '',
+    };
+  }],
+  ['S4 a plan recorded under the absolute path it was given by, or its essence sought outside the given directory', async ({ root }) => {
+    const plan = join(root, PLAN);
+    const file = ESSENCE_FILENAME;
+    write(root, file, ESSENCE);
+    const { approval } = await getEntry(root, PLAN);
+    return {
+      argv: recordArgs(plan, file),
+      status: ACCEPT_EXIT, stdout: `plan-approval: RECORDED — ${plan} (${approval}) at ${recordPath(root)}\n`, stderr: '',
+    };
+  }],
+  ['S4 an approval already present answered as recorded, or without the malformed line', async ({ context, root }) => {
+    const entry = await getEntry(root, PLAN);
+    writeRecords(root, [MALFORMED_ENTRY, entry]);
+    return { argv: recordArgs(PLAN, essenceFile(context)), ...composeAcceptance({ approval: entry.approval, malformed: composeMalformedLine(root) }) };
+  }],
+  ['S15 a structure refused at record on standard output, or with a malformed line its answer does not carry', arrangeRefusedStructure(RECORD)],
+  ['S4 a plan unreadable at record on standard output, or hidden by an unreadable record', arrangeUnreadablePlan(RECORD)],
+  ['S4 a plan outside the repository handed on to the entry check', ({ context, root }) => {
+    const cwd = join(root, 'nested');
+    fs.mkdirSync(cwd);
+    const plan = '../docs/plans/guide.md';
+    return {
+      cwd, argv: recordArgs(plan, essenceFile(context)),
+      ...composeError({ plan, reason: 'plan ../docs/plans/guide.md is not repository-relative' }),
+    };
+  }],
+  ['S4 an essence file that cannot be read named without its cause', ({ root }) => {
+    const file = join(root, 'absent.txt');
+    return { argv: recordArgs(PLAN, file), ...composeError({ reason: `cannot read essence file ${file} (absent)` }) };
+  }],
+  ['S4 a refused contract that hides the blank essence', ({ context, root }) => {
+    putContract(root);
+    write(root, specPath, UNREADABLE_CONTRACT);
+    const file = essenceFile(context, ' \n');
+    return { argv: recordArgs(PLAN, file), ...composeError({ reason: `essence file ${file} has no non-blank line` }) };
+  }],
+  ['S4 a contract with no revision home read as if it had one', ({ context, root }) => {
+    write(root, PLAN, composeContractRows('docs/ai/specs/Guide.md'));
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      ...composeRefusal({ reason: 'cannot resolve the revision home for docs/ai/specs/Guide.md; fix the contract and check again' }),
+    };
+  }],
+  ['S4 a revision home that cannot be read passed over for the store path', ({ context, root }) => {
+    putContract(root);
+    fs.mkdirSync(join(root, 'docs/plans/guide.specs/guide.md'), { recursive: true });
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      ...composeRefusal({
+        reason: 'cannot read contract docs/ai/specs/guide.md at docs/plans/guide.specs/guide.md (directory); fix the contract and check again',
+      }),
+    };
+  }],
+  ['S4 refused contracts named in ledger order, or all at once', ({ context, root }) => {
+    write(root, PLAN, composeContractRows('docs/ai/specs/second.md', 'docs/ai/specs/first.md'));
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      ...composeRefusal({
+        reason: 'cannot read contract docs/ai/specs/first.md at docs/ai/specs/first.md (absent); fix the contract and check again',
+      }),
+    };
+  }],
+  ['S4 only the first error of a refused contract named', ({ context, root }) => {
+    const body = CONTRACT.replace('maxLines: 150\n', '').replace('## Scenarios', '## Missing scenarios');
+    const messages = readSpecDocument(body, 'guide.md').errors.map(({ message }) => message);
+    assert.ok(messages.length > 1);
+    write(root, specPath, body);
+    write(root, PLAN, composeContractPlan());
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      ...composeRefusal({ reason: `contract docs/ai/specs/guide.md at docs/ai/specs/guide.md: ${messages.join('; ')}; fix the contract and check again` }),
+    };
+  }],
+  ['S4 a contract its digest cannot read thrown out of the command', ({ context, root }) => {
+    putContract(root, CONTRACT.replace('\n---\n# Spec: guide', '\n--- \n# Spec: guide').replace('\n## Scenarios', '\n---\n\n## Scenarios'));
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      ...composeRefusal({
+        reason: 'cannot digest contract docs/ai/specs/guide.md: document:12: the leading `---` block contains "# Spec: guide", '
+          + 'so it is either frontmatter holding a heading or fence, or a thematic break whose closing `---` '
+          + 'belongs to the body — and the two are indistinguishable here. Separate them: keep frontmatter '
+          + 'free of `#` and fence lines, or put a blank line and prose before the first `---`.; fix the contract and check again',
+      }),
+    };
+  }],
+  ['S12 only the first of two held plans named', async ({ context, root }) => {
+    putClaimPlans(root);
+    await putHeldPlans(root, { [PLAN]: approvedPlanBody, [THIRD_PLAN]: approvedPlanBody.replace('keep the document current', 'rewrite the document') });
+    return {
+      argv: recordArgs(RENAMED, essenceFile(context)),
+      ...composeRefusal({
+        plan: RENAMED, reason: `${START_REFUSAL}; ${START_REFUSAL.replaceAll(PLAN, THIRD_PLAN)}`, malformed: composeMalformedLine(root),
+      }),
+    };
+  }],
+]);
+
+const lockedRecordRows = Object.freeze([
+  ['S4 a twin of another date landing under the lock recorded a second time', async ({ context, root }) => {
+    const path = recordPath(root);
+    const twin = await getEntry(root, PLAN);
+    mockLock(context, { path, onOpen: () => writeRecords(root, [twin]) });
+    return { argv: recordArgs(PLAN, essenceFile(context)), ...composeAcceptance({ approval: twin.approval }) };
+  }],
+  ['S12 a twin read after a lane refusal that answers before the start rule', async ({ context, root }) => {
+    putClaimPlans(root);
+    const path = recordPath(root);
+    const entries = [await getEntry(root, PLAN), await getEntry(root, RENAMED)];
+    mockLock(context, { path, onOpen: () => {
+      writeRecords(root, entries);
+      failLock();
+    } });
+    return { argv: recordArgs(RENAMED, essenceFile(context)), ...composeRefusal({ plan: RENAMED, reason: START_REFUSAL }) };
+  }],
+  ['S12 a start refusal under the lock turned into an error once the record is gone', async ({ context, root }) => {
+    putClaimPlans(root);
+    const path = recordPath(root);
+    const competitor = await getEntry(root, PLAN);
+    mockLock(context, { path, onOpen: () => writeRecords(root, [competitor]), onRelease: () => fs.unlinkSync(path) });
+    return { argv: recordArgs(RENAMED, essenceFile(context)), ...composeRefusal({ plan: RENAMED, reason: START_REFUSAL }) };
+  }],
+  ['S4 a twin beside a line malformed under the lock lost, or the line unnamed', async ({ context, root }) => {
+    const path = recordPath(root);
+    const twin = await getEntry(root, PLAN);
+    mockLock(context, { path, onOpen: () => writeRecords(root, [MALFORMED_ENTRY, twin]) });
+    return { argv: recordArgs(PLAN, essenceFile(context)), ...composeAcceptance({ approval: twin.approval, malformed: composeMalformedLine(root) }) };
+  }],
+  ['S4 a line malformed under the lock left unnamed by the error', ({ context, root }) => {
+    const path = recordPath(root);
+    mockLock(context, { path, onOpen: () => writeRecords(root, [MALFORMED_ENTRY]) });
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      ...composeError({
+        reason: `refusing to append to a plan approval store carrying 1 malformed line(s) (line 1: invalid approval entry) — inspect ${path}; nothing was written (fail closed)`,
+        malformed: composeMalformedLine(root),
+      }),
+    };
+  }],
+  ['S4 a record unreadable after the lane refusal unnamed, or the malformed line read before it lost', ({ context, root }) => {
+    const path = recordPath(root);
+    writeRecords(root, [MALFORMED_ENTRY]);
+    mockLock(context, { path, onOpen: () => {
+      fs.unlinkSync(path);
+      fs.mkdirSync(path);
+      failLock();
+    } });
+    return {
+      argv: recordArgs(PLAN, essenceFile(context)),
+      ...composeError({
+        reason: `cannot create the plan-approval lock ${path}.lock (EACCES) — the store's parent dir must exist and be writable; cannot read ${path} (directory)`,
+        malformed: composeMalformedLine(root),
+      }),
+    };
+  }],
+]);
+
+const checkAnswer = (arrange) => async (context) => {
+  const root = makeRepo(context);
+  const { argv, env, cwd = root, ...answer } = await arrange({ context, root });
+  const { main } = await import('./cli.mjs');
+  assert.deepEqual(await invoke(main, cwd, argv, env), answer);
+};
+
+describe('plan-approval answers each state by its whole lines on their own stream', () => {
+  for (const [name, arrange] of [...checkRows, ...recordRows, ...lockedRecordRows]) it(name, checkAnswer(arrange));
+
+  it('S4 a created contract left out, a deleted one read, or the pairs in ledger order', async (context) => {
+    mockEnvironment(context);
+    const root = makeRepo(context);
+    const { digestContract } = await import('./index.mjs');
+    const paths = ['docs/ai/specs/appendix.md', specPath];
+    paths.forEach((path) => write(root, path, CONTRACT));
+    write(root, PLAN, composeContractPlan(
+      `R3 | delete | docs/ai/specs/retired.md | drop the contract | —`, `R4 | create | ${paths[0]} | add the contract | ${specPath}:1`,
+    ));
+    recordApproval(root, PLAN);
+    const [{ contracts, contractsDigest }] = readRecords(root);
+    assert.deepEqual({ contracts, contractsDigest },
+      { contracts: paths, contractsDigest: canonicalFlowDigest(paths.map((path) => [path, digestContract(CONTRACT)])) });
+  });
+
+  it('S15 a changed contract that does not ask for a recording, or another refusal that does', async (context) => {
+    const root = makeRepo(context);
+    const { readApproval } = await import('./index.mjs');
+    const entries = await putApprovals(root, [{ plan: PLAN }, { plan: FIRST_PLAN, home: changedContract }, { plan: SECOND_PLAN, home: UNREADABLE_CONTRACT }]);
+    const answers = entries.map((entry) => {
+      writeRecords(root, [entry]);
+      const { exitCode, needsRecording = false, missingEntry = false } = readApproval({ cwd: root, env: cleanEnv(), plan: PLAN, approval: wrongApproval });
+      return { exitCode, needsRecording, missingEntry };
+    });
+    assert.deepEqual(answers, [
+      { exitCode: REFUSE_EXIT, needsRecording: false, missingEntry: false },
+      { exitCode: REFUSE_EXIT, needsRecording: true, missingEntry: false },
+      { exitCode: REFUSE_EXIT, needsRecording: false, missingEntry: false },
+    ]);
+  });
+
+  it('S12 appendApproval accepts a start ground with a part missing, or reads past an unreadable record', async (context) => {
+    const root = makeRepo(context);
+    const { appendApproval } = await import('./index.mjs');
+    const entry = await getEntry(root, PLAN);
+    const append = (start) => {
+      const { exitCode, reason } = appendApproval({ cwd: root, env: cleanEnv(), entry, start });
+      return { exitCode, reason };
+    };
+    const missingGround = { exitCode: ERROR_EXIT, reason: 'approval entry needs its start ground' };
+    const inheritedGround = Object.assign(Object.create({ own: null }), { otherPlans: [] });
+    assert.deepEqual([{ otherPlans: [] }, { own: null }, { own: undefined, otherPlans: [] }, inheritedGround].map(append), [missingGround, missingGround, missingGround, missingGround]);
+    assert.ok(!fs.existsSync(recordPath(root)));
+    fs.mkdirSync(recordPath(root));
+    assert.deepEqual(append({ own: null, otherPlans: [] }), { exitCode: ERROR_EXIT, reason: `cannot read ${recordPath(root)} (directory)` });
+  });
+
+  it('S12 a held plan of the same digest and story refuses the entry', async (context) => {
+    const root = makeRepo(context);
+    const { appendApproval } = await import('./index.mjs');
+    putClaimPlans(root);
+    const entry = await getEntry(root, RENAMED);
+    const held = { ...entry, plan: THIRD_PLAN };
+    writeRecords(root, [held]);
+    const { story: own } = judgePlan(root, readPlanDocument(root, RENAMED));
+    const otherPlans = [makeOtherPlan({ identity: THIRD_PLAN, digest: entry.planDigest, story: { epic: 'ALPHA', id: 'S1' } })];
+    assert.equal(appendApproval({ cwd: root, env: cleanEnv(), entry, start: { own, otherPlans } }).exitCode, ACCEPT_EXIT);
+    assert.deepEqual(readRecords(root), [held, entry]);
+  });
+});
+
+const USAGE_ROWS = Object.freeze([
+  ['no command', []],
+  ['an unknown command', ['other']],
+  ['record with no essence flag', [RECORD, PLAN]],
+  ['record with no essence file', [RECORD, PLAN, ESSENCE_FLAG]],
+  ['check with no approval after its flag', [CHECK, PLAN, DIGEST_FLAG]],
+  ['check with an unknown flag', [CHECK, PLAN, '--unknown']],
+  ['report that ignores a further argument', [REPORT, PLAN]],
+  ['report that ignores an argument after its --cwd value', [REPORT, CWD_FLAG, PLAN, PLAN]],
+  ['report that takes its own directory for an absent --cwd value', [REPORT, CWD_FLAG]],
+  ['report that takes its own directory for an empty --cwd value', [REPORT, CWD_FLAG, '']],
+]);
+
 describe('spec:plan-approval/S10 IO seam', () => {
   it('returns usage without a read or process exit and uses the exported outcome table', async (t) => {
     const { main, OUTCOME_LINES } = await import('./cli.mjs');
@@ -647,16 +1092,14 @@ describe('spec:plan-approval/S10 IO seam', () => {
     const root = makeRoot(t);
     const calls = [];
     const forbid = (name) => () => { calls.push(name); throw new Error(name); };
-    for (const name of ['readFileSync', 'openSync', 'readdirSync', 'lstatSync', 'statSync']) t.mock.method(fs, name, forbid(name));
+    for (const name of ['readFileSync', 'openSync', 'readdirSync', 'lstatSync', 'statSync', 'realpathSync']) t.mock.method(fs, name, forbid(name));
+    t.mock.method(fs.realpathSync, 'native', forbid('realpathSync.native'));
     t.mock.method(childProcess, 'spawnSync', forbid('spawnSync'));
     t.mock.method(process, 'exit', forbid('process.exit'));
     syncBuiltinESMExports();
     try {
-      for (const args of [[], ['other'], ['record', PLAN], ['record', PLAN, '--essence-file'], ['check', PLAN, '--digest'], ['check', PLAN, '--unknown']]) {
-        const result = await invoke(main, root, args);
-        expect(result, 2);
-        assert.match(result.stdout + result.stderr, /usage/i);
-      }
+      const answers = await Promise.all(USAGE_ROWS.map(async ([name, argv]) => ({ name, ...await invoke(main, root, argv) })));
+      assert.deepEqual(answers, USAGE_ROWS.map(([name]) => ({ name, status: ERROR_EXIT, stdout: '', stderr: usageLine })));
       const { readApproval } = await import('./cli.mjs');
       for (const operands of [{ plan: '' }, { plan: '-x' }, { plan: PLAN, approval: 'not-hex' }]) {
         assert.equal(readApproval({ cwd: root, ...operands }).exitCode, 2, JSON.stringify(operands));

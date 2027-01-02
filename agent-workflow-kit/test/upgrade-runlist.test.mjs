@@ -12,7 +12,7 @@ import { escapeRegExp } from '../tools/repo-lex.mjs';
 import { SKIPPED_READONLY } from '../tools/setup-backends.mjs';
 import { PARITY } from '../tools/refresh-parity.mjs';
 import { readFamily } from '../references/scripts/family.mjs';
-import { TEXT_ENCODING, TEXT_TYPE } from '../../scripts/testing/process-text/index.mjs';
+import { SPACE, TEXT_ENCODING, TEXT_TYPE } from '../../scripts/testing/process-text/index.mjs';
 import { cutRegion } from './doc-region-harness.test.mjs';
 import {
   LINE_SEPARATOR, RECOMMENDATIONS_MODE, REREADING_PATTERNS, findNamingExceptionRereading, normalizeWhitespace, readModeDocument, requirePatterns,
@@ -25,13 +25,23 @@ const GATES_MIGRATION = 'gates-migration';
 const KIT_LINT = 'kit-lint';
 const BRIDGES = 'bridges';
 const TIER = 'tier';
-const OPERATION_IDS = Object.freeze(['entry-block', FOOTPRINT, CONFIGS, GATES_MIGRATION, KIT_LINT, BRIDGES, TIER, 'bridge-settings']);
+const PLANS = 'plans';
+const OPERATION_IDS = Object.freeze(['entry-block', FOOTPRINT, CONFIGS, GATES_MIGRATION, KIT_LINT, BRIDGES, TIER, 'bridge-settings', PLANS]);
 const TOOLS_COMMAND_START = 'node ${CLAUDE_SKILL_DIR}/tools/';
 const SCRIPTS_COMMAND_START = 'node ${CLAUDE_SKILL_DIR}/references/scripts/';
 const MIGRATION_SCRIPT = 'gates/migrate-gates.mjs';
 const APPLY_FLAG = '--apply';
+const DECLINE_FLAG = '--decline';
+const DRY_RUN_FLAG = '--dry-run';
+const HELP_FLAG = '--help';
+const CONSENT_RERUN_FLAGS = Object.freeze([
+  Object.freeze({ id: FOOTPRINT, flags: Object.freeze([DRY_RUN_FLAG]) }),
+  Object.freeze({ id: GATES_MIGRATION, flags: Object.freeze([APPLY_FLAG]) }),
+  Object.freeze({ id: TIER, flags: Object.freeze([APPLY_FLAG, DECLINE_FLAG]) }),
+]);
 const CONSENT_MARKER = /consent/i;
 const CUSTOMIZED_PRESERVED = 'customized-preserved';
+const SKIPPED = 'skipped';
 
 const UPGRADE_DOCUMENT_NAME = 'upgrade.md';
 const CONTRACTS_DOCUMENT_NAME = 'contracts.md';
@@ -42,12 +52,14 @@ const STEP_EIGHT_START = '\n8. ';
 const PARAGRAPH_SEPARATOR = '\n\n';
 const SENTENCE_SEPARATOR = '. ';
 const CLAUSE_SEPARATOR = ';';
+const REFERENCES_DIRECTORY = 'references';
+const TOOLS_DIRECTORY = 'tools';
 
 const kitRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const memoryRoot = resolve(kitRoot, '..', 'agent-workflow-memory');
-const referenceRoots = Object.freeze([resolve(kitRoot, 'references'), resolve(memoryRoot, 'references')]);
+const referenceRoots = Object.freeze([kitRoot, memoryRoot].map((root) => resolve(root, REFERENCES_DIRECTORY)));
 const upgradeDocument = readModeDocument('upgrade');
-const contractsDocument = readFileSync(resolve(kitRoot, 'references', CONTRACTS_DOCUMENT_NAME), TEXT_ENCODING);
+const contractsDocument = readFileSync(resolve(kitRoot, REFERENCES_DIRECTORY, CONTRACTS_DOCUMENT_NAME), TEXT_ENCODING);
 
 const readStepThree = () => cutRegion(upgradeDocument, STEP_THREE_START, STEP_FOUR_START, UPGRADE_DOCUMENT_NAME);
 const readStepFour = () => cutRegion(upgradeDocument, STEP_FOUR_START, STEP_FIVE_START, UPGRADE_DOCUMENT_NAME);
@@ -70,6 +82,7 @@ const readRationaleBlock = (id) => {
   assert.notEqual(position, NOT_FOUND, `step 3 anchors a \`${id}\` rationale block`);
   return section.slice(anchors[position].index, anchors[position + 1]?.index ?? section.length);
 };
+const readRationaleParagraph = (id) => normalizeWhitespace(readRationaleBlock(id).split(PARAGRAPH_SEPARATOR)[0]);
 
 const findEntry = (id) => UPGRADE_RUNLIST.find((entry) => entry.id === id);
 
@@ -80,9 +93,19 @@ const findRow = (rows, id) => {
 };
 
 const hasToken = (text, token) => new RegExp(`(?<![\\w-])${escapeRegExp(token)}(?![\\w-])`).test(text);
+const listMissingTokens = (text, tokens) => tokens.filter((token) => !hasToken(text, token));
 const listMissingPhrases = (text, phrases) => phrases.filter((phrase) => !text.includes(phrase));
+const listPresentPhrases = (text, phrases) => phrases.filter((phrase) => text.includes(phrase));
+const dropBackticks = (text) => text.replaceAll('`', '');
 const splitClauses = (text) => normalizeWhitespace(text).split(/;|[.?!](?=\s|$)/);
 const splitSentences = (text) => text.split(/(?<=\.)\s+/);
+
+const readReportClause = ({ name, readStep }, { id, end }) => {
+  const quotedId = `\`${id}\``;
+  const reportLine = readStep().split(LINE_SEPARATOR).find((line) => line.includes(quotedId));
+  assert.ok(reportLine, `${name} names ${id}`);
+  return reportLine.slice(reportLine.indexOf(quotedId)).split(end)[0];
+};
 
 const listRegularFiles = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
   const path = resolve(directory, entry.name);
@@ -90,8 +113,8 @@ const listRegularFiles = (directory) => readdirSync(directory, { withFileTypes: 
   return entry.isFile() ? [path] : [];
 });
 
-describe('upgrade-runlist registry — the L1 eight, in order', () => {
-  it('carries exactly the eight L1 ids, in the L1 order: entry-block first with the kit block writer, no pointers or lens entry', () => {
+describe('upgrade-runlist registry — the L1 nine, in order', () => {
+  it('carries exactly the nine L1 ids, in the L1 order: entry-block first with the kit block writer, plans last, no pointers or lens entry', () => {
     assert.deepEqual(UPGRADE_RUNLIST.map(({ id }) => id), OPERATION_IDS);
     assert.equal(UPGRADE_RUNLIST[0].command, `${TOOLS_COMMAND_START}inject-methodology.mjs reconcile <project>/AGENTS.md`);
   });
@@ -104,38 +127,23 @@ describe('upgrade-runlist registry — the L1 eight, in order', () => {
       assert.deepEqual(Object.keys(entry).sort(), ['command', 'consent', 'id', 'outcomes'], entry.id);
       assert.ok(entry.command.length > 0, entry.id);
       assert.ok(entry.outcomes.length > 0, entry.id);
-      for (const token of entry.outcomes) assert.ok(typeof token === TEXT_TYPE && token.length > 0, entry.id);
+      assert.deepEqual([...entry.outcomes].filter((token) => typeof token !== TEXT_TYPE || token.length === 0), [], entry.id);
     }
   });
 
   it('every command lives under tools/; the ONE exception is gates-migration (references/scripts)', () => {
     const migrationPaths = readFamily().filter(({ path, role }) => path === MIGRATION_SCRIPT && role === 'skill-home').map(({ path }) => path);
     assert.deepEqual(migrationPaths, [MIGRATION_SCRIPT], 'gates-migration runs the skill-home gates/migrate-gates.mjs');
-    for (const { id, command } of UPGRADE_RUNLIST) {
-      if (id === GATES_MIGRATION) {
-        assert.ok(
-          command.startsWith(`${SCRIPTS_COMMAND_START}${migrationPaths[0]} `),
-          'gates-migration runs the deployed-canon migration script, not a tools/ command',
-        );
-      } else {
-        assert.ok(command.startsWith(TOOLS_COMMAND_START), `${id}: ${command}`);
-      }
-    }
+    const readCommandStart = (id) => (id === GATES_MIGRATION ? `${SCRIPTS_COMMAND_START}${migrationPaths[0]} ` : TOOLS_COMMAND_START);
+    assert.deepEqual(UPGRADE_RUNLIST.filter(({ id, command }) => !command.startsWith(readCommandStart(id))), []);
   });
 
   it('consent marks exactly the four L1 operations: footprint, gates-migration, kit-lint and tier', () => {
     assert.deepEqual(UPGRADE_RUNLIST.filter(({ consent }) => consent !== null).map(({ id }) => id), [FOOTPRINT, GATES_MIGRATION, KIT_LINT, TIER]);
-    for (const { id, consent } of UPGRADE_RUNLIST) {
-      if (id === FOOTPRINT) {
-        assert.ok(typeof consent === TEXT_TYPE && consent.includes('--dry-run'),
-          'footprint consent gates the non-dry-run re-run');
-      } else if (id === GATES_MIGRATION) {
-        assert.ok(typeof consent === TEXT_TYPE && consent.includes(APPLY_FLAG),
-          'gates-migration consent gates the --apply re-run');
-      } else if (id === TIER) {
-        assert.ok(typeof consent === TEXT_TYPE && consent.includes(APPLY_FLAG) && consent.includes('--decline'),
-          'tier consent gates the --apply and the --decline re-run');
-      }
+    for (const { id, flags } of CONSENT_RERUN_FLAGS) {
+      const { consent } = findEntry(id);
+      assert.equal(typeof consent, TEXT_TYPE, id);
+      assert.deepEqual(listMissingPhrases(consent, flags), [], `${id} consent gates the re-run its flags name`);
     }
   });
 
@@ -174,19 +182,13 @@ describe('upgrade.md step 3 — a normative run-list rendered from the registry'
 
   it('(b) each row names its outcome vocabulary', () => {
     for (const { id, outcomes } of UPGRADE_RUNLIST) {
-      const { line } = findRow(rows, id);
-      for (const token of outcomes) assert.ok(hasToken(line, token), `${id}: the row names outcome "${token}" (boundary-guarded)`);
+      assert.deepEqual(listMissingTokens(findRow(rows, id).line, outcomes), [], `${id}: the row names every outcome (boundary-guarded)`);
     }
   });
 
   it('(b) a consent marker rides exactly the consent-bearing rows', () => {
     for (const { id, consent } of UPGRADE_RUNLIST) {
-      const { line } = findRow(rows, id);
-      if (consent === null) {
-        assert.ok(!CONSENT_MARKER.test(line), `${id}: no consent marker on a consent-free row`);
-      } else {
-        assert.ok(CONSENT_MARKER.test(line), `${id}: the row carries its consent marker`);
-      }
+      assert.equal(CONSENT_MARKER.test(findRow(rows, id).line), consent !== null, `${id}: the row carries a consent marker exactly when its entry has a consent`);
     }
   });
 
@@ -199,7 +201,7 @@ describe('upgrade.md step 3 — a normative run-list rendered from the registry'
   });
 
   it('(d) every node ${CLAUDE_SKILL_DIR}/… command in step 3 is a registry command', () => {
-    const registryScripts = new Set(UPGRADE_RUNLIST.map(({ command }) => command.split(' ')[1]));
+    const registryScripts = new Set(UPGRADE_RUNLIST.map(({ command }) => command.split(SPACE)[1]));
     const namedScripts = [...section.matchAll(/node (\$\{CLAUDE_SKILL_DIR\}\/[^\s`]+)/g)].map((match) => match[1]);
     assert.ok(namedScripts.length >= UPGRADE_RUNLIST.length, 'the step names at least every registry command');
     for (const script of namedScripts) {
@@ -216,7 +218,7 @@ describe('spec:tier-offer/S14 the tier item runs the offer and puts its one ask'
     assert.deepEqual([...outcomes], ['present', 'offered', 'declined', 'undecidable', 'applied', 'recorded', 'refused']);
   });
 
-  for (const token of ['`offered`', '`--apply`', '`--decline`', '`declined`', '`refused`', 're-stamp']) {
+  for (const token of ['`offered`', `\`${APPLY_FLAG}\``, `\`${DECLINE_FLAG}\``, '`declined`', '`refused`', 're-stamp']) {
     it(`the tier block names ${token}`, () => {
       assert.ok(readRationaleBlock(TIER).includes(token), `the \`tier\` block names ${token}`);
     });
@@ -224,7 +226,7 @@ describe('spec:tier-offer/S14 the tier item runs the offer and puts its one ask'
 
   it('the tier block names no lens ask and no retired item', () => {
     const tierBlock = readRationaleBlock(TIER);
-    assert.deepEqual(['`story-sessions-section`', '`session-close-rules`', 'lens', 'Communication'].filter((token) => tierBlock.includes(token)), []);
+    assert.deepEqual(listPresentPhrases(tierBlock, ['`story-sessions-section`', '`session-close-rules`', 'lens', 'Communication']), []);
   });
 });
 
@@ -251,7 +253,7 @@ describe('spec:distribution-files/S10 the upgrade asks no yes for the spec layer
     assert.deepEqual(listMissingPhrases(normalizeWhitespace(contractsDocument).toLowerCase(), phrases), []);
   });
   it('no shipped line says to copy or refresh a script by hand', () => {
-    const files = [...[resolve(kitRoot, 'tools'), ...referenceRoots].flatMap(listRegularFiles), resolve(memoryRoot, 'SKILL.md')];
+    const files = [...[resolve(kitRoot, TOOLS_DIRECTORY), ...referenceRoots].flatMap(listRegularFiles), resolve(memoryRoot, 'SKILL.md')];
     const handCopyLines = files.filter((file) => !/\.test\.mjs$|\.test\//.test(file)).flatMap((file) =>
       readFileSync(file, TEXT_ENCODING).split(LINE_SEPARATOR).flatMap((line, index) => (findHandCopyClauses(line).length > 0 ? [`${file}:${index + 1}: ${line}`] : [])));
     assert.deepEqual(handCopyLines, [], handCopyLines.join(LINE_SEPARATOR));
@@ -290,22 +292,22 @@ describe('spec:distribution-files/S26 the guide names the reserved names and cha
     const hookSentence = section.split(SENTENCE_SEPARATOR).find((sentence) => sentence.includes(GATES_HOOK)) ?? '';
     assert.match(hookSentence, /`\.claude\/hooks\/agent-workflow-gates\.mjs`.*`\.claude\/hooks\/state-block-guard\.mjs`.*`\.claude\/hooks\/stage-write-guard\.mjs`.*`\.claude\/hooks\/agent-model-report\.mjs`.*`\.claude\/hooks\/memory-note-check\.mjs`/u);
     assert.ok(hookSentence.includes('with no question') && hookSentence.includes(WIRED_HOOK), hookSentence);
-    const plainSection = section.replaceAll('`', '');
+    const plainSection = dropBackticks(section);
     const plainSentences = plainSection.split(SENTENCE_SEPARATOR);
     const blockSentence = plainSentences.find((sentence) => sentence.includes('kit block of AGENTS.md') && sentence.includes('workflow:kit')) ?? '';
     assert.deepEqual([
       ...listMissingPhrases(plainSection, ['one of nine channels', 'the whole of docs/ai/agent_rules.md', 'the kit lays it only where it is absent', 'apart from the one-time 5.0.0 step', blockRoute, 'a code rule', 'old code-quality sections', 'local rules file', "only on the user's answer on the upgrade"]),
       ...listMissingPhrases(blockSentence, [WRITTEN_CURRENT]),
-      ...['Communication, Story sessions', "the kit's sections", 'Memory Map', 'workflow: --', 'around each pointer'].filter((phrase) => plainSection.includes(phrase)),
+      ...listPresentPhrases(plainSection, ['Communication, Story sessions', "the kit's sections", 'Memory Map', 'workflow: --', 'around each pointer']),
     ], [], "the entry file's kit block, no rules-file section and no Memory Map row named, the eighth and ninth channels");
     const noteSentence = plainSentences.find((sentence) => sentence.includes('docs/ai/orchestration.json') && sentence.includes('onboarding note')) ?? '';
     assert.deepEqual(listMissingPhrases(noteSentence, [WRITTEN_CURRENT, String(orchestrationReadme.NOTE_ROUTE)]), [], "the orchestration config's onboarding note is the kit's, its route in the same sentence");
     assert.deepEqual([
       ...listMissingPhrases(section, ['the vendor skill copy the kit installs into the three agent skill roots', 'when it matches a pin the kit shipped', 'beside a copy at a kit pin', "a copy matching none is the user's, left and named"]),
-      ...['jev', 'typesafe'].filter((word) => section.toLowerCase().includes(word)),
+      ...listPresentPhrases(section.toLowerCase(), ['jev', 'typesafe']),
     ], [], 'the vendor skill copy, by neither jev word');
     assert.deepEqual([
-      ...listMissingPhrases(section, ['scripts/agent-workflow/run.mjs', 'executor-fallback.md', ...readdirSync(resolve(kitRoot, 'references', 'agents'))]),
+      ...listMissingPhrases(section, ['scripts/agent-workflow/run.mjs', 'executor-fallback.md', ...readdirSync(resolve(kitRoot, REFERENCES_DIRECTORY, 'agents'))]),
       ...[KIT_FOLDER, /\bname:`? of its own\b/, /\bno review roster names\b/, /<name>\.local\.mjs`[^.;]*\b(?:you|the user) wires?\b/].filter((pattern) => !pattern.test(section)).map(String),
       ...[...section.matchAll(FLAT_PAIR_PATH)].map((match) => match[0]),
     ], [], 'every kit script and bundled agent file written over, the kit folder named whole with the command in it and no flat pair path; the sixth channel takes a name: of its own that no review roster names; the seventh is a hook the user wires');
@@ -345,11 +347,11 @@ const ENSURE_CONFIGS_HELP = 'ensure-configs.mjs --help';
 const VOCABULARY_COMMENTS = 'ensure-vocabulary.mjs specs comments';
 const ENSURE_CONFIGS = 'ensure-configs.mjs';
 
-const readTool = (name) => readFileSync(resolve(kitRoot, 'tools', name), TEXT_ENCODING);
+const readTool = (name) => readFileSync(resolve(kitRoot, TOOLS_DIRECTORY, name), TEXT_ENCODING);
 const extractComments = (source) => source.split(LINE_SEPARATOR).filter((line) => line.trimStart().startsWith('//')).map((line) => line.replace(/^\s*\/\/ ?/, '')).join(LINE_SEPARATOR);
 const extractHeader = (source) => extractComments(source.slice(0, source.indexOf('\nimport ')));
 const joinMatchingClauses = (text, pattern) => splitClauses(text).filter((clause) => pattern.test(clause)).join(CLAUSE_SEPARATOR);
-const readHelpClauses = (pattern) => joinMatchingClauses(main(['--help']).stdout, pattern);
+const readHelpClauses = (pattern) => joinMatchingClauses(main([HELP_FLAG]).stdout, pattern);
 
 describe('spec:distribution-files/S4 the shipped text of the spec layer states the rule', () => {
   const configsHeader = extractHeader(readTool(ENSURE_CONFIGS));
@@ -377,7 +379,7 @@ describe('spec:distribution-files/S4 the shipped text of the spec layer states t
 const CONFIGS_BLOCK_NAME = 'configs block';
 const NOTE_PARAGRAPH = 'upgrade.md orchestration paragraph';
 const NOTE_HEADER_ROW = 'ensure-configs.mjs header row';
-const findNoteKeptClauses = (text) => splitClauses(text.replace(/`[a-z-]+`/g, ' ')).filter((clause) =>
+const findNoteKeptClauses = (text) => splitClauses(text.replace(/`[a-z-]+`/g, SPACE)).filter((clause) =>
   /\bnote\b|_README/i.test(clause) && /preserved|verbatim|customi[sz]ed|your own wording/i.test(clause) && !/malformed/i.test(clause));
 
 describe('spec:orchestration-note/S7 the shipped text writes the note current and names its route', () => {
@@ -392,8 +394,8 @@ describe('spec:orchestration-note/S7 the shipped text writes the note current an
     const indexArm = cutRegion(readRationaleBlock(CONFIGS), 'index → ', CLAUSE_SEPARATOR, CONFIGS_BLOCK_NAME);
     const orchestrationTokens = ['seeded', 'note-refreshed', 'already-current', 'malformed-preserved', CUSTOMIZED_PRESERVED];
     assert.deepEqual([...orchestrationTokens.map((token) => hasToken(orchestrationArm, token)), hasToken(indexArm, CUSTOMIZED_PRESERVED)], [true, true, true, true, false, true]);
-    const paragraph = slices[NOTE_PARAGRAPH].replaceAll('`', '');
-    const internalNames = ['orchestration-readme.mjs', 'orchestration-config.mjs', 'refreshReadme', 'refreshIfCanonical'].filter((name) => paragraph.includes(name));
+    const paragraph = dropBackticks(slices[NOTE_PARAGRAPH]);
+    const internalNames = listPresentPhrases(paragraph, ['orchestration-readme.mjs', 'orchestration-config.mjs', 'refreshReadme', 'refreshIfCanonical']);
     assert.deepEqual([
       /current note[^.;]*\bleft\b/i.test(paragraph),
       /any other note[^.;]*written current[^.;]*no question and no copy kept/i.test(paragraph),
@@ -411,18 +413,18 @@ describe('spec:orchestration-note/S7 the shipped text writes the note current an
 });
 
 describe('upgrade.md steps 4 and 8 — the reports name every run-list operation', () => {
-  for (const id of OPERATION_IDS) {
-    for (const { name, readStep } of reportSteps) {
-      it(`${name} names \`${id}\``, () => {
-        assert.ok(readStep().includes(`\`${id}\``), `${name} reports the \`${id}\` outcome`);
-      });
-    }
+  for (const { id, name, readStep } of OPERATION_IDS.filter((id) => id !== PLANS && id !== KIT_LINT).flatMap((operationId) => reportSteps.map((step) => ({ id: operationId, ...step })))) {
+    it(`${name} names \`${id}\``, () => {
+      assert.ok(readStep().includes(`\`${id}\``), `${name} reports the \`${id}\` outcome`);
+    });
   }
   it('the boundary guard is non-vacuous: skipped is not satisfied by skipped-readonly (injected)', () => {
-    assert.equal(hasToken('lines: `skipped-readonly` only', 'skipped'), false);
-    assert.equal(hasToken('lines: skipped — with its stated reason', 'skipped'), true);
+    assert.equal(hasToken('lines: `skipped-readonly` only', SKIPPED), false);
+    assert.equal(hasToken('lines: skipped — with its stated reason', SKIPPED), true);
   });
 });
+
+const SYNTHETIC_ID = 'pointers';
 
 describe('the extractors are non-vacuous', () => {
   const syntheticDocument = [
@@ -437,8 +439,8 @@ describe('the extractors are non-vacuous', () => {
 
   it('a synthetic step 3 yields its row and its anchor', () => {
     const section = sliceSyntheticStep(syntheticDocument);
-    assert.deepEqual(listChecklistRows(section).map(({ id }) => id), ['pointers']);
-    assert.deepEqual(listRationaleAnchors(section).map(({ id }) => id), ['pointers']);
+    assert.deepEqual(listChecklistRows(section).map(({ id }) => id), [SYNTHETIC_ID]);
+    assert.deepEqual(listRationaleAnchors(section).map(({ id }) => id), [SYNTHETIC_ID]);
   });
 
   it('a stripped row / a stripped anchor is reported missing', () => {
@@ -449,7 +451,7 @@ describe('the extractors are non-vacuous', () => {
   });
 });
 
-describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after gates-migration with its command, its consent clause and its six outcome words, and upgrade.md's step 3 counts eight operations, carries its row and its rationale block saying a stopped answer is relayed and never halts the upgrade and carrying the re-reading sentence of the naming exceptions (part refresh) with its condition on the preview, no install line and schema 1, its names-case off with fileKind ts beside the naming-convention exception, fileKind js on every existing names-case exception, its files copied unchanged, its schema 2 write and its yes or no question, the paragraph read being the one opening with the kit-lint anchor, and steps 4 and 8 name it with its words", () => {
+describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after gates-migration with its command, its consent clause and its six outcome words, and upgrade.md's step 3 counts nine operations, carries its row and its rationale block saying a stopped answer is relayed and never halts the upgrade and carrying the re-reading sentence of the naming exceptions (part refresh) with its condition on the preview, no install line and schema 1, its names-case off with fileKind ts beside the naming-convention exception, fileKind js on every existing names-case exception, its files copied unchanged, its schema 2 write and its yes or no question, the paragraph read being the one opening with the kit-lint anchor, and steps 4 and 8 name it with its words", () => {
   const refreshEntry = {
     id: KIT_LINT,
     command: `${TOOLS_COMMAND_START}kit-lint-adopt/cli.mjs --refresh --cwd <project>`,
@@ -460,10 +462,10 @@ describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after
     const migrationIndex = UPGRADE_RUNLIST.findIndex(({ id }) => id === GATES_MIGRATION);
     assert.deepEqual(UPGRADE_RUNLIST[migrationIndex + 1], refreshEntry);
   });
-  it('names eight operations, the kit-lint rationale and both report steps', () => {
+  it('names nine operations, the kit-lint rationale and both report steps', () => {
     const section = readStepThree();
-    assert.match(section, /eight operations/);
-    const rationale = normalizeWhitespace(readRationaleBlock(KIT_LINT).split(/\n\s*\n/)[0]);
+    assert.match(section, /nine operations/);
+    const rationale = readRationaleParagraph(KIT_LINT);
     requirePatterns(rationale, [/relay.*preview/i, /diagnostics/i, /once.*changed|changed.*once/i, /yes.*apply/i, /uncommitted/i, /declined/i, /stale/i, /stopped/i, /go on|continue|never halt/i]);
     const stoppedClause = cutRegion(rationale, 'On `stopped`', "Where the step's preview", 'the kit-lint block');
     requirePatterns(stoppedClause, [/\brelay the cause line\b/, /\bcarry what it names where (?:you|the agent) can\b/, /\broute of an agent's step\b/,
@@ -471,11 +473,38 @@ describe("spec:kit-lint-adopt/S18 the run-list entry kit-lint stands right after
     assert.doesNotMatch(stoppedClause, /\buser's own step\b/);
     const rereading = findNamingExceptionRereading(rationale);
     for (const pattern of REREADING_PATTERNS) assert.match(rereading, pattern);
-    for (const { name, readStep } of reportSteps) {
-      const reportLine = readStep().split(LINE_SEPARATOR).find((text) => text.includes('`kit-lint`'));
-      assert.ok(reportLine, `${name} names kit-lint`);
-      const kitLintReport = reportLine.slice(reportLine.indexOf('`kit-lint`')).split('`bridges`')[0];
-      for (const outcome of refreshEntry.outcomes) assert.ok(hasToken(kitLintReport, outcome), `${name}: ${outcome}`);
+    for (const step of reportSteps) {
+      const kitLintReport = readReportClause(step, { id: KIT_LINT, end: `\`${BRIDGES}\`` });
+      assert.deepEqual(listMissingTokens(kitLintReport, refreshEntry.outcomes), [], step.name);
     }
   });
+});
+
+const PLANS_REPORT_END = /;| — rather than reciting a version number/;
+const plansBlockText = [
+  "**`plans` — the plans in flight the installed kit stops.** Relay the count line when present, and for each refused plan say, in the user's language,",
+  'the plan, what stops it and its way out. A plan whose only refusal is the missing yes gets both steps its refused line names, with no guess at its history:',
+  'recorded again from its essence file only if the approved text still stands, otherwise a new yes first. Relay each malformed entry line once, with its path',
+  'and line number, and say that no new approval can be recorded while any malformed line remains in the record. This operation changes no plan and no epic and',
+  'records no yes, and neither does the agent that relays it. On `ERROR` relay the cause, and the upgrade goes on.',
+].join(SPACE);
+
+describe('spec:plan-approval/S19 the run list ends with the report of the plans in flight, and upgrade.md relays it', () => {
+  const plansEntry = {
+    id: PLANS,
+    command: `${TOOLS_COMMAND_START}plan-approval/cli.mjs report --cwd <project>`,
+    consent: null,
+    outcomes: ['ACCEPT', 'REFUSE', 'ERROR', 'no plan in flight'],
+  };
+  it('catches a last entry with another command, a consent or other outcome words', () => {
+    assert.deepEqual(UPGRADE_RUNLIST.at(-1), plansEntry);
+  });
+  it('catches a plans block that leaves out, turns round or adds a statement', () => {
+    assert.equal(readRationaleParagraph(PLANS).trim(), plansBlockText);
+  });
+  for (const step of reportSteps) {
+    it(`catches a plans clause of ${step.name} without one of its four outcome words`, () => {
+      assert.deepEqual(listMissingTokens(readReportClause(step, { id: PLANS, end: PLANS_REPORT_END }), plansEntry.outcomes), []);
+    });
+  }
 });

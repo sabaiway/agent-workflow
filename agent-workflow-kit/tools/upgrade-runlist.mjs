@@ -66,4 +66,10 @@ export const UPGRADE_RUNLIST = Object.freeze([
     consent: null,
     outcomes: Object.freeze(['ok', 'absent', 'flagged', 'duplicates', 'unusable']),
   }),
+  Object.freeze({
+    id: 'plans',
+    command: `${TOOL_COMMAND}/plan-approval/cli.mjs report --cwd <project>`,
+    consent: null,
+    outcomes: Object.freeze(['ACCEPT', 'REFUSE', 'ERROR', 'no plan in flight']),
+  }),
 ]);

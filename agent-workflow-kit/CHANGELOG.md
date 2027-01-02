@@ -4,6 +4,24 @@ Semantically versioned ([semver](https://semver.org)), newest first. The `versio
 is the current release. `upgrade` mode reads a project's `docs/ai/.workflow-version` and applies
 every `migrations/<version>-<slug>.md` newer than it, in semver order.
 
+## 28.26.0 — the upgrade report names each of your plans the new kit would stop, and how to get it going again (AD-286)
+
+A new kit version can ask more of a plan than the version you wrote it under. Until now you learned that in the middle of the work, when the plan was refused
+at its tests or code. Now the upgrade report tells you at once.
+
+- **Each stopped plan is named.** The report says which plan in `docs/plans` would be stopped now, what stops it and what to do about it.
+- **A plan without your yes gets both ways on.** If the text you approved still stands, the approval is recorded again from its saved summary. Otherwise the
+  agent asks for a new yes first. The report does not guess which case is yours: a plan you are still writing looks the same.
+- **Nothing is changed for you.** This part of the upgrade edits no plan and records no yes. If it cannot read something, it says what, and the upgrade goes on.
+- **No plans, one line.** With no plan in flight the report says so and continues.
+- **You can ask at any time.** Run in your project's root folder, `node ~/.claude/skills/agent-workflow-kit/tools/plan-approval/cli.mjs report` prints the same list;
+  `--cwd <dir>` names another project's root folder. It exits 0 when every plan was judged, stopped ones included, and 2 when a plan could not be judged or
+  the list of plans could not be read.
+
+The report covers the plans of the folder you upgrade, not those of other git worktrees, and it does not say whether the upgrade caused a stop.
+
+To get it, run `npx @sabaiway/agent-workflow-kit@latest init`, then `/agent-workflow-kit upgrade` in your project. No migration.
+
 ## 28.25.0 — the upgrade report stops handing you work your agent can do (AD-285)
 
 The upgrade report called many edits "your own step", though your agent could make them: renaming a gate, adding a line to a hook, fixing a setting. If you

@@ -2,23 +2,28 @@ import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { EMPTY_TEXT, SUCCESS_EXIT, TEXT_ENCODING } from '../../../scripts/testing/process-text/index.mjs';
 import {
-  removeDirectory, GIT_ABSOLUTE_DIRECTORY_OPTION, GIT_COMMAND, GIT_REVISION_COMMAND,
+  initializeRepository, makeTemporaryDirectory, removeDirectory, GIT_ABSOLUTE_DIRECTORY_OPTION, GIT_COMMAND, GIT_REVISION_COMMAND,
 } from '../../../scripts/testing/repository-builders/index.mjs';
 import { SPEC_SCHEMA } from '../../references/scripts/spec-schema/index.mjs';
 import { RECEIPTS_BASENAME } from '../core-evidence-receipts.mjs';
 import { GIT_MAX_BUFFER, stripGitLocationEnv } from '../git-env.mjs';
 import { makeTree, planWith, write } from '../plan-shape-harness.test.mjs';
+import { isSeedablePathToken, shellQuoteArg } from '../repo-lex.mjs';
 import { getRevisionHomePath } from '../spec-check-ops.mjs';
 import { main } from './cli.mjs';
 import { ESSENCE_FLAG, EXIT_ACCEPT, LINE_ENDING, RECORD } from './record.mjs';
 
 export const GIT_DIRECTORY_ARGUMENTS = Object.freeze([GIT_REVISION_COMMAND, GIT_ABSOLUTE_DIRECTORY_OPTION]);
 export const RECEIPTS_VARIABLE = 'AW_REVIEW_RECEIPTS';
+export const REPORT = 'report';
+export const DIRECTORY_FLAG = '--cwd';
+export const RECORD_BASENAME = 'agent-workflow-plan-approvals.jsonl';
 const TEST_CONTEXT_VARIABLE = 'NODE_TEST_CONTEXT';
+const ENVIRONMENT_PROPERTY = 'env';
 const MISSING_GIT_DIRECTORY = 'git returned no path';
 const TRAILING_LINE_ENDING = /\n$/u;
 const SCRATCH_PREFIX = 'plan-approval-essence';
-const ESSENCE_FILENAME = 'essence.txt';
+export const ESSENCE_FILENAME = 'essence.txt';
 const DEFAULT_ESSENCE = 'Keep the guide current.';
 const REVISED_ESSENCE = 'Improve the guide.';
 const APPROVED_PLAN_GOAL = `Spec: not adopted. ${DEFAULT_ESSENCE}`;
@@ -27,6 +32,17 @@ const DRAFT_STATUS = 'status: draft';
 const LIVE_STATUS = 'status: live';
 const INITIAL_REVISION = 'revision: 1';
 const NEXT_REVISION = 'revision: 2';
+const COMMAND_FILENAME = 'cli.mjs';
+export const STRUCTURE_REFUSAL = 'the plan structure does not accept; follow the findings below and check again';
+
+const commandPath = join(import.meta.dirname, COMMAND_FILENAME);
+export const approvalCommand = `node ${isSeedablePathToken(commandPath) ? commandPath : shellQuoteArg(commandPath)}`;
+export const composeAcceptedLine = (plan, approval) => `plan-approval: ACCEPT — ${plan} (${approval})`;
+export const composeRefusedLine = (plan, reason) => `plan-approval: REFUSE — ${plan}: ${reason}`;
+export const composeErrorLine = (place, reason) => `plan-approval: ERROR — ${place}: ${reason}`;
+export const composeMalformedEntryLine = (path, line) => `plan-approval: malformed entry at ${path}: line ${line}`;
+
+export const makeRepository = (context) => initializeRepository(makeTemporaryDirectory(context));
 
 export const approvedPlanBody = planWith({ goal: APPROVED_PLAN_GOAL });
 
@@ -77,6 +93,10 @@ const readGitDirectory = (root, environment) => {
 
 export const composeCleanEnvironment = (environment) => Object.fromEntries(Object.entries(stripGitLocationEnv(environment))
   .filter(([name]) => name !== RECEIPTS_VARIABLE && name !== TEST_CONTEXT_VARIABLE));
+
+export const mockEnvironment = (context, overrides = {}) => {
+  context.mock.property(process, ENVIRONMENT_PROPERTY, { ...composeCleanEnvironment(process.env), ...overrides });
+};
 
 const resolveApprovalEnvironment = (root) => {
   const environment = stripGitLocationEnv(process.env);
