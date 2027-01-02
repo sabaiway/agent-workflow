@@ -4182,10 +4182,14 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-RECOMMENDATIONS-LANGUAGE-CONTRACT-TEST** — invariant: a file meets every code rule and layout rule whole. Origin:
   `agent-workflow-kit/test/recommendations-language-contract.test.mjs`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit
-  28.20.0) and 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
+  28.20.0) and 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0) and on 2027-01-02 by
+  APPLY-ALL-ROUTE-LETS-ONE-APPLY-VOID-ANOTHER-CHECK, whose approved plans leave the old breaks of its unmoved text and layout as they are; counted by the kit's lint in
   `docs/ai/kit-lint-suppressions.json`: a name in the wrong case (27), a block nested past two (2), more than two parameters (3), a nested
   conditional (1); judged by a read: one file far past one concern (its size stands as an exception in `docs/ai/source-size.json`), a test
-  apart from the module it checks, short names (`a`, `b`). Narrow fix: none. Direction: the next story that edits this file for its own
+  apart from the module it checks, short names, checks another case already makes over the same text (the worktrees-dir literals, for one), a slice
+  of one posture note written out beside `readPostureNote`, which wraps it, child runs of `recommendations.mjs --help` beside its direct call, comments that tell
+  history or are false today, an assertion's label that is false today, and a title that retells its scenario and cites lines of other files that have
+  moved; these are kinds, their places not listed whole. Narrow fix: none. Direction: the next story that edits this file for its own
   work brings the whole file to the rules. Residual exposure, NOT live: form, not behaviour; the lint gate refuses a higher count.
 - **OLD-RULE-BREAKS-IN-THE-KIT-README** — invariant: a fact is written once, and a shipped text keeps the rules whole. Origin:
   `agent-workflow-kit/README.md`, two table rows edited, the jev row 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0) and the recommendations row 2027-01-01 by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 17 lines over 1000 bytes, all rows of the command table, and rows
@@ -4199,9 +4203,11 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   agree today; `agent-workflow-kit/tools/jev-guide.test.mjs` pins the invariants line, no case compares the two exit tables.
 - **OLD-RULE-BREAKS-IN-THE-RECOMMENDATIONS-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
   `agent-workflow-kit/references/modes/recommendations.md`, edited 2026-12-31 by JEV-GUIDE-ADVISES-DROPPED-USES (kit 28.20.0) and
-  2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0) and by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 25 lines over 1000 bytes, one paragraph per
-  posture note, and one doc for the advisor's steps, the consent routes and every item's note; the slip `NO no ack renders` stands twice (:20, :38),
-  the first pinned by that suite (:131). Narrow fix: none. Direction: the next story
+  2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0) and on 2027-01-02 by
+  APPLY-ALL-ROUTE-LETS-ONE-APPLY-VOID-ANOTHER-CHECK, whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 25 lines over 1000 bytes, one paragraph per
+  posture note, and one doc for the advisor's steps, the consent routes and every item's note; the re-reading of the naming exceptions
+  written out here (:43) and again in upgrade.md (:59); the slip `NO no ack renders` stands twice (:20, :38),
+  the first pinned by that suite (:132, `WORKTREES_LANE_SENTENCE`). Narrow fix: none. Direction: the next story
   that edits this doc for its own work splits it along those seams. Residual exposure, NOT live: form, not behaviour; the mode's byte
   budget is checked by `agent-workflow-kit/test/recommendations-language-contract.test.mjs`.
 - **JEV-GUIDE-NOT-SEEN-LINES-ADMIT-AN-EXTRA-LINE** — invariant: STEP 2 of the Jev guide holds exactly the lines the part jev-steps states.
@@ -4276,8 +4282,8 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   higher count.
 - **OLD-RULE-BREAKS-IN-THE-UPGRADE-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
   `agent-workflow-kit/references/modes/upgrade.md`, edited 2027-01-01 by ADVISOR-OFFERS-WHAT-A-FRESH-PROJECT-CANNOT-RUN (kit 28.24.0), by USER-STEP-NAMES-WORK-AN-AGENT-CAN-CARRY (kit 28.25.0) and on 2027-01-02 by
-  AD-286 (kit 28.26.0), whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 15 lines over 1000 bytes and paragraphs
-  that hold several subjects each. Narrow fix: none. Direction: the next story that edits this doc for its own work splits it along those
+  AD-286 (kit 28.26.0) and by APPLY-ALL-ROUTE-LETS-ONE-APPLY-VOID-ANOTHER-CHECK, whose approved plans leave the old breaks of its unmoved text as they are; judged by a read: 15 lines over 1000 bytes, paragraphs
+  that hold several subjects each, and the re-reading of the naming exceptions (:59) written out in recommendations.md (:43) too. Narrow fix: none. Direction: the next story that edits this doc for its own work splits it along those
   seams. Residual exposure, NOT live: form, not behaviour; the mode's byte budget is checked by `agent-workflow-kit/test/mode-budgets/`'s
   readers.
 - **OLD-RULE-BREAKS-IN-THE-BOOTSTRAP-MODE-DOC** — invariant: a shipped text keeps the rules whole. Origin:
@@ -4437,3 +4443,10 @@ Rows queued out of a review round instead of folded. Each carries a stable id th
   the spec reader takes and `digestContract` cannot read, such as one whose closing front matter line is `--- ` with a bare `---` line later (`agent-workflow-kit/tools/plan-approval/record.mjs`,
   `digestContractText`, exit 1). Narrow fix: both sentences name that cause, by the next revision of the contract. Residual exposure, NOT live: the code refuses by name, and a row of
   `cli.test.mjs` pins the line.
+- **OLD-RULE-BREAKS-IN-THE-INIT-PROJECT-CONTRACTS** — invariant: a fact is written once, and a contract states what holds now. Origin:
+  `docs/ai/specs/kit/install/init-project/index.md` and its part `apply-route.md`, edited 2027-01-02 by APPLY-ALL-ROUTE-LETS-ONE-APPLY-VOID-ANOTHER-CHECK, whose approved
+  plan leaves the old breaks of their unmoved text as they are; judged by a read: 43 lines of the index over 1000 bytes, its two last lines recounting
+  much of its revision history, a part that tells what revisions 3 to 49 changed between the rules that hold
+  today, and S57, whose line numbers of other files have moved in part. Narrow fix: none. Direction:
+  the next story that revises this contract for its own work moves the history to the decision record and splits the index along its parts. Residual
+  exposure, NOT live: form, not behaviour; `spec-check --all` accepts both.

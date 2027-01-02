@@ -60,6 +60,7 @@ const readWorktreesNote = () => between(readPostureNotes(), '- `worktrees-dir` �
 const readWorktreesConsent = () => between(WORKTREES_DOC, '**Host-specific consent', '\n\n');
 const readExecutorItem = () => between(MODE_DOC, '**The `executor-vehicle` item', '\n\n');
 const readExecutorEnsure = () => between(UPGRADE_DOC, '**What the executor ensure does.**', '\n\n');
+const readUpgradeExits = () => [between(UPGRADE_DOC, '- **Render the mandatory Recommendations section', '\n'), between(UPGRADE_DOC, '8. Re-stamp', '\n')];
 const readInstallRestatements = () => [
   between(README, '### 1.', '### 2.'),
   between(README, 'After `init`,', '> **Optional standalone'),
@@ -467,7 +468,7 @@ describe('recommendations contract — the full-flow-profile capability (spec:ga
       .replace(STOPPED_KIT_LINT_CLAUSE, '').replaceAll(EXIT_CHAT_SLOT, '')
       .replace(PLANS_ROW, '').replace(PLANS_BLOCK, '').replace(PLANS_STEP_EIGHT_CLAUSE, '').replace(PLANS_STEP_FOUR_CLAUSE, '')
       .replace('**nine operations below in order', '**eight operations below in order');
-    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48730, 'da772030056005903508b764b2bb3b07a2c89d17e1f0d93b4a6dd3d6652a8ca7'], 'the bytes carry the approved-plan sentence of the project-rules paragraph');
+    assert.deepEqual([Buffer.byteLength(prior), createHash('sha256').update(prior).digest('hex')], [48680, '088bfd900ca927314071f92daafd3420dcdd2a8eb04c4a7b13adac2439de89c1'], 'the bytes carry the approved-plan sentence of the project-rules paragraph and no confirm before the lanes of either exit');
   });
   it('the registry row names mode upgrade and advisor key profile-gap', () => {
     assert.deepEqual(OPT_IN_CAPABILITIES.filter(({ id }) => id === 'full-flow-profile'), [{ id: 'full-flow-profile', mode: 'upgrade', advisorKey: 'profile-gap' }]);
@@ -580,8 +581,9 @@ const CONSENT_ROUTE_LITERALS = Object.freeze([
   'check:', 'in the sandbox and show its result', 'masked:', 'once more outside the sandbox',
   'yes is taken on the outside result', "user's yes on that result", 'apply:', "that result's digest",
   'once, outside the sandbox at once', 'point of action', 'never another line', 'never unseen',
-  'velocity-core preferred', "before any other pick's check runs", "no other pick's check until the user answers", 'the velocity-core, kit-tools-tier or bridge-tier pick taken first',
-  'one plain step', 'leave auto mode for this one action', 'shift+tab', 'the mode indicator in an editor',
+  ". take the picks one at a time: each is checked, confirmed and applied, or left pending, before any other pick's check runs, since an apply can change what a later check shows.",
+  '. the first pick is velocity-core, kit-tools-tier or bridge-tier where picked (velocity-core preferred), and its apply seeds the ask rule; `core-seeds` is next.',
+  "no other pick's check until the user answers", 'the velocity-core, kit-tools-tier or bridge-tier pick taken first', 'one plain step', 'leave auto mode for this one action', 'shift+tab', 'the mode indicator in an editor',
   'in a terminal of your own', 'the same line once more', 'run the advisor again', 'only what is still pending',
   'a check that refuses', 'unapplied and pending', 'a changed digest', 'asks a new yes',
   'a no, a harness refusal and any other failure', 'leave the item pending with its output shown', 'a `core-seeds` apply stopped after its write', 'take what it renders by its own route',
@@ -593,6 +595,7 @@ const CONSENT_ROUTE_LITERALS = Object.freeze([
 const RETIRED_ROUTE_LITERALS = Object.freeze([
   'in the sandbox first', 'a write the os refuses on a protected file', 'mcp masked report',
 ]);
+const CHAT_SLOT_OR_CONFIRM = /\bchat: [^;]*|\bchat item's [^,;]*|\bconfirm/giu;
 const UNMEASURED_HOSTS = Object.freeze(['Codex', 'Devin', 'agy', 'macOS']);
 
 describe('spec:init-project/S6 — apply slots and posture notes permit the checked consent route', () => {
@@ -630,13 +633,11 @@ describe('spec:init-project/S6 — apply slots and posture notes permit the chec
 });
 
 describe('spec:init-project/S7 — consent route, doc pointers and optional console init', () => {
-  it('recommendations.md states the revised route and the kit route: apply once outside at once, a velocity pick first, the one plain step, no retired arm', () => {
+  it('recommendations.md states the revised route and the kit route: apply once outside at once, the picks one at a time, a velocity pick first and core-seeds next, the one plain step, no retired arm', () => {
     const doc = collapseWhitespace(MODE_DOC).toLowerCase();
     for (const literal of CONSENT_ROUTE_LITERALS) {
       assert.ok(doc.includes(literal), `recommendations.md states: ${literal}`);
     }
-    const corePick = doc.split(/\.\s/u).filter((sentence) => sentence.includes('core-seeds'));
-    assert.ok(corePick.some((sentence) => [/check/u, /confirm/u, /appl/u, /pending/u, /\bnext\b/u].every((word) => word.test(sentence))), corePick.join('\n'));
     const verdictFacts = [
       /\bkit item[^.]*\bneither\b[^.]*\bclass/u,
       /\bonly kit items\b[^.]*\bno wait(?:s|ing)?\b[^.]*\bno skip[^.]*`nothing is broken` alone/u,
@@ -660,16 +661,15 @@ describe('spec:init-project/S7 — consent route, doc pointers and optional cons
     assert.doesNotMatch(applyLane, /family-freshness/);
     assert.match(applyLane, /spec-adoption[^.]*ensure-configs --reconcile --only specs/);
     assert.equal(lanes.laneOf('spec-adoption'), 'chat');
-    for (const step of [between(UPGRADE_DOC, '- **Render the mandatory Recommendations section', '\n'), between(UPGRADE_DOC, '8. Re-stamp', '\n')]) assert.match(step, /\beach kit item\b[^.]*\bkit route\b[^]*OFFER the consent route/u);
+    for (const step of readUpgradeExits()) assert.match(step, /\beach kit item\b[^.]*\bkit route\b[^]*OFFER the consent route/u);
     assert.ok(['chat', 'harness', 'kit', 'user'].every((lane) => between(UPGRADE_DOC, '- **Recommendations lanes', '\n').includes(`\`${lane}\``)));
   });
 
-  for (const [place, readSlot] of [
-    ['the item shape of recommendations.md', () => between(readModeIntro(), 'the apply slot:', '}**')],
-    ['step 4 of upgrade.md', () => between(between(UPGRADE_DOC, '- **Render the mandatory Recommendations section', '\n'), 'chat:', 'harness:')],
-    ['step 8 of upgrade.md', () => between(between(UPGRADE_DOC, '8. Re-stamp', '\n'), 'chat:', 'harness:')],
-  ]) it(`catches ${place} naming a one-liner alone for a chat item`, () => {
-    assert.match(readSlot(), /\bone-liner\b.*\bagent's step\b/u);
+  for (const [place, readText, expected] of [
+    ['the item shape of recommendations.md', () => between(readModeIntro(), 'the apply slot:', '}**'), "chat item's one-liner or agent's step"],
+    ...[4, 8].map((step, index) => [`step ${step} of upgrade.md`, () => readUpgradeExits()[index], "chat: the one-liner on the explicit confirm, or the agent's step by its own route"]),
+  ]) it(`catches ${place} naming a one-liner alone for a chat item, or a confirm lost from the one-liner or asked outside it`, () => {
+    assert.deepEqual(readText().match(CHAT_SLOT_OR_CONFIRM), [expected]);
   });
 
   it('the mode docs, README and mcp.md retire every never-run, only-init, route and restart sentence', () => {
